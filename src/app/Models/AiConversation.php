@@ -67,8 +67,12 @@ class AiConversation extends Model
      */
     public function getRecentMessages(int $limit = 20): \Illuminate\Database\Eloquent\Collection
     {
+        // messages() is ordered oldest first; without reorder() that order wins and
+        // the query takes the oldest messages, so the AI got them back to front
         return $this->messages()
+            ->reorder()
             ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->limit($limit)
             ->get()
             ->reverse()

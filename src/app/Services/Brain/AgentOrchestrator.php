@@ -2016,7 +2016,9 @@ PROMPT;
         if ($isPatternMatch) {
             $lastAssistantMsg = $conversation->messages()
                 ->where('role', 'assistant')
+                ->reorder()
                 ->orderByDesc('created_at')
+                ->orderByDesc('id')
                 ->first();
 
             if ($lastAssistantMsg) {
