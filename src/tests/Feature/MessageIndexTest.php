@@ -103,4 +103,28 @@ class MessageIndexTest extends TestCase
             $this->assertSame(['Customers', 'Newsletter'], $names);
         });
     }
+
+    // #132: deleting from a filtered tab showed every message while the tab stayed selected
+    public function test_deleting_returns_to_the_same_filtered_list(): void
+    {
+        $draft = $this->message(['subject' => 'Draft']);
+        $listUrl = route('messages.index', ['type' => 'broadcast', 'status' => 'draft', 'sort' => 'subject']);
+
+        $this->actingAs($this->user)
+            ->from($listUrl)
+            ->delete(route('messages.destroy', $draft))
+            ->assertRedirect($listUrl);
+
+        $this->assertSoftDeleted($draft);
+    }
+
+    public function test_deleting_from_another_page_returns_to_the_plain_list(): void
+    {
+        $draft = $this->message(['subject' => 'Draft']);
+
+        $this->actingAs($this->user)
+            ->from(route('messages.edit', $draft))
+            ->delete(route('messages.destroy', $draft))
+            ->assertRedirect(route('messages.index'));
+    }
 }

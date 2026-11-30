@@ -1175,7 +1175,13 @@ class MessageController extends Controller
 
         $message->delete();
 
-        return redirect()->route('messages.index')
+        // Back to the list the delete came from, with its tab, filters and sort: a bare
+        // /messages showed every message while the page kept its tab selected (#132)
+        $list = route('messages.index');
+        $previous = url()->previous();
+        $target = parse_url($previous, PHP_URL_PATH) === parse_url($list, PHP_URL_PATH) ? $previous : $list;
+
+        return redirect()->to($target)
             ->with('success', __('messages.campaign.deleted'));
     }
 
