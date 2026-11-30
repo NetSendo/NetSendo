@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+## [2.13.0] – Brain conversations for agents, Brain answers the current question - 2026-11-30
+
+**Release date:** 2026-11-30
+
 ### Added
 
 - **Brain conversations can be deleted.** The conversation list in *NetSendo Brain → AI Chat* has a delete button next to the rename button (shown on hover on a computer, always on a phone), with a confirmation. The conversation and its messages are deleted; plans and goals started in it are kept and only lose the link to it. Deleting the open conversation returns the chat to an empty one. Also in the API: `DELETE /api/v1/brain/conversations/{id}` (`brain:write`).
@@ -20,7 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Brain answers the question you just asked.** The conversation history sent to the AI was in reverse order, so its last message was always the first question of the conversation: every reply in a conversation answered that first question again, in the panel, over the API and in Telegram. Long conversations also sent the oldest 20 messages instead of the newest. The check that treats a short "yes" or "do it" as a reply to Brain's last question read Brain's first reply for the same reason.
 - **The Brain conversation list previews the last message**, not the first one: the newest-first ordering of the preview was added after the relation's own oldest-first ordering, so every conversation showed its opening message.
+- **Deleting a message keeps the list's tab and filters** ([#132](https://github.com/NetSendo/NetSendo/issues/132)). After deleting from a filtered tab such as *Drafts*, the list showed every message while the tab stayed selected; it now returns to the same filtered list.
+- **A pixel script address that is not a number answers 404**, not a server error: `/t/pixel/abc` (often requested by scanners) failed with a type error.
 
 ## [2.12.4] – Dependency updates, AI connector kept working - 2026-11-23
 
