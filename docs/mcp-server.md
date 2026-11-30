@@ -190,6 +190,7 @@ You can connect to multiple NetSendo instances by using different server names:
 | **Campaigns**    | List, create, update, delete campaigns; set lists/exclusions; schedule/send; get stats |
 | **A/B Tests**    | Create tests, add variants, start/end tests, get results                               |
 | **Funnels**      | Create automation funnels, add steps, activate/pause, get stats                        |
+| **Brain**        | Conversations with NetSendo Brain: list, read, start, chat, rename, delete; plan decisions |
 | **Account**      | Test connection, get account info                                                      |
 
 ### Campaign Tools (NEW)
@@ -235,6 +236,18 @@ You can connect to multiple NetSendo instances by using different server names:
 | `pause_funnel`                | Pause funnel                                                            |
 | `get_funnel_stats`            | Get funnel statistics                                                   |
 | `delete_funnel`               | Delete a funnel                                                         |
+
+### Brain Tools (NEW in 1.7.0, need `brain:read` / `brain:write`)
+
+| Tool                        | Description                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `list_brain_conversations`  | Conversations, most recently active first; filter by `channel` (`web`, `api`, `telegram`) or title |
+| `get_brain_conversation`    | One conversation with its messages and plans awaiting a decision                                |
+| `create_brain_conversation` | Start a conversation, optionally with a title and a first message                               |
+| `send_brain_message`        | Send a message to Brain (in a conversation or a new one) and get its reply                      |
+| `update_brain_conversation` | Rename a conversation                                                                           |
+| `delete_brain_conversation` | Delete a conversation and its messages                                                          |
+| `decide_brain_plan`         | Approve or reject a plan Brain proposed, only with the user's decision                          |
 
 ## Testing Connection
 

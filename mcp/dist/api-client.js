@@ -449,6 +449,8 @@ export class NetSendoApiClient {
             url: path,
             data: options.data,
             params: options.params,
+            // Most calls answer within the 30 s default; a Brain reply waits for an AI model
+            ...(options.timeout ? { timeout: options.timeout } : {}),
         });
         return response.data;
     }

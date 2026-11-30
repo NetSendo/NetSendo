@@ -304,6 +304,20 @@ without restarting the target list's welcome sequence.
 | `send_sms`           | Send an SMS message           |
 | `get_sms_status`     | Check SMS delivery status     |
 
+### Brain
+
+Need an API key with `brain:read` (reading) or `brain:write` (everything else).
+
+| Tool                        | Description                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `list_brain_conversations`  | Conversations, most recently active first; filter by `channel` (`web`, `api`, `telegram`) or title |
+| `get_brain_conversation`    | One conversation with its messages and plans awaiting a decision                                |
+| `create_brain_conversation` | Start a conversation, optionally with a title and a first message                               |
+| `send_brain_message`        | Send a message to Brain (in a conversation or a new one) and get its reply                      |
+| `update_brain_conversation` | Rename a conversation                                                                           |
+| `delete_brain_conversation` | Delete a conversation and its messages                                                          |
+| `decide_brain_plan`         | Approve or reject a plan Brain proposed, only with the user's decision                          |
+
 ### Account
 
 | Tool                | Description                |

@@ -152,7 +152,7 @@ return [
             'download_url' => 'https://www.npmjs.com/package/n8n-nodes-netsendo',
         ],
         'mcp' => [
-            'version' => '1.6.2',
+            'version' => '1.7.0',
             'download_url' => 'https://www.npmjs.com/package/@netsendo/mcp-client',
         ],
     ],

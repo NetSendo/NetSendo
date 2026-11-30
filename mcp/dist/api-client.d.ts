@@ -343,6 +343,7 @@ export declare class NetSendoApiClient {
     request<T = unknown>(method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string, options?: {
         data?: unknown;
         params?: Record<string, unknown>;
+        timeout?: number;
     }): Promise<T>;
     getAccountInfo(): Promise<{
         name: string;
