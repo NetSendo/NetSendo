@@ -84,7 +84,12 @@ HTML;
      */
     public function generateDynamicJs(SubscriptionForm $form): string
     {
-        $formHtml = addslashes($this->generateHtmlCode($form));
+        // A JSON string is a valid JS string: newlines and quotes escaped, and
+        // "</script>" or "<!--" in the HTML cannot end the script early
+        $formHtml = json_encode(
+            $this->generateHtmlCode($form),
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+        );
         $containerId = 'netsendo-form-' . $form->slug;
 
         return <<<JS
@@ -94,7 +99,7 @@ HTML;
         console.error('NetSendo: Container #{$containerId} not found');
         return;
     }
-    container.innerHTML = '{$formHtml}';
+    container.innerHTML = {$formHtml};
 
     // Add form submit handler for AJAX
     var form = container.querySelector('form');
@@ -258,6 +263,29 @@ JS;
 .netsendo-field input::placeholder {
     color: {$s['placeholder_color']} !important;
 }
+.netsendo-choices {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+}
+.netsendo-field label.netsendo-choice {
+    display: flex !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    cursor: pointer !important;
+}
+.netsendo-field input[type="checkbox"],
+.netsendo-field input[type="radio"] {
+    width: 16px !important;
+    min-width: 16px !important;
+    height: 16px !important;
+    padding: 0 !important;
+    margin: 2px 0 0 0 !important;
+    flex: none !important;
+    accent-color: {$s['submit_color']} !important;
+}
 .netsendo-submit-wrap {
     margin-top: {$s['fields_vertical_margin']}px !important;
     text-align: {$s['submit_align']} !important;
@@ -332,10 +360,12 @@ CSS;
         $labelPosition = $form->label_position;
         $showPlaceholders = $form->show_placeholders;
         $styles = array_merge(SubscriptionForm::$defaultStyles, $form->styles ?? []);
+        $definitions = $form->customFieldDefinitions();
 
         $html = '';
         foreach ($fields as $field) {
-            $html .= $this->buildSingleField($field, $labelPosition, $showPlaceholders, $styles);
+            $definition = $definitions[$field['id'] ?? ''] ?? null;
+            $html .= $this->buildSingleField($field, $labelPosition, $showPlaceholders, $styles, $definition);
         }
 
         return $html;
@@ -344,10 +374,22 @@ CSS;
     /**
      * Build HTML for a single field
      */
-    protected function buildSingleField(array $field, string $labelPosition, bool $showPlaceholders, array $styles = []): string
+    protected function buildSingleField(array $field, string $labelPosition, bool $showPlaceholders, array $styles = [], ?CustomField $definition = null): string
     {
+        // The custom field's own type wins: the copy saved in the form can be
+        // older than a later change of the field.
+        $type = $definition?->type ?? ($field['type'] ?? 'text');
+
+        if ($definition?->isSingleCheckbox()) {
+            return $this->buildSingleCheckbox($field, $styles);
+        }
+
+        $options = $definition?->choiceOptions() ?? [];
+        if ($options !== [] && in_array($type, ['radio', 'checkbox'], true)) {
+            return $this->buildChoiceGroup($field, $type, $options, $labelPosition, $styles);
+        }
+
         $id = htmlspecialchars($field['id']);
-        $type = $field['type'] ?? 'text';
         $label = htmlspecialchars($field['label'] ?? '');
         $placeholder = $showPlaceholders ? htmlspecialchars($field['placeholder'] ?? '') : '';
         $required = !empty($field['required']) ? 'required' : '';
@@ -380,7 +422,17 @@ CSS;
             "box-sizing: border-box !important;",
         ]);
 
-        $inputHtml = "<input type=\"{$inputType}\" id=\"field-{$id}\" name=\"{$inputName}\" placeholder=\"{$placeholder}\" style=\"{$inputInlineStyles}\" {$required}>";
+        if ($type === 'select' && $options !== []) {
+            $empty = $placeholder !== '' ? $placeholder : '—';
+            $optionsHtml = "<option value=\"\">{$empty}</option>";
+            foreach ($options as $option) {
+                $option = htmlspecialchars($option);
+                $optionsHtml .= "<option value=\"{$option}\">{$option}</option>";
+            }
+            $inputHtml = "<select id=\"field-{$id}\" name=\"{$inputName}\" style=\"{$inputInlineStyles}\" {$required}>{$optionsHtml}</select>";
+        } else {
+            $inputHtml = "<input type=\"{$inputType}\" id=\"field-{$id}\" name=\"{$inputName}\" placeholder=\"{$placeholder}\" style=\"{$inputInlineStyles}\" {$required}>";
+        }
 
         return <<<HTML
 <div class="netsendo-field">
@@ -388,6 +440,89 @@ CSS;
     {$inputHtml}
 </div>
 HTML;
+    }
+
+    /**
+     * A single yes/no checkbox (a checkbox field without options), such as
+     * a marketing consent. Always unchecked: consent has to be given, never
+     * assumed. Its label is the consent text, so it shows even when the
+     * form hides labels.
+     */
+    protected function buildSingleCheckbox(array $field, array $styles): string
+    {
+        $id = htmlspecialchars($field['id']);
+        $label = htmlspecialchars($field['label'] ?? '');
+        $inputName = $this->getInputName($id);
+        $required = !empty($field['required']) ? ' required' : '';
+        $requiredMark = !empty($field['required']) ? ' <span style="color: #EF4444 !important;">*</span>' : '';
+        $labelStyles = $this->choiceLabelStyles($styles);
+
+        return <<<HTML
+<div class="netsendo-field netsendo-consent">
+    <label class="netsendo-choice" for="field-{$id}" style="{$labelStyles}">
+        <input type="checkbox" id="field-{$id}" name="{$inputName}" value="1"{$required}>
+        <span>{$label}{$requiredMark}</span>
+    </label>
+</div>
+HTML;
+    }
+
+    /**
+     * Radio buttons (one answer) or checkboxes (any number of answers) for
+     * a field with options. Checkboxes post fields[custom_<id>][], so the
+     * browser cannot require "at least one"; the server checks that.
+     */
+    protected function buildChoiceGroup(array $field, string $type, array $options, string $labelPosition, array $styles): string
+    {
+        $id = htmlspecialchars($field['id']);
+        $label = htmlspecialchars($field['label'] ?? '');
+        $isRequired = !empty($field['required']);
+        $requiredMark = $isRequired ? ' <span style="color: #EF4444 !important;">*</span>' : '';
+        $inputName = $this->getInputName($id) . ($type === 'checkbox' ? '[]' : '');
+        $required = $isRequired && $type === 'radio' ? ' required' : '';
+        $role = $type === 'radio' ? 'radiogroup' : 'group';
+
+        $groupLabelStyles = implode(' ', [
+            "font-size: {$styles['label_font_size']}px !important;",
+            "font-weight: {$styles['label_font_weight']} !important;",
+            "color: {$styles['text_color']} !important;",
+        ]);
+        $groupLabel = $labelPosition !== 'hidden'
+            ? "<span class=\"netsendo-group-label\" id=\"field-{$id}-label\" style=\"{$groupLabelStyles}\">{$label}{$requiredMark}</span>"
+            : '';
+        $labelledBy = $labelPosition !== 'hidden'
+            ? "aria-labelledby=\"field-{$id}-label\""
+            : "aria-label=\"{$label}\"";
+
+        $choiceStyles = $this->choiceLabelStyles($styles);
+        $choices = '';
+        foreach (array_values($options) as $index => $option) {
+            $option = htmlspecialchars($option);
+            $choices .= <<<HTML
+
+        <label class="netsendo-choice" for="field-{$id}-{$index}" style="{$choiceStyles}">
+            <input type="{$type}" id="field-{$id}-{$index}" name="{$inputName}" value="{$option}"{$required}>
+            <span>{$option}</span>
+        </label>
+HTML;
+        }
+
+        return <<<HTML
+<div class="netsendo-field" role="{$role}" {$labelledBy}>
+    {$groupLabel}
+    <div class="netsendo-choices">{$choices}
+    </div>
+</div>
+HTML;
+    }
+
+    protected function choiceLabelStyles(array $styles): string
+    {
+        return implode(' ', [
+            "font-size: 14px !important;",
+            "font-weight: 400 !important;",
+            "color: {$styles['text_color']} !important;",
+        ]);
     }
 
 
@@ -521,7 +656,7 @@ HTML;
     /**
      * Get available field types
      */
-    public function getAvailableFields(): array
+    public function getAvailableFields(?int $userId = null): array
     {
         $standardFields = [
             [
@@ -558,16 +693,20 @@ HTML;
             ],
         ];
 
-        // Get custom fields (only public ones visible in forms)
+        // Get custom fields (only public ones visible in forms) of this account
         $customFields = CustomField::public()
+            ->usableBy($userId)
             ->orderBy('name')
             ->get()
-            ->map(function ($field) {
+            ->map(function (CustomField $field) {
+                $label = $field->label ?: $field->name;
+
                 return [
                     'id' => 'custom_' . $field->id,
                     'type' => $field->type,
-                    'label' => $field->name,
-                    'placeholder' => $field->name,
+                    'label' => $label,
+                    'placeholder' => $label,
+                    'options' => $field->choiceOptions(),
                     'required' => false,
                     'removable' => true,
                     'custom_field_id' => $field->id,

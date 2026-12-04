@@ -400,6 +400,43 @@ class SubscriptionForm extends Model
     }
 
     /**
+     * The custom fields placed on this form, keyed by their id in the form
+     * ("custom_<id>"), limited to fields the form's owner may use, so a form
+     * never shows or writes another account's field.
+     *
+     * @return array<string, CustomField>
+     */
+    public function customFieldDefinitions(): array
+    {
+        $ids = [];
+        foreach ($this->fields ?? [] as $field) {
+            $id = CustomField::idFromFormKey($field['id'] ?? null);
+            if ($id !== null) {
+                $ids[$id] = $id;
+            }
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return CustomField::whereIn('id', array_values($ids))
+            ->usableBy($this->ownerId())
+            ->get()
+            ->keyBy(fn (CustomField $field) => 'custom_' . $field->id)
+            ->all();
+    }
+
+    /**
+     * The account the form's data belongs to: the form's owner, or the
+     * owner of its list for older forms without one.
+     */
+    public function ownerId(): ?int
+    {
+        return $this->user_id ?? $this->contactList?->user_id;
+    }
+
+    /**
      * Check if double opt-in should be used (form setting or list default)
      * Priority: form → list → global user settings → false
      */

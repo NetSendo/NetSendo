@@ -80,7 +80,7 @@ class SubscriptionFormController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        $availableFields = $this->formBuilder->getAvailableFields();
+        $availableFields = $this->formBuilder->getAvailableFields(auth()->id());
 
         return Inertia::render('Forms/Builder', [
             'form' => null,
@@ -168,7 +168,7 @@ class SubscriptionFormController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        $availableFields = $this->formBuilder->getAvailableFields();
+        $availableFields = $this->formBuilder->getAvailableFields($form->user_id);
 
         return Inertia::render('Forms/Builder', [
             'form' => $form,
