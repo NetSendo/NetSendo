@@ -243,18 +243,39 @@ class FormSubmissionService
     {
         $errors = [];
         $fields = $form->fields ?? [];
+        $definitions = $form->customFieldDefinitions();
 
         foreach ($fields as $field) {
             $fieldId = $field['id'];
             $required = !empty($field['required']);
+            $label = $field['label'] ?? $fieldId;
+            $definition = $definitions[$fieldId] ?? null;
 
             // Get value based on field type
             $value = $this->getFieldValue($fieldId, $data);
 
+            // An unticked consent box counts as no answer, whatever it posts
+            if ($definition?->isSingleCheckbox() && !$this->isTicked($value)) {
+                $value = null;
+            }
+
             // Check required
-            if ($required && empty($value)) {
-                $label = $field['label'] ?? $fieldId;
+            if ($required && $this->isBlank($value)) {
                 $errors[] = "Pole \"{$label}\" jest wymagane";
+                continue;
+            }
+
+            if ($this->isBlank($value)) {
+                continue;
+            }
+
+            // Only the field's own options, and a list only where the field
+            // takes several answers
+            $valid = $definition
+                ? $this->isAllowedValue($definition, $value)
+                : !is_array($value);
+            if (!$valid) {
+                $errors[] = "Pole \"{$label}\" ma nieprawidłową wartość";
                 continue;
             }
 
@@ -285,27 +306,121 @@ class FormSubmissionService
     /**
      * Get field value from submission data
      */
-    protected function getFieldValue(string $fieldId, array $data): ?string
+    protected function getFieldValue(string $fieldId, array $data): string|array|null
     {
         // Check direct field
         if (isset($data[$fieldId])) {
-            return trim($data[$fieldId]);
+            return $this->normalizeValue($data[$fieldId]);
         }
 
         // Check custom fields array - form sends fields[custom_123] format
-        if (str_starts_with($fieldId, 'custom_') && isset($data['fields'])) {
+        if (str_starts_with($fieldId, 'custom_') && isset($data['fields']) && is_array($data['fields'])) {
             // Form input name is fields[custom_123], so look for the full fieldId
             if (isset($data['fields'][$fieldId])) {
-                return trim($data['fields'][$fieldId]);
+                return $this->normalizeValue($data['fields'][$fieldId]);
             }
             // Also check for just the numeric ID for backwards compatibility
             $customId = str_replace('custom_', '', $fieldId);
             if (isset($data['fields'][$customId])) {
-                return trim($data['fields'][$customId]);
+                return $this->normalizeValue($data['fields'][$customId]);
             }
         }
 
         return null;
+    }
+
+    /**
+     * A posted value as trimmed text, or for a list (fields[x][]) its
+     * distinct non-empty items in order.
+     */
+    protected function normalizeValue(mixed $value): string|array|null
+    {
+        if (is_array($value)) {
+            $values = [];
+            foreach ($value as $item) {
+                if (!is_scalar($item)) {
+                    continue;
+                }
+                $item = trim((string) $item);
+                if ($item !== '' && !in_array($item, $values, true)) {
+                    $values[] = $item;
+                }
+            }
+
+            return $values;
+        }
+
+        return is_scalar($value) ? trim((string) $value) : null;
+    }
+
+    protected function isBlank(string|array|null $value): bool
+    {
+        return $value === null || $value === '' || $value === [];
+    }
+
+    /**
+     * Whether a single checkbox was ticked. Browsers post nothing for an
+     * unticked box; hand-written embeds sometimes post a hidden "0" too.
+     */
+    protected function isTicked(string|array|null $value): bool
+    {
+        return is_string($value)
+            && $value !== ''
+            && !in_array(strtolower($value), ['0', 'false', 'no', 'off', 'nie'], true);
+    }
+
+    /**
+     * Whether a non-blank value fits the custom field: one of its options
+     * for select and radio, any of its options for checkboxes, plain text
+     * for everything else.
+     */
+    protected function isAllowedValue(CustomField $definition, string|array $value): bool
+    {
+        $options = $definition->choiceOptions();
+
+        if ($options === [] || $definition->isSingleCheckbox()) {
+            return is_string($value);
+        }
+
+        if ($definition->type !== 'checkbox' && is_array($value)) {
+            return false;
+        }
+
+        foreach ((array) $value as $item) {
+            if (!in_array($item, $options, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The text stored for a custom field, or null to leave the stored value
+     * as it is. A ticked single checkbox is stored as "1"; several ticked
+     * options as "A, B" in the order the field lists them.
+     */
+    protected function storableValue(CustomField $definition, string|array|null $value): ?string
+    {
+        if ($definition->isSingleCheckbox()) {
+            return $this->isTicked($value) ? '1' : null;
+        }
+
+        if ($this->isBlank($value)) {
+            return null;
+        }
+
+        $options = $definition->choiceOptions();
+        if ($options === []) {
+            return is_array($value) ? implode(', ', $value) : $value;
+        }
+
+        $chosen = array_values(array_filter($options, fn ($option) => in_array($option, (array) $value, true)));
+        if ($definition->type !== 'checkbox') {
+            $chosen = array_slice($chosen, 0, 1);
+        }
+
+        return $chosen === [] ? null : implode(', ', $chosen);
     }
 
     /**
@@ -461,7 +576,7 @@ class FormSubmissionService
         }
 
         // Save custom fields
-        if (!empty($data['fields'])) {
+        if (!empty($data['fields']) && is_array($data['fields'])) {
             $this->saveCustomFields($subscriber, $data['fields']);
         }
 
@@ -475,24 +590,38 @@ class FormSubmissionService
 
 
     /**
-     * Save custom field values
+     * Save custom field values. Only fields of the subscriber's own account
+     * (or shared ones) are written: the ids come from the visitor's browser.
      */
     protected function saveCustomFields(Subscriber $subscriber, array $fields): void
     {
-        foreach ($fields as $fieldId => $value) {
-            if (empty($value)) continue;
-
-            // Field IDs come in format "custom_123" from form, extract numeric ID
-            $numericId = $fieldId;
-            if (str_starts_with($fieldId, 'custom_')) {
-                $numericId = str_replace('custom_', '', $fieldId);
+        $ids = [];
+        foreach (array_keys($fields) as $key) {
+            // Field IDs come in format "custom_123" from form, or the bare id
+            $id = CustomField::idFromFormKey($key);
+            if ($id !== null) {
+                $ids[$id] = $id;
             }
+        }
 
-            $customField = CustomField::find($numericId);
-            if (!$customField) continue;
+        if ($ids === []) {
+            return;
+        }
+
+        $definitions = CustomField::whereIn('id', array_values($ids))
+            ->usableBy($subscriber->user_id)
+            ->get()
+            ->keyBy('id');
+
+        foreach ($fields as $key => $raw) {
+            $definition = $definitions->get(CustomField::idFromFormKey($key));
+            if (!$definition) continue;
+
+            $value = $this->storableValue($definition, $this->normalizeValue($raw));
+            if ($value === null) continue;
 
             $subscriber->fieldValues()->updateOrCreate(
-                ['custom_field_id' => $numericId],
+                ['custom_field_id' => $definition->id],
                 ['value' => $value]
             );
         }

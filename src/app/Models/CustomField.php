@@ -100,6 +100,68 @@ class CustomField extends Model
     }
 
     /**
+     * Scope: fields this account may use — its own and the shared ones
+     * without an owner. Never another account's fields.
+     */
+    public function scopeUsableBy($query, ?int $userId)
+    {
+        return $query->where(function ($q) use ($userId) {
+            $q->whereNull('user_id');
+            if ($userId !== null) {
+                $q->orWhere('user_id', $userId);
+            }
+        });
+    }
+
+    /**
+     * The numeric id of a custom field as a subscription form names it:
+     * "custom_<id>", or the bare id that older embeds post.
+     */
+    public static function idFromFormKey(mixed $key): ?int
+    {
+        if (is_int($key)) {
+            return $key > 0 ? $key : null;
+        }
+
+        if (is_string($key) && preg_match('/^(?:custom_)?([1-9][0-9]*)$/', $key, $matches)) {
+            return (int) $matches[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * The non-empty options of a select, radio or checkbox field, in order.
+     */
+    public function choiceOptions(): array
+    {
+        if (!in_array($this->type, ['select', 'radio', 'checkbox'], true)) {
+            return [];
+        }
+
+        $options = [];
+        foreach ((array) ($this->options ?? []) as $option) {
+            if (!is_scalar($option)) {
+                continue;
+            }
+            $option = trim((string) $option);
+            if ($option !== '' && !in_array($option, $options, true)) {
+                $options[] = $option;
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * A checkbox without options is a single yes/no box, e.g. a consent.
+     */
+    public function isSingleCheckbox(): bool
+    {
+        return $this->type === 'checkbox' && $this->choiceOptions() === [];
+    }
+
+    /**
      * Get the placeholder syntax for this field
      */
     public function getPlaceholderAttribute(): string

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Fixed
+
+- **Subscription forms show select, radio and checkbox fields as such** ([#143](https://github.com/NetSendo/NetSendo/issues/143)). Every custom field was rendered as a text box. A select field is now a drop-down list, a radio field a set of radio buttons and a checkbox field with options a set of checkboxes, each with the field's own options; a checkbox field without options is a single box for a consent, never ticked in advance, with its label as the consent text. The form takes the field's current type and options, so forms saved before a field was changed show it correctly too. The form builder preview shows the same controls.
+- **Answers to choice fields are checked and stored.** A required consent or a required checkbox group must be ticked (a posted `0` does not count); an answer that is not one of the field's options is refused, and select and radio fields take one answer only. A ticked consent is stored as `1`, several ticked options as `Option A, Option C`.
+- **A form writes only the custom fields of its own account.** The submitted field numbers came from the visitor's browser and were not checked, so a crafted submission could store a value under another account's field. Such fields are now ignored, and the form builder lists only the account's own custom fields (it listed the public fields of every account).
+- **The JavaScript embed works again.** The embed script put the form's HTML into a JavaScript string without escaping its line breaks, so browsers rejected the whole script and the form never appeared.
+
 ## [2.13.0] – Brain conversations for agents, Brain answers the current question - 2026-11-30
 
 **Release date:** 2026-11-30

@@ -69,6 +69,36 @@ function isFieldUsed(fieldId) {
 const availableStandardFields = computed(() => props.availableFields.standard);
 const availableCustomFields = computed(() => props.availableFields.custom);
 
+// The custom field behind a form field: its current type and options decide
+// the control, as in the generated form (FormBuilderService)
+function customDefinition(field) {
+    return availableCustomFields.value.find((f) => f.id === field.id) ?? null;
+}
+
+function previewKind(field) {
+    const definition = customDefinition(field);
+    const options = definition?.options ?? [];
+    if (definition?.type === "checkbox" && options.length === 0) {
+        return "consent";
+    }
+    if (options.length === 0) {
+        return "input";
+    }
+    if (definition.type === "select") {
+        return "select";
+    }
+    return ["radio", "checkbox"].includes(definition.type) ? "choices" : "input";
+}
+
+const previewFieldStyle = computed(() => ({
+    backgroundColor: formData.styles.field_bgcolor,
+    color: formData.styles.field_text,
+    borderRadius: formData.styles.field_border_radius + "px",
+    height: formData.styles.field_height + "px",
+    padding: "8px 12px",
+    border: "1px solid " + formData.styles.field_border_color,
+}));
+
 // Field management
 function addField(field) {
     // Prevent adding duplicate fields
@@ -611,6 +641,33 @@ const previewContainerStyle = computed(() => {
 
                                         <!-- Field content -->
                                         <div class="p-1">
+                                            <!-- Single checkbox (consent): its label is the text, always shown -->
+                                            <label
+                                                v-if="
+                                                    previewKind(element) ===
+                                                    'consent'
+                                                "
+                                                class="flex items-start gap-2 text-sm"
+                                                :style="{
+                                                    color: formData.styles
+                                                        .text_color,
+                                                }"
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    disabled
+                                                    class="mt-0.5 h-4 w-4 shrink-0 rounded"
+                                                />
+                                                <span
+                                                    >{{ element.label }}
+                                                    <span
+                                                        v-if="element.required"
+                                                        class="text-red-500"
+                                                        >*</span
+                                                    ></span
+                                                >
+                                            </label>
+                                            <template v-else>
                                             <label
                                                 v-if="
                                                     formData.label_position !==
@@ -636,7 +693,56 @@ const previewContainerStyle = computed(() => {
                                                     >*</span
                                                 >
                                             </label>
+                                            <select
+                                                v-if="
+                                                    previewKind(element) ===
+                                                    'select'
+                                                "
+                                                disabled
+                                                class="w-full transition-all"
+                                                :style="previewFieldStyle"
+                                            >
+                                                <option>
+                                                    {{
+                                                        formData.show_placeholders &&
+                                                        element.placeholder
+                                                            ? element.placeholder
+                                                            : "—"
+                                                    }}
+                                                </option>
+                                            </select>
+                                            <div
+                                                v-else-if="
+                                                    previewKind(element) ===
+                                                    'choices'
+                                                "
+                                                class="flex flex-col gap-1.5"
+                                            >
+                                                <label
+                                                    v-for="option in customDefinition(
+                                                        element,
+                                                    ).options"
+                                                    :key="option"
+                                                    class="flex items-start gap-2 text-sm"
+                                                    :style="{
+                                                        color: formData.styles
+                                                            .text_color,
+                                                    }"
+                                                >
+                                                    <input
+                                                        :type="
+                                                            customDefinition(
+                                                                element,
+                                                            ).type
+                                                        "
+                                                        disabled
+                                                        class="mt-0.5 h-4 w-4 shrink-0"
+                                                    />
+                                                    <span>{{ option }}</span>
+                                                </label>
+                                            </div>
                                             <input
+                                                v-else
                                                 type="text"
                                                 disabled
                                                 :placeholder="
@@ -645,30 +751,9 @@ const previewContainerStyle = computed(() => {
                                                         : ''
                                                 "
                                                 class="w-full transition-all"
-                                                :style="{
-                                                    backgroundColor:
-                                                        formData.styles
-                                                            .field_bgcolor,
-                                                    color: formData.styles
-                                                        .field_text,
-                                                    borderColor:
-                                                        formData.styles
-                                                            .field_border_color,
-                                                    borderRadius:
-                                                        formData.styles
-                                                            .field_border_radius +
-                                                        'px',
-                                                    height:
-                                                        formData.styles
-                                                            .field_height +
-                                                        'px',
-                                                    padding: '8px 12px',
-                                                    border:
-                                                        '1px solid ' +
-                                                        formData.styles
-                                                            .field_border_color,
-                                                }"
+                                                :style="previewFieldStyle"
                                             />
+                                            </template>
                                         </div>
                                     </div>
                                 </template>
