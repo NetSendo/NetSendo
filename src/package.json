@@ -33,7 +33,7 @@
         "@tiptap/pm": "^3.21.0",
         "@tiptap/starter-kit": "^3.21.0",
         "@tiptap/vue-3": "^3.21.0",
-        "axios": "^1.14.0",
+        "axios": "^1.23.0",
         "chart.js": "^4.5.1",
         "chartjs-plugin-datalabels": "^2.2.0",
         "html2canvas": "^1.4.1",
