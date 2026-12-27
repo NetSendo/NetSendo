@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **CRM: one-to-one correspondence.** An email sent from a contact's card now has a thread on that card. A customer's reply is stored there in full (it used to be cut to 300 characters), and every message you send shows whether it was sent, is waiting or failed.
+- **CRM: one-to-one correspondence.** An email sent from a contact's card now has a thread on that card. A customer's reply appears there too (it used to be cut to 300 characters) when the sending mailbox has a reply inbox set up; it is shown without its quoted history, and the whole message is one click away. Every message you send shows whether it was sent, is waiting or failed.
 - **"Do not write" flag** on a person. It warns before a manual one-to-one email and does not change list subscriptions.
 
 ### Fixed
@@ -19,15 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **CRM: sending an email from a contact's card failed with a server error** and nothing was sent. The email now goes through the same path as individual emails from the API.
 - **CRM: an email from a contact's card ignored bounced addresses and the suppression list.** Both now block the send; an unsubscribed person needs a confirmation.
 - **Payments: a Stripe, Polar or Tpay payment could be linked to a subscriber of another account** with the same email address.
-- **Sales funnels: the purchase tag was never applied.** A funnel's purchase tag is now attached to the buyer (inside the funnel's own account), so tag-based automations and webhooks fire for new purchases. Earlier purchases are not tagged retroactively.
+- **Sales funnels: the purchase tag was never applied.** A funnel's purchase tag is now attached when the buyer is a subscriber of the funnel's account (a funnel with a target list adds them first), so tag-based automations and webhooks fire for new purchases. Earlier purchases are not tagged retroactively.
 - **Tpay products: a product could be linked to a sales funnel of another account** through a crafted request. A product now accepts only a funnel of its own account.
 
 ### Changed
 
-- One-to-one emails sent from a contact's card are listed in the contact's correspondence, not among campaigns.
-- Thread content is kept for 12 months after the last message and is deleted together with the person.
+- One-to-one emails sent from a contact's card are listed in the contact's correspondence, not among campaigns or in message search.
+- The email window on a contact's card says when replies to the chosen mailbox cannot appear in the correspondence, because it has no reply inbox set up.
+- Thread content is kept for 12 months after the last message and is deleted together with the person; after a bulk delete of people, their threads are removed by the next daily clean-up. This does not cover what the CRM activity history keeps: the subject of a sent email and a 300-character excerpt of a reply.
 - Merging duplicate contacts in list hygiene moves their one-to-one correspondence to the record that is kept.
-- Expired threads are removed by a new daily task, `direct-mail:prune`, which runs with the existing scheduler. The retention period is `netsendo.direct_mail.retention_months` (12 by default; 0 keeps threads until the person is deleted).
+- Expired threads are removed by a new daily task, `direct-mail:prune`, which runs with the existing scheduler. The retention period in months is set with `DIRECT_MAIL_RETENTION_MONTHS` (12 by default; 0 keeps threads until the person is deleted), and `DIRECT_MAIL_REPLY_MATCH_DAYS` (30 by default) sets for how many days after your last email a reply that does not name it still joins its thread.
 
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 
