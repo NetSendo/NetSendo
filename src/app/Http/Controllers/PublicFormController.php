@@ -277,7 +277,7 @@ class PublicFormController extends Controller
         }
 
         if ($pageConfig) {
-            $url = $this->resolvePageUrl($pageConfig);
+            $url = $this->resolvePageUrl($pageConfig, (int) $form->contactList->user_id);
             if ($url) {
                 return [
                     'url' => $url,
@@ -306,7 +306,7 @@ class PublicFormController extends Controller
     /**
      * Resolve page URL from config (external page or custom URL)
      */
-    protected function resolvePageUrl(?array $pageConfig): ?string
+    protected function resolvePageUrl(?array $pageConfig, int $listOwnerId): ?string
     {
         if (!$pageConfig) {
             return null;
@@ -318,7 +318,8 @@ class PublicFormController extends Controller
             // For external pages in redirect mode, return the external URL directly
             // This is critical for embedded forms - they need absolute external URLs
             // because JavaScript redirect would otherwise be relative to the embedding domain
-            $externalPage = \App\Models\ExternalPage::find($pageConfig['external_page_id']);
+            // The list owner's own page: the list form stores the id as sent
+            $externalPage = \App\Models\ExternalPage::where('user_id', $listOwnerId)->find($pageConfig['external_page_id']);
             if ($externalPage) {
                 // If it's a redirect type, return the external URL directly
                 if ($externalPage->is_redirect) {

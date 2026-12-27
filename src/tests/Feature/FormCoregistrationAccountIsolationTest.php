@@ -111,4 +111,33 @@ class FormCoregistrationAccountIsolationTest extends TestCase
         );
         $this->assertSame(0, $this->theirList->subscribers()->count());
     }
+
+    public function test_a_sign_up_is_not_sent_to_another_accounts_external_page(): void
+    {
+        $page = fn (User $user, string $url) => \App\Models\ExternalPage::create([
+            'user_id' => $user->id,
+            'name' => 'Thank you',
+            'url' => $url,
+            'is_redirect' => true,
+        ]);
+
+        $theirs = $page($this->other, 'https://their-shop.example/private-thanks');
+        $mine = $page($this->owner, 'https://my-shop.example/thanks');
+
+        $form = $this->savedForm([]);
+        $form->update(['use_list_redirect' => true]);
+
+        // Stored as sent: the list form does not check whose page it is
+        $this->myList->update(['settings' => ['pages' => ['success' => ['type' => 'external', 'external_page_id' => $theirs->id]]]]);
+
+        $this->postJson('/subscribe/' . $form->slug, ['email' => 'jan@example.com'])
+            ->assertSuccessful()
+            ->assertJsonMissing(['redirect' => $theirs->url]);
+
+        $this->myList->update(['settings' => ['pages' => ['success' => ['type' => 'external', 'external_page_id' => $mine->id]]]]);
+
+        $this->postJson('/subscribe/' . $form->slug, ['email' => 'anna@example.com'])
+            ->assertSuccessful()
+            ->assertJson(['redirect' => $mine->url]);
+    }
 }
