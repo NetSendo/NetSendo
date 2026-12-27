@@ -28,6 +28,12 @@ return [
         'button' => 'Confirm',
         'note' => 'Nothing changes until you press the button.',
     ],
+    'delete_page' => [
+        'title' => 'Deleting your data',
+        'text' => 'When you press the button, we will permanently delete all your data. This cannot be undone.',
+        'button' => 'Yes, delete my data',
+        'note' => 'Nothing is deleted until you press the button.',
+    ],
     'email' => [
         'subject' => 'Confirm the changes to your subscriptions',
         'heading' => 'Confirm your changes',

@@ -8,8 +8,10 @@ use App\Models\ContactList;
 use App\Models\Subscriber;
 use App\Models\SystemEmail;
 use App\Models\SystemPage;
+use App\Services\ErasureRequestService;
 use App\Services\PlaceholderService;
 use App\Services\SystemEmailService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -29,6 +31,8 @@ use Illuminate\Support\Facades\URL;
  *   opening the link alone.
  * - "Unsubscribe me from everything" sends the RFC 8058 one-click request to
  *   the account-wide unsubscribe URL (UnsubscribeController::globalOneClick).
+ * - "Delete all my data" registers an erasure request and emails a link. The
+ *   link opens a page; the button on it erases, opening the link does not.
  */
 class SubscriberPreferencesController extends Controller
 {
@@ -36,7 +40,8 @@ class SubscriberPreferencesController extends Controller
 
     public function __construct(
         protected PlaceholderService $placeholderService,
-        protected SystemEmailService $systemEmailService
+        protected SystemEmailService $systemEmailService,
+        protected ErasureRequestService $erasureRequests
     ) {}
 
     /**
@@ -361,6 +366,7 @@ class SubscriberPreferencesController extends Controller
         // Extra placeholders
         foreach ($extraPlaceholders as $key => $value) {
             $content = str_replace("[[{$key}]]", $value, $content);
+            $title = str_replace("[[{$key}]]", $value, $title);
         }
 
         // Determine icon based on slug
@@ -381,7 +387,7 @@ class SubscriberPreferencesController extends Controller
 
     /**
      * Request data deletion (GDPR Right to be Forgotten).
-     * Sends confirmation email before actual deletion.
+     * Registers the request and sends the confirmation email; nothing is deleted yet.
      */
     public function requestDeletion(Request $request, Subscriber $subscriber)
     {
@@ -390,6 +396,9 @@ class SubscriberPreferencesController extends Controller
         if (!$originalUrl || !URL::hasValidSignature(request()->create($originalUrl))) {
             return back()->withErrors(['error' => 'Invalid or expired link.']);
         }
+
+        // Before the email: the account owner has to see the request even when sending fails
+        $erasureRequest = $this->erasureRequests->recordRequest($subscriber);
 
         // Generate deletion confirmation link (valid for 24 hours)
         $confirmUrl = URL::signedRoute('subscriber.data.delete.confirm', [
@@ -400,45 +409,92 @@ class SubscriberPreferencesController extends Controller
         $this->sendDeletionConfirmationEmail($subscriber, $confirmUrl);
 
         Log::info('GDPR deletion request initiated', [
-            'subscriber_id' => $subscriber->id,
-            'email' => $subscriber->email,
+            'erasure_request_id' => $erasureRequest->id,
         ]);
 
         return $this->renderSystemPage('deletion_confirm_sent', $subscriber, null);
     }
 
     /**
-     * Confirm and process data deletion (GDPR Right to be Forgotten).
-     * This permanently deletes the subscriber and adds email to suppression list.
+     * The link of the deletion email: a page with a button. Opening the link
+     * erases nothing — scanners that fetch every link of an email must not
+     * delete anybody.
      */
-    public function confirmDeletion(Request $request, Subscriber $subscriber)
+    public function confirmDeletion(Request $request, int $subscriber)
     {
+        // Not bound to the model: the person can be in the trash or already erased
+        $person = Subscriber::withTrashed()->find($subscriber);
+
         if (!$request->hasValidSignature()) {
-            return $this->renderSystemPage('unsubscribe_error', $subscriber, null);
+            return $this->renderSystemPage('unsubscribe_error', $person, null);
         }
 
-        $userId = $subscriber->user_id;
-        $email = $subscriber->email;
+        if (!$person) {
+            return $this->renderDeletionSuccess();
+        }
+
+        $this->useSubscriberLocale($person);
+
+        return view('public.data-delete-confirm', [
+            'subscriber' => $person,
+            // The raw query string: the signature covers the parameters in their original order
+            'action' => $request->url() . '?' . $request->server->get('QUERY_STRING'),
+        ]);
+    }
+
+    /**
+     * The button of the deletion page: erases the person in the whole account
+     * at once, puts the address on the suppression list and closes the request.
+     */
+    public function applyDeletion(Request $request, int $subscriber)
+    {
+        $person = Subscriber::withTrashed()->find($subscriber);
+
+        if (!$request->hasValidSignature()) {
+            return $this->renderSystemPage('unsubscribe_error', $person, null);
+        }
+
+        if (!$person) {
+            return $this->renderDeletionSuccess();
+        }
+
+        $email = $person->email;
 
         try {
-            app(\App\Services\SubscriberErasureService::class)->erase($subscriber);
-
-            Log::info('GDPR deletion completed', [
-                'email' => $email,
-                'user_id' => $userId,
-            ]);
-
-            return $this->renderSystemPage('deletion_success', null, null, [
-                'email' => $email,
-            ]);
-
-        } catch (\Exception $e) {
+            $erasureRequest = $this->erasureRequests->completeByPerson($person);
+        } catch (\Throwable $e) {
             Log::error('GDPR deletion failed', [
-                'subscriber_id' => $subscriber->id ?? 'deleted',
-                'error' => $e->getMessage(),
+                'error' => $this->errorWithoutAddress($e, $email),
             ]);
-            return $this->renderSystemPage('unsubscribe_error', $subscriber, null);
+
+            return $this->renderSystemPage('unsubscribe_error', $person, null);
         }
+
+        Log::info('GDPR deletion completed', [
+            'erasure_request_id' => $erasureRequest->id,
+        ]);
+
+        return $this->renderDeletionSuccess($email);
+    }
+
+    /**
+     * The address is known only right after the erasure. Later it is empty, so
+     * that [[email]] on a customised page does not show as it is.
+     */
+    protected function renderDeletionSuccess(string $email = '')
+    {
+        return $this->renderSystemPage('deletion_success', null, null, ['email' => $email]);
+    }
+
+    /**
+     * A database error repeats the values of the query, the address among them:
+     * the driver's own message is taken instead, and the address is cut from it.
+     */
+    protected function errorWithoutAddress(\Throwable $e, string $email): string
+    {
+        $message = $e instanceof QueryException ? $e->getPrevious()->getMessage() : $e->getMessage();
+
+        return str_ireplace([$email, mb_strtolower($email)], '[address]', $message);
     }
 
     /**

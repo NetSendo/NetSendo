@@ -211,7 +211,6 @@ class SystemEmailService
             Log::info("Custom email sent to subscriber", [
                 'subscriber_id' => $subscriber->id,
                 'list_id' => $list->id,
-                'recipient' => $recipient,
                 'mailbox_id' => $mailbox?->id,
             ]);
 

@@ -28,6 +28,12 @@ return [
         'button' => 'Confirmar',
         'note' => 'Nada cambiará hasta que pulses el botón.',
     ],
+    'delete_page' => [
+        'title' => 'Eliminación de tus datos',
+        'text' => 'Cuando pulses el botón, eliminaremos definitivamente todos tus datos. No se puede deshacer.',
+        'button' => 'Sí, eliminar mis datos',
+        'note' => 'No se eliminará nada hasta que pulses el botón.',
+    ],
     'email' => [
         'subject' => 'Confirma los cambios en tus suscripciones',
         'heading' => 'Confirma los cambios',

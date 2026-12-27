@@ -28,6 +28,12 @@ return [
         'button' => 'Potwierdzam',
         'note' => 'Nic się nie zmieni, dopóki nie klikniesz przycisku.',
     ],
+    'delete_page' => [
+        'title' => 'Usunięcie Twoich danych',
+        'text' => 'Po kliknięciu przycisku trwale usuniemy wszystkie Twoje dane. Tego nie da się cofnąć.',
+        'button' => 'Tak, usuń moje dane',
+        'note' => 'Nic nie zostanie usunięte, dopóki nie klikniesz przycisku.',
+    ],
     'email' => [
         'subject' => 'Potwierdź zmiany w subskrypcjach',
         'heading' => 'Potwierdź zmiany',

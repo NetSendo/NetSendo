@@ -77,7 +77,8 @@ class SubscriberErasureCrmHistoryTest extends TestCase
 
     private function eraseThroughTheConfirmationLink(): void
     {
-        $this->get(URL::signedRoute(
+        // Opening the link only shows a page; its button posts to the same address
+        $this->post(URL::signedRoute(
             'subscriber.data.delete.confirm',
             ['subscriber' => $this->subscriber->id],
             now()->addHours(24),

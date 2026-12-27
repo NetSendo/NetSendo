@@ -28,6 +28,12 @@ return [
         'button' => 'Bestätigen',
         'note' => 'Nichts ändert sich, bevor Sie auf die Schaltfläche klicken.',
     ],
+    'delete_page' => [
+        'title' => 'Löschung Ihrer Daten',
+        'text' => 'Wenn Sie auf die Schaltfläche klicken, löschen wir alle Ihre Daten endgültig. Das kann nicht rückgängig gemacht werden.',
+        'button' => 'Ja, meine Daten löschen',
+        'note' => 'Nichts wird gelöscht, bevor Sie auf die Schaltfläche klicken.',
+    ],
     'email' => [
         'subject' => 'Bestätigen Sie die Änderungen Ihrer Abonnements',
         'heading' => 'Änderungen bestätigen',
