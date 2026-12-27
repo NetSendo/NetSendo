@@ -42,7 +42,7 @@ class BrainConnectionTool extends Model
         'reviewed_at' => 'datetime',
     ];
 
-    public function connection(): BelongsTo
+    public function brainConnection(): BelongsTo
     {
         return $this->belongsTo(BrainConnection::class, 'brain_connection_id');
     }

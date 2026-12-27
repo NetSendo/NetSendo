@@ -555,4 +555,14 @@ return [
         'segmentation_title' => 'Segmentierung der Kontaktbasis',
         'segmentation_desc' => 'Teile die Basis nach Aktivität, Interessen und Scoring in Segmente.',
     ],
+
+    // === Tools of connected servers ===
+    'tools' => [
+        'review' => [
+            'unknown_tool' => 'Dieses Werkzeug gehört nicht zu dieser Verbindung.',
+            'unknown_level' => 'Wähle für dieses Werkzeug eine der angegebenen Stufen.',
+            'send_profile_required' => 'Damit dieses Werkzeug senden darf, gib das Empfängerfeld an oder markiere, dass es nicht an eine E-Mail-Adresse schreibt.',
+            'too_many_enabled' => 'Im gesamten Konto können höchstens :max Werkzeuge eingeschaltet werden.',
+        ],
+    ],
 ];

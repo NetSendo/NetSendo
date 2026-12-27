@@ -555,4 +555,14 @@ return [
         'segmentation_title' => 'Contact base segmentation',
         'segmentation_desc' => 'Divide the base into segments by activity, interests and scoring.',
     ],
+
+    // === Tools of connected servers ===
+    'tools' => [
+        'review' => [
+            'unknown_tool' => 'This tool does not belong to this connection.',
+            'unknown_level' => 'Choose one of the listed levels for this tool.',
+            'send_profile_required' => 'To let this tool send, point out the recipient field or mark that it does not write to an e-mail address.',
+            'too_many_enabled' => 'You can switch on at most :max tools on the whole account.',
+        ],
+    ],
 ];
