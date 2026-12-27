@@ -108,6 +108,12 @@ class PaymentSubscriberAccountScopeTest extends TestCase
 
     public function test_polar_with_an_unknown_product_links_nobody(): void
     {
+        // Such a payment is booked on user 1. MySQL keeps counting ids between
+        // tests, so that account exists only when this test runs first.
+        if (!User::whereKey(1)->exists()) {
+            User::factory()->create(['id' => 1]);
+        }
+
         $transaction = app(PolarService::class)->handleCheckoutCompleted(['data' => [
             'id' => 'c2',
             'product_price_id' => 'nope',
