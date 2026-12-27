@@ -47,6 +47,8 @@ class Subscriber extends Model
         'clicks_count',
         'source',
         'timezone',
+        'do_not_contact_at',
+        'do_not_contact_source',
         // 'tags',
     ];
 
@@ -58,6 +60,7 @@ class Subscriber extends Model
         'opens_count' => 'integer',
         'clicks_count' => 'integer',
         'is_active_global' => 'boolean',
+        'do_not_contact_at' => 'datetime',
         // 'tags' => 'array',
     ];
 
@@ -72,6 +75,11 @@ class Subscriber extends Model
     public const STATUS_INACTIVE = 'inactive';
     public const STATUS_UNSUBSCRIBED = 'unsubscribed';
     public const STATUS_BOUNCED = 'bounced';
+
+    /** Who set the "do not write" flag (do_not_contact_source) */
+    public const DNC_SOURCE_OWNER = 'owner';
+    public const DNC_SOURCE_FOOTER = 'footer';
+    public const DNC_SOURCE_AGENT = 'agent';
 
     /**
      * Statuses the admin interface shows and filters by.
@@ -146,6 +154,23 @@ class Subscriber extends Model
     public function isDeliverable(): bool
     {
         return $this->display_status === self::STATUS_ACTIVE;
+    }
+
+    /**
+     * Whether this person asked, or was marked, not to be written to
+     * one-to-one. List subscriptions and campaigns are not affected.
+     */
+    public function isDoNotContact(): bool
+    {
+        return $this->do_not_contact_at !== null;
+    }
+
+    public function setDoNotContact(bool $on, string $source = self::DNC_SOURCE_OWNER): void
+    {
+        $this->update([
+            'do_not_contact_at' => $on ? now() : null,
+            'do_not_contact_source' => $on ? $source : null,
+        ]);
     }
 
     /**
