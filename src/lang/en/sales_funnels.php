@@ -7,4 +7,7 @@ return [
     'created' => 'Funnel created.',
     'updated' => 'Funnel updated.',
     'deleted' => 'Funnel deleted.',
+    'assigned' => 'Funnel assigned to the product.',
+    'unassigned' => 'Funnel removed from the product.',
+    'invalid_funnel' => 'This funnel does not exist on your account.',
 ];
