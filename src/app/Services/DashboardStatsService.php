@@ -98,8 +98,8 @@ class DashboardStatsService
             'mailboxes_count' => Mailbox::count(),
             'queue_pending' => MessageQueueEntry::where('status', MessageQueueEntry::STATUS_QUEUED)->count(),
             'activity_chart' => $this->dailySeries($from, $days, $current, $offset),
-            'recent_campaigns' => $this->recentCampaigns(),
-            'scheduled' => $this->scheduled(),
+            'recent_campaigns' => $this->recentCampaigns($user),
+            'scheduled' => $this->scheduled($user),
         ];
     }
 
@@ -219,9 +219,15 @@ class DashboardStatsService
         return $series;
     }
 
-    private function recentCampaigns(): Collection
+    /** The signed-in user's own messages, the ones their message list shows. */
+    private function recentCampaigns(?User $user): Collection
     {
+        if (! $user) {
+            return collect();
+        }
+
         $messages = Message::with('contactLists:id,name')
+            ->where('user_id', $user->id)
             ->orderByDesc('created_at')
             ->limit(6)
             ->get();
@@ -265,10 +271,15 @@ class DashboardStatsService
             ->pluck('total', 'message_id');
     }
 
-    /** Broadcasts waiting for their send time, soonest first. */
-    private function scheduled(): Collection
+    /** The signed-in user's broadcasts waiting for their send time, soonest first. */
+    private function scheduled(?User $user): Collection
     {
+        if (! $user) {
+            return collect();
+        }
+
         return Message::with('contactLists:id,name')
+            ->where('user_id', $user->id)
             ->where('status', 'scheduled')
             ->where('type', 'broadcast')
             ->where('scheduled_at', '>', now())
