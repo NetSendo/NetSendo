@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Added
+
+- **CRM: one-to-one correspondence.** An email sent from a contact's card now has a thread on that card. A customer's reply is stored there in full (it used to be cut to 300 characters), and every message you send shows whether it was sent, is waiting or failed.
+- **"Do not write" flag** on a person. It warns before a manual one-to-one email and does not change list subscriptions.
+
+### Fixed
+
+- **CRM: sending an email from a contact's card failed with a server error** and nothing was sent. The email now goes through the same path as individual emails from the API.
+- **CRM: an email from a contact's card ignored bounced addresses and the suppression list.** Both now block the send; an unsubscribed person needs a confirmation.
+- **Payments: a Stripe, Polar or Tpay payment could be linked to a subscriber of another account** with the same email address.
+- **Sales funnels: the purchase tag was never applied.** A funnel's purchase tag is now attached to the buyer (inside the funnel's own account), so tag-based automations and webhooks fire for new purchases. Earlier purchases are not tagged retroactively.
+- **Tpay products: a product could be linked to a sales funnel of another account** through a crafted request. A product now accepts only a funnel of its own account.
+
+### Changed
+
+- One-to-one emails sent from a contact's card are listed in the contact's correspondence, not among campaigns.
+- Thread content is kept for 12 months after the last message and is deleted together with the person.
+- Merging duplicate contacts in list hygiene moves their one-to-one correspondence to the record that is kept.
+- Expired threads are removed by a new daily task, `direct-mail:prune`, which runs with the existing scheduler. The retention period is `netsendo.direct_mail.retention_months` (12 by default; 0 keeps threads until the person is deleted).
+
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 
 **Release date:** 2026-12-04
