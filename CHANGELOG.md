@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Fixed
+
+- **Forms in the panel accept only rows of the signed-in account.** Many forms checked only that a posted id exists somewhere on the instance, so a signed-in user could post the id of another account's row and have it saved or used. Each of these ids is now checked against the account, the way the API already did; the entries below list them by area.
+- **Campaigns: tracked link actions, CRM recipients, template and tags.** A tracked link could subscribe the person who clicks it to another account's list (or unsubscribe them from a list not shared with a team member), another account's CRM contacts could be added as recipients and read on the edit page, and any account's template or tags could be attached. Lists must be ones the user can reach, CRM contacts the account's, the template the user's own or a public system one, tags the user's own.
+- **SMS: provider, list group, tags and parent list.** An SMS campaign could be saved with another account's SMS provider and was then sent through that gateway. An SMS list could be put into another account's group, given its tags, or synced into its list as the parent list.
+- **Contact lists: group, tags, parent list and default SMS provider.** A list could be put into another account's group or given its tags, synced into another account's list as the parent list (every sign-up through the list API then landed on that list too), or set to send SMS through another account's provider. A team member can still save a shared list whose parent list is not shared with them.
+- **Team: a new team member can only be given the account's own lists.** Creating a team member accepted any list id in the list permissions, which gave the new member access to another account's list and its subscribers. Changing the permissions later was already checked.
+- **CRM: company, contact, deal, pipeline, stage and owner.** A contact, deal or task could point at another account's company, contact, deal, pipeline or stage: the other account's record was shown to the user, and the deal appeared on the other account's board. The owner of a contact, deal or task, and the default owner of contacts created from Calendly bookings, must now be the account owner or one of its team members (any user of the instance was accepted, and received the task and deal notifications).
+- **Media and brands: brand, folder and logo.** A file could be uploaded or moved into another account's brand or folder, and a brand could take another account's file as its logo.
+- **Subscribers: the tag set of a subscriber takes only the user's own tags.** Setting the whole tag set of a subscriber accepted any account's tags and showed their names; adding and removing single tags was already checked.
+- **Visit tracking: `link-visitor` only links visits of the subscriber's own account.** The public endpoint tied the visits of a browser to any subscriber id, whichever account the visits were recorded for, so page-visit automations of one account could be run on another account's subscriber.
+- **Tpay products: a product can only use a sales funnel of the same account.** A purchase of a product pointing at another account's sales funnel added the buyer to that account's list.
+- **Campaign architect: a plan takes only the user's own lists.** The lists of a plan were checked for existence only (and not at all when a plan was updated): a plan stored another account's list name and subscriber counts, its export attached that list to the messages it created, and the audience preview answered for any list.
+- **Deliverability Shield, mailboxes and templates.** A domain could be linked to another account's mailbox and the quick inbox check read that mailbox's provider and sender domain; a Gmail mailbox could be created on another account's Google integration; a template could be put into another account's category.
+- **Webinars: lists and chat sessions.** The registration, clicked and attended lists of a webinar must be the host's own (registrants and viewers could be added to another account's list, and the webinar mails went out through that list's mailbox). The chat import of an automated webinar takes only sessions of the host's own webinars (it copied the viewers' messages of any session), and host messages and reactions only a session of the same webinar.
+- **Funnels: trigger list and trigger form.** A funnel, also one created from a template, could name another account's list or form as its trigger; the funnel pages and the API then returned that row in full.
+
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 
 **Release date:** 2026-12-04
