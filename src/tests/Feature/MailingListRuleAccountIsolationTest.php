@@ -145,6 +145,23 @@ class MailingListRuleAccountIsolationTest extends TestCase
         $this->assertSame($list->id, $shared->refresh()->parent_list_id);
     }
 
+    public function test_a_team_member_saves_a_shared_list_whose_parent_list_they_cannot_reach(): void
+    {
+        ContactList::factory()->create(['user_id' => $this->other->id, 'name' => 'Newsletter']);
+        $parent = ContactList::factory()->create(['user_id' => $this->owner->id, 'name' => 'Newsletter']);
+        $shared = ContactList::factory()->create(['user_id' => $this->owner->id, 'name' => 'Clients', 'parent_list_id' => $parent->id]);
+        $this->member->sharedLists()->attach($shared->id, ['permission' => 'edit', 'granted_by' => $this->owner->id]);
+
+        // The edit form posts the stored parent list back
+        $this->actingAs($this->member)
+            ->put(route('mailing-lists.update', $shared), ['name' => 'Clients 2', 'parent_list_id' => $parent->id])
+            ->assertSessionHasNoErrors();
+
+        $shared->refresh();
+        $this->assertSame('Clients 2', $shared->name);
+        $this->assertSame($parent->id, $shared->parent_list_id);
+    }
+
     public function test_another_accounts_sms_provider_cannot_be_set_as_the_lists_default(): void
     {
         $theirs = $this->smsProvider($this->other);

@@ -380,7 +380,7 @@ class MailingListController extends Controller
 
             // Co-registration / Advanced limits
             // Signups are copied to the parent list: only a list this user can reach
-            'parent_list_id' => ['nullable', 'integer', auth()->user()->accessibleListRule()],
+            'parent_list_id' => ['nullable', 'integer', auth()->user()->accessibleListRule($mailingList->parent_list_id)],
             'sync_settings' => 'nullable|array',
             'sync_settings.sync_on_subscribe' => 'boolean',
             'sync_settings.sync_on_unsubscribe' => 'boolean',

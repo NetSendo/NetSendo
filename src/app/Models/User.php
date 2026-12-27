@@ -186,11 +186,17 @@ class User extends Authenticatable
     /**
      * Validation rule for a contact list id posted by a client: a list this user can
      * reach (see accessibleLists()), never another account's.
+     *
+     * $savedId is the id the edited row already holds. An edit form posts it back, so
+     * it stays valid: a team member can still save a shared list whose reference
+     * points at a list that is not shared with them.
      */
-    public function accessibleListRule(): \Illuminate\Validation\Rules\Exists
+    public function accessibleListRule(?int $savedId = null): \Illuminate\Validation\Rules\Exists
     {
         return \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where(
-            fn ($query) => $query->whereIn('id', $this->accessibleLists()->select('contact_lists.id'))
+            fn ($query) => $query
+                ->whereIn('id', $this->accessibleLists()->select('contact_lists.id'))
+                ->when($savedId !== null, fn ($q) => $q->orWhere('id', $savedId))
         );
     }
 
