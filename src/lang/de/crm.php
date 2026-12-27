@@ -244,6 +244,7 @@ return [
             'bounced' => 'Diese Adresse weist E-Mails zurück. Der Versand ist gesperrt.',
             'suppressed' => 'Diese Adresse steht auf der Sperrliste. Der Versand ist gesperrt.',
             'deleted' => 'Diese Person wurde gelöscht. Der Versand ist gesperrt.',
+            'generic' => 'Der Versand an diese Person ist gesperrt.',
         ],
         'errors' => [
             'no_email' => 'Der Kontakt hat keine E-Mail-Adresse.',

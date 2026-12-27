@@ -390,6 +390,7 @@ return [
             'bounced' => 'This address bounces mail. Sending is blocked.',
             'suppressed' => 'This address is on the suppression list. Sending is blocked.',
             'deleted' => 'This person has been deleted. Sending is blocked.',
+            'generic' => 'Sending to this person is blocked.',
         ],
         'errors' => [
             'no_email' => 'The contact has no email address.',

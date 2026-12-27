@@ -191,6 +191,7 @@ class MessageController extends Controller
     private function indexCounts(): array
     {
         $rows = auth()->user()->messages()->email()
+            ->withoutDirectMail()
             ->selectRaw('type, status, COUNT(*) as total')
             ->groupBy('type', 'status')
             ->get();

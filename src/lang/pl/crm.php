@@ -390,6 +390,7 @@ return [
             'bounced' => 'Ten adres odbija pocztę. Wysyłka jest zablokowana.',
             'suppressed' => 'Ten adres jest na liście wykluczeń. Wysyłka jest zablokowana.',
             'deleted' => 'Ta osoba została usunięta. Wysyłka jest zablokowana.',
+            'generic' => 'Wysyłka do tej osoby jest zablokowana.',
         ],
         'errors' => [
             'no_email' => 'Kontakt nie ma adresu e-mail.',

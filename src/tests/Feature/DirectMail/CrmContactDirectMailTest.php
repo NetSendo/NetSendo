@@ -235,12 +235,12 @@ class CrmContactDirectMailTest extends TestCase
             'content' => '<p>Hi</p>',
         ])->assertStatus(202)->json('data.id');
 
-        $this->get('/messages')->assertInertia(fn ($page) => $page->where(
-            'messages.data',
-            fn ($messages) => collect($messages)->pluck('id')->all() === [$apiMessageId],
-        ));
+        $this->get('/messages')->assertInertia(fn ($page) => $page
+            ->where('messages.data', fn ($messages) => collect($messages)->pluck('id')->all() === [$apiMessageId])
+            // The tab totals follow the list: the API mail counts, the thread mail does not
+            ->where('counts', ['all' => 1, 'draft' => 0, 'scheduled' => 1, 'sent' => 0, 'autoresponder' => 0]));
 
-        $listed = $this->withHeaders($headers)->getJson('/api/v1/messages')->assertOk()->json('data');
+        $listed = $this->withHeaders($headers)->getJson('/api/v1/messages')->assertOk()->assertJsonPath('meta.total', 1)->json('data');
         $this->assertSame([$apiMessageId], array_column($listed, 'id'));
 
         // The dashboard's two campaign lists: recent, and waiting for their time

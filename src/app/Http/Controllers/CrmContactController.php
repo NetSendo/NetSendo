@@ -554,7 +554,7 @@ class CrmContactController extends Controller
     {
         $key = "crm.direct_mail.blocked.{$reason}";
 
-        return Lang::has($key) ? __($key) : __('Sending to this person is blocked.');
+        return Lang::has($key) ? __($key) : __('crm.direct_mail.blocked.generic');
     }
 
     /**
