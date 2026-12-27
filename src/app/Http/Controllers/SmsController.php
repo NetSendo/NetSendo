@@ -182,7 +182,7 @@ class SmsController extends Controller
             'subject' => 'required|string|max:255',
             'content' => 'required|string', // SMS content
             'list_id' => 'nullable|exists:contact_lists,id',
-            'sms_provider_id' => 'nullable|exists:sms_providers,id',
+            'sms_provider_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('sms_providers', 'id')->where('user_id', auth()->id())],
             'type' => 'required|in:broadcast,autoresponder',
             'day' => 'nullable|integer|min:0',
             'time' => 'nullable|date_format:H:i',
@@ -270,7 +270,7 @@ class SmsController extends Controller
             'subject' => 'required|string|max:255',
             'content' => 'required|string',
             'list_id' => 'nullable|exists:contact_lists,id',
-            'sms_provider_id' => 'nullable|exists:sms_providers,id',
+            'sms_provider_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('sms_providers', 'id')->where('user_id', auth()->id())],
             'type' => 'required|in:broadcast,autoresponder',
             'day' => 'nullable|integer|min:0',
             'time' => 'nullable|date_format:H:i',
