@@ -8,6 +8,7 @@
  *
  * `match` and `except` are route-name patterns for `route().current()`; they decide which item
  * is highlighted and which section opens. `gold` names the licence feature behind a page.
+ * `count` is how many things wait on a page; the menu shows it when it is above zero.
  */
 
 const ICONS = {
@@ -42,9 +43,9 @@ const ICONS = {
 
 /**
  * @param {(key: string) => string} t  translator
- * @param {{ isAdmin: boolean }} options
+ * @param {{ isAdmin: boolean, counts: { erasureRequests?: number } }} options
  */
-export function buildNavigation(t, { isAdmin = false } = {}) {
+export function buildNavigation(t, { isAdmin = false, counts = {} } = {}) {
     const sections = [
         {
             key: "dashboard",
@@ -76,6 +77,7 @@ export function buildNavigation(t, { isAdmin = false } = {}) {
                 { label: t("navigation.forms"), href: route("forms.index"), match: ["forms.*"] },
                 { label: t("navigation.field_management"), href: route("settings.fields.index"), match: ["settings.fields.*"] },
                 { label: t("navigation.import"), href: route("subscribers.import"), match: ["subscribers.import*"] },
+                { label: t("erasure_requests.title"), href: route("erasure-requests.index"), match: ["erasure-requests.*"], adminOnly: true, count: counts.erasureRequests },
             ],
         },
         {

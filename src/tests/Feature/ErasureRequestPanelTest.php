@@ -80,7 +80,7 @@ class ErasureRequestPanelTest extends TestCase
         $props = [];
         $this->actingAs($this->owner)->get(route('erasure-requests.index', $query))->assertOk()
             ->assertInertia(function (Assert $page) use (&$props) {
-                $page->component('ErasureRequests/Index', false);
+                $page->component('ErasureRequests/Index');
                 $props = $page->toArray()['props'];
             });
 

@@ -10075,6 +10075,92 @@
             "sending": "With the sending permissions an app can send campaigns, emails and SMS to real recipients. Grant them only to apps you trust and check what the assistant is about to send."
         }
     },
+    "erasure_requests": {
+        "title": "Data erasure requests",
+        "subtitle": "Requests from people in your database to erase their data (GDPR). You have one month to handle a request.",
+        "add": "Add request",
+        "tabs": {
+            "open": "To handle",
+            "done": "Closed",
+            "all": "All"
+        },
+        "search": "Search for an address",
+        "columns": {
+            "email": "Address",
+            "source": "Origin",
+            "status": "Status",
+            "requested": "Requested",
+            "deadline": "Deadline"
+        },
+        "source": {
+            "preferences_page": "preferences page",
+            "panel": "subscriber list",
+            "manual": "added by hand",
+            "earlier": "before the update"
+        },
+        "status": {
+            "awaiting": "waiting for confirmation",
+            "unconfirmed": "not confirmed",
+            "open": "to handle",
+            "completed": "erased",
+            "dismissed": "dismissed"
+        },
+        "unconfirmed_hint": "The person did not click the button from the email. The request may also have been triggered by an automated mail scanner.",
+        "deadline": {
+            "days_left": "Days to the deadline: {count}",
+            "today": "due today",
+            "overdue": "overdue"
+        },
+        "erase": "Erase data",
+        "dismiss": "Dismiss",
+        "completed_by": "Erased by: {name}",
+        "completed_by_person": "Confirmed by the person",
+        "note_line": "Note: {note}",
+        "reason_line": "Reason for dismissal: {reason}",
+        "removed": {
+            "title": "What was erased",
+            "subscribers": "Subscriber entries: {count}",
+            "crm_history": "CRM history entries: {count}"
+        },
+        "erase_dialog": {
+            "title": "Erase this person's data?",
+            "loading": "Checking what will be erased…",
+            "preview_failed": "The number of entries in the account could not be read. Until it is known, the data cannot be erased.",
+            "retry": "Try again",
+            "found": "Subscriber entries found in the account: {count}. They will be deleted together with their lists, tags, fields and history.",
+            "not_found": "This address is not in the database. It will be added to the suppression list so that it does not come back with an import.",
+            "kept": "Payments (accounting) and deals are kept. The address stays on the suppression list and in this register.",
+            "still_kept": "In this version, form submissions, webinar registrations, Calendly bookings, visit data, CRM tasks and log entries are also kept.",
+            "external": "Erase the data in external services and backups separately.",
+            "confirm": "Erase permanently"
+        },
+        "dismiss_dialog": {
+            "title": "Dismiss the request?",
+            "reason": "Reason",
+            "confirm": "Dismiss request"
+        },
+        "add_dialog": {
+            "title": "New request",
+            "email": "Email address",
+            "note": "Note (e.g. where the request came from)",
+            "confirm": "Add"
+        },
+        "empty": {
+            "open": {
+                "title": "Nothing is waiting",
+                "description": "New requests will appear here."
+            },
+            "done": {
+                "title": "No closed requests"
+            },
+            "all": {
+                "title": "No requests"
+            },
+            "search": {
+                "title": "No requests with this address"
+            }
+        }
+    },
     "segments": {
         "title": "Segments",
         "subtitle": "Saved groups of recipients that keep themselves up to date",
