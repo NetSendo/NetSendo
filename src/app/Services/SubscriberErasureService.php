@@ -17,18 +17,6 @@ use Illuminate\Support\Facades\DB;
 class SubscriberErasureService
 {
     /**
-     * Erases the person behind a subscriber from the whole account that subscriber is in.
-     *
-     * @return array{subscribers: int, crm_history: int}
-     */
-    public function erase(Subscriber $subscriber): array
-    {
-        $ownerId = User::findOrFail($subscriber->user_id)->getAdminUserId();
-
-        return $this->eraseAddress($ownerId, $subscriber->email);
-    }
-
-    /**
      * A subscriber row belongs to one user, so the same person can sit under the account
      * owner and under any team member. All of those rows go, the ones in the trash too.
      *

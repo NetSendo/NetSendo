@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Helpers\DateHelper;
+use App\Http\Controllers\Concerns\RemovesAddressFromErrors;
 use Illuminate\Http\Request;
 
 use App\Models\ContactList;
@@ -14,12 +15,15 @@ use App\Events\SubscriberUnsubscribed;
 use App\Events\SubscriberSignedUp;
 use Inertia\Inertia;
 use Illuminate\Validation\Rule;
+use App\Services\ErasureRequestService;
 use App\Services\GenderService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class SubscriberController extends Controller
 {
+    use RemovesAddressFromErrors;
+
     public function index(Request $request)
     {
         // Get accessible list IDs for the current user (includes shared lists for team members)
@@ -928,15 +932,15 @@ class SubscriberController extends Controller
      */
     private function performGdprDeletion(Subscriber $subscriber)
     {
-        $userId = $subscriber->user_id;
+        // Read now: the erasure deletes the subscriber
         $email = $subscriber->email;
 
         try {
-            app(\App\Services\SubscriberErasureService::class)->erase($subscriber);
+            // Not inside a transaction: the service has to open the outermost one
+            $erasureRequest = app(ErasureRequestService::class)->completeFromPanel($subscriber, auth()->user());
 
             Log::info('GDPR deletion completed via admin panel', [
-                'email' => $email,
-                'user_id' => $userId,
+                'erasure_request_id' => $erasureRequest->id,
                 'deleted_by' => auth()->id(),
             ]);
 
@@ -944,8 +948,9 @@ class SubscriberController extends Controller
 
         } catch (\Exception $e) {
             Log::error('GDPR deletion failed', [
-                'subscriber_id' => $subscriber->id ?? 'deleted',
-                'error' => $e->getMessage(),
+                'subscriber_id' => $subscriber->id,
+                'deleted_by' => auth()->id(),
+                'error' => $this->errorWithoutAddress($e, $email),
             ]);
             return back()->with('error', 'Wystąpił błąd podczas usuwania danych.');
         }

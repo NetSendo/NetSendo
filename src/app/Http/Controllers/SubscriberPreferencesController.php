@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Events\SubscriberSignedUp;
+use App\Http\Controllers\Concerns\RemovesAddressFromErrors;
 use App\Http\Controllers\Concerns\SpeaksSubscriberLanguage;
 use App\Models\ContactList;
 use App\Models\Subscriber;
@@ -11,7 +12,6 @@ use App\Models\SystemPage;
 use App\Services\ErasureRequestService;
 use App\Services\PlaceholderService;
 use App\Services\SystemEmailService;
-use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\URL;
  */
 class SubscriberPreferencesController extends Controller
 {
+    use RemovesAddressFromErrors;
     use SpeaksSubscriberLanguage;
 
     public function __construct(
@@ -484,17 +485,6 @@ class SubscriberPreferencesController extends Controller
     protected function renderDeletionSuccess(string $email = '')
     {
         return $this->renderSystemPage('deletion_success', null, null, ['email' => $email]);
-    }
-
-    /**
-     * A database error repeats the values of the query, the address among them:
-     * the driver's own message is taken instead, and the address is cut from it.
-     */
-    protected function errorWithoutAddress(\Throwable $e, string $email): string
-    {
-        $message = $e instanceof QueryException ? $e->getPrevious()->getMessage() : $e->getMessage();
-
-        return str_ireplace([$email, mb_strtolower($email)], '[address]', $message);
     }
 
     /**

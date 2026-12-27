@@ -143,17 +143,6 @@ class ErasureAccountWideTest extends TestCase
         $this->assertSame(4, Subscriber::count());
     }
 
-    public function test_erasing_through_a_team_members_subscriber_covers_the_whole_account(): void
-    {
-        $counts = $this->service()->erase($this->members);
-
-        $this->assertSame(2, $counts['subscribers']);
-        $this->assertErased($this->owners);
-        $this->assertErased($this->members);
-        $this->assertKept($this->theirs);
-        $this->assertKept($this->colleague);
-    }
-
     public function test_the_count_of_deleted_crm_history_is_returned(): void
     {
         $theirContact = $this->contactWithHistory($this->theirs);
