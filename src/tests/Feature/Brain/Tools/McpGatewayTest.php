@@ -8,6 +8,9 @@ use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
 use App\Services\Brain\Tools\GuardedHttpTransport;
 use App\Services\Brain\Tools\LaravelMcpGateway;
+use App\Services\Net\HostResolver;
+use GuzzleHttp\Exception\ResponseException;
+use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -35,10 +38,11 @@ class McpGatewayTest extends TestCase
     }
 
     /**
-     * Answers by JSON-RPC method: ['result' => …] or ['error' => …]. A method that is not
+     * Answers by JSON-RPC method: ['result' => …] or ['error' => …], or a closure that is
+     * given the message and returns one. A method that is not
      * listed is unknown to the server, which sends the client from server/discover to initialize.
      *
-     * @param  array<string, array<string, mixed>>  $answers
+     * @param  array<string, array<string, mixed>|\Closure>  $answers
      */
     private function fakeServer(array $answers = []): void
     {
@@ -65,10 +69,12 @@ class McpGatewayTest extends TestCase
                 return Http::response('', 202);
             }
 
+            $answer = $answers[$message['method']] ?? ['error' => ['code' => -32601, 'message' => 'Method not found']];
+
             return Http::response([
                 'jsonrpc' => '2.0',
                 'id' => $message['id'],
-                ...($answers[$message['method']] ?? ['error' => ['code' => -32601, 'message' => 'Method not found']]),
+                ...($answer instanceof \Closure ? $answer($message) : $answer),
             ]);
         });
     }
@@ -323,5 +329,130 @@ class McpGatewayTest extends TestCase
 
         $this->assertStringNotContainsString('s3cret', $e->getMessage());
         Http::assertNothingSent();
+    }
+
+    public function test_the_requests_of_one_call_share_one_time_budget(): void
+    {
+        $this->freezeTime();
+        $timeouts = [];
+        Http::fake(function (Request $request, array $options) use (&$timeouts) {
+            $timeouts[] = (float) $options['timeout'];
+            $this->travel(10)->seconds();
+        });
+        $this->fakeServer();
+
+        // server/discover, initialize and notifications/initialized use up the 30 seconds.
+        $e = $this->unreachable(fn () => $this->gateway()->listTools(self::URL, 't0ken'));
+
+        $this->assertSame([30.0, 20.0, 10.0], $timeouts);
+        $this->assertStringContainsString('30 seconds', $e->getMessage());
+
+        // The next call has a budget of its own.
+        $this->unreachable(fn () => $this->gateway()->listTools(self::URL, 't0ken'));
+        $this->assertSame([30.0, 20.0, 10.0, 30.0, 20.0, 10.0], $timeouts);
+    }
+
+    public function test_the_dns_lookup_counts_against_the_budget(): void
+    {
+        Http::fake();
+        $this->app->instance(HostResolver::class, new class(fn () => $this->travel(31)->seconds()) extends HostResolver
+        {
+            public function __construct(private readonly \Closure $wait)
+            {
+                parent::__construct();
+            }
+
+            public function addresses(string $host): array
+            {
+                ($this->wait)();
+
+                return ['93.184.216.34'];
+            }
+        });
+
+        $this->unreachable(fn () => $this->gateway()->hello(self::URL, null));
+
+        Http::assertNothingSent();
+    }
+
+    public function test_a_response_that_is_too_large_is_refused(): void
+    {
+        $this->fakeServer(['tools/call' => $this->content([
+            ['type' => 'text', 'text' => str_repeat('a', GuardedHttpTransport::MAX_RESPONSE_BYTES)],
+        ])]);
+
+        $e = $this->unreachable(fn () => $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', []));
+
+        $this->assertStringContainsString('too large', $e->getMessage());
+    }
+
+    public function test_the_transfer_of_a_response_that_is_too_large_is_stopped(): void
+    {
+        $limit = GuardedHttpTransport::MAX_RESPONSE_BYTES;
+
+        // Stand in for curl, which calls these while the answer comes in.
+        $stops = [
+            fn (array $options) => $options['progress'](0, $limit + 1, 0, 0),
+            fn (array $options) => $options['on_headers'](new PsrResponse(200, ['Content-Length' => (string) ($limit + 1)])),
+        ];
+
+        foreach ($stops as $stop) {
+            Http::swap(new Factory);
+            Http::fake(function (Request $request, array $options) use ($stop, $limit) {
+                $options['progress']($limit, $limit, 0, 0);
+                $options['on_headers'](new PsrResponse(200, ['Content-Length' => (string) $limit]));
+
+                try {
+                    $stop($options);
+                } catch (\Throwable $e) {
+                    // What Guzzle makes of it, here for an answer with an error status.
+                    throw new ResponseException('Aborted', $request->toPsrRequest(), new PsrResponse(500), $e);
+                }
+            });
+
+            $e = $this->unreachable(fn () => $this->gateway()->hello(self::URL, null));
+
+            $this->assertStringContainsString('too large', $e->getMessage());
+        }
+    }
+
+    public function test_a_compressed_answer_is_neither_asked_for_nor_unpacked(): void
+    {
+        // A small compressed body could grow far over the limit when unpacked.
+        Http::fake(function (Request $request, array $options) {
+            $this->assertFalse($options['decode_content']);
+            $this->assertSame(['identity'], $request->header('Accept-Encoding'));
+        });
+        $this->fakeServer();
+
+        $this->assertSame('mail', $this->gateway()->hello(self::URL, null)->name);
+    }
+
+    public function test_an_error_answer_that_breaks_off_means_the_server_does_not_work(): void
+    {
+        Http::fake(fn (Request $request) => throw new ResponseException(
+            'cURL error 28: timed out', $request->toPsrRequest(), new PsrResponse(500, [], 'half of a pa'),
+        ));
+
+        $e = $this->unreachable(fn () => $this->gateway()->hello(self::URL, null));
+
+        $this->assertStringContainsString(self::URL, $e->getMessage());
+    }
+
+    public function test_listing_stops_just_over_the_maximum(): void
+    {
+        config(['netsendo.brain_tools.max_tools_per_connection' => 5]);
+        $pages = 0;
+        $this->fakeServer(['tools/list' => function () use (&$pages) {
+            $pages++;
+
+            return ['result' => [
+                'tools' => array_map(fn (int $i) => ['name' => "tool_{$pages}_{$i}", 'inputSchema' => []], range(1, 4)),
+                'nextCursor' => "page-{$pages}",
+            ]];
+        }]);
+
+        $this->assertCount(6, $this->gateway()->listTools(self::URL, 't0ken'));
+        $this->assertSame(2, $pages);
     }
 }

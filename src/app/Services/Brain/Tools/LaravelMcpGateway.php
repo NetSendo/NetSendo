@@ -20,6 +20,7 @@ use Laravel\Mcp\WebClient;
 /** The gateway over the laravel/mcp client: the only class that knows its results and exceptions. */
 class LaravelMcpGateway implements McpGateway
 {
+    /** For a whole call of the gateway, with all the requests it takes. */
     private const TIMEOUT_SECONDS = 30;
 
     private const MAX_MESSAGE_CHARS = 500;
@@ -39,7 +40,11 @@ class LaravelMcpGateway implements McpGateway
 
     public function listTools(string $url, #[\SensitiveParameter] ?string $token): array
     {
-        return $this->withClient($url, $token, fn (WebClient $client): array => $client->tools()
+        // One more than the maximum, so that the caller can tell there were too many. The
+        // package stops asking for pages there; without a limit it goes on without end.
+        $limit = (int) config('netsendo.brain_tools.max_tools_per_connection') + 1;
+
+        return $this->withClient($url, $token, fn (WebClient $client): array => $client->tools($limit)
             ->map(fn (Tool $tool) => new ToolDefinition(
                 name: $tool->name,
                 title: $tool->title,
@@ -89,7 +94,7 @@ class LaravelMcpGateway implements McpGateway
      */
     private function withClient(string $url, #[\SensitiveParameter] ?string $token, callable $use): mixed
     {
-        $client = (new WebClient(new GuardedHttpTransport($url)))->withTimeout(self::TIMEOUT_SECONDS);
+        $client = (new WebClient(new GuardedHttpTransport($url, self::TIMEOUT_SECONDS)))->withTimeout(self::TIMEOUT_SECONDS);
 
         if ($token !== null && $token !== '') {
             $client->withToken($token);
