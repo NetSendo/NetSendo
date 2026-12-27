@@ -384,6 +384,20 @@ return [
             'task_completed' => 'Task completed: :title',
         ],
     ],
+    'direct_mail' => [
+        'queued' => 'The message is on its way. You can follow its status in the correspondence.',
+        'blocked' => [
+            'bounced' => 'This address bounces mail. Sending is blocked.',
+            'suppressed' => 'This address is on the suppression list. Sending is blocked.',
+            'deleted' => 'This person has been deleted. Sending is blocked.',
+        ],
+        'errors' => [
+            'no_email' => 'The contact has no email address.',
+            'no_mailbox' => 'There is no active mailbox that can send one-to-one messages.',
+            'mailbox_not_allowed' => 'This mailbox cannot send one-to-one messages.',
+            'warnings_not_confirmed' => 'Confirm that you want to send despite the warnings.',
+        ],
+    ],
     'notifications' => [
         'contact_replied' => [
             'subject' => 'New reply from :name',

@@ -238,6 +238,20 @@ return [
             'task_completed' => 'Tarea completada: :title',
         ],
     ],
+    'direct_mail' => [
+        'queued' => 'El mensaje está en camino. Verás su estado en la correspondencia.',
+        'blocked' => [
+            'bounced' => 'Esta dirección rebota el correo. El envío está bloqueado.',
+            'suppressed' => 'Esta dirección está en la lista de exclusión. El envío está bloqueado.',
+            'deleted' => 'Esta persona ha sido eliminada. El envío está bloqueado.',
+        ],
+        'errors' => [
+            'no_email' => 'El contacto no tiene dirección de correo electrónico.',
+            'no_mailbox' => 'No hay ningún buzón activo que pueda enviar mensajes individuales.',
+            'mailbox_not_allowed' => 'Este buzón no puede enviar mensajes individuales.',
+            'warnings_not_confirmed' => 'Confirma que quieres enviar a pesar de las advertencias.',
+        ],
+    ],
     'notifications' => [
         'contact_replied' => [
             'subject' => 'Nueva respuesta de :name',

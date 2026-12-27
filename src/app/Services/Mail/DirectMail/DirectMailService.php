@@ -280,6 +280,58 @@ final class DirectMailService
     }
 
     /**
+     * The person's conversations, the one with the newest mail first, each
+     * with its mails in the order they happened.
+     *
+     * @return list<array{id: int, subject: string, last_message_at: string, messages: list<array<string, mixed>>}>
+     */
+    public function threadsFor(Subscriber $subscriber, int $limit = 30): array
+    {
+        // The latest of the three dates, in SQL both databases understand
+        $lastMessageAt = 'CASE WHEN COALESCE(last_inbound_at, created_at) > COALESCE(last_outbound_at, created_at)'
+            . ' THEN COALESCE(last_inbound_at, created_at) ELSE COALESCE(last_outbound_at, created_at) END';
+
+        return DirectThread::where('user_id', $subscriber->user_id)
+            ->where('subscriber_id', $subscriber->id)
+            ->with(['messages.message', 'messages.mailbox', 'messages.author'])
+            ->orderByRaw("{$lastMessageAt} DESC")
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get()
+            ->map(fn (DirectThread $thread) => [
+                'id' => $thread->id,
+                'subject' => $thread->subject,
+                'last_message_at' => collect([$thread->last_outbound_at, $thread->last_inbound_at, $thread->created_at])
+                    ->filter()
+                    ->max()
+                    ->toIso8601String(),
+                'messages' => $thread->messages
+                    ->sortBy(fn (DirectThreadMessage $mail) => [($mail->sent_at ?? $mail->created_at)->getTimestamp(), $mail->id])
+                    ->map(fn (DirectThreadMessage $mail) => $this->presentThreadMessage($mail))
+                    ->values()
+                    ->all(),
+            ])
+            ->all();
+    }
+
+    private function presentThreadMessage(DirectThreadMessage $mail): array
+    {
+        $outbound = $mail->direction === DirectThreadMessage::DIRECTION_OUTBOUND;
+
+        return [
+            'id' => $mail->id,
+            'direction' => $mail->direction,
+            'subject' => $mail->subject,
+            'body' => $outbound ? $mail->message?->plain_text : $mail->body,
+            'status' => $mail->status,
+            'error' => $mail->error,
+            'at' => ($mail->sent_at ?? $mail->created_at)->toIso8601String(),
+            'mailbox' => $mail->mailbox?->only(['id', 'name', 'from_email']),
+            'author' => $outbound ? $mail->author?->name : null,
+        ];
+    }
+
+    /**
      * The mailbox asked for, or else the one the customer last wrote to, or
      * else the account's best individual mailbox.
      *

@@ -32,7 +32,8 @@ class MessageController extends Controller
     public function index(Request $request)
     {
         // E-mail only: SMS messages have their own list (SmsController) and their own editor
-        $query = auth()->user()->messages()->email()->with(['contactLists', 'attachments', 'abTest']);
+        // One-to-one thread mails are read on the person's card, not here
+        $query = auth()->user()->messages()->email()->withoutDirectMail()->with(['contactLists', 'attachments', 'abTest']);
 
         // Filter by Type
         if ($request->filled('type')) {
