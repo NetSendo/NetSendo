@@ -565,6 +565,7 @@ return [
     'tools' => [
         'review' => [
             'unknown_tool' => 'To narzędzie nie należy do tego połączenia.',
+            'definition_changed' => 'To narzędzie zmieniło się od otwarcia listy. Odśwież stronę i sprawdź je jeszcze raz.',
             'unknown_level' => 'Wybierz dla tego narzędzia jeden z podanych poziomów.',
             'send_profile_required' => 'Aby to narzędzie mogło wysyłać, wskaż pole z odbiorcą albo zaznacz, że nie pisze na adres e-mail.',
             'too_many_enabled' => 'Na całym koncie można włączyć najwyżej :max narzędzi.',

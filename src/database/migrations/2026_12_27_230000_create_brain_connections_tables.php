@@ -36,7 +36,13 @@ return new class extends Migration
         Schema::create('brain_connection_tools', function (Blueprint $table) {
             $table->id();
             $table->foreignId('brain_connection_id')->constrained()->cascadeOnDelete();
-            $table->string('name', 191);
+            $name = $table->string('name', 191);
+
+            // Tool names are case-sensitive; the default collation of MySQL and MariaDB is not.
+            if (in_array(Schema::getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+                $name->collation('utf8mb4_bin');
+            }
+
             $table->text('title')->nullable();
             $table->text('description')->nullable();
             $table->json('input_schema')->nullable();

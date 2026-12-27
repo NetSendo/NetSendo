@@ -65,7 +65,7 @@ class ToolCatalogueTest extends TestCase
 
     private function row(BrainConnectionTool $tool, string $level, array $extra = []): array
     {
-        return ['id' => $tool->id, 'level' => $level, ...$extra];
+        return ['id' => $tool->id, 'level' => $level, 'definition_hash' => $tool->definition_hash, ...$extra];
     }
 
     private function profile(array $attributes = []): array
@@ -195,6 +195,39 @@ class ToolCatalogueTest extends TestCase
         $this->assertSame('Old', $tool->previous_definition['description']);
     }
 
+    public function test_a_second_change_before_a_review_keeps_the_reviewed_definition(): void
+    {
+        $connection = $this->connection();
+        $this->sync($connection, $this->definition('find', description: 'A'));
+        $this->sync($connection, $this->definition('find', description: 'B'));
+        $since = $this->tool($connection, 'find')->changed_at;
+        $this->travel(1)->hours();
+
+        $report = $this->sync($connection, $this->definition('find', description: "B'"));
+
+        $tool = $this->tool($connection, 'find');
+        $this->assertSame(['find'], $report->changed);
+        $this->assertSame("B'", $tool->description);
+        $this->assertSame('A', $tool->previous_definition['description']);
+        $this->assertEquals($since, $tool->changed_at);
+    }
+
+    public function test_a_definition_changed_back_has_nothing_left_to_review(): void
+    {
+        $connection = $this->connection();
+        // A number such as 1.0 does not survive storage as written.
+        $original = new ToolDefinition('find', description: 'A', inputSchema: ['maximum' => 1.0]);
+        $this->sync($connection, $original);
+        $this->sync($connection, $this->definition('find', description: 'B'));
+
+        $this->sync($connection, $original);
+
+        $tool = $this->tool($connection, 'find');
+        $this->assertSame('A', $tool->description);
+        $this->assertNull($tool->changed_at);
+        $this->assertNull($tool->previous_definition);
+    }
+
     public function test_the_same_definition_in_another_key_order_is_not_a_change(): void
     {
         $connection = $this->connection();
@@ -252,6 +285,29 @@ class ToolCatalogueTest extends TestCase
         $this->assertSame([], $report->added);
     }
 
+    public function test_a_switched_off_tool_that_disappears_is_deleted_and_returns_as_new(): void
+    {
+        $connection = $this->connection();
+        $this->sync($connection, $this->definition('find'));
+
+        $report = $this->sync($connection);
+
+        $this->assertSame([], $report->missing);
+        $this->assertSame(0, $connection->tools()->count());
+        $this->assertSame(['find'], $this->sync($connection, $this->definition('find'))->added);
+    }
+
+    public function test_a_server_renaming_its_tools_does_not_grow_the_table(): void
+    {
+        $connection = $this->connection();
+
+        foreach (range(1, 5) as $round) {
+            $this->sync($connection, $this->definition("a_{$round}"), $this->definition("b_{$round}"));
+
+            $this->assertSame(2, $connection->tools()->count());
+        }
+    }
+
     public function test_hostile_lists_do_not_break_the_sync(): void
     {
         $connection = $this->connection();
@@ -282,24 +338,37 @@ class ToolCatalogueTest extends TestCase
     public function test_a_tool_the_catalogue_refuses_is_treated_as_gone(): void
     {
         $connection = $this->connection();
-        $this->sync($connection, $this->definition('find', description: 'Old'));
+        $this->sync($connection, $this->definition('find', description: 'Old'), $this->definition('unused'));
+        $this->catalogue->saveReview($connection, [$this->row($this->tool($connection, 'find'), 'read')]);
 
-        $report = $this->sync($connection, $this->definition('find', description: str_repeat('ż', 40_000)));
+        $huge = str_repeat('ż', 40_000);
+        $report = $this->sync($connection, $this->definition('find', description: $huge), $this->definition('unused', description: $huge));
 
         $tool = $this->tool($connection, 'find');
-        $this->assertSame(1, $report->skipped);
+        $this->assertSame(2, $report->skipped);
         $this->assertSame(['find'], $report->missing);
+        $this->assertSame(1, $connection->tools()->count());
         $this->assertNotNull($tool->missing_at);
         $this->assertSame('Old', $tool->description);
     }
 
-    public function test_names_the_database_holds_equal_are_skipped(): void
+    public function test_names_differing_only_by_case_are_different_tools(): void
     {
-        // MySQL compares names without regard to case; make sqlite do the same.
-        DB::statement('CREATE UNIQUE INDEX tools_name_nocase ON brain_connection_tools (brain_connection_id, name COLLATE NOCASE)');
         $connection = $this->connection();
 
-        $report = $this->sync($connection, $this->definition('find'), $this->definition('Find'), $this->definition('other'));
+        $report = $this->sync($connection, $this->definition('find'), $this->definition('Find'));
+
+        $this->assertSame(['find', 'Find'], $report->added);
+        $this->assertSame(2, $connection->tools()->count());
+    }
+
+    public function test_names_the_database_holds_equal_are_skipped(): void
+    {
+        // MySQL ignores trailing spaces even in a binary collation; make sqlite do the same.
+        DB::statement('CREATE UNIQUE INDEX tools_name_padded ON brain_connection_tools (brain_connection_id, rtrim(name))');
+        $connection = $this->connection();
+
+        $report = $this->sync($connection, $this->definition('find'), $this->definition('find '), $this->definition('other'));
 
         $this->assertSame(['find', 'other'], $report->added);
         $this->assertSame(1, $report->skipped);
@@ -320,6 +389,38 @@ class ToolCatalogueTest extends TestCase
         $this->assertNull($tool->changed_at);
         $this->assertNull($tool->previous_definition);
         $this->assertSame(1, $this->catalogue->enabledCount($this->owner->id));
+    }
+
+    public function test_a_review_of_a_definition_that_changed_meanwhile_is_refused(): void
+    {
+        $connection = $this->connection();
+        $this->sync($connection, $this->definition('find', description: 'A'), $this->definition('other'));
+        $seen = $this->tool($connection, 'find');
+        $this->sync($connection, $this->definition('find', description: 'B'), $this->definition('other'));
+        $changedAt = $this->tool($connection, 'find')->changed_at;
+
+        $errors = $this->reviewErrors($connection, [
+            $this->row($seen, 'read'),
+            $this->row($this->tool($connection, 'other'), 'read'),
+        ]);
+
+        $tool = $this->tool($connection, 'find');
+        $this->assertSame(['tools.0.definition_hash'], $errors);
+        $this->assertEquals($changedAt, $tool->changed_at);
+        $this->assertSame('A', $tool->previous_definition['description']);
+        $this->assertSame(ToolLevel::Off, $tool->level);
+        $this->assertNull($tool->reviewed_at);
+        $this->assertSame(ToolLevel::Off, $this->tool($connection, 'other')->level);
+    }
+
+    public function test_a_review_row_without_the_definition_hash_is_refused(): void
+    {
+        $connection = $this->connection();
+        $this->sync($connection, $this->definition('find'));
+        $id = $this->tool($connection, 'find')->id;
+
+        $this->assertSame(['tools.0.definition_hash'], $this->reviewErrors($connection, [['id' => $id, 'level' => 'read']]));
+        $this->assertSame(ToolLevel::Off, $this->tool($connection, 'find')->level);
     }
 
     public function test_a_tool_of_another_connection_cannot_be_saved(): void
@@ -346,7 +447,7 @@ class ToolCatalogueTest extends TestCase
         $tool = $this->tool($connection, 'find');
 
         $this->assertSame(['tools.0.level'], $this->reviewErrors($connection, [$this->row($tool, 'admin')]));
-        $this->assertSame(['tools.0.level'], $this->reviewErrors($connection, [['id' => $tool->id, 'level' => ['read']]]));
+        $this->assertSame(['tools.0.level'], $this->reviewErrors($connection, [$this->row($tool, 'read', ['level' => ['read']])]));
     }
 
     public function test_send_needs_a_fitting_profile_or_the_no_recipient_mark(): void

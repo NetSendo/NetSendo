@@ -560,6 +560,7 @@ return [
     'tools' => [
         'review' => [
             'unknown_tool' => 'Esta herramienta no pertenece a esta conexión.',
+            'definition_changed' => 'Esta herramienta ha cambiado desde que abriste la lista. Recarga la página y revísala de nuevo.',
             'unknown_level' => 'Elige para esta herramienta uno de los niveles indicados.',
             'send_profile_required' => 'Para que esta herramienta pueda enviar, indica el campo del destinatario o marca que no escribe a una dirección de correo.',
             'too_many_enabled' => 'En toda la cuenta se pueden activar como máximo :max herramientas.',

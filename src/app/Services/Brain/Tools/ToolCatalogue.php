@@ -30,7 +30,7 @@ final class ToolCatalogue
     public function sync(BrainConnection $connection, array $tools): SyncReport
     {
         return DB::transaction(function () use ($connection, $tools): SyncReport {
-            $stored = $connection->tools()->get()->keyBy('name');
+            $stored = $connection->tools()->lockForUpdate()->get()->keyBy('name');
             $maxTools = (int) config('netsendo.brain_tools.max_tools_per_connection');
 
             $added = $changed = $missing = $switchedOff = [];
@@ -57,8 +57,7 @@ final class ToolCatalogue
                 $isChanged = ! $isNew && $tool->definition_hash !== $hash;
 
                 if ($isChanged) {
-                    $tool->previous_definition = $tool->only(['description', 'input_schema', 'annotations']);
-                    $tool->changed_at = now();
+                    $this->rememberReviewed($tool, $hash);
 
                     if ($tool->level === ToolLevel::Send && ! $this->profileFits($tool->send_profile, $definition->inputSchema)) {
                         $tool->level = ToolLevel::Off;
@@ -84,7 +83,7 @@ final class ToolCatalogue
                 try {
                     $tool->save();
                 } catch (UniqueConstraintViolationException) {
-                    // The database may hold two names equal that PHP does not, such as "find" and "Find".
+                    // The database may hold two names equal that PHP does not: MySQL ignores trailing spaces.
                     $skipped++;
 
                     continue;
@@ -100,8 +99,15 @@ final class ToolCatalogue
             }
 
             // Whatever was not stored this time is gone, so it cannot be used on a stale definition.
+            // Only a tool with a level is worth remembering, in case it returns.
             foreach ($stored as $tool) {
-                if (! isset($kept[$tool->name]) && $tool->missing_at === null) {
+                if (isset($kept[$tool->name])) {
+                    continue;
+                }
+
+                if ($tool->level === ToolLevel::Off) {
+                    $tool->delete();
+                } elseif ($tool->missing_at === null) {
                     $tool->update(['missing_at' => now()]);
                     $missing[] = $tool->name;
                 }
@@ -114,14 +120,15 @@ final class ToolCatalogue
     }
 
     /**
-     * @param  list<array{id: int, level: string, send_profile?: ?array}>  $rows
+     * @param  list<array{id: int, level: string, definition_hash: string, send_profile?: ?array}>  $rows
+     *     the hash is that of the definition the owner was shown
      *
      * @throws ValidationException
      */
     public function saveReview(BrainConnection $connection, array $rows): void
     {
         DB::transaction(function () use ($connection, $rows): void {
-            $tools = $connection->tools()->get()->keyBy('id');
+            $tools = $connection->tools()->lockForUpdate()->get()->keyBy('id');
             $errors = $reviewed = [];
 
             foreach ($rows as $i => $row) {
@@ -131,6 +138,12 @@ final class ToolCatalogue
 
                 if ($tool === null) {
                     $errors["tools.{$i}.id"] = __('brain.tools.review.unknown_tool');
+
+                    continue;
+                }
+
+                if (($row['definition_hash'] ?? null) !== $tool->definition_hash) {
+                    $errors["tools.{$i}.definition_hash"] = __('brain.tools.review.definition_changed');
 
                     continue;
                 }
@@ -169,6 +182,22 @@ final class ToolCatalogue
                 $tool->fill(['reviewed_at' => now(), 'changed_at' => null, 'previous_definition' => null])->save();
             }
         });
+    }
+
+    /**
+     * Called before a changed definition replaces the stored one. What is remembered is the definition
+     * the owner last reviewed, not a version in between.
+     */
+    private function rememberReviewed(BrainConnectionTool $tool, string $newHash): void
+    {
+        if ($tool->changed_at === null) {
+            // The hash is kept too: one computed from the stored JSON may not match the server's.
+            $tool->previous_definition = $tool->only(['description', 'input_schema', 'annotations', 'definition_hash']);
+            $tool->changed_at = now();
+        } elseif (($tool->previous_definition['definition_hash'] ?? null) === $newHash) {
+            $tool->previous_definition = null;
+            $tool->changed_at = null;
+        }
     }
 
     /** Tools switched on anywhere on the account, including those a server stopped offering for now. */
