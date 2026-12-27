@@ -42,6 +42,11 @@ class SendEmailJob implements ShouldQueue
      */
     public function handle(MailProviderService $providerService, PlaceholderService $placeholderService): void
     {
+        // A second job for a one-to-one mail that already left
+        if ($this->message->is_individual && app(DirectMailService::class)->alreadySent($this->message)) {
+            return;
+        }
+
         try {
             // A one-to-one thread mail: its recipient may have been blocked since it was queued
             if ($this->message->is_individual

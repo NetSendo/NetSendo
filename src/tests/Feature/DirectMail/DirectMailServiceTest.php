@@ -5,15 +5,18 @@ namespace Tests\Feature\DirectMail;
 use App\Jobs\SendEmailJob;
 use App\Models\ApiKey;
 use App\Models\ContactList;
+use App\Models\CronSetting;
 use App\Models\CrmActivity;
 use App\Models\CrmContact;
 use App\Models\DirectThread;
 use App\Models\DirectThreadMessage;
 use App\Models\Mailbox;
 use App\Models\Message;
+use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\User;
+use App\Services\CronScheduleService;
 use App\Services\Mail\DirectMail\DirectMailRefused;
 use App\Services\Mail\DirectMail\DirectMailService;
 use App\Services\Mail\GmailOAuthService;
@@ -296,5 +299,80 @@ class DirectMailServiceTest extends TestCase
         // An API caller still cannot choose the Message-ID
         $this->assertArrayNotHasKey('Message-ID', $mail['headers']);
         $this->assertSame(0, DirectThreadMessage::count());
+    }
+
+    private function ageEntry(Message $message): void
+    {
+        $message->queueEntries()->firstOrFail()->update(['queued_at' => now()->subMinutes(31)]);
+    }
+
+    public function test_a_stuck_queued_mail_is_redispatched_not_dropped(): void
+    {
+        // The CRON's release loop would skip this person: only the human's confirmation lets the mail go
+        $inactive = $this->subscriber('inactive@example.com', ['is_active_global' => false]);
+        $tm = $this->service->send($inactive, 'Offer', 'Hello', warningsConfirmed: true);
+        $this->ageEntry($tm->message);
+
+        $stats = app(CronScheduleService::class)->processQueue();
+
+        $this->assertSame(1, $stats['recovered']);
+        $entry = $tm->message->queueEntries()->first();
+        $this->assertSame('queued', $entry->status);
+        $this->assertTrue($entry->queued_at->gt(now()->subMinute()));
+        Queue::assertPushed(SendEmailJob::class, 2);
+
+        $this->assertSame($inactive->email, $this->deliver($tm->message)['to'] ?? null);
+        $this->assertSame('sent', $tm->fresh()->status);
+    }
+
+    public function test_a_campaign_entry_stuck_in_queued_is_still_recovered(): void
+    {
+        // No release in the same run, so the recovered state stays visible
+        CronSetting::setValue('volume_per_minute', 0);
+        $message = Message::create([
+            'user_id' => $this->user->id,
+            'type' => 'broadcast',
+            'channel' => 'email',
+            'subject' => 'News',
+            'content' => '<p>Body</p>',
+            'status' => 'scheduled',
+        ]);
+        $message->queueEntries()->create([
+            'subscriber_id' => $this->subscriber->id,
+            'status' => MessageQueueEntry::STATUS_QUEUED,
+            'queued_at' => now()->subMinutes(31),
+        ]);
+
+        $stats = app(CronScheduleService::class)->processQueue();
+
+        $this->assertSame(1, $stats['recovered']);
+        $this->assertSame('planned', $message->queueEntries()->first()->status);
+    }
+
+    public function test_a_second_job_for_a_sent_message_does_not_mail_again(): void
+    {
+        $tm = $this->service->send($this->subscriber, 'Offer', 'Hello');
+        $this->assertNotNull($this->deliver($tm->message));
+        // Blocked in the meantime: the copy must not rewrite what already happened
+        SuppressionList::suppress($this->user->id, $this->subscriber->email);
+
+        $this->assertNull($this->deliver($tm->message));
+
+        $this->assertCount(1, $this->sentMail);
+        $this->assertSame('sent', $tm->fresh()->status);
+        $this->assertSame('sent', $tm->message->queueEntries()->first()->status);
+    }
+
+    public function test_replies_do_not_reference_a_failed_message(): void
+    {
+        $first = $this->service->send($this->subscriber, 'Offer', 'One');
+        $this->service->recordFailed($first->message, 'boom');
+        $second = $this->service->send($this->subscriber, 'x', 'Two', thread: $first->thread);
+        $this->deliver($second->message);
+
+        $third = $this->service->send($this->subscriber, 'x', 'Three', thread: $first->thread);
+
+        $this->assertSame('<' . $second->rfc_message_id . '>', $third->message->custom_headers['In-Reply-To']);
+        $this->assertStringNotContainsString($first->rfc_message_id, $third->message->custom_headers['References']);
     }
 }

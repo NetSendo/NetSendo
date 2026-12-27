@@ -12,6 +12,7 @@ use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
 use App\Services\Mail\MailProviderService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -192,6 +193,73 @@ final class DirectMailService
     }
 
     /**
+     * Whether this message already left: a delayed job and its re-dispatched
+     * copy must not both deliver it.
+     */
+    public function alreadySent(Message $message): bool
+    {
+        return $message->directThreadMessage()
+            ->where('status', DirectThreadMessage::STATUS_SENT)
+            ->exists();
+    }
+
+    /**
+     * Dispatch again the thread mails whose job was lost: still queued past the
+     * age at which the CRON recovers campaign entries.
+     *
+     * @return int mails re-dispatched
+     */
+    public function redispatchStuck(): int
+    {
+        $minutes = (int) config('netsendo.email.stuck_queued_minutes', 30);
+
+        if ($minutes <= 0) {
+            return 0;
+        }
+
+        $cutoff = now()->subMinutes($minutes);
+
+        $entries = MessageQueueEntry::where('status', MessageQueueEntry::STATUS_QUEUED)
+            ->whereNull('sent_at')
+            ->where(function ($query) use ($cutoff) {
+                $query->where('queued_at', '<', $cutoff)
+                    ->orWhere(function ($query) use ($cutoff) {
+                        $query->whereNull('queued_at')->where('updated_at', '<', $cutoff);
+                    });
+            })
+            ->whereHas('message.directThreadMessage', function ($query) {
+                $query->where('direction', DirectThreadMessage::DIRECTION_OUTBOUND)
+                    ->where('status', DirectThreadMessage::STATUS_QUEUED);
+            })
+            ->with('message')
+            ->get();
+
+        $count = 0;
+
+        foreach ($entries as $entry) {
+            // Deleted people too: beforeDelivery() is what turns them away
+            $recipient = Subscriber::withTrashed()->find($entry->subscriber_id);
+
+            if (!$recipient) {
+                continue;
+            }
+
+            $entry->update(['queued_at' => now()]);
+            SendEmailJob::dispatch($entry->message, $recipient, null, $entry->id);
+            $count++;
+        }
+
+        if ($count > 0) {
+            Log::warning('DirectMailService: Re-dispatched stuck queued mails', [
+                'count' => $count,
+                'stuck_longer_than_minutes' => $minutes,
+            ]);
+        }
+
+        return $count;
+    }
+
+    /**
      * The mailbox asked for, or else the one the customer last wrote to, or
      * else the account's best individual mailbox.
      *
@@ -234,6 +302,8 @@ final class DirectMailService
 
         $previous = $thread
             ? $thread->messages()->whereNotNull('rfc_message_id')
+                // Never delivered: the other side cannot know these
+                ->whereNotIn('status', [DirectThreadMessage::STATUS_FAILED, DirectThreadMessage::STATUS_BLOCKED])
                 ->oldest()->oldest('id')
                 ->pluck('rfc_message_id')
             : collect();
