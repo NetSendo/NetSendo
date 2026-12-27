@@ -40,7 +40,7 @@ class WebinarChatController extends Controller
 
         $validated = $request->validate([
             'message' => 'required|string|max:1000',
-            'session_id' => 'nullable|exists:webinar_sessions,id',
+            'session_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('webinar_sessions', 'id')->where('webinar_id', $webinar->id)],
             'is_moderator' => 'boolean',
         ]);
 
@@ -158,7 +158,7 @@ class WebinarChatController extends Controller
         // Anyone viewing can add reactions
         $validated = $request->validate([
             'type' => 'required|string|in:heart,thumbs_up,fire,clap,wow,laugh,think',
-            'session_id' => 'nullable|exists:webinar_sessions,id',
+            'session_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('webinar_sessions', 'id')->where('webinar_id', $webinar->id)],
             'registration_token' => 'nullable|string',
         ]);
 
