@@ -113,9 +113,9 @@ class ReplyProcessingService
         }
 
         $inReplyTo = $email->referencedIds('in-reply-to')[0] ?? null;
-        // Nothing above the quote: the answer is below it, and no other copy is kept
         $fullText = $email->fullText();
         $body = $email->replyText();
+        // Nothing above the quote: the answer is below it, and no other copy is kept
         $body = $body !== '' ? $body : $fullText;
 
         // Cut to the column sizes: the sender's mail client chooses these

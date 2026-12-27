@@ -337,14 +337,16 @@ class CrmContactDirectMailTest extends TestCase
         $unfinished->update(['reply_imap_credentials' => null] + $inbox);
 
         $this->get("/crm/contacts/{$this->contact->id}")->assertInertia(fn ($page) => $page
-            ->where('mailboxes', fn ($mailboxes) => collect($mailboxes)->pluck('reply_enabled', 'id')->all() === [
+            // By id: the list has no fixed order
+            ->where('mailboxes', fn ($mailboxes) => collect($mailboxes)->pluck('reply_enabled', 'id')->sortKeys()->all() === [
                 $this->mailbox->id => false,
                 $read->id => true,
                 $unfinished->id => false,
             ])
             // Nothing else about the inbox leaves the server
-            ->where('mailboxes.1', fn ($mailbox) => collect($mailbox)->keys()->all()
-                === ['id', 'name', 'from_email', 'is_default', 'reply_enabled']));
+            ->where('mailboxes', fn ($mailboxes) => collect($mailboxes)->every(
+                fn ($mailbox) => array_keys($mailbox) === ['id', 'name', 'from_email', 'is_default', 'reply_enabled'],
+            )));
     }
 
     public function test_threads_carry_the_agreed_shape(): void
