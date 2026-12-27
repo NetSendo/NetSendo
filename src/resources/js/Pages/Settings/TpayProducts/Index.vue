@@ -3,6 +3,7 @@ import { ref, computed } from "vue";
 import { Head, useForm, router, usePage } from "@inertiajs/vue3";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import Modal from "@/Components/Modal.vue";
+import SalesFunnelTab from "@/Components/SalesFunnelTab.vue";
 import { useI18n } from "vue-i18n";
 
 const props = defineProps({
@@ -259,8 +260,39 @@ const getCheckoutUrl = async (product) => {
                     </div>
                 </div>
 
+                <!-- Tabs Navigation -->
+                <div class="border-b border-gray-200 dark:border-gray-700">
+                    <nav class="-mb-px flex space-x-8">
+                        <button
+                            type="button"
+                            @click="activeTab = 'products'"
+                            :class="[
+                                'py-3 px-1 border-b-2 font-medium text-sm transition-colors',
+                                activeTab === 'products'
+                                    ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400'
+                                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300',
+                            ]"
+                        >
+                            📦 {{ t("sales_funnels.tabs.products") }}
+                        </button>
+                        <button
+                            type="button"
+                            @click="activeTab = 'funnels'"
+                            :class="[
+                                'py-3 px-1 border-b-2 font-medium text-sm transition-colors',
+                                activeTab === 'funnels'
+                                    ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400'
+                                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300',
+                            ]"
+                        >
+                            🚀 {{ t("sales_funnels.tabs.funnels") }}
+                        </button>
+                    </nav>
+                </div>
+
                 <!-- Products List -->
                 <div
+                    v-if="activeTab === 'products'"
                     class="bg-white dark:bg-gray-800 rounded-lg shadow overflow-hidden"
                 >
                     <div
@@ -459,6 +491,11 @@ const getCheckoutUrl = async (product) => {
                             </tr>
                         </tbody>
                     </table>
+                </div>
+
+                <!-- Sales Funnels Tab Content -->
+                <div v-if="activeTab === 'funnels'">
+                    <SalesFunnelTab product-type="tpay" :products="products" />
                 </div>
             </div>
         </div>

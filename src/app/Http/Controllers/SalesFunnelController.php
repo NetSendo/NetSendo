@@ -204,7 +204,7 @@ class SalesFunnelController extends Controller
     public function getEmbedCode(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'product_type' => ['required', 'in:stripe,polar'],
+            'product_type' => ['required', Rule::in(array_keys(self::PRODUCT_MODELS))],
             'product_id' => ['required', 'integer'],
             'funnel_id' => ['required', 'exists:sales_funnels,id'],
         ]);
