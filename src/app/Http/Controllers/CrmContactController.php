@@ -187,7 +187,7 @@ class CrmContactController extends Controller
         $userId = auth()->user()->admin_user_id ?? auth()->id();
 
         $validated = $request->validate([
-            'subscriber_id' => 'nullable|exists:subscribers,id',
+            'subscriber_id' => ['nullable', \Illuminate\Validation\Rule::exists('subscribers', 'id')->where('user_id', $userId)],
             'email' => 'required_without:subscriber_id|email',
             'first_name' => 'nullable|string|max:255',
             'last_name' => 'nullable|string|max:255',
