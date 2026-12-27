@@ -304,6 +304,22 @@ class ThreadReplyTest extends TestCase
         $this->assertStringEndsWith('@client.test', $stored);
     }
 
+    public function test_raw_bytes_in_the_message_id_are_stored_as_valid_utf8(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+
+        $this->replies()->process($this->mailbox, $this->reply([
+            'in-reply-to' => "<{$tm->rfc_message_id}>",
+            'message-id' => "<bad\xFF@client.test>",
+        ]));
+
+        $stored = $this->inbound()->sole()->rfc_message_id;
+        $this->assertTrue(mb_check_encoding($stored, 'UTF-8'));
+        $this->assertStringEndsWith('@client.test', $stored);
+        // The history keeps the same id: it is what a second scan is compared with
+        $this->assertSame($stored, CrmActivity::where('type', 'email_reply')->sole()->metadata['message_id']);
+    }
+
     public function test_another_person_naming_our_message_id_does_not_join_the_thread(): void
     {
         $tm = $this->deliveredMail('Offer');

@@ -20,6 +20,7 @@ use App\Services\CronScheduleService;
 use App\Services\Mail\DirectMail\DirectMailRefused;
 use App\Services\Mail\DirectMail\DirectMailService;
 use App\Services\Mail\GmailOAuthService;
+use App\Services\Mail\InboundEmail;
 use App\Services\Mail\MailProviderInterface;
 use App\Services\Mail\MailProviderService;
 use App\Services\Messages\MessageEditorService;
@@ -376,6 +377,27 @@ class DirectMailServiceTest extends TestCase
 
         $this->assertSame('<' . $second->rfc_message_id . '>', $third->message->custom_headers['In-Reply-To']);
         $this->assertStringNotContainsString($first->rfc_message_id, $third->message->custom_headers['References']);
+    }
+
+    public function test_replies_do_not_reference_an_invented_id(): void
+    {
+        $first = $this->service->send($this->subscriber, 'Offer', 'One');
+        $this->deliver($first->message);
+        // A reply without a Message-ID: messageId() makes one up
+        $standIn = (new InboundEmail($this->subscriber->email, 'Re: Offer'))->messageId();
+        $this->travel(1)->minutes();
+        $first->thread->messages()->create([
+            'direction' => DirectThreadMessage::DIRECTION_INBOUND,
+            'status' => DirectThreadMessage::STATUS_RECEIVED,
+            'rfc_message_id' => $standIn,
+            'body' => 'Yes',
+        ]);
+
+        $second = $this->service->send($this->subscriber, 'x', 'Two', thread: $first->thread);
+
+        $this->assertSame('<' . $first->rfc_message_id . '>', $second->message->custom_headers['In-Reply-To']);
+        $this->assertSame('<' . $first->rfc_message_id . '>', $second->message->custom_headers['References']);
+        $this->assertSame($first->rfc_message_id, $second->in_reply_to);
     }
 
     public function test_a_delivered_mail_stays_sent_when_the_crm_activity_cannot_be_written(): void

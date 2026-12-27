@@ -10,6 +10,7 @@ use App\Models\Mailbox;
 use App\Models\Message;
 use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
+use App\Services\Mail\InboundEmail;
 use App\Services\Mail\MailProviderService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -396,6 +397,8 @@ final class DirectMailService
                 ->whereNotIn('status', [DirectThreadMessage::STATUS_FAILED, DirectThreadMessage::STATUS_BLOCKED])
                 ->oldest()->oldest('id')
                 ->pluck('rfc_message_id')
+                // Made up by InboundEmail::messageId(): the other side never saw it
+                ->reject(fn (string $id) => str_starts_with($id, InboundEmail::STAND_IN_ID_PREFIX))
             : collect();
 
         if ($previous->isEmpty()) {

@@ -10,6 +10,11 @@ use Webklex\PHPIMAP\Message;
 class InboundEmail
 {
     /**
+     * Starts the stand-in id of an email that came without a Message-ID.
+     */
+    public const STAND_IN_ID_PREFIX = 'sha1:';
+
+    /**
      * Subject prefixes mail clients put on a reply (Re:, Odp:, AW:, SV:, ...).
      */
     private const REPLY_SUBJECT_PATTERN = '/^\s*(re|odp|aw|sv|antw|rif|res)\s*(\[\d+\])?\s*:/iu';
@@ -76,16 +81,17 @@ class InboundEmail
     /**
      * The Message-ID without angle brackets, or a hash of the sender, date and
      * subject when the header is missing. Identifies the email across scans.
+     * Scrubbed like the ids in referencedIds().
      */
     public function messageId(): string
     {
         $id = trim($this->headers['message-id'] ?? '', " \t<>");
 
         if ($id !== '') {
-            return $id;
+            return mb_scrub($id, 'UTF-8');
         }
 
-        return 'sha1:' . sha1($this->fromEmail . '|' . ($this->headers['date'] ?? '') . '|' . $this->subject);
+        return self::STAND_IN_ID_PREFIX . sha1($this->fromEmail . '|' . ($this->headers['date'] ?? '') . '|' . $this->subject);
     }
 
     /**
