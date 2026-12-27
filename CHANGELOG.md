@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Security
+
+- **The Tpay notification address takes only notifications signed by Tpay.** `POST /webhooks/tpay` checked the JWS signature and the md5 sum only when a request carried them, so a request with neither was taken for a payment notification and could mark a waiting transaction as paid. A notification is now processed only when its `X-JWS-Signature` verifies against Tpay's certificate and its `md5sum` matches the security code from *Settings → Tpay*. Anything else answers `FALSE` with HTTP 400, is written to the log and leaves the transaction as it was. Only the signed body is read, not the query string, and the signing certificate is taken only from Tpay's certificate folder (`https://secure.tpay.com/x509/…`).
+  - Tpay signs every notification and puts the md5 sum in it, so payments are confirmed as before. The security code must be set in *Settings → Tpay*, as it already had to be for the notifications Tpay sends.
+  - Covered by `tests/Feature/TpayWebhookSignatureTest.php`.
+
+### Fixed
+
+- **Notifications from the Tpay sandbox are accepted in sandbox mode.** The sandbox signs with its own certificates (`secure.sandbox.tpay.com`), which were compared with the live ones, so every sandbox notification was refused. In sandbox mode the sandbox's certificates are trusted, and only they; a live account still takes only notifications signed for the live environment.
+
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 
 **Release date:** 2026-12-04
