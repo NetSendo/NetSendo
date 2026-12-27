@@ -41,14 +41,16 @@ class DirectThread extends Model
     public function purge(): void
     {
         DB::transaction(function () {
+            // Read first: deleting a message row makes the foreign key write to
+            // the table a subquery would be reading
+            $sentIds = $this->messages()
+                ->where('direction', DirectThreadMessage::DIRECTION_OUTBOUND)
+                ->whereNotNull('message_id')
+                ->pluck('message_id');
+
             // Past the soft delete, and as one query: the model's events would
             // copy each subject into the activity log while erasing it
-            Message::withTrashed()
-                ->whereIn('id', $this->messages()
-                    ->where('direction', DirectThreadMessage::DIRECTION_OUTBOUND)
-                    ->whereNotNull('message_id')
-                    ->select('message_id'))
-                ->forceDelete();
+            Message::withTrashed()->whereIn('id', $sentIds)->forceDelete();
 
             $this->messages()->delete();
             $this->delete();

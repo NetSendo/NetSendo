@@ -4,6 +4,7 @@ namespace App\Services\Lists;
 
 use App\Events\SubscriberUnsubscribed;
 use App\Models\ContactList;
+use App\Models\DirectThread;
 use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
@@ -757,6 +758,12 @@ class ListHygieneService
             MessageQueueEntry::where('subscriber_id', $duplicate->id)
                 ->whereIn('status', [MessageQueueEntry::STATUS_PLANNED, MessageQueueEntry::STATUS_QUEUED])
                 ->delete();
+
+            // The same person under another spelling: the correspondence moves over,
+            // or deleting the duplicate would erase it
+            DirectThread::where('user_id', $userId)
+                ->where('subscriber_id', $duplicate->id)
+                ->update(['subscriber_id' => $primary->id]);
 
             $duplicate->contactLists()->detach();
             $duplicate->delete();

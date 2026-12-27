@@ -10,11 +10,13 @@ use App\Models\Mailbox;
 use App\Models\Message;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Lists\ListHygieneService;
 use App\Services\Mail\DirectMail\DirectMailService;
 use App\Services\Mail\MailProviderService;
 use App\Services\PlaceholderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use RuntimeException;
 use Tests\Feature\Concerns\RecordsSentMail;
 use Tests\TestCase;
 
@@ -73,6 +75,7 @@ class DirectThreadRetentionTest extends TestCase
     {
         $s = $this->subscriber('anna@example.com');
         $tm = $this->sentMailTo($s);
+        $second = app(DirectMailService::class)->send($s, 'x', 'And again', thread: $tm->thread);
         $id = $tm->message_id;
         $this->assertNotNull(Message::find($id));
 
@@ -81,6 +84,7 @@ class DirectThreadRetentionTest extends TestCase
         $this->assertSame(0, DirectThread::count());
         $this->assertSame(0, DirectThreadMessage::count());
         $this->assertNull(Message::withTrashed()->find($id));
+        $this->assertNull(Message::withTrashed()->find($second->message_id));
     }
 
     public function test_erasing_a_person_removes_the_threads(): void
@@ -146,6 +150,78 @@ class DirectThreadRetentionTest extends TestCase
 
         $this->assertSame(0, DirectThread::count());
         $this->assertNull(Message::withTrashed()->find($id));
+    }
+
+    public function test_prune_without_a_retention_period_only_removes_deleted_people(): void
+    {
+        config(['netsendo.direct_mail.retention_months' => 0]);
+
+        $this->travelTo(now()->subYears(3));
+        $kept = $this->sentMailTo($this->subscriber('anna@example.com'));
+        $gone = $this->subscriber('jan@example.com');
+        $removed = $this->sentMailTo($gone);
+        $this->travelBack();
+        Subscriber::whereKey($gone->id)->delete();
+
+        $this->artisan('direct-mail:prune')->assertSuccessful();
+
+        $this->assertSame([$kept->direct_thread_id], DirectThread::pluck('id')->all());
+        $this->assertNull(Message::withTrashed()->find($removed->message_id));
+    }
+
+    public function test_prune_carries_on_past_a_thread_that_cannot_be_removed(): void
+    {
+        $this->travelTo(now()->subMonths(13));
+        $stuck = $this->sentMailTo($this->subscriber('anna@example.com'));
+        $expired = $this->sentMailTo($this->subscriber('jan@example.com'));
+        $this->travelBack();
+        $gone = $this->subscriber('ewa@example.com');
+        $this->sentMailTo($gone);
+        Subscriber::whereKey($gone->id)->delete();
+
+        DirectThread::deleting(function (DirectThread $thread) use ($stuck) {
+            if ($thread->id === $stuck->direct_thread_id) {
+                throw new RuntimeException('boom');
+            }
+        });
+
+        $this->artisan('direct-mail:prune')->assertFailed();
+
+        $this->assertSame([$stuck->direct_thread_id], DirectThread::pluck('id')->all());
+        // Rolled back as a whole: the mail is still there for the next run
+        $this->assertNotNull(Message::find($stuck->message_id));
+        $this->assertNull(Message::withTrashed()->find($expired->message_id));
+    }
+
+    public function test_merging_duplicates_keeps_the_correspondence(): void
+    {
+        $primary = $this->subscriber('anna@example.com');
+        $primary->forceFill(['created_at' => now()->subYear()])->save();
+        $duplicate = $this->subscriber('anna+shop@example.com');
+        $list = $duplicate->contactLists()->first();
+        $primary->contactLists()->attach($list->id, ['status' => 'active']);
+
+        $sent = $this->sentMailTo($duplicate);
+        // Still queued at the moment of the merge
+        $queued = app(DirectMailService::class)->send($duplicate, 'x', 'More', thread: $sent->thread);
+        $entryId = $queued->message->queueEntries()->firstOrFail()->id;
+
+        $result = app(ListHygieneService::class)->dedupe($list, ['dry_run' => false]);
+
+        $this->assertSame(1, $result['merged']);
+        $this->assertSoftDeleted($duplicate);
+        $this->assertSame($primary->id, $sent->thread->fresh()->subscriber_id);
+        $this->assertSame(2, DirectThreadMessage::count());
+        $this->assertNotNull(Message::find($sent->message_id));
+
+        // The mail queued for the merged record does not leave
+        $before = count($this->sentMail);
+        (new SendEmailJob($queued->message->fresh(), Subscriber::withTrashed()->findOrFail($duplicate->id), null, $entryId))
+            ->handle(app(MailProviderService::class), app(PlaceholderService::class));
+
+        $this->assertCount($before, $this->sentMail);
+        $this->assertSame('blocked', $queued->fresh()->status);
+        $this->assertSame('deleted', $queued->fresh()->error);
     }
 
     public function test_another_persons_threads_survive(): void
