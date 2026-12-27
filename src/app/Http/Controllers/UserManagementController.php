@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
 use Inertia\Inertia;
 
@@ -135,7 +136,11 @@ class UserManagementController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
             'list_permissions' => ['nullable', 'array'],
-            'list_permissions.*.list_id' => ['required', 'exists:contact_lists,id'],
+            // Only the owner's own lists, as in updatePermissions(): the new member can open what is shared here
+            'list_permissions.*.list_id' => [
+                'required',
+                Rule::exists('contact_lists', 'id')->where('user_id', $admin->id)->whereNull('deleted_at'),
+            ],
             'list_permissions.*.permission' => ['required', 'in:view,edit'],
         ]);
 
