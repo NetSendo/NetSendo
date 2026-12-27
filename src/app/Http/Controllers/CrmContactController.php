@@ -472,7 +472,7 @@ class CrmContactController extends Controller
             'subject' => 'required_without:thread_id|nullable|string|max:255',
             'body' => 'required|string|max:50000',
             'mailbox_id' => 'nullable|exists:mailboxes,id',
-            'thread_id' => 'nullable|integer',
+            'thread_id' => 'nullable|integer|min:1',
             'confirm_warnings' => 'boolean',
         ]);
 

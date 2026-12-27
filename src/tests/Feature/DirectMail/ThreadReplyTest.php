@@ -332,6 +332,8 @@ class ThreadReplyTest extends TestCase
 
     public function test_zero_match_days_turns_the_recent_thread_fallback_off(): void
     {
+        // Same second as the send: a zero-day window would still match it
+        $this->freezeSecond();
         config(['netsendo.direct_mail.reply_match_days' => 0]);
         $this->deliveredMail('Offer');
 

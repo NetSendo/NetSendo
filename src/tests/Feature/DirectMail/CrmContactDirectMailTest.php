@@ -201,6 +201,43 @@ class CrmContactDirectMailTest extends TestCase
         $this->assertSame('Re: Ours', Message::latest('id')->first()->subject);
     }
 
+    public function test_a_zero_thread_id_is_a_validation_error(): void
+    {
+        $this->postJson("/crm/contacts/{$this->contact->id}/send-email", ['body' => 'Text', 'thread_id' => 0])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('thread_id');
+
+        $this->assertNothingQueued();
+    }
+
+    public function test_a_thread_of_another_account_is_404(): void
+    {
+        $stranger = User::factory()->create();
+        $thread = DirectThread::create([
+            'user_id' => $stranger->id,
+            'subscriber_id' => $this->subscriber($this->subscriber->email, $stranger)->id,
+            'subject' => 'Theirs',
+        ]);
+
+        $this->send(['thread_id' => $thread->id])->assertNotFound();
+
+        $this->assertSame(0, Message::count());
+        $this->assertSame(0, DirectThreadMessage::count());
+        Queue::assertNotPushed(SendEmailJob::class);
+    }
+
+    public function test_a_mailbox_of_another_account_is_422(): void
+    {
+        $theirs = $this->mailbox('sales@obca.pl');
+        $theirs->update(['user_id' => User::factory()->create()->id]);
+
+        $this->send(['mailbox_id' => $theirs->id])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'mailbox_not_allowed');
+
+        $this->assertNothingQueued();
+    }
+
     public function test_a_missing_address_or_mailbox_is_422(): void
     {
         $systemOnly = $this->mailbox('system@firma.pl', ['system']);
