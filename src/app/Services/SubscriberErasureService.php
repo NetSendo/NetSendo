@@ -6,6 +6,7 @@ use App\Models\CrmActivity;
 use App\Models\CrmContact;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -14,29 +15,82 @@ use Illuminate\Support\Facades\DB;
  */
 class SubscriberErasureService
 {
-    public function erase(Subscriber $subscriber): void
+    /**
+     * Erases the person behind a subscriber from the whole account that subscriber is in.
+     *
+     * @return array{subscribers: int, crm_history: int}
+     */
+    public function erase(Subscriber $subscriber): array
     {
-        DB::transaction(function () use ($subscriber) {
-            // The address goes on the suppression list, so it cannot be added again
-            SuppressionList::suppress($subscriber->user_id, $subscriber->email, 'gdpr_erasure');
+        $ownerId = User::findOrFail($subscriber->user_id)->getAdminUserId();
 
-            $subscriber->fieldValues()->delete();
-            $subscriber->tags()->detach();
-            $subscriber->contactLists()->detach();
+        return $this->eraseAddress($ownerId, $subscriber->email);
+    }
 
-            if (method_exists($subscriber, 'emailEvents')) {
-                $subscriber->emailEvents()->delete();
+    /**
+     * A subscriber row belongs to one user, so the same person can sit under the account
+     * owner and under any team member. All of those rows go, the ones in the trash too.
+     *
+     * @return array{subscribers: int, crm_history: int} what was deleted
+     */
+    public function eraseAddress(int $ownerId, string $email): array
+    {
+        $email = mb_strtolower($email);
+
+        return DB::transaction(function () use ($ownerId, $email) {
+            $userIds = $this->accountUserIds($ownerId);
+
+            // The address goes on every user's suppression list, so none of them can add it again
+            foreach ($userIds as $userId) {
+                SuppressionList::suppress($userId, $email, 'gdpr_erasure');
             }
 
-            if (method_exists($subscriber, 'funnelSubscriptions')) {
-                $subscriber->funnelSubscriptions()->delete();
+            $subscribers = Subscriber::withTrashed()
+                ->whereIn('user_id', $userIds)
+                ->whereRaw('LOWER(email) = ?', [$email])
+                ->get();
+
+            $crmHistory = 0;
+
+            foreach ($subscribers as $subscriber) {
+                $crmHistory += $this->deleteSubscriber($subscriber);
             }
 
-            $this->deleteCrmHistory($subscriber);
-
-            // A hard delete: the database removes the rows that point at the subscriber
-            $subscriber->forceDelete();
+            return ['subscribers' => $subscribers->count(), 'crm_history' => $crmHistory];
         });
+    }
+
+    /**
+     * The account owner and their team members.
+     *
+     * @return array<int, int>
+     */
+    public function accountUserIds(int $ownerId): array
+    {
+        return [$ownerId, ...User::where('admin_user_id', $ownerId)->pluck('id')->all()];
+    }
+
+    /** Returns the number of CRM history entries deleted with the subscriber. */
+    private function deleteSubscriber(Subscriber $subscriber): int
+    {
+        $subscriber->fieldValues()->delete();
+        $subscriber->tags()->detach();
+        $subscriber->contactLists()->detach();
+
+        if (method_exists($subscriber, 'emailEvents')) {
+            $subscriber->emailEvents()->delete();
+        }
+
+        if (method_exists($subscriber, 'funnelSubscriptions')) {
+            $subscriber->funnelSubscriptions()->delete();
+        }
+
+        $crmHistory = $this->deleteCrmHistory($subscriber);
+
+        // A hard delete: the database removes the rows that point at the subscriber
+        $subscriber->forceDelete();
+
+        return $crmHistory;
     }
 
     /**
@@ -45,17 +99,17 @@ class SubscriberErasureService
      * notes, mail subjects and reply excerpts stay, and the CRM dashboard keeps listing them.
      * A contact removed from the CRM is only hidden, so its history is included.
      */
-    private function deleteCrmHistory(Subscriber $subscriber): void
+    private function deleteCrmHistory(Subscriber $subscriber): int
     {
         $contactIds = CrmContact::withTrashed()
             ->where('subscriber_id', $subscriber->id)
             ->pluck('id');
 
         if ($contactIds->isEmpty()) {
-            return;
+            return 0;
         }
 
-        CrmActivity::where('subject_type', (new CrmContact)->getMorphClass())
+        return CrmActivity::where('subject_type', (new CrmContact)->getMorphClass())
             ->whereIn('subject_id', $contactIds)
             ->delete();
     }
