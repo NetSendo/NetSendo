@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A one-to-one email conversation with a person.
@@ -31,6 +32,27 @@ class DirectThread extends Model
     public static function baseSubject(string $subject): string
     {
         return trim(preg_replace('/^(?:\s*(?:re|odp|aw|sv|antw|rif|res)\s*:)+/iu', '', $subject) ?? $subject);
+    }
+
+    /**
+     * Remove the conversation for good, together with the text of the mails
+     * sent in it, which lives on their `messages` rows.
+     */
+    public function purge(): void
+    {
+        DB::transaction(function () {
+            // Past the soft delete, and as one query: the model's events would
+            // copy each subject into the activity log while erasing it
+            Message::withTrashed()
+                ->whereIn('id', $this->messages()
+                    ->where('direction', DirectThreadMessage::DIRECTION_OUTBOUND)
+                    ->whereNotNull('message_id')
+                    ->select('message_id'))
+                ->forceDelete();
+
+            $this->messages()->delete();
+            $this->delete();
+        });
     }
 
     public function messages(): HasMany

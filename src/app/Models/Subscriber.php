@@ -95,6 +95,15 @@ class Subscriber extends Model
     {
         // "field_updated" automations (FieldChangeNotifier decides if any listen)
         static::updated(fn (Subscriber $subscriber) => \App\Services\Automation\FieldChangeNotifier::subscriberUpdated($subscriber));
+
+        // One-to-one threads go with the person, on an ordinary delete and on
+        // erasure alike. Query-builder deletes raise no event: direct-mail:prune.
+        static::deleting(function (Subscriber $subscriber) {
+            DirectThread::where('user_id', $subscriber->user_id)
+                ->where('subscriber_id', $subscriber->id)
+                ->get()
+                ->each->purge();
+        });
     }
 
     /**
