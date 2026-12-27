@@ -20,6 +20,7 @@ return [
     // JWS signature verification certificates
     'jws_cert_url' => 'https://secure.tpay.com/x509/notifications-jws.pem',
     'jws_ca_url' => 'https://secure.tpay.com/x509/tpay-jws-root.pem',
+    'sandbox_jws_ca_url' => 'https://secure.sandbox.tpay.com/x509/tpay-jws-root.pem',
 
     // OAuth token TTL (in seconds, default 2 hours)
     'token_ttl' => env('TPAY_TOKEN_TTL', 7200),
