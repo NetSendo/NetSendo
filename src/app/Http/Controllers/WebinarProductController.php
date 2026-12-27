@@ -56,6 +56,7 @@ class WebinarProductController extends Controller
     public function update(Request $request, Webinar $webinar, WebinarProduct $product): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureProductOf($webinar, $product);
 
         $validated = $request->validate([
             'name' => 'string|max:255',
@@ -83,6 +84,7 @@ class WebinarProductController extends Controller
     public function destroy(Webinar $webinar, WebinarProduct $product): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureProductOf($webinar, $product);
 
         $product->delete();
 
@@ -92,6 +94,7 @@ class WebinarProductController extends Controller
     public function pin(Webinar $webinar, WebinarProduct $product): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureProductOf($webinar, $product);
 
         $session = $webinar->sessions()->where('status', 'live')->first();
         $this->chatService->pinProduct($webinar, $product, $session);
@@ -104,6 +107,7 @@ class WebinarProductController extends Controller
     public function unpin(Webinar $webinar, WebinarProduct $product): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureProductOf($webinar, $product);
 
         $this->chatService->unpinProduct($product);
 
@@ -126,5 +130,14 @@ class WebinarProductController extends Controller
         }
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * The product named in the address belongs to the webinar named next to it. Route
+     * binding finds any account's product, and only the webinar is authorised.
+     */
+    private function ensureProductOf(Webinar $webinar, WebinarProduct $product): void
+    {
+        abort_unless((int) $product->webinar_id === (int) $webinar->id, 404);
     }
 }

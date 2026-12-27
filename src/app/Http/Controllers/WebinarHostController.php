@@ -138,6 +138,8 @@ class WebinarHostController extends Controller
      */
     public function viewersCount(Webinar $webinar): JsonResponse
     {
+        $this->authorize('view', $webinar);
+
         // In real implementation, this would count active WebSocket connections
         // For now, we use fake viewers + any real tracking
         return response()->json([
