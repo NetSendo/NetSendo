@@ -69,6 +69,9 @@ class TaskReminderMail extends Mailable
             $dealInfo = '<p style="margin: 8px 0;">' . $dealLabel . '</p>';
         }
 
+        // Free text, and sometimes from outside the panel (a booking's name, a placeholder)
+        $taskTitle = e($task->title);
+
         $dueDate = $task->due_date?->format('d.m.Y H:i') ?? '-';
         $taskUrl = "{$appUrl}/crm/tasks";
 
@@ -202,7 +205,7 @@ class TaskReminderMail extends Mailable
             </div>
 
             <div class="task-card">
-                <div class="task-title">{$task->title}</div>
+                <div class="task-title">{$taskTitle}</div>
                 <div class="task-meta">
                     <p>📋 <strong>{$typeCaption}:</strong> {$typeLabel}</p>
                     <p>📅 <strong>{$dateCaption}:</strong> {$dueDate}</p>
