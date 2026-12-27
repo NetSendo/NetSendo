@@ -168,4 +168,37 @@ class ErasureAccountWideTest extends TestCase
         $this->assertSame(0, $this->historyOf($ownersContact, $membersContact));
         $this->assertSame(3, $this->historyOf($theirContact), 'the other account keeps its history');
     }
+
+    public function test_an_address_that_differs_only_by_an_accent_is_another_person(): void
+    {
+        $theirs = $this->person($this->other, 'jose@example.com');
+        $accented = $this->person($this->member, 'josé@example.com');
+        $plain = $this->person($this->owner, 'jose@example.com');
+
+        $counts = $this->service()->eraseAddress($this->owner->id, 'jose@example.com');
+
+        $this->assertSame(1, $counts['subscribers']);
+        $this->assertErased($plain);
+        $this->assertKept($accented);
+        $this->assertKept($theirs);
+
+        // Compared in PHP: a MySQL "where email" would treat both spellings as one
+        foreach ([$this->owner, $this->member] as $user) {
+            $this->assertSame(
+                ['jose@example.com'],
+                SuppressionList::where('user_id', $user->id)->pluck('email')->all(),
+            );
+        }
+    }
+
+    public function test_finding_the_accounts_rows_for_an_address_deletes_nothing(): void
+    {
+        $this->members->delete();
+
+        $found = $this->service()->findSubscribers($this->owner->id, 'ANNA@example.com');
+
+        $this->assertEqualsCanonicalizing([$this->owners->id, $this->members->id], $found->modelKeys());
+        $this->assertSame(4, Subscriber::withTrashed()->count());
+        $this->assertSame(0, SuppressionList::count());
+    }
 }

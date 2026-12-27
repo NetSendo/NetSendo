@@ -7,6 +7,7 @@ use App\Models\CrmContact;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -45,10 +46,7 @@ class SubscriberErasureService
                 SuppressionList::suppress($userId, $email, 'gdpr_erasure');
             }
 
-            $subscribers = Subscriber::withTrashed()
-                ->whereIn('user_id', $userIds)
-                ->whereRaw('LOWER(email) = ?', [$email])
-                ->get();
+            $subscribers = $this->findSubscribers($ownerId, $email);
 
             $crmHistory = 0;
 
@@ -58,6 +56,26 @@ class SubscriberErasureService
 
             return ['subscribers' => $subscribers->count(), 'crm_history' => $crmHistory];
         });
+    }
+
+    /**
+     * The account's rows for one address, the ones in the trash too.
+     *
+     * The database only finds candidates: MySQL's accent-insensitive collation treats
+     * josé@ and jose@ as equal, and those are two different people.
+     *
+     * @return Collection<int, Subscriber>
+     */
+    public function findSubscribers(int $ownerId, string $email): Collection
+    {
+        $email = mb_strtolower($email);
+
+        return Subscriber::withTrashed()
+            ->whereIn('user_id', $this->accountUserIds($ownerId))
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->get()
+            ->filter(fn (Subscriber $subscriber) => mb_strtolower($subscriber->email) === $email)
+            ->values();
     }
 
     /**
