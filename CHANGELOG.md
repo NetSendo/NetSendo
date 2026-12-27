@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Fixed
+
+- **The dashboard lists only your own campaigns.** *Recent campaigns* and *Scheduled* on the dashboard took the newest messages of the whole instance, so on an instance with several accounts every dashboard showed the other accounts' message subjects, list names and rates. Both now show the signed-in user's own messages, the same ones as the message list.
+- **A CRM contact can only be created on a subscriber of the same account.** The `subscriber_id` sent when creating a contact was checked for existence only, so a crafted request could create a contact on another account's subscriber and then read that person's data in the CRM. Such a request is now refused; team members create contacts on the subscribers of the account they belong to, as before.
+- **Funnel goal and task webhooks pick the subscriber of the funnel's account.** `POST /api/funnel/goal/convert`, `POST /funnel/task/complete` and `GET /funnel/task/status` looked the person up by the address alone and took the first match on the instance. When two accounts had a subscriber with the same address, a conversion for the newer account's funnel was refused as "not enrolled", and a task was stored for, or read from, the other account's subscriber. The subscriber is now the one of the account that owns the funnel; without a funnel, a task is completed in every active funnel the address is enrolled in, each for its own subscriber. An address the funnel's account does not have answers 404 (`Subscriber not found`), and the goal webhook no longer tells, through a validation error, whether an address exists elsewhere on the instance.
+
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 
 **Release date:** 2026-12-04
