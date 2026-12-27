@@ -29,6 +29,8 @@ class GuardedAuthServerDiscovery extends AuthServerDiscovery
     /** RFC 6749: what a scope may consist of. */
     private const SCOPE = '/^[\x21\x23-\x5B\x5D-\x7E]+$/D';
 
+    private bool $sawOutage = false;
+
     /**
      * Runs an exchange with the login side and sorts its failures in two. The original
      * exceptions are not attached: their messages may hold what was sent or answered.
@@ -121,9 +123,26 @@ class GuardedAuthServerDiscovery extends AuthServerDiscovery
             });
     }
 
+    /** Whether an answer with this status says "not now" rather than "no". */
+    public static function isOutage(int $status): bool
+    {
+        return $status === 429 || $status >= 500;
+    }
+
+    /** Whether the login side answered one of the requests for its metadata that way. */
+    public function sawOutage(): bool
+    {
+        return $this->sawOutage;
+    }
+
     protected function oAuthRequest(): PendingRequest
     {
-        return self::limitSize(parent::oAuthRequest());
+        return self::limitSize(parent::oAuthRequest())
+            ->withResponseMiddleware(function (ResponseInterface $response): ResponseInterface {
+                $this->sawOutage = $this->sawOutage || self::isOutage($response->getStatusCode());
+
+                return $response;
+            });
     }
 
     protected function fetchResourceMetadata(string $metadataUrl, bool $explicit = false): array

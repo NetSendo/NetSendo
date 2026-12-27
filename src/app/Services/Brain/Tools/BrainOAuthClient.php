@@ -3,6 +3,7 @@
 namespace App\Services\Brain\Tools;
 
 use App\Services\Brain\Tools\Exceptions\LoginFailed;
+use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
 use Illuminate\Http\Client\PendingRequest;
 use Laravel\Mcp\Client\Exceptions\OAuthException;
 use Laravel\Mcp\Client\OAuth\AuthServerMetadata;
@@ -11,6 +12,7 @@ use Laravel\Mcp\Client\OAuth\Enums\TokenEndpointAuthMethod;
 use Laravel\Mcp\Client\OAuth\OAuthClient;
 use Laravel\Mcp\Client\OAuth\OAuthConfig;
 use Laravel\Mcp\Client\OAuth\TokenSet;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * The package's OAuth client, registering under the name of this instance and only for what
@@ -23,6 +25,8 @@ class BrainOAuthClient extends OAuthClient
     private const MAX_SECRET_CHARS = 16384;
 
     private const MAX_CLIENT_ID_CHARS = 255;
+
+    private ?int $lastStatus = null;
 
     /** @param  list<string>  $grantTypes  what the authorization server announces; none when it says nothing */
     public function __construct(
@@ -38,7 +42,27 @@ class BrainOAuthClient extends OAuthClient
 
     protected function oAuthRequest(): PendingRequest
     {
-        return GuardedAuthServerDiscovery::limitSize(parent::oAuthRequest());
+        return GuardedAuthServerDiscovery::limitSize(parent::oAuthRequest())
+            ->withResponseMiddleware(function (ResponseInterface $response): ResponseInterface {
+                $this->lastStatus = $response->getStatusCode();
+
+                return $response;
+            });
+    }
+
+    /** @throws ServerUnreachable when the login server cannot be used right now, which is no reason for a new login */
+    public function refreshCredentials(
+        #[\SensitiveParameter] string $refreshToken,
+        ?string $clientId = null,
+        #[\SensitiveParameter] ?string $clientSecret = null,
+    ): TokenSet {
+        try {
+            $this->discover(); // kept by the package for the refresh itself
+        } catch (OAuthException $e) {
+            throw $this->discovery->sawOutage() ? $this->outage() : $e;
+        }
+
+        return parent::refreshCredentials($refreshToken, $clientId, $clientSecret);
     }
 
     /** The package's own registration has a fixed name and grant types, and always wants a secret. */
@@ -84,7 +108,14 @@ class BrainOAuthClient extends OAuthClient
             unset($params['scope']);
         }
 
-        $token = parent::requestToken($tokenEndpoint, $params, $clientId, $clientSecret, $authMethod);
+        $this->lastStatus = null;
+
+        try {
+            $token = parent::requestToken($tokenEndpoint, $params, $clientId, $clientSecret, $authMethod);
+        } catch (OAuthException $e) {
+            // The package tells the status only in the text of its exception.
+            throw GuardedAuthServerDiscovery::isOutage((int) $this->lastStatus) ? $this->outage() : $e;
+        }
 
         // The access token goes into a header, and both have to fit in their columns.
         if (! preg_match('/^[\x21-\x7E]+$/D', $token->accessToken)
@@ -93,6 +124,11 @@ class BrainOAuthClient extends OAuthClient
         }
 
         return $token;
+    }
+
+    private function outage(): ServerUnreachable
+    {
+        return new ServerUnreachable('The login server cannot be used right now.');
     }
 
     private function registeredAuthMethod(AuthServerMetadata $metadata): TokenEndpointAuthMethod

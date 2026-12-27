@@ -11,7 +11,10 @@ use App\Services\Brain\Tools\Exceptions\LoginFailed;
 use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Laravel\Mcp\Client\Exceptions\OAuthException;
 use Laravel\Mcp\Client\OAuth\OAuthConfig;
@@ -28,6 +31,11 @@ final class ConnectionAuthorizer
 
     /** A token that runs out sooner is refreshed before use. */
     private const REFRESH_SECONDS_AHEAD = 60;
+
+    /** A refresh takes at most five requests of 5 seconds each. */
+    private const REFRESH_LOCK_SECONDS = 30;
+
+    private const REFRESH_WAIT_SECONDS = 5;
 
     /** The last moment a TIMESTAMP column can hold. */
     private const MAX_TIMESTAMP = 2147483647;
@@ -74,8 +82,7 @@ final class ConnectionAuthorizer
             'refresh_token' => $token->refreshToken,
             'token_expires_at' => $this->expiry($token),
             'scopes' => GuardedAuthServerDiscovery::scopes($token->scope) ?: $connection->scopes,
-            // Without a client of its own the connection was given one by registration.
-            'oauth_client_source' => $connection->oauth_client_id === null ? 'registered' : $connection->oauth_client_source,
+            'oauth_client_source' => $this->hasManualClient($connection) ? 'manual' : 'registered',
             'oauth_client_id' => $token->clientId,
             'oauth_client_secret' => $token->clientSecret,
         ]);
@@ -112,16 +119,52 @@ final class ConnectionAuthorizer
             return null;
         }
 
+        return $this->currentToken($connection) ?? $this->refreshedToken($connection);
+    }
+
+    /**
+     * The stored token, or null when it runs out within a minute.
+     *
+     * @throws LoginRequired
+     */
+    private function currentToken(BrainConnection $connection): ?string
+    {
         if (blank($connection->access_token)) {
             throw new LoginRequired;
         }
 
         $expiry = $connection->token_expires_at;
 
-        if ($expiry === null || $expiry->gt(now()->addSeconds(self::REFRESH_SECONDS_AHEAD))) {
-            return $connection->access_token;
-        }
+        return $expiry === null || $expiry->gt(now()->addSeconds(self::REFRESH_SECONDS_AHEAD))
+            ? $connection->access_token
+            : null;
+    }
 
+    /**
+     * One process refreshes at a time: many servers accept a refresh token only once.
+     *
+     * @throws LoginRequired|ServerUnreachable
+     */
+    private function refreshedToken(BrainConnection $connection): string
+    {
+        try {
+            return Cache::lock("brain-connection-refresh:{$connection->id}", self::REFRESH_LOCK_SECONDS)
+                ->block(self::REFRESH_WAIT_SECONDS, function () use ($connection): string {
+                    // Another process may have refreshed while this one waited.
+                    $connection->refresh();
+
+                    return $this->currentToken($connection) ?? $this->refreshToken($connection);
+                });
+        } catch (LockTimeoutException) {
+            throw new ServerUnreachable('Another refresh of the token is still waiting for the login server.');
+        } catch (ModelNotFoundException) {
+            throw new LoginRequired;
+        }
+    }
+
+    /** @throws LoginRequired|ServerUnreachable */
+    private function refreshToken(BrainConnection $connection): string
+    {
         if (blank($connection->refresh_token)) {
             throw new LoginRequired;
         }
@@ -203,10 +246,15 @@ final class ConnectionAuthorizer
 
     private function client(BrainConnection $connection, GuardedAuthServerDiscovery $discovery, ?string $redirectUri = null): BrainOAuthClient
     {
+        // A new login takes a new client unless the owner gave one: servers forget those they
+        // registered, and the address to return to may have changed.
+        $newLogin = $redirectUri !== null;
+        $useStored = ! $newLogin || $this->hasManualClient($connection);
+
         return new BrainOAuthClient(
             new OAuthConfig(
-                clientId: $connection->oauth_client_id,
-                clientSecret: $connection->oauth_client_secret,
+                clientId: $useStored ? $connection->oauth_client_id : null,
+                clientSecret: $useStored ? $connection->oauth_client_secret : null,
                 // Always a string: for null the package asks for a scope of its own.
                 scope: implode(' ', $connection->scopes ?? []),
                 redirectUri: $redirectUri,
@@ -217,6 +265,11 @@ final class ConnectionAuthorizer
             'NetSendo ('.parse_url((string) config('app.url'), PHP_URL_HOST).')',
             $connection->auth_server['grant_types_supported'] ?? [],
         );
+    }
+
+    private function hasManualClient(BrainConnection $connection): bool
+    {
+        return $connection->oauth_client_source === 'manual' && $connection->oauth_client_id !== null;
     }
 
     /** @throws LoginFailed */

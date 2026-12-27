@@ -12,9 +12,11 @@ use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Request as IncomingRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use Laravel\Mcp\Client\OAuth\AuthServerDiscovery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Brain\Tools\Concerns\FakeMcpGateway;
@@ -218,6 +220,33 @@ class ConnectionAuthorizerTest extends TestCase
         Http::assertNotSent(fn (Request $request) => $request->url() === self::LOGIN.'/register');
     }
 
+    public function test_a_new_login_registers_again_when_the_client_was_registered(): void
+    {
+        $connection = $this->connection([
+            'status' => 'needs_reauth',
+            'access_token' => 'old-access',
+            'oauth_client_id' => 'forgotten-client',
+            'oauth_client_secret' => 'forgotten-secret',
+            'oauth_client_source' => 'registered',
+        ]);
+
+        $query = $this->start($connection);
+
+        $this->assertSame('registered-client', $query['client_id']);
+        $this->assertSame([self::RETURN_URL], $this->sentTo(self::LOGIN.'/register')['redirect_uris']);
+        $this->assertSame('forgotten-client', $connection->fresh()->oauth_client_id);
+        $this->assertSame('forgotten-secret', $connection->fresh()->oauth_client_secret);
+        $this->assertSame('old-access', $connection->fresh()->access_token);
+
+        $this->comeBack(['code' => 'c', 'state' => $query['state']]);
+        $connection = $this->finish()->fresh();
+
+        $this->assertSame('registered-client', $this->sentTo(self::LOGIN.'/token')['client_id']);
+        $this->assertSame('registered-client', $connection->oauth_client_id);
+        $this->assertNull($connection->oauth_client_secret);
+        $this->assertSame('registered', $connection->oauth_client_source);
+    }
+
     public function test_a_server_without_registration_needs_manual_credentials(): void
     {
         $this->fakeLoginServer(server: ['registration_endpoint' => null]);
@@ -402,7 +431,14 @@ class ConnectionAuthorizerTest extends TestCase
 
     public function test_finish_reports_a_login_side_that_does_not_answer(): void
     {
-        foreach ([Http::failedConnection('timed out'), $this->oversizedTransfer()] as $answer) {
+        $answers = [
+            Http::failedConnection('timed out'),
+            $this->oversizedTransfer(),
+            Http::response('', 503),
+            Http::response('', 429),
+        ];
+
+        foreach ($answers as $answer) {
             $this->fakeLoginServer(answers: [self::LOGIN.'/token' => $answer]);
             $connection = $this->connection();
             $this->comeBack(['code' => 'c', 'state' => $this->start($connection)['state']]);
@@ -567,6 +603,124 @@ class ConnectionAuthorizerTest extends TestCase
         $this->authorizer()->validToken($this->expiredConnection());
     }
 
+    public function test_a_login_server_that_is_down_does_not_ask_for_a_login(): void
+    {
+        $connection = $this->expiredConnection();
+
+        foreach ([self::LOGIN.'/token', self::SERVER_METADATA, self::RESOURCE_METADATA] as $url) {
+            foreach ([500, 503, 429] as $status) {
+                $this->fakeLoginServer(answers: [$url => Http::response(['error' => 'old-refresh'], $status)]);
+
+                $this->assertRefreshUnreachable($connection);
+            }
+        }
+    }
+
+    public function test_an_outage_seen_on_the_way_does_not_hide_a_refusal(): void
+    {
+        // The second place for the server's metadata works, so the refresh reaches the token endpoint.
+        $this->fakeLoginServer(answers: [
+            self::SERVER_METADATA => Http::response('', 503),
+            self::LOGIN.'/.well-known/openid-configuration' => Http::response([
+                'issuer' => self::LOGIN,
+                'authorization_endpoint' => self::LOGIN.'/authorize',
+                'token_endpoint' => self::LOGIN.'/token',
+            ]),
+            self::LOGIN.'/token' => Http::response(['error' => 'invalid_grant'], 400),
+        ]);
+
+        $this->expectException(LoginRequired::class);
+
+        $this->authorizer()->validToken($this->expiredConnection());
+    }
+
+    private function assertRefreshUnreachable(BrainConnection $connection): void
+    {
+        try {
+            $this->authorizer()->validToken($connection);
+            $this->fail('A token was returned.');
+        } catch (ServerUnreachable $e) {
+            $this->assertStringNotContainsString('old-', $e->getMessage());
+            $this->assertNull($e->getPrevious());
+        }
+
+        $this->assertSame('old-access', $connection->fresh()->access_token);
+        $this->assertSame('old-refresh', $connection->fresh()->refresh_token);
+    }
+
+    private function assertRefreshLockIsFree(BrainConnection $connection): void
+    {
+        $lock = Cache::lock("brain-connection-refresh:{$connection->id}", 30);
+        $this->assertTrue($lock->get());
+        $lock->release();
+    }
+
+    public function test_a_token_another_process_has_refreshed_is_used(): void
+    {
+        $connection = $this->expiredConnection();
+        BrainConnection::find($connection->id)->update(['access_token' => 'other-access', 'token_expires_at' => now()->addHour()]);
+
+        $this->assertSame('other-access', $this->authorizer()->validToken($connection));
+
+        Http::assertNothingSent();
+        $this->assertSame('other-access', $connection->access_token);
+        $this->assertRefreshLockIsFree($connection);
+    }
+
+    public function test_two_calls_at_once_send_one_refresh(): void
+    {
+        Sleep::fake(syncWithCarbon: true);
+        $connection = $this->expiredConnection();
+        $second = BrainConnection::find($connection->id);
+        $third = BrainConnection::find($connection->id);
+
+        // The second call comes in while the first waits for the server's answer.
+        $requests = 0;
+        $this->fakeLoginServer(answers: [self::LOGIN.'/token' => function () use ($second, &$requests) {
+            $this->assertSame(1, ++$requests, 'A second refresh was sent.');
+            $this->assertRefreshUnreachable($second);
+
+            return Http::response(['access_token' => 'new-access', 'refresh_token' => 'new-refresh', 'expires_in' => 3600]);
+        }]);
+
+        $this->assertSame('new-access', $this->authorizer()->validToken($connection));
+        $this->assertSame('new-access', $this->authorizer()->validToken($third));
+        $this->assertCount(1, array_keys($this->requestedUrls(), self::LOGIN.'/token'));
+    }
+
+    public function test_the_refresh_lock_is_released_whatever_happens(): void
+    {
+        $answers = [
+            Http::response(['access_token' => 'b', 'expires_in' => 1]),
+            Http::response(['error' => 'invalid_grant'], 400),
+            Http::response('', 503),
+            Http::failedConnection('timed out'),
+        ];
+        $connection = $this->expiredConnection();
+
+        foreach ($answers as $answer) {
+            $this->fakeLoginServer(answers: [self::LOGIN.'/token' => $answer]);
+
+            try {
+                $this->authorizer()->validToken($connection);
+            } catch (LoginRequired|ServerUnreachable) {
+            }
+
+            $this->assertContains(self::LOGIN.'/token', $this->requestedUrls());
+            $this->assertRefreshLockIsFree($connection);
+        }
+    }
+
+    public function test_a_connection_deleted_in_the_meantime_needs_login(): void
+    {
+        $connection = $this->expiredConnection();
+        BrainConnection::find($connection->id)->delete();
+
+        $this->expectException(LoginRequired::class);
+
+        $this->authorizer()->validToken($connection);
+    }
+
     public function test_a_failed_connection_during_refresh_keeps_the_tokens(): void
     {
         $connection = $this->expiredConnection();
@@ -580,16 +734,7 @@ class ConnectionAuthorizerTest extends TestCase
         foreach ($failures as $fail) {
             $fail();
 
-            try {
-                $this->authorizer()->validToken($connection);
-                $this->fail('A token was returned.');
-            } catch (ServerUnreachable $e) {
-                $this->assertStringNotContainsString('old-', $e->getMessage());
-                $this->assertNull($e->getPrevious());
-            }
-
-            $this->assertSame('old-access', $connection->fresh()->access_token);
-            $this->assertSame('old-refresh', $connection->fresh()->refresh_token);
+            $this->assertRefreshUnreachable($connection);
         }
     }
 
