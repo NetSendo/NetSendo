@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PolarProduct;
+use App\Models\PolarTransaction;
 use App\Services\PolarService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -171,7 +172,7 @@ class PolarProductController extends Controller
      */
     public function allTransactions()
     {
-        $transactions = auth()->user()->polarTransactions()
+        $transactions = PolarTransaction::forUser(auth()->id())
             ->with('product')
             ->latest()
             ->paginate(50);
