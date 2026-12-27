@@ -28,6 +28,7 @@ return new class extends Migration
             $table->timestamp('dismissed_at')->nullable();
             $table->foreignId('completed_by')->nullable()->constrained('users')->nullOnDelete();
             $table->text('note')->nullable();
+            $table->text('dismiss_reason')->nullable();
             $table->json('removed_counts')->nullable();
             $table->timestamps();
 

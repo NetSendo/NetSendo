@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\ErasureRequest;
 use App\Models\Subscriber;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Records and dismisses erasure requests. One account has at most one unfinished request per
@@ -29,24 +30,26 @@ class ErasureRequestService
         $ownerId = $this->ownerIdFor($subscriber);
         $email = mb_strtolower($subscriber->email);
 
-        if ($waiting = $this->unfinishedFor($ownerId, $email)) {
-            $waiting->update(['confirmation_sent_at' => now()]);
+        return $this->underOwnerLock($ownerId, function () use ($ownerId, $email) {
+            if ($waiting = $this->unfinishedFor($ownerId, $email)) {
+                $waiting->update(['confirmation_sent_at' => now()]);
 
-            return $waiting;
-        }
+                return $waiting;
+            }
 
-        $request = ErasureRequest::create([
-            'user_id' => $ownerId,
-            'email' => $email,
-            'source' => ErasureRequest::SOURCE_PREFERENCES,
-            'status' => ErasureRequest::STATUS_AWAITING,
-            'requested_at' => now(),
-            'confirmation_sent_at' => now(),
-        ]);
+            $request = ErasureRequest::create([
+                'user_id' => $ownerId,
+                'email' => $email,
+                'source' => ErasureRequest::SOURCE_PREFERENCES,
+                'status' => ErasureRequest::STATUS_AWAITING,
+                'requested_at' => now(),
+                'confirmation_sent_at' => now(),
+            ]);
 
-        $this->notifyOwner($ownerId);
+            $this->notifyOwner($ownerId);
 
-        return $request;
+            return $request;
+        });
     }
 
     /**
@@ -57,32 +60,50 @@ class ErasureRequestService
         $ownerId = $owner->getAdminUserId();
         $email = mb_strtolower($email);
 
-        return $this->unfinishedFor($ownerId, $email) ?? ErasureRequest::create([
+        return $this->underOwnerLock($ownerId, fn () => $this->unfinishedFor($ownerId, $email) ?? ErasureRequest::create([
             'user_id' => $ownerId,
             'email' => $email,
             'source' => ErasureRequest::SOURCE_MANUAL,
             'status' => ErasureRequest::STATUS_OPEN,
             'requested_at' => now(),
             'note' => $note,
-        ]);
+        ]));
     }
 
-    public function dismiss(ErasureRequest $request, string $note): ErasureRequest
+    public function dismiss(ErasureRequest $request, string $reason): ErasureRequest
     {
-        if ($request->isUnfinished()) {
-            $request->update([
-                'status' => ErasureRequest::STATUS_DISMISSED,
-                'dismissed_at' => now(),
-                'note' => $note,
-            ]);
-        }
+        return $this->underOwnerLock($request->user_id, function () use ($request, $reason) {
+            // The caller's copy may be old: the request can have been finished meanwhile
+            $request->refresh();
 
-        return $request;
+            if ($request->isUnfinished()) {
+                $request->update([
+                    'status' => ErasureRequest::STATUS_DISMISSED,
+                    'dismissed_at' => now(),
+                    'dismiss_reason' => $reason,
+                ]);
+            }
+
+            return $request;
+        });
     }
 
     public function unfinishedCount(int $ownerId): int
     {
         return ErasureRequest::where('user_id', $ownerId)->unfinished()->count();
+    }
+
+    /**
+     * Runs the work in a transaction that holds the account owner's user row, so changes to one
+     * account's register happen one at a time: a double submit cannot add a second entry.
+     */
+    private function underOwnerLock(int $ownerId, \Closure $work): mixed
+    {
+        return DB::transaction(function () use ($ownerId, $work) {
+            User::whereKey($ownerId)->lockForUpdate()->first();
+
+            return $work();
+        });
     }
 
     private function unfinishedFor(int $ownerId, string $email): ?ErasureRequest

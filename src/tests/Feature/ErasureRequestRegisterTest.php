@@ -144,6 +144,19 @@ class ErasureRequestRegisterTest extends TestCase
         $this->assertCount(1, $this->registerOf($this->owner));
     }
 
+    public function test_a_subscriber_address_in_mixed_case_is_stored_lowercase_and_matched(): void
+    {
+        $mixed = $this->person($this->owner, 'Anna@Example.com');
+        $this->assertSame('Anna@Example.com', $mixed->fresh()->email);
+
+        $first = $this->service()->recordRequest($mixed);
+        $this->assertSame(self::EMAIL, $first->fresh()->email);
+
+        $this->assertSame($first->id, $this->service()->recordRequest($this->members)->id);
+        $this->assertSame($first->id, $this->service()->recordRequest($mixed)->id);
+        $this->assertCount(1, $this->registerOf($this->owner));
+    }
+
     public function test_an_address_that_differs_only_by_an_accent_is_another_request(): void
     {
         $accented = $this->service()->addManual($this->owner, 'josé@example.com');
@@ -207,8 +220,33 @@ class ErasureRequestRegisterTest extends TestCase
 
         $this->assertSame(ErasureRequest::STATUS_DISMISSED, $request->status);
         $this->assertEquals(now(), $request->dismissed_at);
-        $this->assertSame('Not our contact', $request->note);
+        $this->assertSame('Not our contact', $request->dismiss_reason);
+        $this->assertNull($request->note);
         $this->assertNotNull(Subscriber::find($this->members->id));
+    }
+
+    public function test_dismissing_keeps_the_note_of_a_request_added_by_hand(): void
+    {
+        $request = $this->service()->addManual($this->owner, self::EMAIL, 'Phone call');
+
+        $this->service()->dismiss($request, 'Not our contact');
+        $request = $request->fresh();
+
+        $this->assertSame('Phone call', $request->note);
+        $this->assertSame('Not our contact', $request->dismiss_reason);
+    }
+
+    public function test_dismissing_a_request_finished_meanwhile_changes_nothing(): void
+    {
+        $stale = $this->service()->addManual($this->owner, self::EMAIL);
+        ErasureRequest::whereKey($stale->id)->update(['status' => ErasureRequest::STATUS_COMPLETED, 'completed_at' => now()]);
+
+        $returned = $this->service()->dismiss($stale, 'Too late');
+
+        $this->assertSame(ErasureRequest::STATUS_COMPLETED, $returned->status);
+        $this->assertSame(ErasureRequest::STATUS_COMPLETED, $stale->fresh()->status);
+        $this->assertNull($stale->fresh()->dismissed_at);
+        $this->assertNull($stale->fresh()->dismiss_reason);
     }
 
     public function test_a_finished_request_cannot_be_dismissed(): void
@@ -220,7 +258,7 @@ class ErasureRequestRegisterTest extends TestCase
 
         $this->assertSame(ErasureRequest::STATUS_COMPLETED, $returned->status);
         $this->assertNull($returned->fresh()->dismissed_at);
-        $this->assertNull($returned->fresh()->note);
+        $this->assertNull($returned->fresh()->dismiss_reason);
     }
 
     public function test_the_deadline_is_one_month_after_the_request(): void

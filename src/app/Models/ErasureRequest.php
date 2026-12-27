@@ -41,6 +41,7 @@ class ErasureRequest extends Model
         'dismissed_at',
         'completed_by',
         'note',
+        'dismiss_reason',
         'removed_counts',
     ];
 
