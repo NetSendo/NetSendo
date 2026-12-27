@@ -9,7 +9,7 @@ use App\Models\SuppressionList;
 /**
  * Whether a person may be written to one-to-one.
  *
- * A bounced or suppressed address is blocked for everyone. Past that, a human
+ * A deleted person and a bounced or suppressed address are blocked for everyone. Past that, a human
  * writing from the CRM card (manual) decides for themselves and only gets
  * warnings, while the sales agent (agent) is blocked.
  */
@@ -20,6 +20,12 @@ class RecipientPolicy
 
     public function check(Subscriber $recipient, string $mode): RecipientCheck
     {
+        // A queued job restores trashed models too, so someone deleted after
+        // queueing still arrives here
+        if ($recipient->trashed()) {
+            return RecipientCheck::blockedBy(RecipientCheck::DELETED);
+        }
+
         if ($recipient->status === Subscriber::STATUS_BOUNCED) {
             return RecipientCheck::blockedBy(RecipientCheck::BOUNCED);
         }

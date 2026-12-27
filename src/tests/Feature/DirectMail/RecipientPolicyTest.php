@@ -47,6 +47,19 @@ class RecipientPolicyTest extends TestCase
         $this->assertFalse($this->policy->check($s, 'agent')->blocked);
     }
 
+    public function test_a_deleted_person_is_blocked_in_both_modes(): void
+    {
+        $s = $this->subscriber();
+        $s->delete();
+
+        foreach (['manual', 'agent'] as $mode) {
+            $check = $this->policy->check($s, $mode);
+
+            $this->assertSame('deleted', $check->reason);
+            $this->assertSame([], $check->warnings);
+        }
+    }
+
     public function test_bounced_is_blocked_in_both_modes(): void
     {
         $s = $this->subscriber(['status' => Subscriber::STATUS_BOUNCED]);
@@ -57,6 +70,11 @@ class RecipientPolicyTest extends TestCase
             ['blocked' => true, 'reason' => 'bounced', 'warnings' => []],
             $this->policy->check($s, 'manual')->toArray()
         );
+
+        // Bounced wins when the address is on the suppression list as well
+        SuppressionList::suppress($this->user->id, $s->email);
+
+        $this->assertSame('bounced', $this->policy->check($s, 'manual')->reason);
     }
 
     public function test_suppressed_is_blocked_in_both_modes(): void
@@ -76,6 +94,14 @@ class RecipientPolicyTest extends TestCase
 
         $this->assertFalse($check->blocked);
         $this->assertContains('not_active', $check->warnings);
+        $this->assertSame('not_active', $this->policy->check($s, 'agent')->reason);
+    }
+
+    public function test_a_switched_off_person_is_not_active(): void
+    {
+        $s = $this->subscriber(['is_active_global' => false]);
+
+        $this->assertSame(['not_active'], $this->policy->check($s, 'manual')->warnings);
         $this->assertSame('not_active', $this->policy->check($s, 'agent')->reason);
     }
 
@@ -101,6 +127,8 @@ class RecipientPolicyTest extends TestCase
         $s = $this->subscriber([], 'unsubscribed');
 
         $this->assertSame(['no_active_subscription'], $this->policy->check($s, 'manual')->warnings);
+        // For the agent the subscription rule belongs to its own gate
+        $this->assertFalse($this->policy->check($s, 'agent')->blocked);
 
         $s->update(['status' => Subscriber::STATUS_UNSUBSCRIBED]);
         $s->setDoNotContact(true, Subscriber::DNC_SOURCE_FOOTER);

@@ -8,6 +8,7 @@ namespace App\Services\Mail\DirectMail;
  */
 final readonly class RecipientCheck
 {
+    public const DELETED = 'deleted';
     public const BOUNCED = 'bounced';
     public const SUPPRESSED = 'suppressed';
     public const NOT_ACTIVE = 'not_active';
