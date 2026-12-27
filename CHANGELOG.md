@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Added
+
+- **Tpay products have the Sales Funnels tab.** *Tpay products → Sales Funnels* works like the tab of Stripe and Polar products: choose a funnel for a product and take the code of its "buy" button, which was refused for Tpay products before.
+
 ### Fixed
 
 - **A sales funnel can be assigned to a product.** In *Stripe products* and *Polar products → Sales Funnels*, choosing a funnel for a product did nothing: the page reloaded and the product was back on "No funnel", so the buy button code and the funnel's thank-you page could not be used with any product, and no buyer was ever added to a funnel's list. The choice is now saved and can be cleared again with "No funnel"; a save that fails is reported under the product instead of a silent reload. A product can only get a funnel of its own account (new `POST /settings/sales-funnels/assign`). After a Stripe or Tpay payment the buyer is added to the funnel's list; a Polar payment does not do that yet, and the funnel's purchase tag is not applied yet.
