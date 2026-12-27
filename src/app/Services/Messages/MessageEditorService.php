@@ -424,9 +424,16 @@ class MessageEditorService
     /**
      * Re-plan every failed queue entry. Returns how many were reset (0 = none
      * failed, nothing changed).
+     *
+     * A one-to-one thread mail is never re-planned: the CRON would drop a
+     * recipient a human may write to. It is sent again by writing again.
      */
     public function resendToFailed(Message $message): int
     {
+        if ($message->directThreadMessage()->exists()) {
+            return 0;
+        }
+
         $failedCount = $message->queueEntries()
             ->where('status', MessageQueueEntry::STATUS_FAILED)
             ->count();

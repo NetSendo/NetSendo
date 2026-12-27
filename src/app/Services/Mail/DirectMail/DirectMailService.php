@@ -45,6 +45,12 @@ final class DirectMailService
         bool $warningsConfirmed = false,
         string $mode = RecipientPolicy::MODE_MANUAL,
     ): DirectThreadMessage {
+        if ($contact && ((int) $contact->user_id !== (int) $recipient->user_id
+            || (int) $contact->subscriber_id !== (int) $recipient->id)
+        ) {
+            throw new \InvalidArgumentException("CRM contact {$contact->id} is not the recipient {$recipient->id}");
+        }
+
         $check = $this->policy->check($recipient, $mode);
 
         if ($check->blocked) {
@@ -63,7 +69,7 @@ final class DirectMailService
 
         $mailbox = $this->sendingMailbox($recipient, $thread, $mailbox);
         $subject = mb_substr($thread ? 'Re: ' . $thread->subject : $subject, 0, 255);
-        $rfcMessageId = Str::uuid() . '@' . Str::afterLast($mailbox->from_email, '@');
+        $rfcMessageId = Str::uuid() . '@' . $this->asciiDomain($mailbox->from_email);
         [$headers, $inReplyTo] = $this->threadingHeaders($thread, $rfcMessageId);
 
         [$threadMessage, $message, $entry] = DB::transaction(function () use (
@@ -170,26 +176,40 @@ final class DirectMailService
         $thread = $threadMessage->thread;
         $thread->update(['last_outbound_at' => now()]);
 
-        $thread->contact?->logActivity(
-            'email',
-            __('crm.activities.log.email_sent', ['subject' => $threadMessage->subject], $message->user?->locale),
-            [
-                'direct_thread_id' => $thread->id,
+        // The history line is secondary: the mail has left whether it is written or not
+        try {
+            $thread->contact?->logActivity(
+                'email',
+                __('crm.activities.log.email_sent', ['subject' => $threadMessage->subject], $message->user?->locale),
+                [
+                    'direct_thread_id' => $thread->id,
+                    'direct_thread_message_id' => $threadMessage->id,
+                    'message_id' => $message->id,
+                    'mailbox_id' => $threadMessage->mailbox_id,
+                    'subject' => $threadMessage->subject,
+                ],
+                $threadMessage->created_by_id,
+            );
+        } catch (\Throwable $e) {
+            Log::error('DirectMailService: CRM activity not written for a sent mail', [
                 'direct_thread_message_id' => $threadMessage->id,
-                'message_id' => $message->id,
-                'mailbox_id' => $threadMessage->mailbox_id,
-                'subject' => $threadMessage->subject,
-            ],
-            $threadMessage->created_by_id,
-        );
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
+    /**
+     * A mail that already left stays sent, whatever is reported afterwards.
+     */
     public function recordFailed(Message $message, string $error): void
     {
-        $message->directThreadMessage()->first()?->update([
-            'status' => DirectThreadMessage::STATUS_FAILED,
-            'error' => mb_substr($error, 0, 500),
-        ]);
+        $message->directThreadMessage()
+            ->where('status', '!=', DirectThreadMessage::STATUS_SENT)
+            ->first()
+            ?->update([
+                'status' => DirectThreadMessage::STATUS_FAILED,
+                'error' => mb_substr($error, 0, 500),
+            ]);
     }
 
     /**
@@ -291,6 +311,21 @@ final class DirectMailService
 
         return $this->providers->getBestIndividualMailbox((int) $recipient->user_id)
             ?? throw new DirectMailRefused(DirectMailRefused::NO_MAILBOX);
+    }
+
+    /**
+     * The domain as it travels in a header: an IDN one in punycode, or the
+     * other side's In-Reply-To would not match what we stored.
+     */
+    private function asciiDomain(string $email): string
+    {
+        $domain = Str::afterLast($email, '@');
+
+        $ascii = function_exists('idn_to_ascii')
+            ? idn_to_ascii($domain, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46)
+            : false;
+
+        return $ascii ?: $domain;
     }
 
     /**

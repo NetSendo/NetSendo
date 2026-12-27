@@ -361,8 +361,14 @@ class SendEmailJob implements ShouldQueue
             // 7. Update queue entry status on successful delivery
             $this->markQueueEntryAsSent();
 
+            // The mail has left: a bookkeeping error must not reach the delivery
+            // catch below, which would report it as failed and invite a second mail
             if ($this->message->is_individual) {
-                app(DirectMailService::class)->recordSent($this->message);
+                try {
+                    app(DirectMailService::class)->recordSent($this->message);
+                } catch (\Throwable $e) {
+                    Log::error("Email {$this->message->id} sent, but its thread was not updated: {$e->getMessage()}");
+                }
             }
 
         } catch (\Exception $e) {

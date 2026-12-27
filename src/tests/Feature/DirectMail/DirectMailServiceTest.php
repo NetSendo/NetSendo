@@ -22,9 +22,11 @@ use App\Services\Mail\DirectMail\DirectMailService;
 use App\Services\Mail\GmailOAuthService;
 use App\Services\Mail\MailProviderInterface;
 use App\Services\Mail\MailProviderService;
+use App\Services\Messages\MessageEditorService;
 use App\Services\PlaceholderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use InvalidArgumentException;
 use Mockery;
 use RuntimeException;
 use Tests\Feature\Concerns\RecordsSentMail;
@@ -374,5 +376,77 @@ class DirectMailServiceTest extends TestCase
 
         $this->assertSame('<' . $second->rfc_message_id . '>', $third->message->custom_headers['In-Reply-To']);
         $this->assertStringNotContainsString($first->rfc_message_id, $third->message->custom_headers['References']);
+    }
+
+    public function test_a_delivered_mail_stays_sent_when_the_crm_activity_cannot_be_written(): void
+    {
+        $contact = CrmContact::createFromSubscriber($this->subscriber);
+        $tm = $this->service->send($this->subscriber, 'Offer', 'Hello', contact: $contact);
+        CrmActivity::creating(fn () => throw new RuntimeException('activity down'));
+
+        $this->assertNotNull($this->deliver($tm->message));
+
+        $this->assertCount(1, $this->sentMail);
+        $this->assertSame('sent', $tm->fresh()->status);
+        $this->assertNotNull($tm->thread->fresh()->last_outbound_at);
+        $this->assertSame('sent', $tm->message->queueEntries()->first()->status);
+
+        // Nothing reported later may turn a delivered mail into a failed one
+        $this->service->recordFailed($tm->message, 'late');
+        $this->assertSame('sent', $tm->fresh()->status);
+    }
+
+    public function test_a_delivered_mail_is_not_failed_when_the_thread_cannot_be_updated(): void
+    {
+        $tm = $this->service->send($this->subscriber, 'Offer', 'Hello');
+        DirectThreadMessage::updating(fn () => throw new RuntimeException('database down'));
+
+        $this->assertNotNull($this->deliver($tm->message));
+
+        $this->assertSame('sent', $tm->message->queueEntries()->first()->status);
+        $this->assertNotSame('failed', $tm->fresh()->status);
+    }
+
+    public function test_resend_to_failed_leaves_a_thread_mail_alone(): void
+    {
+        $tm = $this->service->send($this->subscriber, 'Offer', 'Hello');
+        $tm->message->queueEntries()->first()->markAsFailed('boom');
+        $this->service->recordFailed($tm->message, 'boom');
+        // As the CRON leaves a message with nothing pending
+        $tm->message->update(['status' => 'sent']);
+
+        $this->assertSame(0, app(MessageEditorService::class)->resendToFailed($tm->message->fresh()));
+
+        $this->assertSame('failed', $tm->message->queueEntries()->first()->status);
+        $this->assertSame('sent', $tm->message->fresh()->status);
+        $this->assertSame('failed', $tm->fresh()->status);
+    }
+
+    public function test_an_idn_sender_domain_is_written_as_ascii_in_the_message_id(): void
+    {
+        $mailbox = $this->mailbox('sales@żółw.pl');
+        $tm = $this->service->send($this->subscriber, 'Offer', 'Hello', mailbox: $mailbox);
+
+        $this->assertStringEndsWith('@' . idn_to_ascii('żółw.pl', IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46), $tm->rfc_message_id);
+        $this->assertTrue(mb_check_encoding($tm->rfc_message_id, 'ASCII'));
+        $this->assertSame('<' . $tm->rfc_message_id . '>', $this->deliver($tm->message)['headers']['Message-ID']);
+    }
+
+    public function test_a_contact_of_someone_else_cannot_be_attached(): void
+    {
+        $stranger = Subscriber::factory()->create(['user_id' => User::factory()->create()->id]);
+        $foreign = CrmContact::createFromSubscriber($stranger);
+        $anotherPerson = CrmContact::createFromSubscriber($this->subscriber('jan@example.com'));
+
+        foreach ([$foreign, $anotherPerson] as $contact) {
+            try {
+                $this->service->send($this->subscriber, 'Offer', 'Hello', contact: $contact);
+                $this->fail('A contact that is not the recipient was accepted');
+            } catch (InvalidArgumentException) {
+            }
+        }
+
+        $this->assertSame(0, Message::count());
+        $this->assertSame(0, DirectThread::count());
     }
 }
