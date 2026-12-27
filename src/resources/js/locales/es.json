@@ -8351,6 +8351,8 @@
             },
             "confirm": "Enviar de todos modos (por ejemplo, la respuesta a una reclamación).",
             "body_removed": "El contenido se ha eliminado.",
+            "show_full": "Mostrar el mensaje completo",
+            "hide_full": "Ocultar el texto citado",
             "dnc": {
                 "label": "No escribir 1:1",
                 "hint": "Verás una advertencia al enviar a mano. No cambia las suscripciones a listas.",

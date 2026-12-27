@@ -200,6 +200,86 @@ class ThreadReplyTest extends TestCase
         $this->assertSame(['Re: Offer', 'Re: Offer'], CrmActivity::where('type', 'email_reply')->pluck('content')->all());
     }
 
+    public function test_answers_inside_the_quote_are_kept_in_the_full_body(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+
+        $this->replies()->process($this->mailbox, $this->reply(
+            ['in-reply-to' => "<{$tm->rfc_message_id}>"],
+            textBody: "Hi Anna, answers below.\n\nOn Mon, 14 Dec 2026, Sales <sales@example.com> wrote:\n"
+                . "> How many seats?\nTwelve.\n> From when?\nFrom March.",
+        ));
+        $this->replies()->process($this->mailbox, $this->reply(
+            ['in-reply-to' => "<{$tm->rfc_message_id}>", 'message-id' => '<r2@client.test>'],
+            htmlBody: '<p>Hi Anna, answers below.</p><div class="gmail_quote">On Mon, 14 Dec 2026, Sales wrote:'
+                . '<blockquote>How many seats?</blockquote><p>Twelve.</p></div>',
+        ));
+
+        [$plain, $html] = $this->inbound()->orderBy('id')->get()->all();
+        $this->assertSame('Hi Anna, answers below.', $plain->body);
+        $this->assertStringContainsString("> How many seats?\nTwelve.\n> From when?\nFrom March.", $plain->body_full);
+        $this->assertStringStartsWith('Hi Anna, answers below.', $plain->body_full);
+        $this->assertSame('Hi Anna, answers below.', $html->body);
+        $this->assertStringContainsString('Twelve.', $html->body_full);
+        $this->assertStringNotContainsString('<p>', $html->body_full);
+
+        // Next to the mail sent from here, which never has one
+        $mails = app(DirectMailService::class)->threadsFor($this->subscriber)[0]['messages'];
+        $this->assertSame([false, true, true], array_column($mails, 'has_full_body'));
+        $this->assertSame([null, $plain->body_full, $html->body_full], array_column($mails, 'body_full'));
+    }
+
+    public function test_a_reply_above_the_quoted_original_keeps_the_whole_text_too(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+
+        $this->replies()->process($this->mailbox, $this->reply(
+            ['in-reply-to' => "<{$tm->rfc_message_id}>"],
+            textBody: 'Yes, please.' . self::QUOTED,
+        ));
+
+        $in = $this->inbound()->sole();
+        $this->assertSame('Yes, please.', $in->body);
+        $this->assertSame('Yes, please.' . self::QUOTED, $in->body_full);
+    }
+
+    public function test_a_reply_with_nothing_cut_off_has_no_full_body(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+        $bodies = [
+            ['textBody' => 'Yes, please.'],
+            // Only the spacing differs from the stored text
+            ['textBody' => "Hello,  \n\n\n\n  yes, please.\n"],
+            ['htmlBody' => "<div>Hello,</div>\n<div> yes, please.</div>"],
+            ['textBody' => str_repeat("word  \n", 12000)],
+            // Written under the quote: the body is the whole text already
+            ['textBody' => trim(self::QUOTED) . "\n\nYes, please."],
+        ];
+
+        foreach ($bodies as $i => $body) {
+            $this->replies()->process($this->mailbox, $this->reply(
+                ['in-reply-to' => "<{$tm->rfc_message_id}>", 'message-id' => "<n{$i}@client.test>"],
+                ...$body,
+            ));
+        }
+
+        $this->assertSame(array_fill(0, 5, null), $this->inbound()->pluck('body_full')->all());
+        $mails = app(DirectMailService::class)->threadsFor($this->subscriber)[0]['messages'];
+        $this->assertSame(array_fill(0, 6, false), array_column($mails, 'has_full_body'));
+    }
+
+    public function test_the_full_body_is_capped(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+
+        $this->replies()->process($this->mailbox, $this->reply(
+            ['in-reply-to' => "<{$tm->rfc_message_id}>"],
+            textBody: 'Yes, please.' . self::QUOTED . str_repeat('a', 60000),
+        ));
+
+        $this->assertSame(50000, mb_strlen($this->inbound()->sole()->body_full));
+    }
+
     public function test_a_reply_without_any_text_is_stored_with_an_empty_body(): void
     {
         $tm = $this->deliveredMail('Offer');

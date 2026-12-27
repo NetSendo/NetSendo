@@ -8000,6 +8000,8 @@
             },
             "confirm": "Trotzdem senden (zum Beispiel eine Antwort auf eine Reklamation).",
             "body_removed": "Der Inhalt wurde entfernt.",
+            "show_full": "Ganze Nachricht anzeigen",
+            "hide_full": "Zitierten Text ausblenden",
             "dnc": {
                 "label": "Nicht 1:1 anschreiben",
                 "hint": "Beim manuellen Versand sehen Sie eine Warnung. Listenabonnements ändern sich nicht.",

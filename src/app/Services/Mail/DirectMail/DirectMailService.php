@@ -328,6 +328,9 @@ final class DirectMailService
             'at' => ($mail->sent_at ?? $mail->created_at)->toIso8601String(),
             'mailbox' => $mail->mailbox?->only(['id', 'name', 'from_email']),
             'author' => $outbound ? $mail->author?->name : null,
+            // The whole reply, when the body is only a part of it
+            'has_full_body' => $mail->body_full !== null,
+            'body_full' => $mail->body_full,
         ];
     }
 

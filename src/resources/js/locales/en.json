@@ -8770,6 +8770,8 @@
             },
             "confirm": "Send anyway (for example, a reply to a complaint).",
             "body_removed": "The content has been removed.",
+            "show_full": "Show whole message",
+            "hide_full": "Hide quoted text",
             "dnc": {
                 "label": "Do not write 1:1",
                 "hint": "You will see a warning when sending by hand. List subscriptions do not change.",

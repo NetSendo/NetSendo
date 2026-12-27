@@ -39,6 +39,15 @@ const toggle = (id) => {
     if (!openIds.value.delete(id)) openIds.value.add(id);
 };
 
+// Replies shown with what they quote
+const wholeIds = ref(new Set());
+
+const toggleWhole = (id) => {
+    if (!wholeIds.value.delete(id)) wholeIds.value.add(id);
+};
+
+const isWhole = (message) => message.has_full_body && wholeIds.value.has(message.id);
+
 // Many mailboxes are named after their address: say it once
 const mailboxLabel = ({ name, from_email }) =>
     name && name !== from_email ? `${name} <${from_email}>` : from_email;
@@ -162,7 +171,15 @@ const refusalText = ({ status, error }) => {
                                 <p
                                     v-else-if="message.body"
                                     class="mt-2 whitespace-pre-line break-words text-sm text-slate-800 dark:text-slate-200"
-                                >{{ message.body }}</p>
+                                >{{ isWhole(message) ? message.body_full : message.body }}</p>
+                                <button
+                                    v-if="message.has_full_body"
+                                    type="button"
+                                    class="mt-1 rounded py-1 text-left text-xs font-medium text-indigo-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:text-indigo-400"
+                                    @click="toggleWhole(message.id)"
+                                >
+                                    {{ isWhole(message) ? $t("crm.direct_mail.hide_full") : $t("crm.direct_mail.show_full") }}
+                                </button>
                             </div>
                         </li>
                     </ol>

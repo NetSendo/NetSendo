@@ -290,7 +290,7 @@ class CrmContactDirectMailTest extends TestCase
 
         [$outbound, $inbound] = $threads[0]['messages'];
         $this->assertSame(
-            ['id', 'direction', 'subject', 'body', 'status', 'error', 'at', 'mailbox', 'author'],
+            ['id', 'direction', 'subject', 'body', 'status', 'error', 'at', 'mailbox', 'author', 'has_full_body', 'body_full'],
             array_keys($outbound),
         );
         $this->assertSame('outbound', $outbound['direction']);

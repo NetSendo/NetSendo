@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * One email of a DirectThread. An outbound one points at the individual
- * message that carries it; an inbound one keeps its own body.
+ * message that carries it; an inbound one keeps its own body, and body_full
+ * with the quoted conversation when the body leaves something out.
  */
 class DirectThreadMessage extends Model
 {
@@ -33,6 +34,7 @@ class DirectThreadMessage extends Model
         'in_reply_to',
         'subject',
         'body',
+        'body_full',
         'sent_at',
     ];
 

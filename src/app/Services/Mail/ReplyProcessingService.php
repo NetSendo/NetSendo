@@ -114,8 +114,9 @@ class ReplyProcessingService
 
         $inReplyTo = $email->referencedIds('in-reply-to')[0] ?? null;
         // Nothing above the quote: the answer is below it, and no other copy is kept
+        $fullText = $email->fullText();
         $body = $email->replyText();
-        $body = $body !== '' ? $body : $email->fullText();
+        $body = $body !== '' ? $body : $fullText;
 
         // Cut to the column sizes: the sender's mail client chooses these
         $threadMessage = $thread->messages()->firstOrCreate(
@@ -129,6 +130,7 @@ class ReplyProcessingService
                 'in_reply_to' => $inReplyTo === null ? null : mb_substr($inReplyTo, 0, 255),
                 'subject' => mb_substr($email->subject, 0, 255),
                 'body' => $body,
+                'body_full' => $this->saysNoMoreThan($fullText, $body) ? null : $fullText,
             ],
         );
 
@@ -138,6 +140,17 @@ class ReplyProcessingService
         ]);
 
         return $threadMessage;
+    }
+
+    /**
+     * Whether the text holds nothing beyond the body. Spacing does not count:
+     * the body has its lines trimmed, so the length cap may also fall elsewhere.
+     */
+    private function saysNoMoreThan(string $fullText, string $body): bool
+    {
+        $words = fn (string $text): string => preg_replace('/\s+/', '', $text);
+
+        return str_starts_with($words($body), $words($fullText));
     }
 
     /**

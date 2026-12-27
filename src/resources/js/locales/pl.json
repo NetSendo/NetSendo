@@ -8765,6 +8765,8 @@
             },
             "confirm": "Wysyłam mimo to (na przykład odpowiedź na reklamację).",
             "body_removed": "Treść została usunięta.",
+            "show_full": "Pokaż całą wiadomość",
+            "hide_full": "Ukryj cytowany tekst",
             "dnc": {
                 "label": "Nie pisać 1:1",
                 "hint": "Przy ręcznej wysyłce zobaczysz ostrzeżenie. Nie zmienia subskrypcji list.",

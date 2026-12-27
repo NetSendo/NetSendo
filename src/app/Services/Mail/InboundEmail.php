@@ -166,8 +166,8 @@ class InboundEmail
     }
 
     /**
-     * Everything the email says, quoted conversation included: for a reply
-     * written under the quote, where replyText() finds nothing.
+     * Everything the email says, quoted conversation included: for answers
+     * written under or inside the quote, which replyText() leaves out.
      */
     public function fullText(int $max = 50000): string
     {

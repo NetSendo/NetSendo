@@ -40,6 +40,7 @@ return new class extends Migration
             $table->string('in_reply_to', 255)->nullable();
             $table->string('subject', 255)->nullable();
             $table->longText('body')->nullable(); // inbound only
+            $table->longText('body_full')->nullable(); // with the quote, when body leaves something out
             $table->timestamp('sent_at')->nullable();
             $table->timestamps();
         });
