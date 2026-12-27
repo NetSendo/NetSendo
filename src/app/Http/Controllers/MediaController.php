@@ -7,6 +7,7 @@ use App\Models\MediaFolder;
 use App\Models\MediaColor;
 use App\Services\ColorExtractionService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -76,8 +77,8 @@ class MediaController extends Controller
     {
         $request->validate([
             'file' => 'required|file|max:10240|mimetypes:image/jpeg,image/png,image/gif,image/webp,image/svg+xml,application/pdf',
-            'brand_id' => 'nullable|exists:brands,id',
-            'folder_id' => 'nullable|exists:media_folders,id',
+            'brand_id' => ['nullable', Rule::exists('brands', 'id')->where('user_id', auth()->id())],
+            'folder_id' => ['nullable', Rule::exists('media_folders', 'id')->where('user_id', auth()->id())],
             'type' => 'nullable|in:image,logo,icon,document',
             'alt_text' => 'nullable|string|max:255',
             'tags' => 'nullable|array',
@@ -143,8 +144,8 @@ class MediaController extends Controller
         $request->validate([
             'files' => 'required|array|max:20',
             'files.*' => 'file|max:10240|mimetypes:image/jpeg,image/png,image/gif,image/webp,image/svg+xml,application/pdf',
-            'brand_id' => 'nullable|exists:brands,id',
-            'folder_id' => 'nullable|exists:media_folders,id',
+            'brand_id' => ['nullable', Rule::exists('brands', 'id')->where('user_id', auth()->id())],
+            'folder_id' => ['nullable', Rule::exists('media_folders', 'id')->where('user_id', auth()->id())],
         ]);
 
         $uploaded = [];
@@ -217,8 +218,8 @@ class MediaController extends Controller
         $this->authorize('update', $media);
 
         $validated = $request->validate([
-            'brand_id' => 'nullable|exists:brands,id',
-            'folder_id' => 'nullable|exists:media_folders,id',
+            'brand_id' => ['nullable', Rule::exists('brands', 'id')->where('user_id', auth()->id())],
+            'folder_id' => ['nullable', Rule::exists('media_folders', 'id')->where('user_id', auth()->id())],
             'type' => 'nullable|in:image,logo,icon,document',
             'alt_text' => 'nullable|string|max:255',
             'tags' => 'nullable|array',
@@ -275,7 +276,7 @@ class MediaController extends Controller
         $this->authorize('update', $media);
 
         $request->validate([
-            'folder_id' => 'nullable|exists:media_folders,id',
+            'folder_id' => ['nullable', Rule::exists('media_folders', 'id')->where('user_id', auth()->id())],
         ]);
 
         $media->update(['folder_id' => $request->folder_id]);
