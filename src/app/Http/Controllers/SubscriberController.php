@@ -1115,7 +1115,7 @@ class SubscriberController extends Controller
 
         $validated = $request->validate([
             'tags' => 'present|array',
-            'tags.*' => 'integer|exists:tags,id',
+            'tags.*' => ['integer', Rule::exists('tags', 'id')->where('user_id', auth()->id())],
         ]);
 
         $subscriber->syncTagsWithEvents($validated['tags']);
