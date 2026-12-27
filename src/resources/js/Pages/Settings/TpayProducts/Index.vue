@@ -3,6 +3,7 @@ import { ref, computed } from "vue";
 import { Head, useForm, router, usePage } from "@inertiajs/vue3";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import Modal from "@/Components/Modal.vue";
+import InputError from "@/Components/InputError.vue";
 import SalesFunnelTab from "@/Components/SalesFunnelTab.vue";
 import { useI18n } from "vue-i18n";
 
@@ -43,8 +44,11 @@ const currencies = [
     { code: "GBP", symbol: "£" },
 ];
 
+// Prices are kept in minor units (grosze); the form works in whole currency
+const toMinorUnits = (value) => Math.round(parseFloat(value) * 100);
+
 const formatPrice = (amount, currency) => {
-    const num = parseFloat(amount);
+    const num = parseFloat(amount) / 100;
     if (isNaN(num)) return "—";
     const symbol =
         currencies.find((c) => c.code === currency)?.symbol || currency;
@@ -68,30 +72,26 @@ const closeCreateModal = () => {
 };
 
 const createProduct = () => {
-    router.post(
-        route("settings.tpay-products.store"),
-        {
-            name: form.name,
-            description: form.description,
-            price: form.price,
-            currency: form.currency,
-            is_active: form.is_active,
+    form.transform((data) => ({
+        ...data,
+        price: toMinorUnits(data.price),
+        // Tpay payments here are one-off: the page has no type to choose
+        type: "one_time",
+    })).post(route("settings.tpay-products.store"), {
+        preserveScroll: true,
+        onSuccess: () => {
+            closeCreateModal();
+            form.reset();
         },
-        {
-            preserveScroll: true,
-            onSuccess: () => {
-                closeCreateModal();
-                form.reset();
-            },
-        },
-    );
+    });
 };
 
 const openEditModal = (product) => {
     selectedProduct.value = product;
+    form.clearErrors();
     form.name = product.name;
     form.description = product.description || "";
-    form.price = product.price;
+    form.price = (product.price / 100).toFixed(2);
     form.currency = product.currency;
     form.is_active = product.is_active;
     showEditModal.value = true;
@@ -103,22 +103,15 @@ const closeEditModal = () => {
 };
 
 const updateProduct = () => {
-    router.put(
-        route("settings.tpay-products.update", selectedProduct.value.id),
-        {
-            name: form.name,
-            description: form.description,
-            price: form.price,
-            currency: form.currency,
-            is_active: form.is_active,
+    form.transform((data) => ({
+        ...data,
+        price: toMinorUnits(data.price),
+    })).put(route("settings.tpay-products.update", selectedProduct.value.id), {
+        preserveScroll: true,
+        onSuccess: () => {
+            closeEditModal();
         },
-        {
-            preserveScroll: true,
-            onSuccess: () => {
-                closeEditModal();
-            },
-        },
-    );
+    });
 };
 
 const confirmDelete = (product) => {
@@ -404,12 +397,7 @@ const getCheckoutUrl = async (product) => {
                                 <td
                                     class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100"
                                 >
-                                    {{
-                                        formatPrice(
-                                            product.price,
-                                            product.currency,
-                                        )
-                                    }}
+                                    {{ product.formatted_price }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <span
@@ -509,6 +497,9 @@ const getCheckoutUrl = async (product) => {
                     {{ t("tpay.create_product") }}
                 </h2>
                 <form @submit.prevent="createProduct" class="mt-6 space-y-4">
+                    <InputError
+                        :message="form.errors.error || form.errors.type"
+                    />
                     <div>
                         <label
                             class="block text-sm font-medium text-gray-700 dark:text-gray-300"
@@ -520,6 +511,7 @@ const getCheckoutUrl = async (product) => {
                             required
                             class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                         />
+                        <InputError :message="form.errors.name" class="mt-1" />
                     </div>
                     <div>
                         <label
@@ -531,6 +523,10 @@ const getCheckoutUrl = async (product) => {
                             rows="3"
                             class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                         ></textarea>
+                        <InputError
+                            :message="form.errors.description"
+                            class="mt-1"
+                        />
                     </div>
                     <div class="grid grid-cols-2 gap-4">
                         <div>
@@ -545,6 +541,10 @@ const getCheckoutUrl = async (product) => {
                                 min="0.01"
                                 required
                                 class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                            />
+                            <InputError
+                                :message="form.errors.price"
+                                class="mt-1"
                             />
                         </div>
                         <div>
@@ -564,6 +564,10 @@ const getCheckoutUrl = async (product) => {
                                     {{ c.code }} ({{ c.symbol }})
                                 </option>
                             </select>
+                            <InputError
+                                :message="form.errors.currency"
+                                class="mt-1"
+                            />
                         </div>
                     </div>
                     <div class="flex items-center">
@@ -606,6 +610,9 @@ const getCheckoutUrl = async (product) => {
                     {{ t("tpay.edit_product") }}
                 </h2>
                 <form @submit.prevent="updateProduct" class="mt-6 space-y-4">
+                    <InputError
+                        :message="form.errors.error || form.errors.type"
+                    />
                     <div>
                         <label
                             class="block text-sm font-medium text-gray-700 dark:text-gray-300"
@@ -617,6 +624,7 @@ const getCheckoutUrl = async (product) => {
                             required
                             class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                         />
+                        <InputError :message="form.errors.name" class="mt-1" />
                     </div>
                     <div>
                         <label
@@ -628,6 +636,10 @@ const getCheckoutUrl = async (product) => {
                             rows="3"
                             class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                         ></textarea>
+                        <InputError
+                            :message="form.errors.description"
+                            class="mt-1"
+                        />
                     </div>
                     <div class="grid grid-cols-2 gap-4">
                         <div>
@@ -642,6 +654,10 @@ const getCheckoutUrl = async (product) => {
                                 min="0.01"
                                 required
                                 class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                            />
+                            <InputError
+                                :message="form.errors.price"
+                                class="mt-1"
                             />
                         </div>
                         <div>
@@ -661,6 +677,10 @@ const getCheckoutUrl = async (product) => {
                                     {{ c.code }} ({{ c.symbol }})
                                 </option>
                             </select>
+                            <InputError
+                                :message="form.errors.currency"
+                                class="mt-1"
+                            />
                         </div>
                     </div>
                     <div class="flex items-center">

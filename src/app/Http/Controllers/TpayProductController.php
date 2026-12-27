@@ -77,7 +77,7 @@ class TpayProductController extends Controller
                 'price' => $validated['price'],
                 'currency' => strtoupper($validated['currency']),
                 'type' => $validated['type'],
-                'is_active' => true,
+                'is_active' => $request->boolean('is_active', true),
                 'sales_funnel_id' => $validated['sales_funnel_id'] ?? null,
             ]);
 
