@@ -11,7 +11,7 @@ use App\Models\SuppressionList;
  *
  * A deleted person and a bounced or suppressed address are blocked for everyone. Past that, a human
  * writing from the CRM card (manual) decides for themselves and only gets
- * warnings, while the sales agent (agent) is blocked.
+ * warnings, while an automated sender (agent) is blocked.
  */
 class RecipientPolicy
 {
