@@ -227,4 +227,75 @@ class WebinarChatAccountIsolationTest extends TestCase
 
         $this->assertSame(1, WebinarProduct::count());
     }
+
+    public function test_an_announcement_takes_only_a_session_of_the_same_webinar(): void
+    {
+        $session = fn (Webinar $webinar) => \App\Models\WebinarSession::create([
+            'webinar_id' => $webinar->id,
+            'scheduled_at' => now()->subMinutes(10),
+            'started_at' => now()->subMinutes(10),
+            'status' => 'live',
+        ]);
+
+        $theirs = $session($this->theirWebinar);
+        $mine = $session($this->myWebinar);
+
+        $this->actingAs($this->owner)
+            ->postJson(route('webinars.host.announcement', $this->myWebinar), ['message' => 'Starting', 'session_id' => $theirs->id])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('session_id');
+
+        $this->assertSame(0, WebinarChatMessage::count());
+
+        $this->actingAs($this->owner)
+            ->postJson(route('webinars.host.announcement', $this->myWebinar), ['message' => 'Starting', 'session_id' => $mine->id])
+            ->assertOk();
+
+        $this->assertSame($mine->id, WebinarChatMessage::sole()->webinar_session_id);
+    }
+
+    public function test_a_webinar_product_links_only_to_the_hosts_own_payment_product(): void
+    {
+        $stripe = fn (User $user) => \App\Models\StripeProduct::create([
+            'user_id' => $user->id,
+            'stripe_product_id' => 'prod_' . $user->id,
+            'stripe_price_id' => 'price_' . $user->id,
+            'name' => 'Course',
+            'price' => 10000,
+            'currency' => 'PLN',
+            'type' => 'one_time',
+            'is_active' => true,
+        ]);
+        $polar = fn (User $user) => \App\Models\PolarProduct::create([
+            'user_id' => $user->id,
+            'polar_product_id' => 'polar_' . $user->id,
+            'polar_price_id' => 'polar_price_' . $user->id,
+            'name' => 'Course',
+            'price' => 10000,
+            'currency' => 'PLN',
+            'type' => 'one_time',
+            'is_active' => true,
+        ]);
+
+        $theirStripe = $stripe($this->other);
+        $theirPolar = $polar($this->other);
+        $myStripe = $stripe($this->owner);
+
+        foreach (['stripe_product_id' => $theirStripe->id, 'polar_product_id' => $theirPolar->id] as $field => $id) {
+            $this->actingAs($this->owner)
+                ->postJson(route('webinars.products.store', $this->myWebinar), ['name' => 'Course', 'price' => 100, $field => $id])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors($field);
+        }
+
+        $this->assertSame(0, WebinarProduct::count());
+
+        // Saved before the response is built; the checkout link of a payment product
+        // is a matter of its own
+        $this->actingAs($this->owner)
+            ->postJson(route('webinars.products.store', $this->myWebinar), ['name' => 'Course', 'price' => 100, 'stripe_product_id' => $myStripe->id])
+            ->assertJsonMissingValidationErrors('stripe_product_id');
+
+        $this->assertSame($myStripe->id, WebinarProduct::sole()->stripe_product_id);
+    }
 }

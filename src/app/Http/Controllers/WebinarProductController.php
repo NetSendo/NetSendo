@@ -32,8 +32,9 @@ class WebinarProductController extends Controller
             'price' => 'required|numeric|min:0',
             'currency' => 'string|size:3',
             'original_price' => 'nullable|numeric|min:0',
-            'stripe_product_id' => 'nullable|exists:stripe_products,id',
-            'polar_product_id' => 'nullable|exists:polar_products,id',
+            // The host's own payment products
+            'stripe_product_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('stripe_products', 'id')->where('user_id', auth()->id())],
+            'polar_product_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('polar_products', 'id')->where('user_id', auth()->id())],
             'external_checkout_url' => 'nullable|url',
             'image_url' => 'nullable|url',
             'cta_text' => 'string|max:50',

@@ -431,7 +431,7 @@ class DeliverabilityController extends Controller
             'domain_id' => 'required|exists:domain_configurations,id',
             'subject' => 'required|string|max:255',
             'content' => 'required|string|max:100000',
-            'message_id' => 'nullable|exists:messages,id',
+            'message_id' => ['nullable', 'integer', Rule::exists('messages', 'id')->where('user_id', $user->id)],
         ]);
 
         $domain = DomainConfiguration::findOrFail($validated['domain_id']);

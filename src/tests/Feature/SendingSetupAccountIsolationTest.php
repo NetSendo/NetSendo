@@ -168,4 +168,20 @@ class SendingSetupAccountIsolationTest extends TestCase
 
         $this->assertSame($system->id, Template::sole()->category_id);
     }
+
+    public function test_an_inbox_simulation_cannot_name_another_accounts_message(): void
+    {
+        $theirs = \App\Models\Message::factory()->create(['user_id' => $this->other->id]);
+        $mine = \App\Models\Message::factory()->create(['user_id' => $this->owner->id]);
+
+        // No domain is posted, so nothing is simulated: only the message rule is under test
+        $this->actingAs($this->owner)
+            ->post(route('deliverability.simulate'), ['subject' => 'Hello', 'content' => 'Text', 'message_id' => $theirs->id])
+            ->assertSessionHasErrors(['domain_id', 'message_id']);
+
+        $this->actingAs($this->owner)
+            ->post(route('deliverability.simulate'), ['subject' => 'Hello', 'content' => 'Text', 'message_id' => $mine->id])
+            ->assertSessionHasErrors('domain_id')
+            ->assertSessionDoesntHaveErrors('message_id');
+    }
 }
