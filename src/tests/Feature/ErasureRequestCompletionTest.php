@@ -8,9 +8,11 @@ use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\User;
 use App\Services\ErasureRequestService;
+use App\Services\NotificationService;
 use App\Services\SubscriberErasureService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Tests\TestCase;
 
 /**
@@ -272,6 +274,65 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertKept($this->members);
         $this->assertSame(ErasureRequest::STATUS_DISMISSED, $request->fresh()->status);
         $this->assertSame(0, SuppressionList::count());
+    }
+
+    public function test_a_second_confirmation_by_the_person_adds_no_entry_and_no_notification(): void
+    {
+        $this->freezeSecond();
+        // A double click: both calls loaded the subscriber before either erased it
+        $first = $this->service()->completeByPerson($this->members);
+        $completedAt = now();
+
+        $this->travel(1)->minutes();
+        $second = $this->service()->completeByPerson($this->members);
+
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame(1, ErasureRequest::count());
+        $this->assertEquals($completedAt, $second->fresh()->completed_at);
+        $this->assertSame(1, $second->fresh()->removed_counts['subscribers']);
+        $this->assertSame(1, Notification::count());
+    }
+
+    public function test_a_second_erasure_from_the_list_adds_no_entry(): void
+    {
+        $first = $this->service()->completeFromPanel($this->members, $this->member);
+        $second = $this->service()->completeFromPanel($this->members, $this->owner);
+
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame(1, ErasureRequest::count());
+        $this->assertSame($this->member->id, $second->fresh()->completed_by);
+        $this->assertSame(1, $second->fresh()->removed_counts['subscribers']);
+    }
+
+    public function test_a_subscriber_already_gone_without_an_entry_is_still_registered(): void
+    {
+        // The other account's completed entry for the same address is not an answer here
+        $their = $this->service()->completeByPerson($this->theirs);
+        $this->members->forceDelete();
+
+        $request = $this->service()->completeByPerson($this->members)->fresh();
+
+        $this->assertNotSame($their->id, $request->id);
+        $this->assertSame($this->owner->id, $request->user_id);
+        $this->assertSame(ErasureRequest::STATUS_COMPLETED, $request->status);
+        $this->assertSame(['subscribers' => 0, 'crm_history' => 0], $request->removed_counts);
+        $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, self::EMAIL));
+        $this->assertSame(1, Notification::where('user_id', $this->owner->id)->count());
+    }
+
+    public function test_a_failing_notification_does_not_undo_or_hide_the_erasure(): void
+    {
+        Exceptions::fake();
+        $this->mock(NotificationService::class)
+            ->shouldReceive('create')
+            ->andThrow(new \RuntimeException('Notification not saved'));
+
+        $request = $this->service()->completeByPerson($this->members);
+
+        $this->assertErased($this->members);
+        $this->assertSame(ErasureRequest::STATUS_COMPLETED, $request->status);
+        $this->assertSame(ErasureRequest::STATUS_COMPLETED, $request->fresh()->status);
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'Notification not saved');
     }
 
     public function test_the_same_person_on_another_account_is_untouched(): void

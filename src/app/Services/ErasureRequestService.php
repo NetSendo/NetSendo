@@ -6,6 +6,7 @@ use App\Models\ErasureRequest;
 use App\Models\Notification;
 use App\Models\Subscriber;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,6 +29,7 @@ class ErasureRequestService
 
     /**
      * The person asked on the preferences page and was sent a confirmation link.
+     * Do not call it inside a transaction: see underOwnerLock().
      */
     public function recordRequest(Subscriber $subscriber): ErasureRequest
     {
@@ -58,6 +60,7 @@ class ErasureRequestService
 
     /**
      * A request that reached the account another way (mail, phone) and was added by hand.
+     * Do not call it inside a transaction: see underOwnerLock().
      */
     public function addManual(User $owner, string $email, ?string $note = null): ErasureRequest
     {
@@ -74,6 +77,10 @@ class ErasureRequestService
         ]));
     }
 
+    /**
+     * Closes the request without erasing anything. A finished request comes back as it is.
+     * Do not call it inside a transaction: see underOwnerLock().
+     */
     public function dismiss(ErasureRequest $request, string $reason): ErasureRequest
     {
         return $this->underOwnerLock($request->user_id, function () use ($request, $reason) {
@@ -94,18 +101,32 @@ class ErasureRequestService
 
     /**
      * The person confirmed with the emailed link. The owner is told once the data is gone.
+     * A repeated confirmation returns the entry the first one left. A notification that fails
+     * is only reported: the data is gone by then, and the person must not see an error.
+     * Do not call it inside a transaction: see underOwnerLock().
      */
     public function completeByPerson(Subscriber $subscriber): ErasureRequest
     {
         $request = $this->completeFor($subscriber, ErasureRequest::SOURCE_PREFERENCES);
 
-        $this->notifyOwner($request->user_id, Notification::TYPE_SUCCESS, 'erasure_request_completed');
+        // False for an entry that an earlier call completed
+        $completedNow = $request->wasRecentlyCreated || $request->wasChanged('status');
+
+        if ($completedNow) {
+            try {
+                $this->notifyOwner($request->user_id, Notification::TYPE_SUCCESS, 'erasure_request_completed');
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
 
         return $request;
     }
 
     /**
-     * Someone in the account erased the person from the subscriber list.
+     * Someone in the account erased the person from the subscriber list. Repeated for the same
+     * subscriber, it returns the entry the first call left.
+     * Do not call it inside a transaction: see underOwnerLock().
      */
     public function completeFromPanel(Subscriber $subscriber, User $actor): ErasureRequest
     {
@@ -115,6 +136,7 @@ class ErasureRequestService
     /**
      * The erase button in the register. A finished request comes back as it is and nothing is
      * erased: the person may have signed up again since.
+     * Do not call it inside a transaction: see underOwnerLock().
      */
     public function erase(ErasureRequest $request, User $actor): ErasureRequest
     {
@@ -144,15 +166,26 @@ class ErasureRequestService
     /**
      * Closes the unfinished request for the subscriber's address, or a new one with the given
      * source when nobody registered it. No actor means the person did it themselves.
+     *
+     * Two calls can both load the subscriber before either erases it. The later one finds the
+     * row gone and gets the entry the first one completed; nothing is erased or added.
      */
     private function completeFor(Subscriber $subscriber, string $source, ?User $actor = null): ErasureRequest
     {
         // Read now: the erasure deletes the subscriber
+        $subscriberId = $subscriber->id;
         $ownerId = $this->ownerIdFor($subscriber);
         $email = mb_strtolower($subscriber->email);
 
-        return $this->underOwnerLock($ownerId, function () use ($ownerId, $email, $source, $actor) {
-            $request = $this->unfinishedFor($ownerId, $email) ?? new ErasureRequest([
+        return $this->underOwnerLock($ownerId, function () use ($subscriberId, $ownerId, $email, $source, $actor) {
+            $request = $this->unfinishedFor($ownerId, $email);
+
+            if (! $request && Subscriber::withTrashed()->whereKey($subscriberId)->doesntExist()
+                && $completed = $this->latestCompletedFor($ownerId, $email)) {
+                return $completed;
+            }
+
+            $request ??= new ErasureRequest([
                 'user_id' => $ownerId,
                 'email' => $email,
                 'source' => $source,
@@ -183,7 +216,11 @@ class ErasureRequestService
 
     /**
      * Runs the work in a transaction that holds the account owner's user row, so changes to one
-     * account's register happen one at a time: a double submit cannot add a second entry.
+     * account's register happen one at a time. The lock alone does not stop a double submit: the
+     * work has to look the register up again, under the lock, before it adds or closes anything.
+     *
+     * This must be the outermost transaction: inside another one, MySQL's REPEATABLE READ would
+     * let that lookup read a snapshot taken before the lock.
      */
     private function underOwnerLock(int $ownerId, \Closure $work): mixed
     {
@@ -196,10 +233,23 @@ class ErasureRequestService
 
     private function unfinishedFor(int $ownerId, string $email): ?ErasureRequest
     {
+        return $this->firstForAddress(ErasureRequest::unfinished(), $ownerId, $email);
+    }
+
+    private function latestCompletedFor(int $ownerId, string $email): ?ErasureRequest
+    {
+        $completed = ErasureRequest::where('status', ErasureRequest::STATUS_COMPLETED)
+            ->orderByDesc('completed_at')
+            ->orderByDesc('id');
+
+        return $this->firstForAddress($completed, $ownerId, $email);
+    }
+
+    private function firstForAddress(Builder $requests, int $ownerId, string $email): ?ErasureRequest
+    {
         // MySQL's collation ignores accents, so the address is compared again here
-        return ErasureRequest::where('user_id', $ownerId)
+        return $requests->where('user_id', $ownerId)
             ->where('email', $email)
-            ->unfinished()
             ->get()
             ->first(fn (ErasureRequest $request) => $request->email === $email);
     }
