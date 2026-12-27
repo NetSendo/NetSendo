@@ -9,6 +9,7 @@ use App\Services\Brain\Tools\Data\ToolDefinition;
 use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Laravel\Mcp\Client\Exceptions\AuthorizationRequiredException;
@@ -40,11 +41,7 @@ class LaravelMcpGateway implements McpGateway
 
     public function listTools(string $url, #[\SensitiveParameter] ?string $token): array
     {
-        // One more than the maximum, so that the caller can tell there were too many. The
-        // package stops asking for pages there; without a limit it goes on without end.
-        $limit = (int) config('netsendo.brain_tools.max_tools_per_connection') + 1;
-
-        return $this->withClient($url, $token, fn (WebClient $client): array => $client->tools($limit)
+        return $this->withClient($url, $token, fn (WebClient $client): array => $client->tools()
             ->map(fn (Tool $tool) => new ToolDefinition(
                 name: $tool->name,
                 title: $tool->title,
@@ -94,7 +91,7 @@ class LaravelMcpGateway implements McpGateway
      */
     private function withClient(string $url, #[\SensitiveParameter] ?string $token, callable $use): mixed
     {
-        $client = (new WebClient(new GuardedHttpTransport($url, self::TIMEOUT_SECONDS)))->withTimeout(self::TIMEOUT_SECONDS);
+        $client = $this->client(new GuardedHttpTransport($url, self::TIMEOUT_SECONDS))->withTimeout(self::TIMEOUT_SECONDS);
 
         if ($token !== null && $token !== '') {
             $client->withToken($token);
@@ -117,6 +114,23 @@ class LaravelMcpGateway implements McpGateway
             // Guzzle repeats a header it cannot send, and the header is the token.
             throw new ServerUnreachable('The request to the server could not be built.');
         }
+    }
+
+    /**
+     * The package's client with a limit on every tool list, also on the one the package
+     * asks for by itself when a server rejects the headers of a call. Without a limit it
+     * asks for pages without end.
+     */
+    private function client(GuardedHttpTransport $transport): WebClient
+    {
+        return new class($transport) extends WebClient
+        {
+            public function tools(?int $limit = null, ?iterable $default = null): Collection
+            {
+                // One more than the maximum, so that the caller can tell there were too many.
+                return parent::tools($limit ?? (int) config('netsendo.brain_tools.max_tools_per_connection') + 1, $default);
+            }
+        };
     }
 
     /**

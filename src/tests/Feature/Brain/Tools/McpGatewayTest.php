@@ -378,7 +378,7 @@ class McpGatewayTest extends TestCase
     public function test_a_response_that_is_too_large_is_refused(): void
     {
         $this->fakeServer(['tools/call' => $this->content([
-            ['type' => 'text', 'text' => str_repeat('a', GuardedHttpTransport::MAX_RESPONSE_BYTES)],
+            ['type' => 'text', 'text' => str_repeat('a', GuardedHttpTransport::MAX_TOTAL_RESPONSE_BYTES)],
         ])]);
 
         $e = $this->unreachable(fn () => $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', []));
@@ -388,7 +388,7 @@ class McpGatewayTest extends TestCase
 
     public function test_the_transfer_of_a_response_that_is_too_large_is_stopped(): void
     {
-        $limit = GuardedHttpTransport::MAX_RESPONSE_BYTES;
+        $limit = GuardedHttpTransport::MAX_TOTAL_RESPONSE_BYTES;
 
         // Stand in for curl, which calls these while the answer comes in.
         $stops = [
@@ -454,5 +454,106 @@ class McpGatewayTest extends TestCase
 
         $this->assertCount(6, $this->gateway()->listTools(self::URL, 't0ken'));
         $this->assertSame(2, $pages);
+    }
+
+    /** Tool pages without an end; the server gives up after 50, so that a missing limit fails instead of hanging. */
+    private function endlessPages(int &$pages, int $toolsPerPage, int $padding = 0): \Closure
+    {
+        return function () use (&$pages, $toolsPerPage, $padding) {
+            $pages++;
+            $tools = [];
+
+            for ($i = 1; $i <= $toolsPerPage; $i++) {
+                $tools[] = ['name' => "tool_{$pages}_{$i}", 'inputSchema' => []];
+            }
+
+            return ['result' => [
+                'tools' => $tools,
+                'padding' => str_repeat('a', $padding),
+                'nextCursor' => $pages < 50 ? "page-{$pages}" : null,
+            ]];
+        };
+    }
+
+    public function test_a_header_mismatch_on_a_call_does_not_list_tools_without_a_limit(): void
+    {
+        // The package answers this error by listing the tools again and repeating the call.
+        config(['netsendo.brain_tools.max_tools_per_connection' => 5]);
+        $pages = 0;
+        $this->fakeServer([
+            'tools/call' => ['error' => ['code' => -32020, 'message' => 'Header mismatch']],
+            'tools/list' => $this->endlessPages($pages, toolsPerPage: 4),
+        ]);
+
+        $result = $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', []);
+
+        $this->assertTrue($result->isError);
+        $this->assertSame('Header mismatch', $result->text);
+        $this->assertSame(2, $pages);
+    }
+
+    public function test_listing_after_a_header_mismatch_shares_the_size_budget(): void
+    {
+        $pages = 0;
+        $this->fakeServer([
+            'tools/call' => ['error' => ['code' => -32020, 'message' => 'Header mismatch']],
+            'tools/list' => $this->endlessPages($pages, toolsPerPage: 0, padding: 500_000),
+        ]);
+
+        $e = $this->unreachable(fn () => $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', []));
+
+        $this->assertStringContainsString('too large', $e->getMessage());
+        $this->assertSame(5, $pages); // four pages fit in 2 MiB
+    }
+
+    public function test_pages_that_are_too_large_together_are_refused(): void
+    {
+        $pages = 0;
+        $this->fakeServer(['tools/list' => $this->endlessPages($pages, toolsPerPage: 1, padding: 500_000)]);
+
+        $e = $this->unreachable(fn () => $this->gateway()->listTools(self::URL, 't0ken'));
+
+        $this->assertStringContainsString('too large', $e->getMessage());
+        $this->assertSame(5, $pages);
+    }
+
+    public function test_the_size_budget_covers_every_response_of_a_call(): void
+    {
+        $padding = str_repeat('a', 600_000);
+        $progressLimit = null;
+        Http::fake(function (Request $request, array $options) use ($padding, &$progressLimit) {
+            $method = $request['method'];
+
+            if ($method === 'notifications/initialized') {
+                return Http::response($padding, 202);
+            }
+
+            if ($method === 'tools/list') {
+                // The running transfer is measured together with what came before it.
+                $options['progress'](0, 290_000, 0, 0);
+                try {
+                    $options['progress'](0, 300_000, 0, 0);
+                } catch (\RuntimeException $e) {
+                    $progressLimit = $e->getMessage();
+                    throw $e;
+                }
+            }
+        });
+        $this->fakeServer([
+            'server/discover' => ['error' => ['code' => -32601, 'message' => 'Method not found', 'data' => ['padding' => $padding]]],
+            'initialize' => ['result' => [
+                'protocolVersion' => '2025-11-25',
+                'capabilities' => [],
+                'serverInfo' => ['name' => 'mail', 'version' => '2.1'],
+                'padding' => $padding,
+            ]],
+        ]);
+
+        // The greeting alone fits; what follows it does not. Each call starts from nothing.
+        $this->assertSame('mail', $this->gateway()->hello(self::URL, null)->name);
+        $e = $this->unreachable(fn () => $this->gateway()->listTools(self::URL, null));
+
+        $this->assertStringContainsString('too large', $e->getMessage());
+        $this->assertNotNull($progressLimit);
     }
 }

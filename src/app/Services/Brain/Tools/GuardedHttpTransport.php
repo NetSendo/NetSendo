@@ -16,16 +16,20 @@ use Throwable;
  * handshake requests included, and the request sent to the address that was checked,
  * whatever DNS says a moment later. Redirects are not followed (the package's default).
  *
- * All requests of one transport share one time budget, which starts when the transport is
- * created, and no response may be larger than MAX_RESPONSE_BYTES.
+ * One transport serves one call of the gateway. All its requests share one time budget,
+ * which starts when the transport is created, and all its responses one size budget.
  */
 class GuardedHttpTransport extends HttpTransport
 {
-    public const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+    /** For all responses together. Decoded JSON can take over fifty times its size in memory. */
+    public const MAX_TOTAL_RESPONSE_BYTES = 2 * 1024 * 1024;
 
     private readonly float $deadline;
 
     private ?CurlHandler $curl = null;
+
+    /** Bytes of the responses that have arrived in full. */
+    private int $receivedBytes = 0;
 
     private bool $tooLarge = false;
 
@@ -39,8 +43,6 @@ class GuardedHttpTransport extends HttpTransport
     /** @param  array<string, string>  $headers */
     public function send(string $message, array $headers = []): void
     {
-        $this->tooLarge = false;
-
         try {
             parent::send($message, $headers);
         } catch (Throwable $e) {
@@ -81,7 +83,9 @@ class GuardedHttpTransport extends HttpTransport
             ])
             ->withOptions(self::pinOptions($this->url, $addresses))
             ->withResponseMiddleware(function (ResponseInterface $response): ResponseInterface {
-                $this->limitSize((int) $response->getBody()->getSize());
+                $size = (int) $response->getBody()->getSize();
+                $this->limitSize($size);
+                $this->receivedBytes += $size;
 
                 return $response;
             });
@@ -108,10 +112,10 @@ class GuardedHttpTransport extends HttpTransport
         return ['curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:".implode(',', $addresses)]]];
     }
 
-    /** Stops the transfer when it is over the limit; send() turns this into the package's exception. */
+    /** Stops a response that does not fit in what is left of the size budget; send() turns this into the package's exception. */
     private function limitSize(int $bytes): void
     {
-        if ($bytes > self::MAX_RESPONSE_BYTES) {
+        if ($this->receivedBytes + $bytes > self::MAX_TOTAL_RESPONSE_BYTES) {
             $this->tooLarge = true;
 
             throw new RuntimeException('Response too large');
