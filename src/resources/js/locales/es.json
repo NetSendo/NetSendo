@@ -8353,6 +8353,7 @@
             "body_removed": "El contenido se ha eliminado.",
             "show_full": "Mostrar el mensaje completo",
             "hide_full": "Ocultar el texto citado",
+            "no_reply_inbox": "Las respuestas a este buzón no aparecerán aquí: no tiene configurada una bandeja de entrada de respuestas.",
             "dnc": {
                 "label": "No escribir 1:1",
                 "hint": "Verás una advertencia al enviar a mano. No cambia las suscripciones a listas.",

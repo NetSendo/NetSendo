@@ -8002,6 +8002,7 @@
             "body_removed": "Der Inhalt wurde entfernt.",
             "show_full": "Ganze Nachricht anzeigen",
             "hide_full": "Zitierten Text ausblenden",
+            "no_reply_inbox": "Antworten an dieses Postfach erscheinen hier nicht – es hat keinen eingerichteten Posteingang für Antworten.",
             "dnc": {
                 "label": "Nicht 1:1 anschreiben",
                 "hint": "Beim manuellen Versand sehen Sie eine Warnung. Listenabonnements ändern sich nicht.",

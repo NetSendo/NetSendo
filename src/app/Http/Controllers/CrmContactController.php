@@ -310,7 +310,14 @@ class CrmContactController extends Controller
         $companies = CrmCompany::forUser($userId)->orderBy('name')->get(['id', 'name']);
 
         // Get mailboxes for email sending
-        $mailboxes = Mailbox::forUser($userId)->active()->canSendIndividual()->get(['id', 'name', 'from_email', 'is_default']);
+        $withReplyInbox = Mailbox::forUser($userId)->replyEnabled()->pluck('id');
+        $mailboxes = Mailbox::forUser($userId)->active()->canSendIndividual()
+            ->get(['id', 'name', 'from_email', 'is_default'])
+            ->map(fn (Mailbox $mailbox) => [
+                ...$mailbox->only(['id', 'name', 'from_email', 'is_default']),
+                // Whether replies to it are read, and so can appear in a thread
+                'reply_enabled' => $withReplyInbox->contains($mailbox->id),
+            ]);
 
         // One-to-one correspondence with this person
         $subscriber = $this->accountSubscriber($contact, $userId);

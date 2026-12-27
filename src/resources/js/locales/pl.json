@@ -8767,6 +8767,7 @@
             "body_removed": "Treść została usunięta.",
             "show_full": "Pokaż całą wiadomość",
             "hide_full": "Ukryj cytowany tekst",
+            "no_reply_inbox": "Odpowiedzi na tę skrzynkę nie pojawią się tutaj — nie ma ona ustawionej skrzynki odbiorczej odpowiedzi.",
             "dnc": {
                 "label": "Nie pisać 1:1",
                 "hint": "Przy ręcznej wysyłce zobaczysz ostrzeżenie. Nie zmienia subskrypcji list.",

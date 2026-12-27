@@ -322,6 +322,31 @@ class CrmContactDirectMailTest extends TestCase
             ->where('mailboxes.0.id', $this->mailbox->id));
     }
 
+    public function test_the_contact_page_says_which_mailboxes_have_a_reply_inbox(): void
+    {
+        $this->withoutVite();
+        $inbox = [
+            'reply_enabled' => true,
+            'reply_imap_host' => 'imap.firma.pl',
+            'reply_imap_credentials' => ['username' => 'office@firma.pl', 'password' => 'x'],
+        ];
+        $read = $this->mailbox('office@firma.pl');
+        $read->update($inbox);
+        // Switched on, but without a login nothing reads it
+        $unfinished = $this->mailbox('shop@firma.pl');
+        $unfinished->update(['reply_imap_credentials' => null] + $inbox);
+
+        $this->get("/crm/contacts/{$this->contact->id}")->assertInertia(fn ($page) => $page
+            ->where('mailboxes', fn ($mailboxes) => collect($mailboxes)->pluck('reply_enabled', 'id')->all() === [
+                $this->mailbox->id => false,
+                $read->id => true,
+                $unfinished->id => false,
+            ])
+            // Nothing else about the inbox leaves the server
+            ->where('mailboxes.1', fn ($mailbox) => collect($mailbox)->keys()->all()
+                === ['id', 'name', 'from_email', 'is_default', 'reply_enabled']));
+    }
+
     public function test_threads_carry_the_agreed_shape(): void
     {
         $this->user->update(['name' => 'Grzegorz']);

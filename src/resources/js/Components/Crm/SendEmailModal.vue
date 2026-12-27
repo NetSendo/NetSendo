@@ -85,6 +85,11 @@ const recipientName = computed(() => {
     return `${first_name || ""} ${last_name || ""}`.trim();
 });
 
+// Replies to the chosen mailbox are not read, so they cannot appear in the conversation
+const hasNoReplyInbox = computed(
+    () => props.mailboxes.find((mailbox) => mailbox.id === form.value.mailbox_id)?.reply_enabled === false,
+);
+
 const warnings = computed(() => (check.value?.blocked ? [] : check.value?.warnings || []));
 
 const blockedText = computed(() => {
@@ -179,19 +184,23 @@ const sendEmail = async () => {
                 </label>
             </Notice>
 
-            <div v-if="mailboxes.length > 1">
-                <label for="crm-email-mailbox" :class="labelClass">{{ $t("crm.contacts.email_modal.mailbox") }}</label>
-                <select
-                    id="crm-email-mailbox"
-                    v-model="form.mailbox_id"
-                    :class="fieldClass"
-                    class="mt-1"
-                    :disabled="sending"
-                >
-                    <option v-for="mailbox in mailboxes" :key="mailbox.id" :value="mailbox.id">
-                        {{ mailbox.name }} ({{ mailbox.from_email }})
-                    </option>
-                </select>
+            <!-- The hint also with a single mailbox, which has no list to choose from -->
+            <div v-if="mailboxes.length > 1 || hasNoReplyInbox">
+                <template v-if="mailboxes.length > 1">
+                    <label for="crm-email-mailbox" :class="labelClass">{{ $t("crm.contacts.email_modal.mailbox") }}</label>
+                    <select
+                        id="crm-email-mailbox"
+                        v-model="form.mailbox_id"
+                        :class="fieldClass"
+                        class="mt-1"
+                        :disabled="sending"
+                    >
+                        <option v-for="mailbox in mailboxes" :key="mailbox.id" :value="mailbox.id">
+                            {{ mailbox.name }} ({{ mailbox.from_email }})
+                        </option>
+                    </select>
+                </template>
+                <p v-if="hasNoReplyInbox" :class="hintClass">{{ $t("crm.direct_mail.no_reply_inbox") }}</p>
             </div>
 
             <div v-if="thread">
