@@ -288,7 +288,14 @@ class PolarService
         $checkout = $eventData['data'] ?? [];
 
         // Find the product by polar_price_id
-        $product = PolarProduct::where('polar_price_id', $checkout['product_price_id'] ?? null)->first();
+        $product = $this->findProduct('polar_price_id', $checkout['product_price_id'] ?? null);
+        if (!$product) {
+            return $this->skipUnknownProduct('checkout.updated', [
+                'checkout_id' => $checkout['id'] ?? null,
+                'product_id' => $checkout['product_id'] ?? null,
+                'product_price_id' => $checkout['product_price_id'] ?? null,
+            ]);
+        }
 
         // Find subscriber by email if exists
         $subscriber = null;
@@ -297,8 +304,8 @@ class PolarService
         }
 
         $transaction = PolarTransaction::create([
-            'user_id' => $product?->user_id ?? 1, // Default to first user if product not found
-            'polar_product_id' => $product?->id,
+            'user_id' => $product->user_id,
+            'polar_product_id' => $product->id,
             'polar_checkout_id' => $checkout['id'] ?? null,
             'polar_order_id' => $checkout['order_id'] ?? null,
             'polar_customer_id' => $checkout['customer_id'] ?? null,
@@ -307,7 +314,7 @@ class PolarService
             'amount' => $checkout['amount'] ?? 0,
             'currency' => strtoupper($checkout['currency'] ?? 'USD'),
             'status' => 'completed',
-            'type' => $product?->type === 'recurring' ? 'subscription' : 'one_time',
+            'type' => $product->type === 'recurring' ? 'subscription' : 'one_time',
             'subscriber_id' => $subscriber?->id,
             'metadata' => $checkout,
         ]);
@@ -335,7 +342,13 @@ class PolarService
         }
 
         // Find the product
-        $product = PolarProduct::where('polar_product_id', $order['product_id'] ?? null)->first();
+        $product = $this->findProduct('polar_product_id', $order['product_id'] ?? null);
+        if (!$product) {
+            return $this->skipUnknownProduct('order.paid', [
+                'order_id' => $order['id'] ?? null,
+                'product_id' => $order['product_id'] ?? null,
+            ]);
+        }
 
         // Find subscriber by email
         $subscriber = null;
@@ -344,8 +357,8 @@ class PolarService
         }
 
         $transaction = PolarTransaction::create([
-            'user_id' => $product?->user_id ?? 1,
-            'polar_product_id' => $product?->id,
+            'user_id' => $product->user_id,
+            'polar_product_id' => $product->id,
             'polar_order_id' => $order['id'] ?? null,
             'polar_customer_id' => $order['customer_id'] ?? null,
             'customer_email' => $order['customer']['email'] ?? null,
@@ -373,7 +386,13 @@ class PolarService
     {
         $subscription = $eventData['data'] ?? [];
 
-        $product = PolarProduct::where('polar_product_id', $subscription['product_id'] ?? null)->first();
+        $product = $this->findProduct('polar_product_id', $subscription['product_id'] ?? null);
+        if (!$product) {
+            return $this->skipUnknownProduct('subscription.created', [
+                'subscription_id' => $subscription['id'] ?? null,
+                'product_id' => $subscription['product_id'] ?? null,
+            ]);
+        }
 
         $subscriber = null;
         if (!empty($subscription['customer']['email'])) {
@@ -381,8 +400,8 @@ class PolarService
         }
 
         $transaction = PolarTransaction::create([
-            'user_id' => $product?->user_id ?? 1,
-            'polar_product_id' => $product?->id,
+            'user_id' => $product->user_id,
+            'polar_product_id' => $product->id,
             'polar_subscription_id' => $subscription['id'] ?? null,
             'polar_customer_id' => $subscription['customer_id'] ?? null,
             'customer_email' => $subscription['customer']['email'] ?? null,
@@ -425,6 +444,31 @@ class PolarService
         }
 
         return $transaction;
+    }
+
+    /**
+     * The product a Polar event is about. An event that names none finds none: a plain
+     * "where id = null" would pick a product whose Polar ids were never saved.
+     */
+    private function findProduct(string $column, ?string $polarId): ?PolarProduct
+    {
+        if (empty($polarId)) {
+            return null;
+        }
+
+        return PolarProduct::where($column, $polarId)->first();
+    }
+
+    /**
+     * Polar is connected once for the whole instance, so a payment for a product no account
+     * here has belongs to nobody. It is not recorded; the log names the product (ids only,
+     * never the buyer) so the owner can see what was left out.
+     */
+    private function skipUnknownProduct(string $event, array $ids): ?PolarTransaction
+    {
+        Log::warning('Polar payment skipped: unknown product', ['event' => $event] + $ids);
+
+        return null;
     }
 
     /**
