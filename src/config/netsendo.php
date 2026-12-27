@@ -266,6 +266,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | One-to-one Mail
+    |--------------------------------------------------------------------------
+    |
+    | Threads with a single person. A reply that does not name a mail of ours
+    | still joins the thread written to within reply_match_days (0 turns this
+    | off). Thread content is kept retention_months after its newest mail.
+    |
+    */
+
+    'direct_mail' => [
+        'reply_match_days' => 30,
+        'retention_months' => 12,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Bounce Webhooks
     |--------------------------------------------------------------------------
     |

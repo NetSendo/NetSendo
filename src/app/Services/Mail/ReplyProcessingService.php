@@ -4,8 +4,10 @@ namespace App\Services\Mail;
 
 use App\Events\CrmContactReplied;
 use App\Models\CrmContact;
+use App\Models\DirectThreadMessage;
 use App\Models\Mailbox;
 use App\Models\Subscriber;
+use App\Services\Mail\DirectMail\InboundThreadMatcher;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -13,6 +15,10 @@ use Illuminate\Support\Facades\Log;
  */
 class ReplyProcessingService
 {
+    public function __construct(private readonly InboundThreadMatcher $threads)
+    {
+    }
+
     /**
      * The mailbox owner's subscriber who sent this email as a reply, or null when
      * it is not one. Needs only the email's headers.
@@ -67,6 +73,7 @@ class ReplyProcessingService
         }
 
         $contact ??= CrmContact::createFromSubscriber($subscriber, ['source' => 'email_reply']);
+        $threadMessage = $this->storeInThread($mailbox, $email, $subscriber, $contact);
         $excerpt = $email->excerpt();
 
         event(new CrmContactReplied(
@@ -76,6 +83,7 @@ class ReplyProcessingService
             messageId: $messageId,
             subject: $email->subject !== '' ? $email->subject : null,
             excerpt: $excerpt !== '' ? $excerpt : null,
+            directThreadMessageId: $threadMessage?->id,
         ));
 
         Log::info("Reply mailbox {$mailbox->id}: reply recorded", [
@@ -84,6 +92,49 @@ class ReplyProcessingService
         ]);
 
         return $contact;
+    }
+
+    /**
+     * Keep the whole reply in the one-to-one thread it answers. Automatic
+     * replies never get here: findReplyingSubscriber() turns them away.
+     *
+     * @return DirectThreadMessage|null null when the email answers no thread
+     */
+    private function storeInThread(
+        Mailbox $mailbox,
+        InboundEmail $email,
+        Subscriber $subscriber,
+        CrmContact $contact,
+    ): ?DirectThreadMessage {
+        $thread = $this->threads->match($subscriber, $email);
+
+        if (!$thread) {
+            return null;
+        }
+
+        $inReplyTo = $email->referencedIds('in-reply-to')[0] ?? null;
+
+        // Cut to the column sizes: the sender's mail client chooses these
+        $threadMessage = $thread->messages()->firstOrCreate(
+            [
+                'direction' => DirectThreadMessage::DIRECTION_INBOUND,
+                'rfc_message_id' => mb_substr($email->messageId(), 0, 255),
+            ],
+            [
+                'status' => DirectThreadMessage::STATUS_RECEIVED,
+                'mailbox_id' => $mailbox->id,
+                'in_reply_to' => $inReplyTo === null ? null : mb_substr($inReplyTo, 0, 255),
+                'subject' => mb_substr($email->subject, 0, 255),
+                'body' => $email->replyText(),
+            ],
+        );
+
+        $thread->update([
+            'last_inbound_at' => now(),
+            'crm_contact_id' => $thread->crm_contact_id ?? $contact->id,
+        ]);
+
+        return $threadMessage;
     }
 
     /**

@@ -18,7 +18,8 @@ class CrmContactReplied
         public string $channel = 'email', // email, sms, form
         public ?string $messageId = null, // for email: the reply's Message-ID header
         public ?string $subject = null,
-        public ?string $excerpt = null // start of the reply, without the quoted conversation
+        public ?string $excerpt = null, // start of the reply, without the quoted conversation
+        public ?int $directThreadMessageId = null // the stored reply, when it answers a one-to-one thread
     ) {}
 
     /**
@@ -35,6 +36,7 @@ class CrmContactReplied
             'channel' => $this->channel,
             'message_id' => $this->messageId,
             'subject' => $this->subject,
+            'direct_thread_message_id' => $this->directThreadMessageId,
             'company_id' => $this->contact->crm_company_id,
         ];
     }

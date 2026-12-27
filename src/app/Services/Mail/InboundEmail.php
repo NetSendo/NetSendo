@@ -127,9 +127,21 @@ class InboundEmail
     }
 
     /**
-     * The start of what the sender wrote, without the quoted conversation.
+     * The ids an In-Reply-To or References header names, without angle brackets.
+     *
+     * @return list<string>
      */
-    public function excerpt(int $limit = 300): string
+    public function referencedIds(string $header): array
+    {
+        preg_match_all('/<([^<>\s]+)>/', $this->headers[$header] ?? '', $matches);
+
+        return $matches[1];
+    }
+
+    /**
+     * What the sender wrote, without the quoted conversation.
+     */
+    public function replyText(int $max = 50000): string
     {
         $text = $this->textBody !== '' ? $this->textBody : self::htmlToText($this->htmlBody);
         $text = str_replace(["\r\n", "\r", "\u{00A0}"], ["\n", "\n", ' '], $text);
@@ -149,6 +161,16 @@ class InboundEmail
             fn (string $line) => !str_starts_with($line, '>'),
         );
         $text = trim(preg_replace("/\n{3,}/", "\n\n", implode("\n", $lines)));
+
+        return mb_substr($text, 0, $max);
+    }
+
+    /**
+     * The start of what the sender wrote, without the quoted conversation.
+     */
+    public function excerpt(int $limit = 300): string
+    {
+        $text = $this->replyText(PHP_INT_MAX);
 
         if (mb_strlen($text) <= $limit) {
             return $text;

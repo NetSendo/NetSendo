@@ -1,0 +1,253 @@
+<?php
+
+namespace Tests\Feature\DirectMail;
+
+use App\Jobs\SendEmailJob;
+use App\Models\ContactList;
+use App\Models\CrmActivity;
+use App\Models\CrmContact;
+use App\Models\DirectThreadMessage;
+use App\Models\Mailbox;
+use App\Models\Subscriber;
+use App\Models\User;
+use App\Services\Mail\DirectMail\DirectMailService;
+use App\Services\Mail\InboundEmail;
+use App\Services\Mail\MailProviderService;
+use App\Services\Mail\ReplyProcessingService;
+use App\Services\PlaceholderService;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
+use Tests\Feature\Concerns\RecordsSentMail;
+use Tests\TestCase;
+
+/**
+ * A customer's reply to a one-to-one mail is kept in full in its thread, not
+ * only as the short excerpt in the CRM history.
+ */
+class ThreadReplyTest extends TestCase
+{
+    use RecordsSentMail;
+    use RefreshDatabase;
+
+    private const QUOTED = "\n\nOn Mon, 14 Dec 2026, Sales <sales@example.com> wrote:\n> Hello";
+
+    private User $user;
+    private Mailbox $mailbox;
+    private Subscriber $subscriber;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Queue::fake();
+        $this->recordSentMail();
+
+        // SQLite keeps the enums of the create_* migrations
+        Schema::table('crm_activities', fn (Blueprint $table) => $table->string('type')->change());
+        Schema::table('automation_rules', fn (Blueprint $table) => $table->string('trigger_event')->change());
+
+        $this->user = User::factory()->create();
+        $this->mailbox = $this->mailbox($this->user, 'sales@example.com', default: true);
+        $this->subscriber = $this->subscriber($this->user, 'anna@client.test');
+    }
+
+    public function test_a_reply_pointing_at_our_message_is_stored_in_full(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+        $long = str_repeat('a', 1200);
+
+        $this->replies()->process($this->mailbox, $this->reply(
+            ['in-reply-to' => "<{$tm->rfc_message_id}>"],
+            textBody: $long . self::QUOTED,
+        ));
+
+        $in = $tm->thread->messages()->where('direction', 'inbound')->sole();
+        $this->assertSame(1200, mb_strlen($in->body));
+        $this->assertStringNotContainsString('wrote:', $in->body);
+        $this->assertSame('received', $in->status);
+        $this->assertSame('r1@client.test', $in->rfc_message_id);
+        $this->assertSame($tm->rfc_message_id, $in->in_reply_to);
+        $this->assertSame('Re: Offer', $in->subject);
+        $this->assertSame($this->mailbox->id, $in->mailbox_id);
+
+        $contact = CrmContact::where('subscriber_id', $this->subscriber->id)->sole();
+        $thread = $tm->thread->fresh();
+        $this->assertNotNull($thread->last_inbound_at);
+        $this->assertSame($contact->id, $thread->crm_contact_id);
+
+        $a = CrmActivity::where('type', 'email_reply')->sole();
+        $this->assertSame($in->id, $a->metadata['direct_thread_message_id']);
+        $this->assertSame($thread->id, $a->metadata['direct_thread_id']);
+        $this->assertLessThanOrEqual(320, mb_strlen($a->content));
+    }
+
+    public function test_a_reply_without_our_message_id_joins_the_recent_thread(): void
+    {
+        $older = $this->deliveredMail('Older');
+        $older->thread->update(['last_outbound_at' => now()->subDays(20)]);
+        $recent = $this->deliveredMail('Recent');
+        $recent->thread->update(['last_outbound_at' => now()->subDays(10)]);
+
+        $this->replies()->process($this->mailbox, $this->reply(['in-reply-to' => '<rewritten@amazonses.com>']));
+
+        $in = $this->inbound()->sole();
+        $this->assertSame($recent->direct_thread_id, $in->direct_thread_id);
+        $this->assertSame('rewritten@amazonses.com', $in->in_reply_to);
+    }
+
+    public function test_a_reply_after_30_days_without_our_id_is_not_a_thread_reply(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+        $tm->thread->update(['last_outbound_at' => now()->subDays(31)]);
+
+        $this->replies()->process($this->mailbox, $this->reply(['in-reply-to' => '<rewritten@amazonses.com>']));
+
+        $this->assertSame(0, $this->inbound()->count());
+        $this->assertNull($tm->thread->fresh()->last_inbound_at);
+        $a = CrmActivity::where('type', 'email_reply')->sole();
+        $this->assertArrayNotHasKey('direct_thread_message_id', $a->metadata);
+    }
+
+    public function test_the_same_reply_read_twice_is_stored_once(): void
+    {
+        // Older than the fallback window: only our id in References can match
+        $tm = $this->deliveredMail('Offer');
+        $tm->thread->update(['last_outbound_at' => now()->subDays(60)]);
+        $second = $this->mailbox($this->user, 'office@example.com');
+        $reply = $this->reply(['references' => "<other@client.test> <{$tm->rfc_message_id}>"]);
+
+        $this->replies()->process($this->mailbox, $reply);
+        $this->replies()->process($this->mailbox, $reply);
+        $this->replies()->process($second, $reply);
+
+        $this->assertSame($tm->direct_thread_id, $this->inbound()->sole()->direct_thread_id);
+    }
+
+    public function test_a_reply_to_another_account_never_joins_this_thread(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+        $other = User::factory()->create();
+        $otherMailbox = $this->mailbox($other, 'sales@other.test', default: true);
+        $this->subscriber($other, $this->subscriber->email);
+
+        $contact = $this->replies()->process($otherMailbox, $this->reply(['in-reply-to' => "<{$tm->rfc_message_id}>"]));
+
+        $this->assertSame($other->id, $contact->user_id);
+        $this->assertSame(0, $this->inbound()->count());
+    }
+
+    public function test_an_out_of_office_reply_is_not_stored(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+
+        $this->replies()->process($this->mailbox, $this->reply([
+            'in-reply-to' => "<{$tm->rfc_message_id}>",
+            'auto-submitted' => 'auto-replied',
+        ]));
+
+        $this->assertSame(0, $this->inbound()->count());
+    }
+
+    public function test_an_html_only_reply_is_stored_as_text_and_capped(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+
+        $this->replies()->process($this->mailbox, $this->reply(
+            ['in-reply-to' => "<{$tm->rfc_message_id}>"],
+            htmlBody: '<p>' . str_repeat('a', 60000) . '</p>',
+        ));
+
+        $in = $this->inbound()->sole();
+        $this->assertSame(50000, mb_strlen($in->body));
+        $this->assertStringNotContainsString('<p>', $in->body);
+    }
+
+    public function test_a_person_without_threads_keeps_todays_behaviour(): void
+    {
+        $this->replies()->process($this->mailbox, $this->reply(['in-reply-to' => '<offer-1@example.com>']));
+
+        $this->assertSame(0, DirectThreadMessage::count());
+        $a = CrmActivity::where('type', 'email_reply')->sole();
+        $this->assertArrayNotHasKey('direct_thread_message_id', $a->metadata);
+        $this->assertArrayNotHasKey('direct_thread_id', $a->metadata);
+    }
+
+    public function test_the_excerpt_is_unchanged(): void
+    {
+        // Both expected strings were produced by excerpt() before replyText() existed
+        $long = "Hello,\r\n\r\n\r\n\r\n" . str_repeat('I would like to know more about the offer. ', 10)
+            . "\r\n\r\nOn Mon, 14 Dec 2026, Sales <sales@example.com> wrote:\r\n> Hello";
+        $short = "Yes\u{00A0}please, call me.  \r\n> old line\r\nAnna\r\n-- \r\nAnna Kowalska";
+
+        $this->assertSame(
+            "Hello,\n\n" . str_repeat('I would like to know more about the offer. ', 6) . 'I would like to know more about…',
+            $this->reply([], textBody: $long)->excerpt(),
+        );
+        $this->assertSame("Yes please, call me.\nAnna", $this->reply([], textBody: $short)->excerpt());
+    }
+
+    private function replies(): ReplyProcessingService
+    {
+        return app(ReplyProcessingService::class);
+    }
+
+    private function reply(array $headers, string $textBody = 'Yes, please.', string $htmlBody = ''): InboundEmail
+    {
+        return new InboundEmail(
+            fromEmail: $this->subscriber->email,
+            subject: 'Re: Offer',
+            headers: $headers + ['message-id' => '<r1@client.test>'],
+            textBody: $htmlBody === '' ? $textBody : '',
+            htmlBody: $htmlBody,
+        );
+    }
+
+    private function inbound()
+    {
+        return DirectThreadMessage::where('direction', DirectThreadMessage::DIRECTION_INBOUND);
+    }
+
+    private function mailbox(User $user, string $from, bool $default = false): Mailbox
+    {
+        return Mailbox::create([
+            'user_id' => $user->id,
+            'name' => $from,
+            'provider' => 'smtp',
+            'from_email' => $from,
+            'from_name' => 'Firma',
+            'is_default' => $default,
+            'is_active' => true,
+            'allowed_types' => ['broadcast', 'autoresponder', 'system'],
+            'credentials' => ['host' => 'localhost', 'port' => 1025],
+        ]);
+    }
+
+    private function subscriber(User $user, string $email): Subscriber
+    {
+        $subscriber = Subscriber::factory()->create(['user_id' => $user->id, 'email' => $email]);
+        $list = ContactList::factory()->create(['user_id' => $user->id]);
+        $subscriber->contactLists()->attach($list->id, ['status' => 'active']);
+
+        return $subscriber;
+    }
+
+    /**
+     * A thread whose first mail has left: queued by the service, then delivered
+     * by the send job as the queue worker would.
+     */
+    private function deliveredMail(string $subject): DirectThreadMessage
+    {
+        $tm = app(DirectMailService::class)->send($this->subscriber, $subject, 'Hello');
+        $entry = $tm->message->queueEntries()->firstOrFail();
+
+        (new SendEmailJob($tm->message->fresh(), $this->subscriber->fresh(), null, $entry->id))
+            ->handle(app(MailProviderService::class), app(PlaceholderService::class));
+
+        $tm = $tm->fresh();
+        $this->assertSame(DirectThreadMessage::STATUS_SENT, $tm->status);
+
+        return $tm;
+    }
+}
