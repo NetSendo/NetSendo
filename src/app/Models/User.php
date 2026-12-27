@@ -184,6 +184,17 @@ class User extends Authenticatable
     }
 
     /**
+     * Validation rule for a contact list id posted by a client: a list this user can
+     * reach (see accessibleLists()), never another account's.
+     */
+    public function accessibleListRule(): \Illuminate\Validation\Rules\Exists
+    {
+        return \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where(
+            fn ($query) => $query->whereIn('id', $this->accessibleLists()->select('contact_lists.id'))
+        );
+    }
+
+    /**
      * Check if user can access a specific list.
      */
     public function canAccessList(ContactList $list): bool
