@@ -1,0 +1,327 @@
+<?php
+
+namespace Tests\Feature\Brain\Tools;
+
+use App\Services\Brain\Tools\Contracts\McpGateway;
+use App\Services\Brain\Tools\Exceptions\LoginRequired;
+use App\Services\Brain\Tools\Exceptions\ServerRefused;
+use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use App\Services\Brain\Tools\GuardedHttpTransport;
+use App\Services\Brain\Tools\LaravelMcpGateway;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Tests\Feature\Brain\Tools\Concerns\FakesToolServer;
+use Tests\TestCase;
+
+/** The real laravel/mcp client against a tool server faked at the HTTP level. */
+class McpGatewayTest extends TestCase
+{
+    use FakesToolServer;
+
+    private const URL = 'https://tools.example.com/mcp';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['netsendo.brain_tools.allow_private_hosts' => false]);
+        $this->fakeHosts(['tools.example.com' => ['93.184.216.34']]);
+    }
+
+    private function gateway(): McpGateway
+    {
+        return $this->app->make(McpGateway::class);
+    }
+
+    /**
+     * Answers by JSON-RPC method: ['result' => …] or ['error' => …]. A method that is not
+     * listed is unknown to the server, which sends the client from server/discover to initialize.
+     *
+     * @param  array<string, array<string, mixed>>  $answers
+     */
+    private function fakeServer(array $answers = []): void
+    {
+        $answers += [
+            'initialize' => ['result' => [
+                'protocolVersion' => '2025-11-25',
+                'capabilities' => ['tools' => []],
+                'serverInfo' => ['name' => 'mail', 'title' => 'Mail server', 'version' => '2.1'],
+            ]],
+            'tools/list' => ['result' => ['tools' => [[
+                'name' => 'mail_list',
+                'title' => 'List mail',
+                'description' => 'Lists messages',
+                'inputSchema' => ['type' => 'object', 'properties' => ['mailbox' => ['type' => 'string']]],
+                'annotations' => ['readOnlyHint' => true],
+            ]]]],
+            'tools/call' => $this->content([['type' => 'text', 'text' => 'hello']]),
+        ];
+
+        Http::fake(function (Request $request) use ($answers) {
+            $message = json_decode($request->body(), true);
+
+            if ($message['method'] === 'notifications/initialized') {
+                return Http::response('', 202);
+            }
+
+            return Http::response([
+                'jsonrpc' => '2.0',
+                'id' => $message['id'],
+                ...($answers[$message['method']] ?? ['error' => ['code' => -32601, 'message' => 'Method not found']]),
+            ]);
+        });
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     * @return array<string, mixed>
+     */
+    private function content(array $items): array
+    {
+        return ['result' => ['content' => $items]];
+    }
+
+    private function unreachable(callable $call): ServerUnreachable
+    {
+        try {
+            $call();
+        } catch (ServerUnreachable $e) {
+            return $e;
+        }
+
+        $this->fail('The server was not reported as unreachable');
+    }
+
+    public function test_the_container_resolves_the_package_gateway(): void
+    {
+        $this->assertInstanceOf(LaravelMcpGateway::class, $this->gateway());
+    }
+
+    public function test_the_gateway_lists_and_calls_tools_on_a_fake_server(): void
+    {
+        $this->fakeServer();
+
+        $tools = $this->gateway()->listTools(self::URL, 't0ken');
+
+        $this->assertCount(1, $tools);
+        $this->assertSame('mail_list', $tools[0]->name);
+        $this->assertSame('List mail', $tools[0]->title);
+        $this->assertSame('Lists messages', $tools[0]->description);
+        $this->assertSame(['type' => 'object', 'properties' => ['mailbox' => ['type' => 'string']]], $tools[0]->inputSchema);
+        $this->assertSame(['readOnlyHint' => true], $tools[0]->annotations);
+
+        $result = $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', ['mailbox' => 'a@b.pl']);
+
+        $this->assertSame('hello', $result->text);
+        $this->assertFalse($result->isError);
+        $this->assertFalse($result->truncated);
+        Http::assertSent(fn (Request $r) => $r->hasHeader('Authorization', 'Bearer t0ken'));
+        Http::assertNotSent(fn (Request $r) => ! $r->hasHeader('Authorization', 'Bearer t0ken'));
+        Http::assertSent(fn (Request $r) => $r['method'] === 'tools/call'
+            && $r['params'] === ['name' => 'mail_list', 'arguments' => ['mailbox' => 'a@b.pl']]);
+    }
+
+    public function test_hello_names_the_server_and_works_without_a_token(): void
+    {
+        $this->fakeServer();
+
+        $hello = $this->gateway()->hello(self::URL, null);
+
+        $this->assertSame(['mail', 'Mail server', '2.1'], [$hello->name, $hello->title, $hello->version]);
+        Http::assertNotSent(fn (Request $r) => $r->hasHeader('Authorization'));
+    }
+
+    public function test_hello_falls_back_to_the_host_when_the_server_gives_no_name(): void
+    {
+        $this->fakeServer(['server/discover' => ['result' => [
+            'supportedVersions' => ['2026-07-28'],
+            'capabilities' => [],
+        ]]]);
+
+        $hello = $this->gateway()->hello(self::URL, null);
+
+        $this->assertSame(['tools.example.com', null, null], [$hello->name, $hello->title, $hello->version]);
+    }
+
+    public function test_a_401_becomes_login_required_with_the_metadata_url(): void
+    {
+        $metadata = 'https://tools.example.com/.well-known/oauth-protected-resource/mcp';
+        Http::fake(['*' => Http::response('', 401, [
+            'WWW-Authenticate' => 'Bearer resource_metadata="'.$metadata.'", scope="mail.read mail.write"',
+        ])]);
+
+        foreach ([
+            fn () => $this->gateway()->hello(self::URL, null),
+            fn () => $this->gateway()->listTools(self::URL, null),
+            fn () => $this->gateway()->callTool(self::URL, null, 'mail_list', []),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('No login was asked for');
+            } catch (LoginRequired $e) {
+                $this->assertSame($metadata, $e->resourceMetadataUrl);
+                $this->assertSame('mail.read mail.write', $e->scope);
+            }
+        }
+    }
+
+    public function test_a_redirect_is_not_followed(): void
+    {
+        Http::fake(['*' => Http::response('', 302, ['Location' => 'https://elsewhere.example.com/mcp'])]);
+
+        $this->unreachable(fn () => $this->gateway()->listTools(self::URL, 't0ken'));
+
+        // The client tries both of its greetings (server/discover, then initialize), each once
+        // and each at the original address.
+        Http::assertSentCount(2);
+        Http::assertNotSent(fn (Request $r) => $r->url() !== self::URL);
+    }
+
+    public function test_a_json_rpc_error_on_a_call_is_an_error_result_not_a_dead_server(): void
+    {
+        $this->fakeServer(['tools/call' => ['error' => ['code' => -32602, 'message' => 'Missing mailbox']]]);
+
+        $result = $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', []);
+
+        $this->assertTrue($result->isError);
+        $this->assertSame('Missing mailbox', $result->text);
+        $this->assertFalse($result->truncated);
+    }
+
+    public function test_a_json_rpc_error_elsewhere_means_the_server_does_not_work(): void
+    {
+        $this->fakeServer(['tools/list' => ['error' => ['code' => -32603, 'message' => 'Boom']]]);
+        $e = $this->unreachable(fn () => $this->gateway()->listTools(self::URL, 't0ken'));
+        $this->assertSame('Boom', $e->getMessage());
+
+        Http::swap(new Factory);
+        $this->fakeServer(['initialize' => ['error' => ['code' => -32603, 'message' => 'Boom']]]);
+        $e = $this->unreachable(fn () => $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', []));
+        $this->assertSame('Boom', $e->getMessage());
+    }
+
+    public function test_an_error_reported_by_the_tool_is_kept(): void
+    {
+        $answer = $this->content([['type' => 'text', 'text' => 'No such mailbox']]);
+        $answer['result']['isError'] = true;
+        $this->fakeServer(['tools/call' => $answer]);
+
+        $result = $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', []);
+
+        $this->assertTrue($result->isError);
+        $this->assertSame('No such mailbox', $result->text);
+    }
+
+    public function test_long_results_are_cut_at_the_limit(): void
+    {
+        $this->fakeServer(['tools/call' => $this->content([['type' => 'text', 'text' => str_repeat('ż', 25000)]])]);
+
+        $result = $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', []);
+
+        $this->assertSame(20000, mb_strlen($result->text));
+        $this->assertTrue($result->truncated);
+    }
+
+    public function test_content_that_is_not_text_is_dropped(): void
+    {
+        $this->fakeServer(['tools/call' => $this->content([
+            ['type' => 'text', 'text' => 'one'],
+            ['type' => 'image', 'data' => 'AAAA', 'mimeType' => 'image/png', 'text' => 'hidden'],
+            ['type' => 'text', 'text' => 'two'],
+        ])]);
+
+        $result = $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', []);
+
+        $this->assertSame("one\ntwo", $result->text);
+        $this->assertFalse($result->truncated);
+    }
+
+    public function test_pin_options_name_the_checked_address(): void
+    {
+        $pin = fn (string $url, array $addresses) => GuardedHttpTransport::pinOptions($url, $addresses);
+
+        $this->assertSame(
+            ['curl' => [CURLOPT_RESOLVE => ['tools.example.com:443:93.184.216.34']]],
+            $pin(self::URL, ['93.184.216.34']),
+        );
+        $this->assertSame(
+            ['curl' => [CURLOPT_RESOLVE => ['tools.example.com:8443:93.184.216.34,93.184.216.35']]],
+            $pin('HTTPS://Tools.Example.com:8443/mcp', ['93.184.216.34', '93.184.216.35']),
+        );
+        $this->assertSame([], $pin(self::URL, []));
+        $this->assertSame([], $pin('https://93.184.216.34/mcp', ['93.184.216.34'])); // nothing to look up
+    }
+
+    public function test_every_request_of_a_call_is_pinned(): void
+    {
+        $pins = [];
+        Http::fake(function (Request $request, array $options) use (&$pins) {
+            $pins[] = $options['curl'][CURLOPT_RESOLVE] ?? null;
+            $this->assertFalse($options['allow_redirects']);
+        });
+        $this->fakeServer();
+
+        $this->gateway()->listTools(self::URL, 't0ken');
+
+        // server/discover, initialize, notifications/initialized, tools/list
+        $this->assertSame(array_fill(0, 4, ['tools.example.com:443:93.184.216.34']), $pins);
+    }
+
+    public function test_a_pinned_request_really_goes_out_through_curl(): void
+    {
+        // Not faked: Guzzle hands streamed requests to PHP streams, which refuse a pin, unless
+        // the transport asks for curl. The proxy is a closed local port, so nothing leaves.
+        Http::globalOptions(['proxy' => 'http://127.0.0.1:1']);
+
+        $e = $this->unreachable(fn () => $this->gateway()->hello(self::URL, null));
+
+        $this->assertStringContainsString('cURL error', $e->getMessage());
+    }
+
+    public function test_an_address_that_turns_private_between_requests_is_refused(): void
+    {
+        // The first greeting is rejected, and by the second one the host points inside.
+        Http::fake(function () {
+            $this->fakeHosts(['tools.example.com' => ['10.0.0.5']]);
+
+            return Http::response('', 400);
+        });
+
+        try {
+            $this->gateway()->listTools(self::URL, 't0ken');
+            $this->fail('The address was not refused');
+        } catch (ServerRefused $e) {
+            $this->assertSame('private_address', $e->reason);
+        }
+
+        Http::assertSentCount(1);
+    }
+
+    public function test_the_failure_message_names_the_endpoint_but_no_secret(): void
+    {
+        Http::fake(['*' => Http::response([
+            'jsonrpc' => '2.0', 'id' => 1, 'error' => ['code' => -32603, 'message' => 'Bad token s3cret-token'],
+        ])]);
+        $e = $this->unreachable(fn () => $this->gateway()->hello(self::URL, 's3cret-token'));
+        $this->assertStringContainsString('Bad token', $e->getMessage());
+        $this->assertStringNotContainsString('s3cret-token', $e->getMessage());
+
+        Http::swap(new Factory);
+        Http::fake(['*' => Http::response('', 503)]);
+        $e = $this->unreachable(fn () => $this->gateway()->hello(self::URL.'?key=url-secret', null));
+        $this->assertStringContainsString(self::URL, $e->getMessage());
+        $this->assertStringNotContainsString('url-secret', $e->getMessage());
+        $this->assertNull($e->getPrevious());
+    }
+
+    public function test_a_token_that_does_not_fit_in_a_header_is_not_repeated_in_the_message(): void
+    {
+        Http::fake();
+
+        $e = $this->unreachable(fn () => $this->gateway()->hello(self::URL, "s3cret\ntoken"));
+
+        $this->assertStringNotContainsString('s3cret', $e->getMessage());
+        Http::assertNothingSent();
+    }
+}

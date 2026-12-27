@@ -1,0 +1,131 @@
+<?php
+
+namespace App\Services\Brain\Tools;
+
+use App\Services\Brain\Tools\Contracts\McpGateway;
+use App\Services\Brain\Tools\Data\ServerHello;
+use App\Services\Brain\Tools\Data\ToolCallResult;
+use App\Services\Brain\Tools\Data\ToolDefinition;
+use App\Services\Brain\Tools\Exceptions\LoginRequired;
+use App\Services\Brain\Tools\Exceptions\ServerRefused;
+use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use Laravel\Mcp\Client\Exceptions\AuthorizationRequiredException;
+use Laravel\Mcp\Client\Primitives\Tool;
+use Laravel\Mcp\Exceptions\ClientException;
+use Laravel\Mcp\Exceptions\JsonRpcException;
+use Laravel\Mcp\WebClient;
+
+/** The gateway over the laravel/mcp client: the only class that knows its results and exceptions. */
+class LaravelMcpGateway implements McpGateway
+{
+    private const TIMEOUT_SECONDS = 30;
+
+    private const MAX_MESSAGE_CHARS = 500;
+
+    public function hello(string $url, #[\SensitiveParameter] ?string $token): ServerHello
+    {
+        return $this->withClient($url, $token, function (WebClient $client) use ($url): ServerHello {
+            $server = $client->serverInfo();
+
+            return new ServerHello(
+                $server->name ?? (string) parse_url($url, PHP_URL_HOST),
+                $server?->title,
+                $server?->version,
+            );
+        });
+    }
+
+    public function listTools(string $url, #[\SensitiveParameter] ?string $token): array
+    {
+        return $this->withClient($url, $token, fn (WebClient $client): array => $client->tools()
+            ->map(fn (Tool $tool) => new ToolDefinition(
+                name: $tool->name,
+                title: $tool->title,
+                description: $tool->description,
+                inputSchema: $tool->inputSchema,
+                annotations: $tool->annotations,
+            ))
+            ->values()
+            ->all());
+    }
+
+    public function callTool(string $url, #[\SensitiveParameter] ?string $token, string $name, array $arguments): ToolCallResult
+    {
+        return $this->withClient($url, $token, function (WebClient $client) use ($name, $arguments): ToolCallResult {
+            // First the greeting: an error in it is about the server, not about this call.
+            $client->connect();
+
+            try {
+                $result = $client->callTool($name, $arguments);
+            } catch (JsonRpcException $e) {
+                return $this->result($e->getMessage(), isError: true);
+            }
+
+            $texts = array_filter(
+                $result->content,
+                fn (array $item) => ($item['type'] ?? null) === 'text' && is_string($item['text'] ?? null),
+            );
+
+            return $this->result(implode("\n", array_column($texts, 'text')), $result->isError);
+        });
+    }
+
+    private function result(string $text, bool $isError): ToolCallResult
+    {
+        $limit = (int) config('netsendo.brain_tools.max_result_chars');
+
+        return new ToolCallResult(mb_substr($text, 0, $limit), mb_strlen($text) > $limit, $isError);
+    }
+
+    /**
+     * Runs $use with a new client and turns the package's exceptions into those of this module.
+     *
+     * @template T
+     *
+     * @param  callable(WebClient): T  $use
+     * @return T
+     */
+    private function withClient(string $url, #[\SensitiveParameter] ?string $token, callable $use): mixed
+    {
+        $client = (new WebClient(new GuardedHttpTransport($url)))->withTimeout(self::TIMEOUT_SECONDS);
+
+        if ($token !== null && $token !== '') {
+            $client->withToken($token);
+        }
+
+        try {
+            return $use($client);
+        } catch (AuthorizationRequiredException $e) {
+            throw new LoginRequired($e->resourceMetadataUrl(), $e->scope());
+        } catch (ClientException|JsonRpcException $e) {
+            // The client wraps whatever stopped its second greeting, a refusal included.
+            for ($cause = $e->getPrevious(); $cause !== null; $cause = $cause->getPrevious()) {
+                if ($cause instanceof ServerRefused) {
+                    throw $cause;
+                }
+            }
+
+            throw new ServerUnreachable($this->safeMessage($e->getMessage(), $token));
+        } catch (InvalidArgumentException) {
+            // Guzzle repeats a header it cannot send, and the header is the token.
+            throw new ServerUnreachable('The request to the server could not be built.');
+        }
+    }
+
+    /**
+     * The message without the token and without query strings, which may hold a key.
+     * The original exception is not attached: a log would print its message.
+     */
+    private function safeMessage(string $message, #[\SensitiveParameter] ?string $token): string
+    {
+        if ($token !== null && $token !== '') {
+            $message = str_replace($token, '[token]', $message);
+        }
+
+        $message = (string) preg_replace('~(https?://[^\s?\]]+)\?[^\s\]]*~i', '$1', $message);
+
+        return Str::limit($message, self::MAX_MESSAGE_CHARS);
+    }
+}
