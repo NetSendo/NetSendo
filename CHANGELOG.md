@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Fixed
+
+- **A sales funnel can be assigned to a product.** In *Stripe products* and *Polar products → Sales Funnels*, choosing a funnel for a product did nothing: the page reloaded and the product was back on "No funnel", so the buy button code and the funnel's thank-you page could not be used with any product, and no buyer was ever added to a funnel's list. The choice is now saved and can be cleared again with "No funnel"; a save that fails is reported under the product instead of a silent reload. A product can only get a funnel of its own account (new `POST /settings/sales-funnels/assign`). After a Stripe or Tpay payment the buyer is added to the funnel's list; a Polar payment does not do that yet, and the funnel's purchase tag is not applied yet.
+- **The Sales Funnels tab of Polar products shows each product's price**, and the funnel list counts Tpay products as well.
+- **A Tpay product takes only a funnel of its own account.** The product form accepted the number of any account's funnel.
+
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 
 **Release date:** 2026-12-04
