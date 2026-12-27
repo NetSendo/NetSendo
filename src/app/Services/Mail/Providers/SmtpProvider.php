@@ -5,6 +5,7 @@ namespace App\Services\Mail\Providers;
 use App\Helpers\EmailHtmlDocument;
 use App\Helpers\EmailPlainText;
 use App\Services\Mail\MailProviderInterface;
+use App\Services\Mail\Providers\Concerns\AppliesCustomHeaders;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\Transport;
 use Symfony\Component\Mime\Email;
@@ -13,6 +14,8 @@ use Exception;
 
 class SmtpProvider implements MailProviderInterface
 {
+    use AppliesCustomHeaders;
+
     private Mailer $mailer;
     private string $fromEmail;
     private string $fromName;
@@ -94,9 +97,7 @@ class SmtpProvider implements MailProviderInterface
             }
 
             // Add custom headers
-            foreach ($headers as $name => $value) {
-                $email->getHeaders()->addTextHeader($name, $value);
-            }
+            $this->applyCustomHeaders($email, $headers);
 
             $email->to(new Address($to, $toName))
                 ->subject($subject)

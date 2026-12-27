@@ -12,6 +12,7 @@ use App\Models\MessageTrackedLink;
 use App\Models\Subscriber;
 use App\Services\Mail\BounceProcessingService;
 use App\Services\Mail\CampaignSender;
+use App\Services\Mail\DirectMail\DirectMailService;
 use App\Services\Mail\MailProviderService;
 use App\Services\PlaceholderService;
 use App\Services\EmailImageService;
@@ -42,6 +43,15 @@ class SendEmailJob implements ShouldQueue
     public function handle(MailProviderService $providerService, PlaceholderService $placeholderService): void
     {
         try {
+            // A one-to-one thread mail: its recipient may have been blocked since it was queued
+            if ($this->message->is_individual
+                && ($reason = app(DirectMailService::class)->beforeDelivery($this->message, $this->subscriber)) !== null
+            ) {
+                MessageQueueEntry::find($this->queueEntryId)?->markAsSkipped("Recipient blocked: {$reason}");
+
+                return;
+            }
+
             // Get the mailbox to use (explicit mailbox, message's mailbox, or user's default)
             $mailbox = $this->resolveMailbox($providerService);
 
@@ -346,6 +356,10 @@ class SendEmailJob implements ShouldQueue
             // 7. Update queue entry status on successful delivery
             $this->markQueueEntryAsSent();
 
+            if ($this->message->is_individual) {
+                app(DirectMailService::class)->recordSent($this->message);
+            }
+
         } catch (\Exception $e) {
             $errorMsg = $e->getMessage();
             $bounceService = app(BounceProcessingService::class);
@@ -414,6 +428,10 @@ class SendEmailJob implements ShouldQueue
 
             // Mark queue entry as failed
             $this->markQueueEntryAsFailed($errorMsg);
+
+            if ($this->message->is_individual) {
+                app(DirectMailService::class)->recordFailed($this->message, $errorMsg);
+            }
 
             $this->fail($e);
         }
@@ -529,6 +547,10 @@ class SendEmailJob implements ShouldQueue
             'Job failed permanently: ' . ($exception?->getMessage() ?? 'unknown error')
         );
 
+        if ($this->message->is_individual) {
+            app(DirectMailService::class)->recordFailed($this->message, $exception?->getMessage() ?? 'unknown error');
+        }
+
         Log::error('SendEmailJob failed permanently', [
             'message_id' => $this->message->id ?? null,
             'subscriber_id' => $this->subscriber->id ?? null,
@@ -643,6 +665,14 @@ class SendEmailJob implements ShouldQueue
                 // A configured header carrying our URL: that URL takes the POST
                 $finalHeaders['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
             }
+        }
+
+        // A one-to-one thread mail carries the Message-ID its replies are matched by.
+        // Nobody else can set one: it is filtered out of the custom headers above.
+        if ($this->message->is_individual
+            && ($rfcMessageId = $this->message->directThreadMessage?->rfc_message_id)
+        ) {
+            $finalHeaders['Message-ID'] = "<{$rfcMessageId}>";
         }
 
         // Return-Path for bounce mailbox handling (system-level, not user-overridable):

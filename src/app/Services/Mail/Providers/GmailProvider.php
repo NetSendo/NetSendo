@@ -5,6 +5,7 @@ namespace App\Services\Mail\Providers;
 use App\Helpers\EmailHtmlDocument;
 use App\Helpers\EmailPlainText;
 use App\Services\Mail\MailProviderInterface;
+use App\Services\Mail\Providers\Concerns\AppliesCustomHeaders;
 use App\Services\Mail\GmailOAuthService;
 use App\Models\Mailbox;
 use Symfony\Component\Mime\Email;
@@ -15,6 +16,8 @@ use Log;
 
 class GmailProvider implements MailProviderInterface
 {
+    use AppliesCustomHeaders;
+
     private const GMAIL_API_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
 
     public function __construct(
@@ -52,9 +55,7 @@ class GmailProvider implements MailProviderInterface
             unset($headers['Return-Path']);
 
             // Add custom headers
-            foreach ($headers as $name => $value) {
-                $email->getHeaders()->addTextHeader($name, $value);
-            }
+            $this->applyCustomHeaders($email, $headers);
 
             // Add attachments
             foreach ($attachments as $attachment) {

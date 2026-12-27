@@ -7,6 +7,7 @@ use App\Models\DomainConfiguration;
 use App\Helpers\EmailHtmlDocument;
 use App\Helpers\EmailPlainText;
 use App\Services\Mail\MailProviderInterface;
+use App\Services\Mail\Providers\Concerns\AppliesCustomHeaders;
 use App\Services\Nmi\MtaStatusService;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
@@ -24,6 +25,8 @@ use Illuminate\Support\Facades\Log;
  */
 class NmiProvider implements MailProviderInterface
 {
+    use AppliesCustomHeaders;
+
     private Mailer $mailer;
     private ?DkimSigner $dkimSigner = null;
 
@@ -202,9 +205,7 @@ class NmiProvider implements MailProviderInterface
             $headers = array_merge($headers, $this->mtaHeaders());
 
             // Add custom headers
-            foreach ($headers as $name => $value) {
-                $email->getHeaders()->addTextHeader($name, $value);
-            }
+            $this->applyCustomHeaders($email, $headers);
 
             $email->to(new Address($to, $toName))
                 ->subject($subject)
@@ -289,9 +290,7 @@ class NmiProvider implements MailProviderInterface
                 ->subject('NMI Connection Test')
                 ->text('This is a connection test from NetSendo Mail Infrastructure.');
 
-            foreach ($this->mtaHeaders() as $name => $value) {
-                $email->getHeaders()->addTextHeader($name, $value);
-            }
+            $this->applyCustomHeaders($email, $this->mtaHeaders());
 
             if ($this->dkimSigner) {
                 $email = $this->dkimSigner->sign($email);
