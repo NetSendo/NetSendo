@@ -37,4 +37,7 @@ return [
 
     'welcome' => 'Witaj w NetSendo!',
     'welcome_message' => 'Twoje konto jest gotowe. Zacznij od stworzenia pierwszej listy mailingowej.',
+
+    'erasure_request_new' => 'Nowa prośba o usunięcie danych',
+    'erasure_request_new_message' => 'Osoba z Twojej bazy poprosiła o usunięcie danych i czeka na potwierdzenie z maila. Szczegóły są w zakładce Prośby o usunięcie danych.',
 ];

@@ -37,4 +37,7 @@ return [
 
     'welcome' => 'Welcome to NetSendo!',
     'welcome_message' => 'Your account is ready. Start by creating your first mailing list.',
+
+    'erasure_request_new' => 'New data erasure request',
+    'erasure_request_new_message' => 'A person in your database asked for their data to be erased and the request is waiting to be confirmed by email. You will find the details in the Data erasure requests tab.',
 ];
