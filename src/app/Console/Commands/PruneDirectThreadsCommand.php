@@ -25,7 +25,10 @@ class PruneDirectThreadsCommand extends Command
 
         if ($months > 0) {
             $cutoff = now()->subMonthsNoOverflow($months);
-            $silent = DirectThread::where('created_at', '<', $cutoff);
+            // A mail queued, failed or blocked inside the window leaves the thread's
+            // dates old: its own row keeps the thread
+            $silent = DirectThread::where('created_at', '<', $cutoff)
+                ->whereDoesntHave('messages', fn (Builder $query) => $query->where('created_at', '>=', $cutoff));
 
             foreach (['last_outbound_at', 'last_inbound_at'] as $column) {
                 $silent->where(fn (Builder $query) => $query->whereNull($column)->orWhere($column, '<', $cutoff));

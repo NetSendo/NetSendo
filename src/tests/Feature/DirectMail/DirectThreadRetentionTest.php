@@ -117,6 +117,23 @@ class DirectThreadRetentionTest extends TestCase
         $this->assertNotNull(Message::find($b->message_id));
     }
 
+    public function test_prune_keeps_an_old_thread_with_a_fresh_message(): void
+    {
+        $this->travelTo(now()->subMonths(13));
+        $s = $this->subscriber('anna@example.com');
+        $old = $this->sentMailTo($s);
+        $this->travelBack();
+
+        // Queued, not delivered: the thread's dates are all still old
+        $fresh = app(DirectMailService::class)->send($s, 'x', 'Still here?', thread: $old->thread);
+
+        $this->artisan('direct-mail:prune')->assertSuccessful();
+
+        $this->assertSame([$old->direct_thread_id], DirectThread::pluck('id')->all());
+        $this->assertNotNull(DirectThreadMessage::find($fresh->id));
+        $this->assertNotNull(Message::find($fresh->message_id));
+    }
+
     public function test_prune_removes_threads_of_people_deleted_in_bulk(): void
     {
         $s = $this->subscriber('anna@example.com');
