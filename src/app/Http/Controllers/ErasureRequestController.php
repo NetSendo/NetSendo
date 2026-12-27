@@ -1,0 +1,186 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Controllers\Concerns\RemovesAddressFromErrors;
+use App\Models\ErasureRequest;
+use App\Services\ErasureRequestService;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * The panel tab with the account's erasure requests. Only the account owner may use it, and
+ * another account's request looks like one that does not exist.
+ *
+ * The service calls that change a request must not be wrapped in a transaction here.
+ */
+class ErasureRequestController extends Controller
+{
+    use RemovesAddressFromErrors;
+
+    private const TABS = ['open', 'done', 'all'];
+
+    private const PER_PAGE = 30;
+
+    public function __construct(private ErasureRequestService $erasureRequests)
+    {
+    }
+
+    public function index(Request $request): Response
+    {
+        $this->authorizeOwner($request);
+
+        $tab = in_array($request->query('tab'), self::TABS, true) ? $request->query('tab') : 'open';
+        $search = is_string($request->query('search')) ? $request->query('search') : '';
+        $ownerId = $request->user()->id;
+
+        return Inertia::render('ErasureRequests/Index', [
+            'filters' => ['tab' => $tab, 'search' => $search],
+            'counts' => [
+                'open' => $this->erasureRequests->unfinishedCount($ownerId),
+                'done' => ErasureRequest::where('user_id', $ownerId)->finished()->count(),
+                'all' => ErasureRequest::where('user_id', $ownerId)->count(),
+            ],
+            'requests' => $this->listQuery($ownerId, $tab, $search)
+                ->paginate(self::PER_PAGE)
+                ->withQueryString()
+                ->through(fn (ErasureRequest $entry) => $this->row($entry)),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $this->authorizeOwner($request);
+
+        $validated = $request->validate([
+            'email' => 'required|email|max:255',
+            'note' => 'nullable|string|max:1000',
+        ]);
+
+        $entry = $this->erasureRequests->addManual($request->user(), $validated['email'], $validated['note'] ?? null);
+
+        // The service hands back the waiting request when the address already has one
+        return $entry->wasRecentlyCreated
+            ? back()->with('success', __('erasure_requests.flash.added'))
+            : back()->with('info', __('erasure_requests.flash.already_waiting'));
+    }
+
+    public function preview(Request $request, ErasureRequest $erasureRequest): JsonResponse
+    {
+        $this->authorizeRequest($request, $erasureRequest);
+
+        return response()->json($this->erasureRequests->preview($erasureRequest));
+    }
+
+    public function erase(Request $request, ErasureRequest $erasureRequest): RedirectResponse
+    {
+        $this->authorizeRequest($request, $erasureRequest);
+
+        $logContext = [
+            'erasure_request_id' => $erasureRequest->id,
+            'erased_by' => $request->user()->id,
+        ];
+
+        try {
+            $entry = $this->erasureRequests->erase($erasureRequest, $request->user());
+        } catch (\Throwable $e) {
+            Log::error('GDPR erasure request failed', $logContext + [
+                'error' => $this->errorWithoutAddress($e, $erasureRequest->email),
+            ]);
+
+            return back()->with('error', __('erasure_requests.flash.failed'));
+        }
+
+        if (! $this->closedNow($entry)) {
+            return back()->with('info', __('erasure_requests.flash.not_waiting'));
+        }
+
+        Log::info('GDPR erasure request completed', $logContext);
+
+        return back()->with('success', __('erasure_requests.flash.erased'));
+    }
+
+    public function dismiss(Request $request, ErasureRequest $erasureRequest): RedirectResponse
+    {
+        $this->authorizeRequest($request, $erasureRequest);
+
+        $validated = $request->validate(['reason' => 'required|string|max:1000']);
+
+        $entry = $this->erasureRequests->dismiss($erasureRequest, $validated['reason']);
+
+        return $this->closedNow($entry)
+            ? back()->with('success', __('erasure_requests.flash.dismissed'))
+            : back()->with('info', __('erasure_requests.flash.not_waiting'));
+    }
+
+    private function authorizeOwner(Request $request): void
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+    }
+
+    private function authorizeRequest(Request $request, ErasureRequest $erasureRequest): void
+    {
+        $this->authorizeOwner($request);
+
+        abort_unless((int) $erasureRequest->user_id === (int) $request->user()->id, 404);
+    }
+
+    /** False when the request was finished before this call: the service then leaves it as it is. */
+    private function closedNow(ErasureRequest $entry): bool
+    {
+        return $entry->wasChanged('status');
+    }
+
+    private function listQuery(int $ownerId, string $tab, string $search): Builder
+    {
+        // Waiting requests: the closest deadline first. The other tabs: the newest first.
+        $direction = $tab === 'open' ? 'asc' : 'desc';
+
+        return ErasureRequest::with('completedBy:id,name')
+            ->where('user_id', $ownerId)
+            ->when($tab === 'open', fn (Builder $query) => $query->unfinished())
+            ->when($tab === 'done', fn (Builder $query) => $query->finished())
+            ->when($search !== '', fn (Builder $query) => $query->whereRaw(
+                // The escape sign is named because SQLite has none of its own
+                "email like ? escape '!'",
+                ['%' . preg_replace('/[!%_]/', '!$0', mb_strtolower($search)) . '%'],
+            ))
+            ->orderBy('requested_at', $direction)
+            ->orderBy('id', $direction);
+    }
+
+    /** @return array<string, mixed> one row of the list, as the page receives it */
+    private function row(ErasureRequest $entry): array
+    {
+        return [
+            'id' => $entry->id,
+            'email' => $entry->email,
+            'source' => $entry->source,
+            'status' => $entry->status,
+            'link_expired' => $entry->linkExpired(),
+            'requested_at' => $entry->requested_at->toIso8601String(),
+            'due_at' => $entry->dueAt()->toIso8601String(),
+            'days_left' => $this->daysLeft($entry),
+            'overdue' => $entry->isOverdue(),
+            'completed_at' => $entry->completed_at?->toIso8601String(),
+            'dismissed_at' => $entry->dismissed_at?->toIso8601String(),
+            'completed_by' => $entry->completedBy?->name,
+            'note' => $entry->note,
+            'dismiss_reason' => $entry->dismiss_reason,
+            'removed_counts' => $entry->removed_counts,
+        ];
+    }
+
+    /** Calendar days: 0 on the day of the deadline, negative after it. Null once finished. */
+    private function daysLeft(ErasureRequest $entry): ?int
+    {
+        return $entry->isUnfinished()
+            ? (int) today()->diffInDays($entry->dueAt()->startOfDay())
+            : null;
+    }
+}

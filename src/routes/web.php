@@ -87,6 +87,13 @@ Route::middleware(['auth', '2fa'])->group(function () {
     // Advanced single subscriber delete (with list selection and GDPR)
     Route::post('subscribers/{subscriber}/advanced-delete', [\App\Http\Controllers\SubscriberController::class, 'advancedDelete'])->name('subscribers.advanced-delete');
 
+    // Erasure requests (GDPR), for the account owner
+    Route::get('erasure-requests', [\App\Http\Controllers\ErasureRequestController::class, 'index'])->name('erasure-requests.index');
+    Route::post('erasure-requests', [\App\Http\Controllers\ErasureRequestController::class, 'store'])->name('erasure-requests.store');
+    Route::get('erasure-requests/{erasureRequest}/preview', [\App\Http\Controllers\ErasureRequestController::class, 'preview'])->name('erasure-requests.preview');
+    Route::post('erasure-requests/{erasureRequest}/erase', [\App\Http\Controllers\ErasureRequestController::class, 'erase'])->name('erasure-requests.erase');
+    Route::post('erasure-requests/{erasureRequest}/dismiss', [\App\Http\Controllers\ErasureRequestController::class, 'dismiss'])->name('erasure-requests.dismiss');
+
     // Quick add subscriber to CRM as lead
     Route::post('subscribers/{subscriber}/add-to-crm', [\App\Http\Controllers\SubscriberController::class, 'addToCrm'])->name('subscribers.add-to-crm');
 
