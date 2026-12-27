@@ -234,12 +234,14 @@ class StripeService
             return null;
         }
 
-        // Try to link to subscriber by email
+        // Try to link to subscriber by email, within the paying account only
         $subscriberId = null;
         $customerEmail = $session->customer_details->email ?? $session->customer_email ?? null;
 
         if ($customerEmail) {
-            $subscriber = Subscriber::where('email', $customerEmail)->first();
+            $subscriber = Subscriber::where('user_id', (int) $userId)
+                ->where('email', $customerEmail)
+                ->first();
             $subscriberId = $subscriber?->id;
         }
 

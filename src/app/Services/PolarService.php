@@ -281,6 +281,21 @@ class PolarService
     }
 
     /**
+     * The buyer among the subscribers of the product's account. The same address can
+     * exist on several accounts, so an unknown product links nobody.
+     */
+    private function findBuyer(?PolarProduct $product, ?string $email): ?Subscriber
+    {
+        if (!$product || empty($email)) {
+            return null;
+        }
+
+        return Subscriber::where('user_id', $product->user_id)
+            ->where('email', $email)
+            ->first();
+    }
+
+    /**
      * Handle checkout.completed event.
      */
     public function handleCheckoutCompleted(array $eventData): ?PolarTransaction
@@ -290,11 +305,7 @@ class PolarService
         // Find the product by polar_price_id
         $product = PolarProduct::where('polar_price_id', $checkout['product_price_id'] ?? null)->first();
 
-        // Find subscriber by email if exists
-        $subscriber = null;
-        if (!empty($checkout['customer_email'])) {
-            $subscriber = Subscriber::where('email', $checkout['customer_email'])->first();
-        }
+        $subscriber = $this->findBuyer($product, $checkout['customer_email'] ?? null);
 
         $transaction = PolarTransaction::create([
             'user_id' => $product?->user_id ?? 1, // Default to first user if product not found
@@ -337,11 +348,7 @@ class PolarService
         // Find the product
         $product = PolarProduct::where('polar_product_id', $order['product_id'] ?? null)->first();
 
-        // Find subscriber by email
-        $subscriber = null;
-        if (!empty($order['customer']['email'])) {
-            $subscriber = Subscriber::where('email', $order['customer']['email'])->first();
-        }
+        $subscriber = $this->findBuyer($product, $order['customer']['email'] ?? null);
 
         $transaction = PolarTransaction::create([
             'user_id' => $product?->user_id ?? 1,
@@ -375,10 +382,7 @@ class PolarService
 
         $product = PolarProduct::where('polar_product_id', $subscription['product_id'] ?? null)->first();
 
-        $subscriber = null;
-        if (!empty($subscription['customer']['email'])) {
-            $subscriber = Subscriber::where('email', $subscription['customer']['email'])->first();
-        }
+        $subscriber = $this->findBuyer($product, $subscription['customer']['email'] ?? null);
 
         $transaction = PolarTransaction::create([
             'user_id' => $product?->user_id ?? 1,
