@@ -6,14 +6,12 @@ use App\Events\SubscriberSignedUp;
 use App\Http\Controllers\Concerns\SpeaksSubscriberLanguage;
 use App\Models\ContactList;
 use App\Models\Subscriber;
-use App\Models\SuppressionList;
 use App\Models\SystemEmail;
 use App\Models\SystemPage;
 use App\Services\PlaceholderService;
 use App\Services\SystemEmailService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 
@@ -423,33 +421,7 @@ class SubscriberPreferencesController extends Controller
         $email = $subscriber->email;
 
         try {
-            DB::transaction(function () use ($subscriber, $userId, $email) {
-                // 1. Add to suppression list (to prevent re-adding)
-                SuppressionList::suppress($userId, $email, 'gdpr_erasure');
-
-                // 2. Delete all related data
-                // - Field values (custom fields)
-                $subscriber->fieldValues()->delete();
-
-                // - Tags
-                $subscriber->tags()->detach();
-
-                // - Contact list relationships
-                $subscriber->contactLists()->detach();
-
-                // - Email tracking data (if exists)
-                if (method_exists($subscriber, 'emailEvents')) {
-                    $subscriber->emailEvents()->delete();
-                }
-
-                // - Funnel subscriptions (if exists)
-                if (method_exists($subscriber, 'funnelSubscriptions')) {
-                    $subscriber->funnelSubscriptions()->delete();
-                }
-
-                // 3. Hard delete the subscriber (not soft delete)
-                $subscriber->forceDelete();
-            });
+            app(\App\Services\SubscriberErasureService::class)->erase($subscriber);
 
             Log::info('GDPR deletion completed', [
                 'email' => $email,
