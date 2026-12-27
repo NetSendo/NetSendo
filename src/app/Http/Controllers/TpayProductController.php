@@ -8,6 +8,7 @@ use App\Services\TpayService;
 use App\Services\WebhookDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -65,7 +66,7 @@ class TpayProductController extends Controller
             'price' => 'required|integer|min:1', // in grosze
             'currency' => 'required|string|size:3',
             'type' => 'required|in:one_time,subscription',
-            'sales_funnel_id' => 'nullable|exists:sales_funnels,id',
+            'sales_funnel_id' => ['nullable', Rule::exists('sales_funnels', 'id')->where('user_id', Auth::id())],
         ]);
 
         try {
@@ -101,7 +102,7 @@ class TpayProductController extends Controller
             'price' => 'required|integer|min:1',
             'currency' => 'required|string|size:3',
             'is_active' => 'boolean',
-            'sales_funnel_id' => 'nullable|exists:sales_funnels,id',
+            'sales_funnel_id' => ['nullable', Rule::exists('sales_funnels', 'id')->where('user_id', $product->user_id)],
         ]);
 
         try {

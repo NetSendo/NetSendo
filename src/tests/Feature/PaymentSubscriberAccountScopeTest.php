@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Events\TagAdded;
 use App\Models\PolarProduct;
 use App\Models\SalesFunnel;
 use App\Models\StripeProduct;
 use App\Models\Subscriber;
+use App\Models\Tag;
 use App\Models\TpayTransaction;
 use App\Models\User;
 use App\Services\PolarService;
@@ -13,7 +15,8 @@ use App\Services\SalesFunnelService;
 use App\Services\StripeService;
 use App\Services\TpayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Stripe\Event;
+use Illuminate\Support\Facades\Event;
+use Stripe\Event as StripeEvent;
 use Tests\TestCase;
 
 /**
@@ -54,7 +57,7 @@ class PaymentSubscriberAccountScopeTest extends TestCase
             'price' => 1000,
         ]);
 
-        $event = Event::constructFrom(['type' => 'checkout.session.completed', 'data' => ['object' => [
+        $event = StripeEvent::constructFrom(['type' => 'checkout.session.completed', 'data' => ['object' => [
             'id' => 'cs_test_1',
             'payment_intent' => 'pi_1',
             'amount_total' => 1000,
@@ -143,12 +146,30 @@ class PaymentSubscriberAccountScopeTest extends TestCase
             'name' => 'Checkout',
             'purchase_tag' => 'bought',
         ]);
+        // B already has a tag of the same name: a lookup by name alone would attach it to A.
+        Tag::create(['user_id' => $this->subscriberB->user_id, 'name' => 'bought']);
 
         app(SalesFunnelService::class)->processPurchase($funnel, 'same@example.com');
 
         $this->assertSame(['bought'], $this->subscriberA->tags()->pluck('name')->all());
         $this->assertSame([$this->accountA->id], $this->subscriberA->tags()->pluck('tags.user_id')->all());
         $this->assertSame([], $this->subscriberB->tags()->pluck('name')->all());
+    }
+
+    public function test_a_repeated_purchase_tags_the_buyer_once(): void
+    {
+        Event::fake([TagAdded::class]);
+        $funnel = SalesFunnel::create([
+            'user_id' => $this->accountA->id,
+            'name' => 'Checkout',
+            'purchase_tag' => 'bought',
+        ]);
+
+        app(SalesFunnelService::class)->processPurchase($funnel, 'same@example.com');
+        app(SalesFunnelService::class)->processPurchase($funnel, 'same@example.com');
+
+        $this->assertSame(1, $this->subscriberA->tags()->count());
+        Event::assertDispatchedTimes(TagAdded::class, 1);
     }
 
     private function polarProduct(): PolarProduct
