@@ -1903,6 +1903,7 @@ class MessageController extends Controller
     public function searchSentMessages(Request $request)
     {
         $query = auth()->user()->messages()
+            ->withoutDirectMail()
             ->where('status', 'sent')
             ->select('id', 'subject', 'created_at', 'sent_count');
 

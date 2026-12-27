@@ -287,6 +287,26 @@ class CrmContactDirectMailTest extends TestCase
         $this->assertSame([$apiMessageId], $stats['scheduled']->pluck('id')->all());
     }
 
+    public function test_one_to_one_mails_stay_out_of_message_search(): void
+    {
+        $this->send(['subject' => 'Spring offer'])->assertOk();
+        $campaign = Message::create([
+            'user_id' => $this->user->id,
+            'type' => 'broadcast',
+            'channel' => 'email',
+            'subject' => 'Spring offer',
+            'content' => '<p>Hi</p>',
+            'status' => 'sent',
+        ]);
+        Message::query()->update(['status' => 'sent']);
+
+        $found = $this->getJson('/api/search?query=Spring&category=messages')->assertOk()->json('results.messages');
+        $this->assertSame([$campaign->id], array_column($found, 'id'));
+
+        $offered = $this->postJson(route('messages.search-sent'), ['search' => 'Spring'])->assertOk()->json();
+        $this->assertSame([$campaign->id], array_column($offered, 'id'));
+    }
+
     public function test_the_contact_page_carries_threads_and_the_recipient_check(): void
     {
         $this->withoutVite();
