@@ -271,13 +271,14 @@ return [
     |
     | Threads with a single person. A reply that does not name a mail of ours
     | still joins the thread written to within reply_match_days (0 turns this
-    | off). Thread content is kept retention_months after its newest mail.
+    | off). Thread content is kept retention_months after its newest mail
+    | (0 keeps it until the person is deleted).
     |
     */
 
     'direct_mail' => [
-        'reply_match_days' => 30,
-        'retention_months' => 12,
+        'reply_match_days' => (int) env('DIRECT_MAIL_REPLY_MATCH_DAYS', 30),
+        'retention_months' => (int) env('DIRECT_MAIL_RETENTION_MONTHS', 12),
     ],
 
     /*
