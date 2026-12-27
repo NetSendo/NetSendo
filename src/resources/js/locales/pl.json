@@ -3635,6 +3635,7 @@
                 "funnel_ab_split": "Kroki split A/B w lejkach",
                 "brain_autonomy": "Autonomia NetSendo Brain (tryby automatyczne, cron, cele, raport, Telegram, research, głos)",
                 "semantic_knowledge": "Semantyczna baza wiedzy Brain (wyszukiwanie wektorowe)",
+                "brain_external_tools": "Narzędzia zewnętrzne Braina",
                 "campaign_auditor": "AI Campaign Auditor",
                 "deliverability_shield": "Deliverability Shield",
                 "mail_infrastructure": "NetSendo Mail Infrastructure (NMI)",
@@ -3647,7 +3648,8 @@
             "team_locked": "SILVER obejmuje jednego członka zespołu poza właścicielem. Kup GOLD, aby zaprosić więcej osób.",
             "funnel_split_locked": "Kroki split A/B w lejkach są w planie GOLD. Same lejki są w SILVER.",
             "brain_locked": "Czat NetSendo Brain działa w SILVER w trybie ręcznym: Brain doradza, a Ty działasz. Tryby automatyczne, cron, cele, raport tygodniowy, Telegram, research w sieci i wiadomości głosowe są w planie GOLD.",
-            "semantic_knowledge_locked": "Wyszukiwanie semantyczne w bazie wiedzy jest w planie GOLD. W SILVER Brain korzysta z bazy według kategorii, a wpis może mieć do 10 000 znaków."
+            "semantic_knowledge_locked": "Wyszukiwanie semantyczne w bazie wiedzy jest w planie GOLD. W SILVER Brain korzysta z bazy według kategorii, a wpis może mieć do 10 000 znaków.",
+            "brain_external_tools_locked": "Podłączanie narzędzi z innych programów do Braina jest w planie GOLD. Tę stronę można nadal otworzyć i rozłączyć to, co zostało podłączone."
         },
         "plan_features": {
             "email_sms": "Kampanie email i SMS, autorespondery i wiadomości systemowe",
@@ -3669,6 +3671,7 @@
             "advanced_ai": "Zaawansowane AI: OpenRouter i lokalne modele Ollama",
             "brain_autonomy": "Autonomiczny NetSendo Brain: tryby automatyczne, cron, cele, raport tygodniowy, Telegram, research w sieci, głos",
             "semantic_knowledge": "Semantyczna baza wiedzy Brain: wyszukiwanie wektorowe i wpisy do 100 000 znaków",
+            "brain_external_tools": "Narzędzia zewnętrzne Braina: podłączanie narzędzi z innych programów",
             "campaign_auditor": "AI Campaign Auditor i analiza wyników przez AI",
             "ab_tests": "Testy A/B kampanii",
             "funnel_ab_split": "Kroki split A/B w lejkach",

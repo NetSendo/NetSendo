@@ -5735,6 +5735,7 @@
                 "funnel_ab_split": "Pasos split A/B en embudos",
                 "brain_autonomy": "Autonomía de NetSendo Brain (modos automáticos, cron, objetivos, resumen, Telegram, investigación, voz)",
                 "semantic_knowledge": "Base de conocimiento semántica de Brain (búsqueda vectorial)",
+                "brain_external_tools": "Herramientas externas de Brain",
                 "campaign_auditor": "Auditor de campañas con IA",
                 "deliverability_shield": "Deliverability Shield",
                 "mail_infrastructure": "NetSendo Mail Infrastructure (NMI)",
@@ -5747,7 +5748,8 @@
             "team_locked": "SILVER incluye un miembro del equipo además del propietario. Compra GOLD para invitar a más personas.",
             "funnel_split_locked": "Los pasos split A/B en embudos forman parte de GOLD. Los embudos están en SILVER.",
             "brain_locked": "El chat de NetSendo Brain funciona en SILVER en modo manual: Brain aconseja y tú actúas. Los modos automáticos, el cron, los objetivos, el resumen semanal, Telegram, la investigación web y la voz forman parte de GOLD.",
-            "semantic_knowledge_locked": "La búsqueda semántica en la base de conocimiento está en el plan GOLD. En SILVER, Brain lee la base de conocimiento por categorías y una entrada puede tener hasta 10.000 caracteres."
+            "semantic_knowledge_locked": "La búsqueda semántica en la base de conocimiento está en el plan GOLD. En SILVER, Brain lee la base de conocimiento por categorías y una entrada puede tener hasta 10.000 caracteres.",
+            "brain_external_tools_locked": "Conectar herramientas externas a NetSendo Brain está en el plan GOLD. Esta página sigue abierta y puedes desconectar lo que ya conectaste."
         },
         "plan_features": {
             "email_sms": "Campañas de email y SMS, autorespondedores y mensajes del sistema",
@@ -5769,6 +5771,7 @@
             "advanced_ai": "IA avanzada: OpenRouter y modelos locales de Ollama",
             "brain_autonomy": "NetSendo Brain autónomo: modos automáticos, cron, objetivos, resumen semanal, Telegram, investigación web, voz",
             "semantic_knowledge": "Base de conocimiento semántica de Brain: búsqueda vectorial y entradas de hasta 100.000 caracteres",
+            "brain_external_tools": "Herramientas externas de Brain: conecta NetSendo Brain con herramientas de otros servicios",
             "campaign_auditor": "Auditor de campañas con IA y análisis de resultados con IA",
             "ab_tests": "Pruebas A/B de campañas",
             "funnel_ab_split": "Pasos split A/B en embudos",

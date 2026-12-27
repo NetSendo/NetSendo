@@ -44,6 +44,12 @@ enum Feature: string
      */
     case SemanticKnowledge = 'semantic_knowledge';
 
+    /**
+     * Brain tools: connections to tool servers outside NetSendo. The page and disconnecting
+     * stay open on SILVER. Hidden unless netsendo.brain_tools.enabled is on.
+     */
+    case BrainExternalTools = 'brain_external_tools';
+
     /** AI campaign audits (Campaign Auditor, daily audit) and AI analysis in campaign stats. */
     case CampaignAuditor = 'campaign_auditor';
 
