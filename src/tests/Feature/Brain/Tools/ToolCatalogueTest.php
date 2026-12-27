@@ -81,6 +81,16 @@ class ToolCatalogueTest extends TestCase
         ];
     }
 
+    /** A JSON column does not keep the order of object keys (MySQL sorts them its own way). */
+    private function assertStoredProfile(array $expected, BrainConnectionTool $tool): void
+    {
+        $stored = $tool->fresh()->send_profile;
+        ksort($expected);
+        ksort($stored);
+
+        $this->assertSame($expected, $stored);
+    }
+
     /** @return list<string> keys of the validation errors */
     private function reviewErrors(BrainConnection $connection, array $rows): array
     {
@@ -365,7 +375,9 @@ class ToolCatalogueTest extends TestCase
     public function test_names_the_database_holds_equal_are_skipped(): void
     {
         // MySQL ignores trailing spaces even in a binary collation; make sqlite do the same.
-        DB::statement('CREATE UNIQUE INDEX tools_name_padded ON brain_connection_tools (brain_connection_id, rtrim(name))');
+        if (DB::getDriverName() === 'sqlite') {
+            DB::statement('CREATE UNIQUE INDEX tools_name_padded ON brain_connection_tools (brain_connection_id, rtrim(name))');
+        }
         $connection = $this->connection();
 
         $report = $this->sync($connection, $this->definition('find'), $this->definition('find '), $this->definition('other'));
@@ -468,14 +480,14 @@ class ToolCatalogueTest extends TestCase
         $this->assertSame(ToolLevel::Off, $tool->fresh()->level);
 
         $this->catalogue->saveReview($connection, [$this->row($tool, 'send', ['send_profile' => ['no_email_recipient' => true, 'junk' => 'x']])]);
-        $this->assertSame($this->profile(['recipients' => [], 'no_email_recipient' => true]), $tool->fresh()->send_profile);
+        $this->assertStoredProfile($this->profile(['recipients' => [], 'no_email_recipient' => true]), $tool);
 
         $this->catalogue->saveReview($connection, [$this->row($tool, 'send', ['send_profile' => $this->profile()])]);
-        $this->assertSame($this->profile(), $tool->fresh()->send_profile);
+        $this->assertStoredProfile($this->profile(), $tool);
 
         // A row without the key keeps the stored profile.
         $this->catalogue->saveReview($connection, [$this->row($tool, 'send')]);
-        $this->assertSame($this->profile(), $tool->fresh()->send_profile);
+        $this->assertStoredProfile($this->profile(), $tool);
         $this->assertSame(ToolLevel::Send, $tool->fresh()->level);
     }
 
