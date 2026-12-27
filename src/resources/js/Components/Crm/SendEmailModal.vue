@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import axios from "axios";
+import { replySubject } from "@/Components/Crm/directMail";
 import FormDialog from "@/Components/Ui/FormDialog.vue";
 import Notice from "@/Components/Ui/Notice.vue";
 import { fieldClass, hintClass, labelClass } from "@/Components/Ui/fieldClass";
@@ -110,12 +111,11 @@ const showRefusal = (response) => {
 
     if (data?.code === "recipient_blocked") {
         applyCheck({ blocked: true, reason: data.reason, message: data.message, warnings: [] });
-        return;
-    }
-    if (data?.code === "warnings_not_confirmed") {
+    } else if (data?.code === "warnings_not_confirmed") {
         applyCheck({ blocked: false, reason: null, warnings: data.warnings });
     }
-    // Other errors carry texts that are not written for the user
+    // Next to the button too, as the notice may be scrolled away. Errors other than 422 carry
+    // texts that are not written for the user.
     error.value = data?.message || t("crm.contacts.email_modal.error_default");
 };
 
@@ -196,7 +196,7 @@ const sendEmail = async () => {
 
             <div v-if="thread">
                 <p :class="labelClass">{{ $t("crm.contacts.email_modal.subject") }}</p>
-                <p class="mt-1 break-words text-sm text-slate-900 dark:text-white">Re: {{ thread.subject }}</p>
+                <p class="mt-1 break-words text-sm text-slate-900 dark:text-white">{{ replySubject(thread) }}</p>
             </div>
             <div v-else>
                 <label for="crm-email-subject" :class="labelClass">

@@ -3,7 +3,7 @@ import { ref, watch } from "vue";
 import axios from "axios";
 import Switch from "@/Components/Ui/Switch.vue";
 import { errorClass, hintClass } from "@/Components/Ui/fieldClass";
-import { useDateTime } from "@/Composables/useDateTime";
+import { formatWhen } from "@/Components/Crm/directMail";
 
 /**
  * The "do not write 1:1" flag of a person, saved in place. It only warns whoever writes
@@ -15,8 +15,6 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["changed"]);
-
-const { formatDate, formatTime } = useDateTime();
 
 const enabled = ref(Boolean(props.subscriber.do_not_contact_at));
 const since = ref(props.subscriber.do_not_contact_at);
@@ -30,9 +28,6 @@ watch(
         enabled.value = Boolean(value);
     },
 );
-
-const sinceText = (date) =>
-    `${formatDate(date, null, { day: "2-digit", month: "2-digit" })}, ${formatTime(date)}`;
 
 const save = async (value) => {
     if (saving.value) return;
@@ -72,7 +67,7 @@ const save = async (value) => {
         </div>
         <p :class="hintClass">{{ $t("crm.direct_mail.dnc.hint") }}</p>
         <p v-if="enabled && since" :class="hintClass" class="tabular-nums">
-            {{ $t("crm.direct_mail.dnc.since", { date: sinceText(since) }) }}
+            {{ $t("crm.direct_mail.dnc.since", { date: formatWhen(since) }) }}
         </p>
         <p v-if="failed" role="alert" :class="errorClass">{{ $t("crm.direct_mail.dnc.failed") }}</p>
     </div>

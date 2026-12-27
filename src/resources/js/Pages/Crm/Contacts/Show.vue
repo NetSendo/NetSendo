@@ -91,7 +91,8 @@ const onEmailSent = (data) => {
 };
 
 const onDoNotContactChanged = () => {
-    router.reload({ only: ["emailCheck"] });
+    // The contact carries the flag: Back must show the saved position
+    router.reload({ only: ["contact", "emailCheck"] });
 };
 
 const contactName = computed(() => {

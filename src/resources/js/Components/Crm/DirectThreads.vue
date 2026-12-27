@@ -5,7 +5,7 @@ import EmptyState from "@/Components/Ui/EmptyState.vue";
 import Panel from "@/Components/Ui/Panel.vue";
 import StatusPill from "@/Components/Ui/StatusPill.vue";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
-import { useDateTime } from "@/Composables/useDateTime";
+import { formatWhen, threadTitle } from "@/Components/Crm/directMail";
 
 /**
  * One-to-one correspondence with a person: conversations, the newest one open, with the
@@ -23,7 +23,6 @@ const props = defineProps({
 defineEmits(["compose", "reply"]);
 
 const { t, te } = useI18n();
-const { formatDate, formatTime } = useDateTime();
 
 const openIds = ref(new Set());
 
@@ -39,19 +38,6 @@ watch(
 const toggle = (id) => {
     if (!openIds.value.delete(id)) openIds.value.add(id);
 };
-
-const formatWhen = (date) => {
-    const thisYear = new Date(date).getFullYear() === new Date().getFullYear();
-    const day = formatDate(date, null, {
-        day: "2-digit",
-        month: "2-digit",
-        year: thisYear ? undefined : "numeric",
-    });
-    return `${day}, ${formatTime(date)}`;
-};
-
-// A subject of nothing but "Re:" leaves the conversation without a name
-const threadTitle = (thread) => thread.subject || thread.messages[0]?.subject;
 
 // Many mailboxes are named after their address: say it once
 const mailboxLabel = ({ name, from_email }) =>
