@@ -6,10 +6,22 @@ use App\Http\Controllers\Controller;
 use App\Models\ContactList;
 use App\Models\Subscriber;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Log;
 
-class ShopifyController extends Controller
+class ShopifyController extends Controller implements HasMiddleware
 {
+    /**
+     * Authenticated like the REST API: a NetSendo API key as the bearer token
+     * (ApiKeyAuth: key hash, expiry, last use). The webhook creates contacts and
+     * adds them to a list, so the key needs subscribers:write, as
+     * POST /api/v1/subscribers does.
+     */
+    public static function middleware(): array
+    {
+        return ['api.key:subscribers:write'];
+    }
+
     /**
      * Handle Shopify webhook
      *
@@ -19,6 +31,7 @@ class ShopifyController extends Controller
      * - customers/create: When a new customer is created
      *
      * Expected headers:
+     * - Authorization: Bearer <NetSendo API key with subscribers:write>
      * - X-Shopify-Topic: The webhook topic (e.g., orders/paid)
      * - X-Shopify-Hmac-SHA256: HMAC signature for verification
      * - X-Shopify-Shop-Domain: The shop domain
@@ -32,23 +45,8 @@ class ShopifyController extends Controller
             return response()->json(['error' => 'Missing topic header'], 400);
         }
 
-        // Validate API key (Bearer token)
-        $apiKey = $request->bearerToken();
-        if (!$apiKey) {
-            return response()->json(['error' => 'Unauthorized'], 401);
-        }
-
-        $validKey = \App\Models\ApiKey::where('key', hash('sha256', $apiKey))
-            ->where('is_active', true)
-            ->first();
-
-        if (!$validKey) {
-            Log::warning('Shopify webhook: Invalid API key', [
-                'ip' => $request->ip(),
-                'topic' => $topic,
-            ]);
-            return response()->json(['error' => 'Invalid API key'], 401);
-        }
+        // The API key was checked by the middleware; the key owner is the request user
+        $userId = $request->user()->id;
 
         // Optional: Verify HMAC if webhook secret is configured
         $hmacHeader = $request->header('X-Shopify-Hmac-SHA256');
@@ -63,12 +61,14 @@ class ShopifyController extends Controller
             }
         }
 
-        $payload = $request->all();
+        // ApiKeyAuth merges the key model into the input as `api_key`; it is not
+        // part of the shop's payload and must not end up in the error log below
+        $payload = $request->except('api_key');
 
         try {
             $result = match ($topic) {
-                'orders/paid', 'orders/create' => $this->handleOrder($payload, $validKey->user_id, $topic),
-                'customers/create' => $this->handleCustomer($payload, $validKey->user_id),
+                'orders/paid', 'orders/create' => $this->handleOrder($payload, $userId, $topic),
+                'customers/create' => $this->handleCustomer($payload, $userId),
                 default => ['message' => 'Topic not handled'],
             };
 
@@ -98,6 +98,51 @@ class ShopifyController extends Controller
     {
         $calculatedHmac = base64_encode(hash_hmac('sha256', $data, $secret, true));
         return hash_equals($calculatedHmac, $hmacHeader);
+    }
+
+    /**
+     * Find or create the contact in the key owner's account and put them on
+     * the list, as the WooCommerce webhook does. Contacts are account-scoped
+     * and list membership lives in the contact_list_subscriber pivot;
+     * addToList() also starts the list's autoresponders and automations.
+     *
+     * @return array{0: Subscriber, 1: bool} the subscriber and whether it is new
+     */
+    protected function saveSubscriber(int $userId, ContactList $list, string $email, ?string $firstName, ?string $lastName): array
+    {
+        $subscriber = Subscriber::withTrashed()
+            ->where('email', $email)
+            ->where('user_id', $userId)
+            ->first();
+
+        $isNew = false;
+
+        if ($subscriber) {
+            if ($subscriber->trashed()) {
+                $subscriber->restore();
+            }
+
+            $subscriber->update([
+                'first_name' => $firstName ?: $subscriber->first_name,
+                'last_name' => $lastName ?: $subscriber->last_name,
+                'is_active_global' => true,
+            ]);
+        } else {
+            $subscriber = Subscriber::create([
+                'user_id' => $userId,
+                'email' => $email,
+                'first_name' => $firstName ?? '',
+                'last_name' => $lastName ?? '',
+                'is_active_global' => true,
+                'source' => 'shopify',
+                'subscribed_at' => now(),
+            ]);
+            $isNew = true;
+        }
+
+        $subscriber->addToList($list->id, 'shopify');
+
+        return [$subscriber, $isNew];
     }
 
     /**
@@ -138,31 +183,7 @@ class ShopifyController extends Controller
             ?? $data['shipping_address']['last_name']
             ?? '';
 
-        // Check if subscriber exists
-        $subscriber = Subscriber::where('email', $email)
-            ->where('contact_list_id', $list->id)
-            ->first();
-
-        $isNew = false;
-
-        if ($subscriber) {
-            $subscriber->update([
-                'first_name' => $firstName ?: $subscriber->first_name,
-                'last_name' => $lastName ?: $subscriber->last_name,
-                'status' => 'active',
-            ]);
-        } else {
-            $subscriber = Subscriber::create([
-                'contact_list_id' => $list->id,
-                'email' => $email,
-                'first_name' => $firstName,
-                'last_name' => $lastName,
-                'status' => 'active',
-                'source' => 'shopify',
-                'subscribed_at' => now(),
-            ]);
-            $isNew = true;
-        }
+        [$subscriber, $isNew] = $this->saveSubscriber($userId, $list, $email, $firstName, $lastName);
 
         // Store Shopify-specific data in custom fields
         $customFields = [];
@@ -227,31 +248,13 @@ class ShopifyController extends Controller
             throw new \Exception('List not found or access denied');
         }
 
-        // Check if subscriber exists
-        $subscriber = Subscriber::where('email', $email)
-            ->where('contact_list_id', $list->id)
-            ->first();
-
-        $isNew = false;
-
-        if ($subscriber) {
-            $subscriber->update([
-                'first_name' => $data['first_name'] ?? $subscriber->first_name,
-                'last_name' => $data['last_name'] ?? $subscriber->last_name,
-                'status' => 'active',
-            ]);
-        } else {
-            $subscriber = Subscriber::create([
-                'contact_list_id' => $list->id,
-                'email' => $email,
-                'first_name' => $data['first_name'] ?? '',
-                'last_name' => $data['last_name'] ?? '',
-                'status' => 'active',
-                'source' => 'shopify',
-                'subscribed_at' => now(),
-            ]);
-            $isNew = true;
-        }
+        [$subscriber, $isNew] = $this->saveSubscriber(
+            $userId,
+            $list,
+            $email,
+            $data['first_name'] ?? '',
+            $data['last_name'] ?? ''
+        );
 
         // Store Shopify customer ID
         if (!empty($data['id']) && method_exists($subscriber, 'saveCustomFields')) {

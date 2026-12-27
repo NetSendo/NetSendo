@@ -6,12 +6,26 @@ use App\Http\Controllers\Controller;
 use App\Models\ContactList;
 use App\Models\Subscriber;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Log;
 
-class WooCommerceController extends Controller
+class WooCommerceController extends Controller implements HasMiddleware
 {
     /**
+     * Authenticated like the REST API: a NetSendo API key as the bearer token
+     * (ApiKeyAuth: key hash, expiry, last use). The webhook creates contacts and
+     * adds them to a list, so the key needs subscribers:write, as
+     * POST /api/v1/subscribers does.
+     */
+    public static function middleware(): array
+    {
+        return ['api.key:subscribers:write'];
+    }
+
+    /**
      * Handle WooCommerce webhook
+     *
+     * Header: Authorization: Bearer <NetSendo API key with subscribers:write>
      *
      * Expected payload:
      * {
@@ -29,24 +43,7 @@ class WooCommerceController extends Controller
      */
     public function handle(Request $request)
     {
-        // Validate API key
-        $apiKey = $request->bearerToken();
-        if (!$apiKey) {
-            return response()->json(['error' => 'Unauthorized'], 401);
-        }
-
-        $validKey = \App\Models\ApiKey::where('key', hash('sha256', $apiKey))
-            ->where('is_active', true)
-            ->first();
-
-        if (!$validKey) {
-            Log::warning('WooCommerce webhook: Invalid API key', [
-                'ip' => $request->ip(),
-            ]);
-            return response()->json(['error' => 'Invalid API key'], 401);
-        }
-
-        // Validate request
+        // The API key was checked by the middleware; the key owner is the request user
         $validated = $request->validate([
             'event' => 'required|in:order_completed,order_pending',
             'email' => 'required|email',
@@ -61,7 +58,7 @@ class WooCommerceController extends Controller
         ]);
 
         try {
-            $result = $this->processWebhook($validated, $validKey->user_id);
+            $result = $this->processWebhook($validated, $request->user()->id);
 
             return response()->json([
                 'success' => true,
