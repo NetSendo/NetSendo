@@ -8729,6 +8729,49 @@
                 }
             }
         },
+        "direct_mail": {
+            "title": "Korespondencja",
+            "new_message": "Nowa wiadomość",
+            "reply": "Odpowiedz",
+            "empty": "Nie ma jeszcze korespondencji z tą osobą.",
+            "messages_count": "Wiadomości: {count}",
+            "you": "Ty",
+            "sending": "Wysyłanie...",
+            "queued": "Wiadomość trafiła do wysyłki. Jej stan zobaczysz w korespondencji.",
+            "status": {
+                "queued": "W kolejce",
+                "sent": "Wysłano",
+                "failed": "Nie wysłano: {reason}",
+                "blocked": "Zablokowano: {reason}"
+            },
+            "blocked": {
+                "bounced": "Ten adres odbija pocztę. Wysyłka jest zablokowana.",
+                "suppressed": "Ten adres jest na liście wykluczeń. Wysyłka jest zablokowana.",
+                "deleted": "Ta osoba została usunięta. Wysyłka jest zablokowana.",
+                "generic": "Wysyłka do tej osoby jest zablokowana."
+            },
+            "reason": {
+                "bounced": "adres odbija pocztę",
+                "suppressed": "adres na liście wykluczeń",
+                "deleted": "osoba usunięta",
+                "not_active": "osoba nieaktywna",
+                "do_not_contact": "znacznik „nie pisać”",
+                "crm_contact_deleted": "kontakt CRM usunięty"
+            },
+            "warning": {
+                "not_active": "Ta osoba ma status nieaktywny albo wypisany.",
+                "no_active_subscription": "Ta osoba nie ma żadnej aktywnej subskrypcji.",
+                "do_not_contact": "Ta osoba ma znacznik „nie pisać”."
+            },
+            "confirm": "Wysyłam mimo to (na przykład odpowiedź na reklamację).",
+            "body_removed": "Treść została usunięta.",
+            "dnc": {
+                "label": "Nie pisać 1:1",
+                "hint": "Przy ręcznej wysyłce zobaczysz ostrzeżenie. Nie zmienia subskrypcji list.",
+                "since": "Włączono {date}",
+                "failed": "Nie udało się zapisać. Spróbuj ponownie."
+            }
+        },
         "cardintel": {
             "title": "CardIntel Agent",
             "subtitle": "Inteligentny skaner wizytówek z AI",
