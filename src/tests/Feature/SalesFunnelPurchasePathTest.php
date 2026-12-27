@@ -128,7 +128,11 @@ class SalesFunnelPurchasePathTest extends TestCase
             'status' => 'pending',
             'tr_crc' => 'ns_crc_1',
         ]);
-        $this->partialMock(TpayService::class, fn ($mock) => $mock->shouldReceive('verifyMd5Sum')->andReturn(true));
+        // Both signature checks are mocked: this test is about what a paid notification sets off
+        $this->partialMock(TpayService::class, function ($mock) {
+            $mock->shouldReceive('verifyJwsSignature')->andReturn(true);
+            $mock->shouldReceive('verifyMd5Sum')->andReturn(true);
+        });
 
         $this->post(route('webhooks.tpay'), [
             'tr_id' => 'TR-ABC-1',
@@ -137,7 +141,7 @@ class SalesFunnelPurchasePathTest extends TestCase
             'tr_amount' => '99.00',
             'tr_email' => 'buyer@example.com',
             'md5sum' => 'checked-by-the-mock',
-        ])->assertOk();
+        ], ['X-JWS-Signature' => 'checked-by-the-mock'])->assertOk();
 
         $this->assertSame('completed', TpayTransaction::firstOrFail()->status);
         $this->assertBuyerIsOnTheFunnelList('buyer@example.com');
