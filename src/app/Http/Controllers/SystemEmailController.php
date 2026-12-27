@@ -15,7 +15,8 @@ class SystemEmailController extends Controller
     public function index(Request $request)
     {
         $lists = auth()->user()->contactLists()->select('id', 'name')->get();
-        $selectedListId = $request->list_id;
+        // One of the user's own lists: any other id in the address selects none
+        $selectedListId = $lists->firstWhere('id', (int) $request->list_id)?->id;
 
         // Define logical order for system emails
         // Categories: Signup → Activation → Welcome → Resubscribe → Management → Unsubscribe → Admin
