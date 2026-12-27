@@ -4,6 +4,7 @@ namespace Tests\Feature\DirectMail;
 
 use App\Jobs\SendEmailJob;
 use App\Models\ContactList;
+use App\Models\CrmContact;
 use App\Models\DirectThread;
 use App\Models\DirectThreadMessage;
 use App\Models\Mailbox;
@@ -222,6 +223,27 @@ class DirectThreadRetentionTest extends TestCase
         $this->assertCount($before, $this->sentMail);
         $this->assertSame('blocked', $queued->fresh()->status);
         $this->assertSame('deleted', $queued->fresh()->error);
+    }
+
+    public function test_a_merged_thread_takes_the_kept_persons_contact(): void
+    {
+        foreach (['anna' => true, 'jan' => false] as $name => $primaryHasContact) {
+            $primary = $this->subscriber("{$name}@example.com");
+            $primary->forceFill(['created_at' => now()->subYear()])->save();
+            $duplicate = $this->subscriber("{$name}+shop@example.com");
+            $list = $duplicate->contactLists()->first();
+            $primary->contactLists()->attach($list->id, ['status' => 'active']);
+            $kept = $primaryHasContact ? CrmContact::createFromSubscriber($primary) : null;
+            $merged = CrmContact::createFromSubscriber($duplicate);
+            $thread = app(DirectMailService::class)->send($duplicate, 'Offer', 'Hello', contact: $merged)->thread;
+            $this->assertSame($merged->id, $thread->crm_contact_id);
+
+            app(ListHygieneService::class)->dedupe($list, ['dry_run' => false]);
+
+            $thread->refresh();
+            $this->assertSame($primary->id, $thread->subscriber_id);
+            $this->assertSame($kept?->id, $thread->crm_contact_id);
+        }
     }
 
     public function test_another_persons_threads_survive(): void
