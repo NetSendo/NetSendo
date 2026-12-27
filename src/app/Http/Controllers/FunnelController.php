@@ -116,6 +116,7 @@ class FunnelController extends Controller
 
         // Split A/B steps are GOLD: refuse before the funnel is created
         $this->funnelService->ensureSplitStepsAllowed(null, $validated['nodes'] ?? []);
+        $this->funnelService->ensureStepsUseOwnMessages(Auth::id(), $validated['nodes'] ?? []);
 
         $validated['user_id'] = Auth::id();
 
@@ -183,6 +184,7 @@ class FunnelController extends Controller
 
         // Split A/B steps are GOLD: refuse before anything is saved
         $this->funnelService->ensureSplitStepsAllowed($funnel, $validated['nodes'] ?? []);
+        $this->funnelService->ensureStepsUseOwnMessages($funnel->user_id, $validated['nodes'] ?? []);
 
         $this->funnelService->update($funnel, $validated);
 
