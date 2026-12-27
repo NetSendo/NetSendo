@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\PolarProduct;
+use App\Models\SalesFunnel;
 use App\Models\StripeProduct;
 use App\Models\Subscriber;
 use App\Models\TpayTransaction;
 use App\Models\User;
 use App\Services\PolarService;
+use App\Services\SalesFunnelService;
 use App\Services\StripeService;
 use App\Services\TpayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -132,6 +134,21 @@ class PaymentSubscriberAccountScopeTest extends TestCase
         ]);
 
         $this->assertSame($this->subscriberA->id, $transaction->subscriber_id);
+    }
+
+    public function test_purchase_tag_stays_inside_the_funnels_account(): void
+    {
+        $funnel = SalesFunnel::create([
+            'user_id' => $this->accountA->id,
+            'name' => 'Checkout',
+            'purchase_tag' => 'bought',
+        ]);
+
+        app(SalesFunnelService::class)->processPurchase($funnel, 'same@example.com');
+
+        $this->assertSame(['bought'], $this->subscriberA->tags()->pluck('name')->all());
+        $this->assertSame([$this->accountA->id], $this->subscriberA->tags()->pluck('tags.user_id')->all());
+        $this->assertSame([], $this->subscriberB->tags()->pluck('name')->all());
     }
 
     private function polarProduct(): PolarProduct
