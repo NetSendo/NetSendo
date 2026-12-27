@@ -334,7 +334,7 @@ class SubscriberPreferencesController extends Controller
             $fallbackContent = match($slug) {
                 'preference_confirm_sent' => '<h1>Check Your Email</h1><p>We have sent you a confirmation email. Please click the link in the email to apply your changes.</p>',
                 'preference_update_success' => '<h1>Preferences Updated</h1><p>Your subscription preferences have been successfully updated.</p>',
-                'deletion_confirm_sent' => '<h1>Check Your Email</h1><p>We have sent you a confirmation email. Please click the link in the email to permanently delete your data.</p><p><strong>This action cannot be undone.</strong></p>',
+                'deletion_confirm_sent' => '<h1>Check Your Email</h1><p>We have sent you a confirmation email. The link in it opens a page where you confirm the deletion. Nothing is deleted until you confirm there.</p><p><strong>Once confirmed, the deletion cannot be undone.</strong></p>',
                 'deletion_success' => '<h1>Data Deleted</h1><p>All your personal data has been permanently deleted from our system.</p><p>You will no longer receive any communications from us.</p>',
                 default => '<h1>Page not found</h1>',
             };
@@ -512,8 +512,8 @@ class SubscriberPreferencesController extends Controller
             $content = '<h2>Confirm Data Deletion</h2>
                 <p>We received a request to permanently delete all your data from our system.</p>
                 <p><strong>This action cannot be undone.</strong> All your subscription data, preferences, and history will be permanently removed.</p>
-                <p>Click the link below to confirm deletion:</p>
-                <p><a href="[[confirm-link]]">Yes, delete all my data</a></p>
+                <p>The link below opens a page where you confirm the deletion. Nothing is deleted until you confirm there.</p>
+                <p><a href="[[confirm-link]]">Open the confirmation page</a></p>
                 <p>If you did not request this, you can ignore this email.</p>';
         } else {
             $subject = $systemEmail->subject;

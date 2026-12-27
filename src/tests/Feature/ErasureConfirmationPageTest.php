@@ -169,11 +169,17 @@ class ErasureConfirmationPageTest extends TestCase
     {
         $this->mock(SystemEmailService::class)
             ->shouldReceive('sendToSubscriber')
-            ->andThrow(new \RuntimeException('Mail server down'));
+            ->once()
+            // How it reports a sending error: it logs the exception and does not pass it on
+            ->andReturn(false);
 
-        $this->askForDeletion();
+        // The person gets the same page as after a sent mail
+        $this->askForDeletion()->assertOk()->assertSee('Check Your Email');
 
-        $this->assertSame(ErasureRequest::STATUS_AWAITING, ErasureRequest::sole()->status);
+        $request = ErasureRequest::sole();
+        $this->assertSame($this->owner->id, $request->user_id);
+        $this->assertSame(ErasureRequest::STATUS_AWAITING, $request->status);
+        $this->assertKept($this->members);
     }
 
     public function test_asking_without_a_valid_page_link_registers_nothing(): void
@@ -291,6 +297,14 @@ class ErasureConfirmationPageTest extends TestCase
         $this->assertKept($this->theirs);
         $this->assertSame(0, ErasureRequest::count());
         $this->assertSame(0, SuppressionList::count());
+    }
+
+    public function test_an_oversized_id_is_not_found(): void
+    {
+        // More than PHP's integer holds
+        foreach ($this->openAndPress('/data/delete/99999999999999999999/confirm') as $answer) {
+            $answer->assertNotFound();
+        }
     }
 
     public function test_an_expired_link_deletes_nothing_and_the_request_stays_unconfirmed(): void

@@ -1051,8 +1051,8 @@ Route::post('/preferences/{subscriber}/confirm', [\App\Http\Controllers\Subscrib
 
 // GDPR Data Deletion (Right to be Forgotten)
 Route::post('/preferences/{subscriber}/delete', [\App\Http\Controllers\SubscriberPreferencesController::class, 'requestDeletion'])->name('subscriber.data.delete');
-Route::get('/data/delete/{subscriber}/confirm', [\App\Http\Controllers\SubscriberPreferencesController::class, 'confirmDeletion'])->whereNumber('subscriber')->name('subscriber.data.delete.confirm');
-Route::post('/data/delete/{subscriber}/confirm', [\App\Http\Controllers\SubscriberPreferencesController::class, 'applyDeletion'])->whereNumber('subscriber')->name('subscriber.data.delete.apply');
+Route::get('/data/delete/{subscriber}/confirm', [\App\Http\Controllers\SubscriberPreferencesController::class, 'confirmDeletion'])->where('subscriber', '[0-9]{1,18}')->name('subscriber.data.delete.confirm');
+Route::post('/data/delete/{subscriber}/confirm', [\App\Http\Controllers\SubscriberPreferencesController::class, 'applyDeletion'])->where('subscriber', '[0-9]{1,18}')->name('subscriber.data.delete.apply');
 
 // Subscriber Activation Routes (signed URLs from system emails)
 Route::get('/activate/{subscriber}/{list}', [\App\Http\Controllers\ActivationController::class, 'activate'])->name('subscriber.activate');
