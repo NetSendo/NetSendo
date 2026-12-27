@@ -174,6 +174,92 @@ class ThreadReplyTest extends TestCase
         $this->assertArrayNotHasKey('direct_thread_id', $a->metadata);
     }
 
+    public function test_a_reply_written_under_the_quote_is_not_stored_empty(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+        $headers = ['in-reply-to' => "<{$tm->rfc_message_id}>"];
+        $intro = 'On Mon, 14 Dec 2026, Sales <sales@example.com> wrote:';
+
+        $this->replies()->process($this->mailbox, $this->reply(
+            $headers,
+            textBody: "{$intro}\n> Hello\n\nYes, please send the invoice.",
+        ));
+        $this->replies()->process($this->mailbox, $this->reply(
+            $headers + ['message-id' => '<r2@client.test>'],
+            htmlBody: '<div class="gmail_quote">' . e($intro) . '<blockquote>Hello</blockquote>'
+                . '<p>Yes, please send the invoice.</p></div>',
+        ));
+
+        [$plain, $html] = $this->inbound()->orderBy('id')->get()->all();
+        $this->assertStringContainsString('Yes, please send the invoice.', $plain->body);
+        $this->assertStringContainsString('Yes, please send the invoice.', $html->body);
+        $this->assertStringNotContainsString('<p>', $html->body);
+        $this->assertStringContainsString("Hello\n", $html->body);
+
+        // The history line stays as it was: nothing above the quote, so only the subject
+        $this->assertSame(['Re: Offer', 'Re: Offer'], CrmActivity::where('type', 'email_reply')->pluck('content')->all());
+    }
+
+    public function test_a_reply_without_any_text_is_stored_with_an_empty_body(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+
+        $this->replies()->process($this->mailbox, $this->reply(['in-reply-to' => "<{$tm->rfc_message_id}>"], textBody: ''));
+
+        $this->assertSame('', $this->inbound()->sole()->body);
+    }
+
+    public function test_raw_bytes_in_in_reply_to_are_stored_as_valid_utf8(): void
+    {
+        $this->deliveredMail('Offer');
+
+        $reply = $this->reply(['in-reply-to' => "<bad\xFF@client.test>"]);
+        // The matcher's query reads these too, not only the stored column
+        $this->assertTrue(mb_check_encoding($reply->referencedIds('in-reply-to')[0], 'UTF-8'));
+
+        $this->replies()->process($this->mailbox, $reply);
+
+        $stored = $this->inbound()->sole()->in_reply_to;
+        $this->assertTrue(mb_check_encoding($stored, 'UTF-8'));
+        $this->assertStringEndsWith('@client.test', $stored);
+    }
+
+    public function test_another_person_naming_our_message_id_does_not_join_the_thread(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+        $piotr = $this->subscriber($this->user, 'piotr@client.test');
+
+        $contact = $this->replies()->process($this->mailbox, $this->reply(
+            ['in-reply-to' => "<{$tm->rfc_message_id}>"],
+            from: $piotr->email,
+        ));
+
+        $this->assertSame($piotr->id, $contact->subscriber_id);
+        $this->assertSame(0, $this->inbound()->count());
+    }
+
+    public function test_a_thread_keeps_the_crm_contact_it_already_has(): void
+    {
+        $tm = $this->deliveredMail('Offer');
+        $first = CrmContact::createFromSubscriber($this->subscriber($this->user, 'piotr@client.test'));
+        $tm->thread->update(['crm_contact_id' => $first->id]);
+
+        $contact = $this->replies()->process($this->mailbox, $this->reply(['in-reply-to' => "<{$tm->rfc_message_id}>"]));
+
+        $this->assertNotSame($first->id, $contact->id);
+        $this->assertSame($first->id, $tm->thread->fresh()->crm_contact_id);
+    }
+
+    public function test_zero_match_days_turns_the_recent_thread_fallback_off(): void
+    {
+        config(['netsendo.direct_mail.reply_match_days' => 0]);
+        $this->deliveredMail('Offer');
+
+        $this->replies()->process($this->mailbox, $this->reply(['in-reply-to' => '<rewritten@amazonses.com>']));
+
+        $this->assertSame(0, $this->inbound()->count());
+    }
+
     public function test_the_excerpt_is_unchanged(): void
     {
         // Both expected strings were produced by excerpt() before replyText() existed
@@ -193,10 +279,14 @@ class ThreadReplyTest extends TestCase
         return app(ReplyProcessingService::class);
     }
 
-    private function reply(array $headers, string $textBody = 'Yes, please.', string $htmlBody = ''): InboundEmail
-    {
+    private function reply(
+        array $headers,
+        string $textBody = 'Yes, please.',
+        string $htmlBody = '',
+        ?string $from = null,
+    ): InboundEmail {
         return new InboundEmail(
-            fromEmail: $this->subscriber->email,
+            fromEmail: $from ?? $this->subscriber->email,
             subject: 'Re: Offer',
             headers: $headers + ['message-id' => '<r1@client.test>'],
             textBody: $htmlBody === '' ? $textBody : '',

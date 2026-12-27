@@ -113,6 +113,9 @@ class ReplyProcessingService
         }
 
         $inReplyTo = $email->referencedIds('in-reply-to')[0] ?? null;
+        // Nothing above the quote: the answer is below it, and no other copy is kept
+        $body = $email->replyText();
+        $body = $body !== '' ? $body : $email->fullText();
 
         // Cut to the column sizes: the sender's mail client chooses these
         $threadMessage = $thread->messages()->firstOrCreate(
@@ -125,7 +128,7 @@ class ReplyProcessingService
                 'mailbox_id' => $mailbox->id,
                 'in_reply_to' => $inReplyTo === null ? null : mb_substr($inReplyTo, 0, 255),
                 'subject' => mb_substr($email->subject, 0, 255),
-                'body' => $email->replyText(),
+                'body' => $body,
             ],
         );
 

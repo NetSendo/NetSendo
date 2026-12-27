@@ -128,6 +128,7 @@ class InboundEmail
 
     /**
      * The ids an In-Reply-To or References header names, without angle brackets.
+     * Headers may carry raw 8-bit bytes, which the database would refuse.
      *
      * @return list<string>
      */
@@ -135,7 +136,7 @@ class InboundEmail
     {
         preg_match_all('/<([^<>\s]+)>/', $this->headers[$header] ?? '', $matches);
 
-        return $matches[1];
+        return array_map(fn (string $id) => mb_scrub($id, 'UTF-8'), $matches[1]);
     }
 
     /**
@@ -143,8 +144,7 @@ class InboundEmail
      */
     public function replyText(int $max = 50000): string
     {
-        $text = $this->textBody !== '' ? $this->textBody : self::htmlToText($this->htmlBody);
-        $text = str_replace(["\r\n", "\r", "\u{00A0}"], ["\n", "\n", ' '], $text);
+        $text = $this->bodyAsText();
 
         $quoteStart = null;
         foreach (self::QUOTE_MARKERS as $pattern) {
@@ -166,6 +166,15 @@ class InboundEmail
     }
 
     /**
+     * Everything the email says, quoted conversation included: for a reply
+     * written under the quote, where replyText() finds nothing.
+     */
+    public function fullText(int $max = 50000): string
+    {
+        return mb_substr(trim($this->bodyAsText(keepQuoted: true)), 0, $max);
+    }
+
+    /**
      * The start of what the sender wrote, without the quoted conversation.
      */
     public function excerpt(int $limit = 300): string
@@ -180,6 +189,16 @@ class InboundEmail
         $lastSpace = mb_strrpos($cut, ' ');
 
         return rtrim($lastSpace !== false && $lastSpace > $limit * 0.6 ? mb_substr($cut, 0, $lastSpace) : $cut) . '…';
+    }
+
+    /**
+     * The plain-text body, or else the HTML one as text, with plain line ends.
+     */
+    private function bodyAsText(bool $keepQuoted = false): string
+    {
+        $text = $this->textBody !== '' ? $this->textBody : self::htmlToText($this->htmlBody, $keepQuoted);
+
+        return str_replace(["\r\n", "\r", "\u{00A0}"], ["\n", "\n", ' '], $text);
     }
 
     /**
@@ -219,16 +238,21 @@ class InboundEmail
         return filter_var($address, FILTER_VALIDATE_EMAIL) ? $address : '';
     }
 
-    private static function htmlToText(string $html): string
+    private static function htmlToText(string $html, bool $keepQuoted = false): string
     {
         if ($html === '') {
             return '';
         }
 
         $html = preg_replace('/<(head|style|script)\b[^>]*>.*?<\/\1>/is', '', $html);
-        // Gmail and Apple Mail put the quoted conversation in a blockquote or a gmail_quote block
-        $html = preg_replace('/<div[^>]*class="[^"]*gmail_quote[^"]*".*$/is', '', $html);
-        $html = preg_replace('/<blockquote\b.*<\/blockquote>/is', '', $html);
+        if ($keepQuoted) {
+            // Keep the quoted words apart from what is written around them
+            $html = preg_replace('/<\/?blockquote\b[^>]*>/i', '<br>', $html);
+        } else {
+            // Gmail and Apple Mail put the quoted conversation in a blockquote or a gmail_quote block
+            $html = preg_replace('/<div[^>]*class="[^"]*gmail_quote[^"]*".*$/is', '', $html);
+            $html = preg_replace('/<blockquote\b.*<\/blockquote>/is', '', $html);
+        }
         $html = preg_replace('/\s+/', ' ', $html);
         $html = preg_replace('/<(br|\/p|\/div|\/li|\/tr|\/h[1-6])\b[^>]*>/i', "\n", $html);
 
