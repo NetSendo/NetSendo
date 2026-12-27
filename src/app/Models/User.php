@@ -143,6 +143,17 @@ class User extends Authenticatable
     }
 
     /**
+     * Validation rule for a user id posted by a client: the account owner or one of
+     * that account's team members, never a user of another account.
+     */
+    public static function accountMemberRule(int $accountOwnerId): \Illuminate\Validation\Rules\Exists
+    {
+        return \Illuminate\Validation\Rule::exists('users', 'id')->where(
+            fn ($query) => $query->where('id', $accountOwnerId)->orWhere('admin_user_id', $accountOwnerId)
+        );
+    }
+
+    /**
      * Get the admin user for this account.
      */
     public function getAdminUser(): User
