@@ -102,7 +102,8 @@ class CampaignAuditorService
                 'completed_at' => now(),
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // PHP errors too: an audit left as running would block the next ones
             Log::error('Campaign audit failed', [
                 'audit_id' => $audit->id,
                 'user_id' => $user->id,
@@ -630,7 +631,7 @@ class CampaignAuditorService
     protected function runAiAnalysis(CampaignAudit $audit, User $user, int $lookbackDays = 30): void
     {
         try {
-            $integration = $this->aiService->getDefaultIntegration();
+            $integration = $this->advisorService->aiIntegrationFor($user);
             if (!$integration) {
                 return; // Skip AI analysis if no integration configured
             }
@@ -1054,18 +1055,7 @@ PROMPT;
     protected function generateAiSummary(CampaignAudit $audit, User $user, string $language = 'en'): ?string
     {
         try {
-            // Get user's preferred AI integration or fallback to default
-            $integrationId = $user->settings['campaign_advisor']['ai_integration_id'] ?? null;
-
-            if ($integrationId) {
-                $integration = \App\Models\AiIntegration::find($integrationId);
-                // Fallback to default if selected integration is not active
-                if (!$integration || !$integration->is_active) {
-                    $integration = $this->aiService->getDefaultIntegration();
-                }
-            } else {
-                $integration = $this->aiService->getDefaultIntegration();
-            }
+            $integration = $this->advisorService->aiIntegrationFor($user);
 
             if (!$integration) {
                 return null;
