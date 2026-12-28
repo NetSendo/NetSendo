@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Services\Sales\LedgerFacts;
+use App\Services\Sales\LedgerTransaction;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class PolarTransaction extends Model
+class PolarTransaction extends Model implements LedgerTransaction
 {
     use HasFactory;
 
@@ -56,7 +58,8 @@ class PolarTransaction extends Model
      */
     public function product(): BelongsTo
     {
-        return $this->belongsTo(PolarProduct::class, 'polar_product_id');
+        // An archived product was still the one paid for
+        return $this->belongsTo(PolarProduct::class, 'polar_product_id')->withTrashed();
     }
 
     /**
@@ -105,5 +108,41 @@ class PolarTransaction extends Model
     public function scopeByEmail($query, $email)
     {
         return $query->where('customer_email', $email);
+    }
+
+    public function ledgerSource(): string
+    {
+        return RevenueEvent::SOURCE_POLAR;
+    }
+
+    public function ledgerFacts(): LedgerFacts
+    {
+        // The metadata may still be the order as it was when paid, with a refunded
+        // amount of 0; the status then says that everything was returned
+        $refunded = (int) ($this->metadata['refunded_amount'] ?? 0);
+        if ($refunded <= 0) {
+            $refunded = $this->isRefunded() ? (int) $this->amount : 0;
+        }
+
+        return new LedgerFacts(
+            ownerUserId: $this->user_id,
+            paid: in_array($this->status, ['completed', 'refunded'], true),
+            amountMinor: (int) $this->amount,
+            currency: (string) $this->currency,
+            refundedMinor: $refunded,
+            gatewayStatus: (string) $this->status,
+            customerEmail: $this->customer_email,
+            customerName: $this->customer_name,
+            subscriberId: $this->subscriber_id,
+            productName: $this->product?->name,
+            paymentKind: match ($this->type) {
+                'subscription' => RevenueEvent::PAYMENT_SUBSCRIPTION_FIRST,
+                'renewal' => RevenueEvent::PAYMENT_SUBSCRIPTION_RENEWAL,
+                default => RevenueEvent::PAYMENT_ONE_TIME,
+            },
+            providerUrl: null,
+            paidAt: $this->created_at,
+            refundedAt: $refunded > 0 ? $this->refunded_at ?? $this->updated_at : null,
+        );
     }
 }

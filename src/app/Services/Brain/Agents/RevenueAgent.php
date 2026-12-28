@@ -20,6 +20,9 @@ use Illuminate\Support\Facades\Log;
  */
 class RevenueAgent extends BaseAgent
 {
+    /** Refund entries lower the sums but are not transactions of their own. */
+    private const SALES_COUNT_SQL = "COUNT(CASE WHEN kind = '" . RevenueEvent::KIND_SALE . "' THEN 1 END) as cnt";
+
     public function getName(): string
     {
         return 'revenue';
@@ -136,18 +139,20 @@ PROMPT;
     protected function revenueSummary(AiActionPlanStep $step, User $user): array
     {
         $days = (int) ($step->config['days'] ?? 30);
-        $events = RevenueEvent::forUser($user->id)->recent($days);
+        $events = RevenueEvent::visibleTo($user)->money()->recent($days);
 
-        $totalCount = (clone $events)->count();
+        // A period holding only refunds still has something to report
+        $hasEntries = (clone $events)->exists();
+        $salesCount = (clone $events)->sales()->count();
         $byCurrency = (clone $events)
-            ->select('currency', DB::raw('SUM(amount) as total'), DB::raw('COUNT(*) as cnt'))
+            ->select('currency', DB::raw('SUM(amount) as total'), DB::raw(self::SALES_COUNT_SQL))
             ->groupBy('currency')->get();
         $bySource = (clone $events)
-            ->select('source', DB::raw('SUM(amount) as total'), DB::raw('COUNT(*) as cnt'))
+            ->select('source', DB::raw('SUM(amount) as total'), DB::raw(self::SALES_COUNT_SQL))
             ->groupBy('source')->orderByDesc('total')->get();
         $attributedTotal = (clone $events)->attributed()->sum('amount');
 
-        if ($totalCount === 0) {
+        if (!$hasEntries) {
             return ['status' => 'completed', 'data' => ['count' => 0], 'message' => __('brain.revenue.no_events', ['days' => $days])];
         }
 
@@ -165,7 +170,7 @@ PROMPT;
             'status' => 'completed',
             'data' => [
                 'days' => $days,
-                'count' => $totalCount,
+                'count' => $salesCount,
                 'by_currency' => $byCurrency->toArray(),
                 'by_source' => $bySource->toArray(),
                 'attributed_minor' => (int) $attributedTotal,
@@ -179,10 +184,10 @@ PROMPT;
         $days = (int) ($step->config['days'] ?? 30);
         $limit = min(20, (int) ($step->config['limit'] ?? 10));
 
-        $rows = RevenueEvent::forUser($user->id)
+        $rows = RevenueEvent::visibleTo($user)->money()
             ->recent($days)
             ->attributed()
-            ->select('attributed_message_id', DB::raw('SUM(amount) as total'), DB::raw('COUNT(*) as cnt'))
+            ->select('attributed_message_id', DB::raw('SUM(amount) as total'), DB::raw(self::SALES_COUNT_SQL))
             ->groupBy('attributed_message_id')
             ->orderByDesc('total')
             ->limit($limit)
@@ -224,9 +229,9 @@ PROMPT;
     {
         $limit = min(20, (int) ($step->config['limit'] ?? 10));
 
-        $rows = RevenueEvent::forUser($user->id)
+        $rows = RevenueEvent::visibleTo($user)->money()
             ->whereNotNull('subscriber_id')
-            ->select('subscriber_id', DB::raw('SUM(amount) as total'), DB::raw('COUNT(*) as cnt'))
+            ->select('subscriber_id', DB::raw('SUM(amount) as total'), DB::raw(self::SALES_COUNT_SQL))
             ->groupBy('subscriber_id')
             ->orderByDesc('total')
             ->limit($limit)
@@ -251,9 +256,9 @@ PROMPT;
     protected function buildRevenueContext(User $user, int $days): string
     {
         try {
-            $total = RevenueEvent::forUser($user->id)->recent($days)->sum('amount');
-            $count = RevenueEvent::forUser($user->id)->recent($days)->count();
-            $attributed = RevenueEvent::forUser($user->id)->recent($days)->attributed()->sum('amount');
+            $total = RevenueEvent::visibleTo($user)->money()->recent($days)->sum('amount');
+            $count = RevenueEvent::visibleTo($user)->money()->recent($days)->sales()->count();
+            $attributed = RevenueEvent::visibleTo($user)->money()->recent($days)->attributed()->sum('amount');
 
             return "Total: " . number_format($total / 100, 2) . " ({$count} transactions), "
                 . "attributed to campaigns: " . number_format($attributed / 100, 2);

@@ -8,9 +8,12 @@ use App\Models\ContactList;
 use App\Models\RevenueEvent;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Sales\SalesLedger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -154,6 +157,141 @@ class WooCommerceWebhookTest extends TestCase
 
         $this->assertNotTrue($response->json('success'));
         $this->assertNothingRecorded();
+    }
+
+    public function test_order_keeps_its_currency(): void
+    {
+        $this->webhook($this->order(['order_total' => '99,00', 'currency' => 'eur']), $this->plainKey)->assertOk();
+        $this->webhook($this->order(['order_id' => 4712]), $this->plainKey)->assertOk();
+
+        [$euro, $default] = RevenueEvent::orderBy('id')->get()->all();
+        $this->assertSame(9900, $euro->amount);
+        $this->assertSame('EUR', $euro->currency);
+        $this->assertSame('PLN', $default->currency);
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function unusableCurrencies(): array
+    {
+        return ['a word' => ['euro'], 'an object' => [['code' => 'EUR']], 'a number' => [978]];
+    }
+
+    #[DataProvider('unusableCurrencies')]
+    public function test_an_order_in_an_unusable_currency_keeps_the_contact_and_books_nothing(mixed $currency): void
+    {
+        Event::fake([SubscriberSignedUp::class]);
+        Log::spy();
+
+        $this->webhook($this->order(['currency' => $currency]), $this->plainKey)
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->assertSame(1, $this->list->subscribers()->count());
+        $this->assertSame(0, RevenueEvent::count());
+        Event::assertDispatched(SubscriberSignedUp::class);
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context = []) => $context === [
+                'user_id' => $this->user->id,
+                'order_id' => 4711,
+                'subscriber_id' => Subscriber::sole()->id,
+            ])
+            ->once();
+    }
+
+    public function test_an_empty_currency_is_the_default_one(): void
+    {
+        $this->webhook($this->order(['currency' => '']), $this->plainKey)->assertOk();
+
+        $this->assertSame('PLN', RevenueEvent::sole()->currency);
+    }
+
+    public function test_a_negative_refund_total_counts_as_its_amount(): void
+    {
+        $this->webhook($this->order(), $this->plainKey)->assertOk();
+
+        $this->webhook($this->refund(['refund_total' => '-40.00']), $this->plainKey)
+            ->assertOk()
+            ->assertJson(['refund_recorded' => true]);
+
+        $this->assertSame(-4000, RevenueEvent::query()->refunds()->sole()->amount);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function unreadableTotals(): array
+    {
+        return ['with a currency' => ['99.00 PLN'], 'with a space' => ['1 234,56'], 'zero' => ['0.00']];
+    }
+
+    #[DataProvider('unreadableTotals')]
+    public function test_a_refund_total_that_is_not_an_amount_is_rejected(string $total): void
+    {
+        $this->webhook($this->order(), $this->plainKey)->assertOk();
+
+        $this->webhook($this->refund(['refund_total' => $total]), $this->plainKey)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('refund_total');
+
+        $this->assertSame(0, RevenueEvent::query()->refunds()->count());
+    }
+
+    public function test_order_refunded_lowers_the_order(): void
+    {
+        $this->webhook($this->order(), $this->plainKey)->assertOk();
+        $contact = Subscriber::sole()->getAttributes();
+
+        $this->webhook($this->refund(), $this->plainKey)
+            ->assertOk()
+            ->assertExactJson(['success' => true, 'refund_recorded' => true]);
+
+        $this->assertSame(-4000, RevenueEvent::query()->refunds()->sole()->amount);
+        $this->assertSame($contact, Subscriber::sole()->getAttributes(), 'The contact was changed');
+    }
+
+    public function test_each_refund_id_is_one_refund(): void
+    {
+        $this->webhook($this->order(), $this->plainKey)->assertOk();
+
+        $this->webhook($this->refund(['refund_total' => '10,50', 'refund_id' => 91]), $this->plainKey)->assertOk();
+        $this->webhook($this->refund(['refund_total' => '10,50', 'refund_id' => 91]), $this->plainKey)
+            ->assertOk()
+            ->assertJson(['refund_recorded' => false]);
+        $this->webhook($this->refund(['refund_total' => '10,50', 'refund_id' => '92']), $this->plainKey)->assertOk();
+
+        $this->assertSame([-1050, -1050], RevenueEvent::query()->refunds()->pluck('amount')->all());
+    }
+
+    public function test_a_refund_of_an_unknown_order_creates_nothing(): void
+    {
+        $this->webhook($this->refund(), $this->plainKey)->assertOk()->assertJson(['refund_recorded' => false]);
+
+        $this->assertNothingRecorded();
+    }
+
+    public function test_a_refund_needs_the_order_and_the_amount(): void
+    {
+        $this->webhook(['event' => 'order_refunded', 'refund_id' => str_repeat('9', 101)], $this->plainKey)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['order_id', 'refund_total', 'refund_id']);
+    }
+
+    public function test_a_refund_the_ledger_cannot_record_is_to_be_sent_again(): void
+    {
+        $this->mock(SalesLedger::class, fn ($ledger) => $ledger->shouldReceive('recordOrderRefund')
+            ->andThrow(new \RuntimeException('secret detail buyer@example.com')));
+        Log::spy();
+
+        $response = $this->webhook($this->refund(), $this->plainKey);
+
+        $response->assertStatus(500)->assertJson(['success' => false]);
+        $this->assertStringNotContainsString('secret detail', $response->getContent());
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn (string $message, array $context) => ! str_contains(json_encode($context), 'example.com'))
+            ->once();
+    }
+
+    private function refund(array $overrides = []): array
+    {
+        return $overrides + ['event' => 'order_refunded', 'order_id' => 4711, 'refund_total' => '40.00'];
     }
 
     private function order(array $overrides = []): array

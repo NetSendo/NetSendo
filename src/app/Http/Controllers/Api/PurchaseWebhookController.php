@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\RevenueEvent;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Automation\AutomationService;
+use App\Services\Sales\SalesLedger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Throwable;
 
 /**
  * Controller for handling purchase webhook events from external e-commerce platforms.
@@ -41,12 +44,17 @@ class PurchaseWebhookController extends Controller
      *         "currency": "PLN"
      *     }
      * }
+     *
+     * A refund of a reported order: see refund().
      */
     public function __invoke(Request $request)
     {
+        $isRefund = $request->input('event') === 'refund';
+
         $validator = Validator::make($request->all(), [
-            'event' => 'required|string|in:purchase',
-            'subscriber_email' => 'required|email',
+            'event' => 'required|string|in:purchase,refund',
+            // A refund is found by its order; the buyer may be gone by then
+            'subscriber_email' => $isRefund ? 'nullable' : 'required|email',
             'data' => 'required|array',
             'data.order_id' => 'required|string',
             'data.value' => 'required|numeric|min:0',
@@ -54,6 +62,7 @@ class PurchaseWebhookController extends Controller
             'data.product_category' => 'nullable|string',
             'data.quantity' => 'nullable|integer|min:1',
             'data.currency' => 'nullable|string|max:3',
+            'data.refund_id' => $isRefund ? 'nullable|string|max:100' : 'nullable',
         ]);
 
         if ($validator->fails()) {
@@ -64,8 +73,13 @@ class PurchaseWebhookController extends Controller
             ], 422);
         }
 
-        $email = $request->input('subscriber_email');
         $data = $request->input('data');
+
+        if ($isRefund) {
+            return $this->refund($request->user(), $data);
+        }
+
+        $email = $request->input('subscriber_email');
 
         // Find the subscriber in the API key owner's account (the same address can be a
         // contact of several accounts; any of them was picked before)
@@ -142,5 +156,56 @@ class PurchaseWebhookController extends Controller
                 'message' => $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Book a refund of an order reported earlier. No contact is looked up and
+     * no automation runs.
+     *
+     * {
+     *     "event": "refund",
+     *     "data": {
+     *         "order_id": "12345",
+     *         "value": 100.00,
+     *         "refund_id": "r1",
+     *         "currency": "PLN"
+     *     }
+     * }
+     *
+     * refund_id and currency are optional. Without refund_id two refunds of
+     * the same amount count as one.
+     */
+    private function refund(User $owner, array $data)
+    {
+        try {
+            $refund = app(SalesLedger::class)->recordOrderRefund(
+                $owner,
+                RevenueEvent::SOURCE_PURCHASE_WEBHOOK,
+                $data['order_id'],
+                SalesLedger::toMinor($data['value']),
+                $data['refund_id'] ?? null,
+                currency: $data['currency'] ?? null,
+            );
+        } catch (Throwable $e) {
+            // Not the message: a database error quotes the values, the address among them.
+            // Nor the order_id: it is the sender's free text and can hold anything.
+            Log::error('Purchase webhook: refund not recorded', [
+                'user_id' => $owner->id,
+                'exception' => $e::class,
+                'code' => $e->getCode(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'Processing failed',
+                'message' => 'The refund could not be recorded',
+            ], 500);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Refund event processed',
+            'refund_recorded' => $refund !== null,
+        ]);
     }
 }

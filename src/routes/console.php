@@ -342,6 +342,22 @@ Schedule::command('brain:index-knowledge')
     ->withoutOverlapping()
     ->runInBackground();
 
+/*
+|--------------------------------------------------------------------------
+| Sales ledger
+|--------------------------------------------------------------------------
+| Payments no webhook wrote into the ledger, and buyers who became contacts
+| after paying (every plan, every licence).
+*/
+
+// The lock lasts an hour, not a day: a killed run must not stop the net for a
+// day, and two runs at once do no harm
+Schedule::command('sales:sync-ledger')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(60)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/cron-sales-ledger.log'));
+
 // A sleeping Cloud instance (NETSENDO_DORMANT) runs no scheduled work: nothing is sent,
 // synced or checked until the owner resumes it (App\Http\Middleware\DormantMode)
 if (config('netsendo.dormant')) {

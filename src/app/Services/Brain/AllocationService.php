@@ -132,7 +132,7 @@ class AllocationService
                     continue;
                 }
 
-                $revenue = ((int) RevenueEvent::forUser($user->id)
+                $revenue = ((int) RevenueEvent::visibleTo($user)->money()
                     ->where('attributed_message_id', $snapshot->message_id)
                     ->sum('amount')) / 100;
 

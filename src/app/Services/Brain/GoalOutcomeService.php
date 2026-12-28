@@ -109,7 +109,7 @@ class GoalOutcomeService
                 return (float) Subscriber::where('user_id', $user->id)->active()->count();
 
             case 'revenue_30d':
-                return round(((int) RevenueEvent::forUser($user->id)->recent(30)->sum('amount')) / 100, 2);
+                return round(((int) RevenueEvent::visibleTo($user)->money()->recent(30)->sum('amount')) / 100, 2);
 
             case 'open_rate':
             case 'click_rate':
