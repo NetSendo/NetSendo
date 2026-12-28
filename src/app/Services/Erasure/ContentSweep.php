@@ -31,6 +31,9 @@ use Illuminate\Support\Facades\Storage;
  */
 class ContentSweep
 {
+    /** Steps that are not named after the table they sweep */
+    private const NOT_TABLES = ['rows', 'exports', 'brain'];
+
     /** Ids of one batch */
     private const WINDOW = 5000;
 
@@ -93,6 +96,12 @@ class ContentSweep
         }
 
         return $state;
+    }
+
+    /** @return array<int, string> the tables swept one by one, which PersonalDataMap has to know */
+    public static function tables(): array
+    {
+        return array_values(array_diff(self::STEPS, self::NOT_TABLES));
     }
 
     private function timeIsUp(): bool
