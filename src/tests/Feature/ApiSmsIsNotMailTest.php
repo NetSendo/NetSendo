@@ -96,6 +96,16 @@ class ApiSmsIsNotMailTest extends TestCase
         $this->assertSame($before, $this->card());
     }
 
+    public function test_the_contacts_history_shows_it_as_an_sms(): void
+    {
+        $this->textElevenTimes();
+
+        $history = $this->actingAs($this->user)->withoutVite()->get(route('subscribers.show', $this->anna))
+            ->viewData('page')['props']['messageHistory'];
+
+        $this->assertEqualsCanonicalizing(['email', ...array_fill(0, 11, 'sms')], array_column($history, 'type'));
+    }
+
     public function test_the_open_rate_a_brain_goal_follows_stays(): void
     {
         $rate = fn () => app(GoalOutcomeService::class)->computeMetric($this->user, 'open_rate');

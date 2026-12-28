@@ -514,8 +514,9 @@ class CronScheduleService
                         $entry->markAsFailed($e->getMessage());
                         $stats['errors']++;
                         $log->incrementFailed();
-                        $log->appendError("Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $e->getMessage());
-                        Log::error("CRON dispatch error: " . AddressMatcher::withoutAddress($e, (string) $subscriber->email), [
+                        $error = AddressMatcher::withoutAddress($e, (string) $subscriber->email);
+                        $log->appendError("Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $error);
+                        Log::error("CRON dispatch error: " . $error, [
                             'entry_id' => $entry->id,
                             'message_id' => $message->id,
                             'subscriber_id' => $subscriber->id,
@@ -774,8 +775,9 @@ class CronScheduleService
                         $entry->markAsFailed($e->getMessage());
                         $stats['errors']++;
                         $log->incrementFailed();
-                        $log->appendError("SMS Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $e->getMessage());
-                        Log::error("CRON SMS dispatch error: " . PhoneMatcher::hide($e, (string) $subscriber->phone), [
+                        $error = PhoneMatcher::hide($e, (string) $subscriber->phone);
+                        $log->appendError("SMS Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $error);
+                        Log::error("CRON SMS dispatch error: " . $error, [
                             'entry_id' => $entry->id,
                             'message_id' => $message->id,
                             'subscriber_id' => $subscriber->id,

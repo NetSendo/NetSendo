@@ -3,9 +3,9 @@
 namespace App\Services\Lists;
 
 use App\Models\ContactList;
+use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
 use Illuminate\Support\Carbon;
-use App\Models\MessageQueueEntry;
 use Illuminate\Support\Facades\DB;
 
 /**

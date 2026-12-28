@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **An SMS sent through the API is recorded for the contact.** It appears in the contact's message history, and `GET /api/v1/sms/status/{id}` counts it as `pending` while it waits to be sent. It does not count as sent e-mail.
 - **The logs hold fewer personal data.** The lines NetSendo writes to its application log about contacts carry their ID instead of the address or phone number. The web server's access log no longer records query strings or referrers and hides addresses in the path; its error log still holds the whole request line. An installation that keeps its own copy of `docker/nginx/default.conf` has to replace it to get this.
 - **Export files are removed after 48 hours, and files of abandoned CRM imports after 24 hours**, by the daily maintenance. Download an export within that time.
 - **The campaign audit and the campaign advisor no longer read one-to-one emails**, only campaigns.
@@ -58,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Deleting a CRM task by hand no longer fails when Google answers with an error.**
 - **The WooCommerce and Shopify webhooks accept an API key.** `POST /webhooks/woocommerce` and `POST /webhooks/shopify` looked the bearer key up in columns the API key table never had, so since they were added every call that carried a key ended in a server error and no order reached the list or the revenue records. Both now check the key the way the REST API does: it must exist and must not be expired, and it shows as used in the key list. The key needs the `subscribers:write` permission, as `POST /api/v1/subscribers` does; a key without it answers 403. Refusals have the REST API's shape (`error` and `message`).
 - **The Shopify webhook saves the buyer.** Behind the key check it searched contacts by a list column that was removed when a contact could join several lists, so orders and new customers would still have failed. The buyer is now saved as a contact of the key owner's account and added to the list, which starts the list's autoresponders and automations; a contact the account already has is reused instead of duplicated.
 - **Notifications from the Tpay sandbox are accepted in sandbox mode.** The sandbox signs with its own certificates (`secure.sandbox.tpay.com`), which were compared with the live ones, so every sandbox notification was refused. In sandbox mode the sandbox's certificates are trusted, and only they; a live account still takes only notifications signed for the live environment.

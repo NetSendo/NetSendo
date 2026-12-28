@@ -5,6 +5,10 @@ namespace Tests\Feature;
 use App\Events\SubscriberUnsubscribed;
 use App\Jobs\ProcessCalendlyWebhook;
 use App\Jobs\SendSmsJob;
+use App\Models\CronJobLog;
+use App\Services\CronScheduleService;
+use Illuminate\Support\Facades\Bus;
+use PHPUnit\Framework\Attributes\DataProvider;
 use App\Models\ApiKey;
 use App\Models\CalendlyIntegration;
 use App\Models\CardIntelScan;
@@ -266,6 +270,40 @@ class ErasureOutsideDatabaseTest extends TestCase
 
         $this->assertSame("Duplicate entry '[address]' for key", AddressMatcher::withoutAddress($error, ' '.self::EMAIL.' '));
         $this->assertSame('No address here', AddressMatcher::withoutAddress(new \RuntimeException('No address here'), ''));
+    }
+
+    /** @return array<string, array{string, string, string, string}> */
+    public static function cronQueues(): array
+    {
+        return [
+            'mail' => ['email', 'processQueue', 'Cannot send to '.self::EMAIL, 'Cannot send to [address]'],
+            'sms' => ['sms', 'processSmsQueue', 'Cannot send to +48600100200', 'Cannot send to [phone]'],
+        ];
+    }
+
+    #[DataProvider('cronQueues')]
+    public function test_the_cron_log_holds_the_same_cleaned_error_as_the_log_file(
+        string $channel,
+        string $run,
+        string $error,
+        string $cleaned,
+    ): void {
+        $subscriber = Subscriber::factory()->create([
+            'user_id' => $this->owner->id, 'email' => self::EMAIL, 'phone' => '+48600100200',
+        ]);
+        $subscriber->contactLists()->attach($this->list->id, ['status' => 'active', 'subscribed_at' => now()]);
+        $message = Message::create([
+            'user_id' => $this->owner->id, 'channel' => $channel, 'type' => 'broadcast',
+            'subject' => 'News', 'content' => 'Hello', 'status' => 'scheduled', 'scheduled_at' => now(),
+        ]);
+        $message->contactLists()->attach($this->list->id);
+        Bus::shouldReceive('dispatch')->andThrow(new \RuntimeException($error));
+
+        app(CronScheduleService::class)->$run();
+
+        $stored = CronJobLog::latest('id')->firstOrFail()->errors;
+        $this->assertStringContainsString($cleaned, $stored);
+        $this->assertStringNotContainsString($error, $stored);
     }
 
     public function test_a_team_member_added_later_gets_the_erased_addresses(): void

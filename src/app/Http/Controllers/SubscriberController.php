@@ -524,7 +524,8 @@ class SubscriberController extends Controller
             'id' => $entry->id,
             'message_id' => $entry->message_id,
             'subject' => $entry->message?->subject ?? '-',
-            'type' => $entry->message?->channel ?? $entry->message?->type ?? 'email',
+            // A one-off SMS of the API has the default channel "email"
+            'type' => $entry->message?->type === 'sms' ? 'sms' : ($entry->message?->channel ?? 'email'),
             'status' => $entry->status,
             'sent_at' => $entry->sent_at?->format('Y-m-d H:i:s'),
             'planned_at' => $entry->planned_at?->format('Y-m-d H:i:s'),
