@@ -11,6 +11,7 @@ use App\Models\CrmContact;
 use App\Models\Mailbox;
 use App\Services\CardIntel\CardIntelService;
 use App\Services\CardIntel\CardIntelScoringService;
+use App\Services\CardIntel\CardIntelStorageService;
 use App\Services\AI\AiService;
 use App\Services\Mail\MailProviderService;
 use Illuminate\Http\Request;
@@ -69,53 +70,24 @@ class CardIntelController extends Controller
             'is_valid' => $file?->isValid(),
         ]);
 
-        // Allowed MIME types and extensions for business card images
-        $allowedMimeTypes = [
-            'image/jpeg', 'image/jpg', 'image/png', 'image/webp',
-            'image/heic', 'image/heif', 'application/pdf', 'application/octet-stream',
-        ];
-        $allowedExtensions = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'pdf'];
-
         // Basic validation - file required and max size
         $request->validate([
             'file' => 'required|file|max:10240',
             'mode' => 'nullable|in:manual,agent,auto',
         ]);
 
-        // Custom MIME type validation with extension fallback
-        // This handles mobile gallery uploads where MIME detection may fail
-        if ($file && $file->isValid()) {
-            $mimeType = $file->getMimeType();
-            $extension = strtolower($file->getClientOriginalExtension());
-            $clientMime = $file->getClientMimeType();
+        // By the content of the file: the type and the name the browser sent prove nothing
+        if (CardIntelStorageService::extensionFor($file) === null) {
+            Log::warning('CardIntel scan: Invalid file type', [
+                'mime_type' => $file->getMimeType(),
+                'client_mime' => $file->getClientMimeType(),
+                'extension' => $file->getClientOriginalExtension(),
+            ]);
 
-            // Check if MIME type is allowed OR extension is allowed (fallback for mobile)
-            $mimeAllowed = in_array($mimeType, $allowedMimeTypes) || in_array($clientMime, $allowedMimeTypes);
-            $extensionAllowed = in_array($extension, $allowedExtensions);
-
-            // For application/octet-stream (common on mobile), MUST have valid extension
-            if ($mimeType === 'application/octet-stream' && !$extensionAllowed) {
-                Log::warning('CardIntel scan: Invalid extension for octet-stream', [
-                    'extension' => $extension,
-                ]);
-                return response()->json([
-                    'success' => false,
-                    'message' => __('validation.mimetypes', ['attribute' => 'file', 'values' => 'JPG, PNG, WebP, HEIC, PDF']),
-                ], 422);
-            }
-
-            // If MIME not recognized, allow if extension is valid (mobile gallery fallback)
-            if (!$mimeAllowed && !$extensionAllowed) {
-                Log::warning('CardIntel scan: Invalid file type', [
-                    'mime_type' => $mimeType,
-                    'client_mime' => $clientMime,
-                    'extension' => $extension,
-                ]);
-                return response()->json([
-                    'success' => false,
-                    'message' => __('validation.mimetypes', ['attribute' => 'file', 'values' => 'JPG, PNG, WebP, HEIC, PDF']),
-                ], 422);
-            }
+            return response()->json([
+                'success' => false,
+                'message' => __('validation.mimetypes', ['attribute' => 'file', 'values' => 'JPG, PNG, WebP, HEIC, PDF']),
+            ], 422);
         }
 
         try {

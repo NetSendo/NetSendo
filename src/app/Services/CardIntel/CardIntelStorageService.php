@@ -13,16 +13,32 @@ class CardIntelStorageService
     protected string $directory = 'cardintel';
 
     /**
-     * Allowed MIME types for business card images.
+     * The types a business card may have, by the content of the file, and the extension each is
+     * stored under. The webserver decides by the extension what to do with a file, so the name
+     * the browser sent never decides it.
      */
-    protected const ALLOWED_MIME_TYPES = [
-        'image/jpeg',
-        'image/jpg',
-        'image/png',
-        'image/webp',
-        'image/heic',
-        'image/heif',
-        'application/pdf',
+    protected const EXTENSIONS = [
+        'image/jpeg' => 'jpg',
+        'image/jpg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        'image/heic' => 'heic',
+        'image/heif' => 'heif',
+        'application/pdf' => 'pdf',
+    ];
+
+    /**
+     * Some phone photos are not recognised by their content. They are accepted when the name
+     * carries one of these extensions, and stored under the extension given here.
+     */
+    protected const EXTENSIONS_OF_UNRECOGNISED = [
+        'jpg' => 'jpg',
+        'jpeg' => 'jpg',
+        'png' => 'png',
+        'webp' => 'webp',
+        'heic' => 'heic',
+        'heif' => 'heif',
+        'pdf' => 'pdf',
     ];
 
     /**
@@ -39,12 +55,7 @@ class CardIntelStorageService
         $this->validateFile($file);
 
         // Generate unique filename
-        // Use original extension, or derive from MIME type for mobile camera photos
-        $extension = $file->getClientOriginalExtension();
-        if (empty($extension)) {
-            $extension = $this->getExtensionFromMimeType($file->getMimeType());
-        }
-        $filename = Str::uuid() . '.' . $extension;
+        $filename = Str::uuid() . '.' . self::extensionFor($file);
 
         // Create user directory path
         $userDir = "{$this->directory}/{$userId}";
@@ -66,15 +77,38 @@ class CardIntelStorageService
     }
 
     /**
+     * The extension a card is stored under, or null when the file is not of an accepted type.
+     */
+    public static function extensionFor(UploadedFile $file): ?string
+    {
+        // Read from the content; getClientMimeType() would be what the browser claims
+        $mimeType = $file->getMimeType();
+
+        if ($mimeType === 'application/octet-stream') {
+            return self::EXTENSIONS_OF_UNRECOGNISED[strtolower($file->getClientOriginalExtension())] ?? null;
+        }
+
+        return self::EXTENSIONS[$mimeType ?? ''] ?? null;
+    }
+
+    /**
      * Store a file from base64 data.
      */
-    public function storeFromBase64(string $base64Data, int $userId, string $extension = 'jpg'): array
+    public function storeFromBase64(string $base64Data, int $userId): array
     {
         // Decode base64
-        $data = base64_decode($base64Data);
+        $data = base64_decode($base64Data, true);
 
         if ($data === false) {
             throw new \InvalidArgumentException('Invalid base64 data');
+        }
+
+        $extension = self::EXTENSIONS[(new \finfo(FILEINFO_MIME_TYPE))->buffer($data)] ?? null;
+
+        if ($extension === null) {
+            throw new \InvalidArgumentException(
+                'Nieobsługiwany format pliku. Dozwolone: JPG, PNG, WebP, HEIC, PDF'
+            );
         }
 
         // Generate unique filename
@@ -107,19 +141,8 @@ class CardIntelStorageService
             );
         }
 
-        // Check MIME type
-        $mimeType = $file->getMimeType();
-
-        // For application/octet-stream (common on mobile), validate by extension
-        if ($mimeType === 'application/octet-stream') {
-            $extension = strtolower($file->getClientOriginalExtension());
-            $allowedExtensions = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'pdf'];
-            if (!in_array($extension, $allowedExtensions)) {
-                throw new \InvalidArgumentException(
-                    'Nieobsługiwany format pliku. Dozwolone: JPG, PNG, WebP, HEIC, PDF'
-                );
-            }
-        } elseif (!in_array($mimeType, self::ALLOWED_MIME_TYPES)) {
+        // Check the type
+        if (self::extensionFor($file) === null) {
             throw new \InvalidArgumentException(
                 'Nieobsługiwany format pliku. Dozwolone: JPG, PNG, WebP, HEIC, PDF'
             );
@@ -235,22 +258,5 @@ class CardIntelStorageService
         }
 
         return round($bytes, 2) . ' ' . $units[$index];
-    }
-
-    /**
-     * Get file extension from MIME type.
-     * Used when mobile camera photos don't have an extension.
-     */
-    protected function getExtensionFromMimeType(string $mimeType): string
-    {
-        return match ($mimeType) {
-            'image/jpeg', 'image/jpg' => 'jpg',
-            'image/png' => 'png',
-            'image/webp' => 'webp',
-            'image/heic' => 'heic',
-            'image/heif' => 'heif',
-            'application/pdf' => 'pdf',
-            default => 'jpg', // Fallback to jpg
-        };
     }
 }

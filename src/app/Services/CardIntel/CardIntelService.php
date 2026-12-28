@@ -73,6 +73,9 @@ class CardIntelService
 
             if (isset($scan)) {
                 $scan->markAsFailed($e->getMessage());
+            } elseif (isset($storageInfo)) {
+                // No scan refers to the file, so nothing would ever remove it
+                $this->storageService->delete($storageInfo['file_path']);
             }
 
             throw $e;
