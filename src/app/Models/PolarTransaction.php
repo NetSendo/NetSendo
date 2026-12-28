@@ -117,9 +117,11 @@ class PolarTransaction extends Model implements LedgerTransaction
 
     public function ledgerFacts(): LedgerFacts
     {
-        // The metadata may still be the order as it was when paid, with a refunded
-        // amount of 0; the status then says that everything was returned
-        $refunded = (int) ($this->metadata['refunded_amount'] ?? 0);
+        // The amount paid includes tax, Polar's refunded amount does not: it states the
+        // refunded tax next to it. The metadata may still be the order as it was when
+        // paid, with a refunded amount of 0; the status then says that everything was returned
+        $refunded = (int) ($this->metadata['refunded_amount'] ?? 0)
+            + (int) ($this->metadata['refunded_tax_amount'] ?? 0);
         if ($refunded <= 0) {
             $refunded = $this->isRefunded() ? (int) $this->amount : 0;
         }

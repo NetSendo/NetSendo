@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Http\Controllers\PolarSettingsController;
 use App\Models\PolarProduct;
 use App\Models\PolarTransaction;
-use App\Models\Subscriber;
+use App\Services\Sales\BuyerMatcher;
+use App\Services\Sales\SalesLedger;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -332,21 +334,6 @@ class PolarService
     }
 
     /**
-     * The buyer among the subscribers of the product's account. The same address can
-     * exist on several accounts, so an unknown product links nobody.
-     */
-    private function findBuyer(?PolarProduct $product, ?string $email): ?Subscriber
-    {
-        if (!$product || empty($email)) {
-            return null;
-        }
-
-        return Subscriber::where('user_id', $product->user_id)
-            ->where('email', $email)
-            ->first();
-    }
-
-    /**
      * Handle order.paid event: the one event that records a sale.
      *
      * Polar sends it once the order is fully processed and paid (see the order.paid page of
@@ -354,6 +341,8 @@ class PolarService
      * (`billing_reason` says which). Checkout and subscription events come along with it but
      * are not payments. An order that is already recorded is returned untouched, so a retry
      * or a redelivery changes nothing; `wasRecentlyCreated` tells a new sale from a repeat.
+     * The payment and its ledger entry are stored together: when either fails, neither
+     * stays, and Polar's retry records and announces the sale as a new one.
      */
     public function handleOrderPaid(array $eventData): ?PolarTransaction
     {
@@ -379,16 +368,15 @@ class PolarService
             ]);
         }
 
-        $subscriber = $this->findBuyer($product, $order['customer']['email'] ?? null);
-
-        $transaction = PolarTransaction::create([
+        $email = $order['customer']['email'] ?? null;
+        $values = [
             'user_id' => $product->user_id,
             'polar_product_id' => $product->id,
             'polar_checkout_id' => $order['checkout_id'] ?? null,
             'polar_order_id' => $order['id'],
             'polar_subscription_id' => $order['subscription_id'] ?? null,
             'polar_customer_id' => $order['customer_id'] ?? null,
-            'customer_email' => $order['customer']['email'] ?? null,
+            'customer_email' => $email,
             'customer_name' => $order['customer']['name'] ?? null,
             // What the buyer paid: the order's total in cents, after discounts, with tax
             'amount' => $order['total_amount'] ?? 0,
@@ -399,9 +387,16 @@ class PolarService
                 'subscription_cycle', 'subscription_update', 'subscription_meter_cycle' => 'renewal',
                 default => 'one_time',
             },
-            'subscriber_id' => $subscriber?->id,
+            'subscriber_id' => app(BuyerMatcher::class)->match($product->user_id, $email),
             'metadata' => $order,
-        ]);
+        ];
+
+        $transaction = DB::transaction(function () use ($values) {
+            $transaction = PolarTransaction::create($values);
+            app(SalesLedger::class)->syncTransaction($transaction);
+
+            return $transaction;
+        }, 3);
 
         Log::info('Polar order paid', [
             'transaction_id' => $transaction->id,
@@ -418,29 +413,38 @@ class PolarService
      * sale; a partial one keeps it, and the refunded sum stays with the order's data.
      * Returns the sale when the delivery said something new about it: a refund that is
      * already applied (a retry, a redelivery) returns null, so it is not announced twice.
+     * The refund is stored together with its ledger entry, so a failed one is no repeat.
      */
     public function handleOrderRefunded(array $eventData): ?PolarTransaction
     {
         $order = $eventData['data'] ?? [];
 
-        $transaction = $this->findTransactionOfOrder($order['id'] ?? null);
+        $transaction = DB::transaction(function () use ($order) {
+            // Read here, not before: a repeated attempt must start from the stored row
+            $transaction = $this->findTransactionOfOrder($order['id'] ?? null, forUpdate: true);
+
+            // Every refund raises the order's refunded sum; the same sum again is a repeat
+            if (!$transaction
+                || ($transaction->metadata['refunded_amount'] ?? null) === ($order['refunded_amount'] ?? null)) {
+                return null;
+            }
+
+            $changes = ['metadata' => $order];
+
+            if (($order['status'] ?? null) === 'refunded') {
+                $changes['status'] = 'refunded';
+                $changes['refunded_at'] = now();
+            }
+
+            $transaction->update($changes);
+            app(SalesLedger::class)->syncTransaction($transaction);
+
+            return $transaction;
+        }, 3);
+
         if (!$transaction) {
             return null;
         }
-
-        // Every refund raises the order's refunded sum; the same sum again is a repeat
-        if (($transaction->metadata['refunded_amount'] ?? null) === ($order['refunded_amount'] ?? null)) {
-            return null;
-        }
-
-        $changes = ['metadata' => $order];
-
-        if (($order['status'] ?? null) === 'refunded') {
-            $changes['status'] = 'refunded';
-            $changes['refunded_at'] = now();
-        }
-
-        $transaction->update($changes);
 
         Log::info('Polar order refunded', [
             'transaction_id' => $transaction->id,
@@ -455,13 +459,15 @@ class PolarService
      * The sale recorded for a Polar order. No order id finds nothing: a plain
      * "where order id = null" would pick any sale that was stored without one.
      */
-    private function findTransactionOfOrder(?string $polarOrderId): ?PolarTransaction
+    private function findTransactionOfOrder(?string $polarOrderId, bool $forUpdate = false): ?PolarTransaction
     {
         if (empty($polarOrderId)) {
             return null;
         }
 
-        return PolarTransaction::where('polar_order_id', $polarOrderId)->first();
+        return PolarTransaction::where('polar_order_id', $polarOrderId)
+            ->when($forUpdate, fn ($query) => $query->lockForUpdate())
+            ->first();
     }
 
     /**

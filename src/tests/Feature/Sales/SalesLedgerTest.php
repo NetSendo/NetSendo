@@ -329,6 +329,8 @@ class SalesLedgerTest extends TestCase
         $this->assertSame(2000, $refunded(['metadata' => ['refunded_amount' => 2000]]));
         $this->assertSame(5000, $refunded(['status' => 'refunded']));
         $this->assertSame(2000, $refunded(['status' => 'refunded', 'metadata' => ['refunded_amount' => 2000]]));
+        // Polar states the refunded tax separately, the amount paid includes it
+        $this->assertSame(2460, $refunded(['metadata' => ['refunded_amount' => 2000, 'refunded_tax_amount' => 460]]));
         // The order as it was when paid: no refund yet
         $this->assertSame(0, $refunded(['metadata' => ['refunded_amount' => 0]]));
         $this->assertSame(5000, $refunded(['status' => 'refunded', 'metadata' => ['refunded_amount' => 0]]));
