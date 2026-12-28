@@ -149,6 +149,11 @@ abstract class BaseProvider implements AiProviderInterface
      */
     protected function makeStreamingRequest(string $url, array $data, array $headers = []): \Generator
     {
+        // Http::fake() does not reach cURL, so a test has to replace this method
+        if (app()->runningUnitTests()) {
+            throw new \RuntimeException('Attempted a streaming request to [' . parse_url($url, PHP_URL_HOST) . '] in a test. Replace makeStreamingRequest() of the provider.');
+        }
+
         $defaultHeaders = $this->getDefaultHeaders();
         $allHeaders = array_merge($defaultHeaders, $headers);
 

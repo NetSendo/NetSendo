@@ -268,15 +268,19 @@ class OperatorPruneTest extends TestCase
         $this->taskWithCall(['status' => TaskStatus::Waiting], ['result' => 'From: anna@example.com']);
         $queries = [];
         DB::listen(function ($query) use (&$queries) {
-            $queries[] = $query->sql;
+            // Without the quotes, which differ from database to database
+            $queries[] = str_replace(['"', '`'], '', $query->sql);
         });
 
         $this->erase('anna@example.com');
 
         $first = fn (string $pattern) => array_key_first(preg_grep($pattern, $queries));
         // SQLite leaves out "for update"
-        $lock = $first('/^select "id", "status" from "brain_operator_tasks" where "brain_operator_tasks"."id" in \(\d+, \d+\) order by "id" asc/');
+        $lock = $first('/^select id, status from brain_operator_tasks where brain_operator_tasks\.id in \(\d+, \d+\) order by id asc/');
         $this->assertNotNull($lock);
-        $this->assertLessThan($first('/^update "brain_tool_calls"(?!.* where 0 = 1)/'), $lock);
+        $this->assertLessThan($first('/^update brain_tool_calls (?!.* where 0 = 1)/'), $lock);
+        // The calls are locked by their task: by their outcome it would be those of other tasks as well
+        $this->assertLessThan($first('/^select id, outcome from brain_tool_calls where brain_operator_task_id in \(\?, \?\) order by id asc/'), $lock);
+        $this->assertSame([], preg_grep('/^select .* from brain_tool_calls .*outcome = /', $queries));
     }
 }

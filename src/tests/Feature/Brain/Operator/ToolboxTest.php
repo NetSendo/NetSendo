@@ -116,7 +116,8 @@ class ToolboxTest extends TestCase
 
         $spec = collect($toolbox->specs())->firstWhere('name', $name);
         $this->assertSame(str_repeat('ż', 1000), $spec->description);
-        $this->assertSame($schema, $spec->schema);
+        // A database may keep the keys of an object in another order
+        $this->assertEquals($schema, $spec->schema);
 
         $resolved = $toolbox->resolve($name);
         $this->assertSame('external', $resolved->kind);

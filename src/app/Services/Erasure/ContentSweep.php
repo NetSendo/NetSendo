@@ -575,8 +575,12 @@ class ContentSweep
             ->filter(fn (BrainOperatorTask $task) => in_array($task->status, [TaskStatus::Running, TaskStatus::Waiting], true))
             ->each(fn (BrainOperatorTask $task) => app(OperatorRunner::class)->end($task, TaskStatus::Stopped, 'person_erased'));
 
-        // A call of a task that is over can still be marked as waiting
-        BrainToolCall::whereIn('brain_operator_task_id', $ids)
+        // A call of a task that is over can still be marked as waiting. The outcome is looked at here
+        // and not in the locking read: by the index on it MySQL would lock calls of other tasks, in
+        // the opposite order to a decision about them
+        $waiting = BrainToolCall::whereIn('brain_operator_task_id', $ids)->orderBy('id')->lockForUpdate()->get(['id', 'outcome'])
+            ->filter(fn (BrainToolCall $call) => $call->outcome === CallOutcome::Pending);
+        BrainToolCall::whereKey($waiting->modelKeys())
             ->where('outcome', CallOutcome::Pending)
             ->update(['outcome' => CallOutcome::Expired]);
 
