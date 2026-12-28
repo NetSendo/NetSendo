@@ -348,7 +348,10 @@ class BrainToolsController extends Controller
             return $action();
         } catch (LoginRequired) {
             return $this->refusal(__("brain.tools.{$loginRequired}"));
-        } catch (ConnectionUnavailable|LoginFailed|ServerRefused|ServerUnreachable $e) {
+        } catch (LoginFailed $e) {
+            // The page asks for what is missing: client data of one's own, or a token.
+            return $this->refusal($this->explain($e), ['reason' => $e->reason]);
+        } catch (ConnectionUnavailable|ServerRefused|ServerUnreachable $e) {
             return $this->refusal($this->explain($e));
         }
     }
@@ -364,9 +367,9 @@ class BrainToolsController extends Controller
         });
     }
 
-    private function refusal(string $message): JsonResponse
+    private function refusal(string $message, array $more = []): JsonResponse
     {
-        return response()->json(['message' => $message], 422);
+        return response()->json(['message' => $message, ...$more], 422);
     }
 
     /**

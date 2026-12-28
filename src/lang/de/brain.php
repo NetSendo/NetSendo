@@ -586,7 +586,7 @@ return [
         ],
         'warnings' => [
             'tool_list_unread' => 'Der Server ist verbunden, aber seine Werkzeugliste konnte nicht gelesen werden. Aktualisieren Sie die Verbindung gleich noch einmal.',
-            'login_refused' => 'Der Server hat die Anmeldung oder ihre Berechtigungen abgelehnt. Verbinden Sie sich erneut und prüfen Sie die ausgewählten Berechtigungen.',
+            'login_refused' => 'Der Server hat die Anmeldung oder ihre Berechtigungen abgelehnt. Verbinden Sie sich erneut. Wenn das nicht hilft, trennen Sie den Server und fügen Sie ihn mit den Berechtigungen, die er braucht, neu hinzu.',
         ],
         'review' => [
             'unknown_tool' => 'Dieses Werkzeug gehört nicht zu dieser Verbindung.',

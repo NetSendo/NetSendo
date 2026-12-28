@@ -70,6 +70,8 @@ const compared = reactive({});
 const query = ref("");
 const root = ref(null);
 
+const isLong = (tool) => (tool.description?.length ?? 0) > LONG_DESCRIPTION;
+
 const path = `/brain/tools/connections/${props.connection.id}/tools`;
 
 let loads = 0;
@@ -273,9 +275,12 @@ const save = async () => {
 // --- What a changed tool looked like --------------------------------------------------
 const difference = (tool) => {
     const before = tool.previous?.properties ?? [];
+    // Said by the server, which compares the whole texts: the page may hold only their beginnings
+    const described = tool.previous?.description_changed ?? false;
 
     return {
-        described: (tool.previous?.description ?? "") !== (tool.description ?? ""),
+        described,
+        further: described && (tool.previous.description ?? "") === (tool.description ?? ""),
         added: tool.properties.filter((field) => !before.includes(field)),
         removed: before.filter((field) => !tool.properties.includes(field)),
     };
@@ -384,21 +389,26 @@ defineExpose({ unsaved, load });
                                 <p
                                     v-if="tool.description"
                                     class="mt-1 break-words text-sm text-slate-600 dark:text-slate-400"
-                                    :class="{ 'line-clamp-2': !described[tool.id] }"
+                                    :class="{ 'line-clamp-2': isLong(tool) && !described[tool.id] }"
                                 >
                                     {{ tool.description }}
                                 </p>
                                 <p v-else class="mt-1 text-sm text-slate-600 dark:text-slate-400">
                                     {{ t("brain.tools.review.no_description") }}
                                 </p>
+                                <p v-if="tool.description_cut" class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-200">
+                                    {{ t("brain.tools.review.description_cut") }}
+                                </p>
                                 <button
-                                    v-if="tool.description?.length > LONG_DESCRIPTION"
+                                    v-if="isLong(tool)"
                                     type="button"
                                     :aria-expanded="!!described[tool.id]"
                                     :class="linkClass"
                                     @click="described[tool.id] = !described[tool.id]"
                                 >
-                                    {{ described[tool.id] ? t("brain.tools.review.less") : t("brain.tools.review.more") }}
+                                    <template v-if="described[tool.id]">{{ t("brain.tools.review.less") }}</template>
+                                    <template v-else-if="tool.description_cut">{{ t("brain.tools.review.more_part") }}</template>
+                                    <template v-else>{{ t("brain.tools.review.more") }}</template>
                                 </button>
                                 <p v-if="tool.missing" class="mt-1 text-sm text-slate-600 dark:text-slate-400">
                                     {{ t("brain.tools.review.missing_text") }}
@@ -477,17 +487,29 @@ defineExpose({ unsaved, load });
                                 v-if="compared[tool.id]"
                                 class="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 p-4 text-sm sm:grid-cols-2 dark:border-slate-700/60"
                             >
-                                <template v-if="difference(tool).described">
+                                <div v-if="difference(tool).further" class="min-w-0 sm:col-span-2">
+                                    <dt :class="labelClass">{{ t("brain.tools.review.description_further") }}</dt>
+                                    <dd class="mt-1 text-slate-600 dark:text-slate-400">
+                                        {{ t("brain.tools.review.description_further_text") }}
+                                    </dd>
+                                </div>
+                                <template v-else-if="difference(tool).described">
                                     <div class="min-w-0">
                                         <dt :class="labelClass">{{ t("brain.tools.review.description_before") }}</dt>
                                         <dd class="mt-1 break-words text-slate-600 dark:text-slate-400">
-                                            {{ tool.previous?.description || t("brain.tools.review.no_description") }}
+                                            {{ tool.previous.description || t("brain.tools.review.no_description") }}
+                                            <p v-if="tool.previous.description_cut" class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-200">
+                                                {{ t("brain.tools.review.description_cut") }}
+                                            </p>
                                         </dd>
                                     </div>
                                     <div class="min-w-0">
                                         <dt :class="labelClass">{{ t("brain.tools.review.description_now") }}</dt>
                                         <dd class="mt-1 break-words text-slate-600 dark:text-slate-400">
                                             {{ tool.description || t("brain.tools.review.no_description") }}
+                                            <p v-if="tool.description_cut" class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-200">
+                                                {{ t("brain.tools.review.description_cut") }}
+                                            </p>
                                         </dd>
                                     </div>
                                 </template>
@@ -579,15 +601,15 @@ defineExpose({ unsaved, load });
             <!-- Always in view: how much is switched on, what is not saved, and the way to save it -->
             <div
                 v-if="tools.length > 0 && !loadFailure"
-                class="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-b-2xl border-t border-slate-200 bg-white px-5 py-4 dark:border-slate-700/60 dark:bg-slate-800"
+                class="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t border-slate-200 bg-white px-5 py-2.5 sm:py-4 dark:border-slate-700/60 dark:bg-slate-800"
             >
-                <div class="min-w-0 flex-1 text-sm max-sm:basis-full">
+                <p v-if="saveFailure" role="alert" class="basis-full text-sm text-rose-700 dark:text-rose-300">{{ saveFailure }}</p>
+                <p v-else-if="overLimit" role="alert" class="basis-full text-sm text-rose-700 dark:text-rose-300">
+                    {{ t("brain.tools.review.over_limit", { count: enabled - limits.max_enabled_tools }) }}
+                </p>
+                <div class="min-w-0 flex-1 text-sm max-sm:text-xs">
                     <p class="font-medium tabular-nums text-slate-900 dark:text-white">
                         {{ t("brain.tools.enabled_account", { count: enabled, max: limits.max_enabled_tools }) }}
-                    </p>
-                    <p v-if="saveFailure" role="alert" class="text-rose-700 dark:text-rose-300">{{ saveFailure }}</p>
-                    <p v-else-if="overLimit" role="alert" class="text-rose-700 dark:text-rose-300">
-                        {{ t("brain.tools.review.over_limit", { count: enabled - limits.max_enabled_tools }) }}
                     </p>
                     <p role="status" class="tabular-nums text-slate-600 dark:text-slate-400">
                         <template v-if="unsaved">
@@ -597,7 +619,7 @@ defineExpose({ unsaved, load });
                         <template v-else>{{ t("brain.tools.review.save_note") }}</template>
                     </p>
                 </div>
-                <PrimaryButton type="button" :disabled="saving || loading || unsaved === 0" @click="save">
+                <PrimaryButton type="button" class="shrink-0" :disabled="saving || loading || unsaved === 0" @click="save">
                     {{ saving ? t("common.saving") : t("common.save") }}
                 </PrimaryButton>
             </div>

@@ -539,7 +539,11 @@ class BrainToolsRoutesTest extends TestCase
 
         $this->storeToken(['token' => $token])
             ->assertUnprocessable()
-            ->assertExactJson(['message' => __("brain.tools.{$group}.{$reason}")]);
+            ->assertExactJson([
+                'message' => __("brain.tools.{$group}.{$reason}"),
+                // Only a failed login says what the page has to ask for next
+                ...($group === 'login_failed' ? ['reason' => $reason] : []),
+            ]);
 
         $this->assertSame(0, BrainConnection::count());
     }
@@ -551,7 +555,10 @@ class BrainToolsRoutesTest extends TestCase
 
         $this->postJson('/brain/tools/connections', ['url' => self::URL])
             ->assertUnprocessable()
-            ->assertExactJson(['message' => __('brain.tools.login_failed.manual_registration_required')]);
+            ->assertExactJson([
+                'message' => __('brain.tools.login_failed.manual_registration_required'),
+                'reason' => 'manual_registration_required',
+            ]);
 
         $this->assertSame(0, BrainConnection::count());
     }
@@ -782,6 +789,19 @@ class BrainToolsRoutesTest extends TestCase
         $this->assertSame($before, $connection->fresh()->getAttributes());
     }
 
+    public function test_reconnecting_says_that_the_server_now_wants_a_pasted_token(): void
+    {
+        $connection = $this->connection(['status' => 'needs_reauth', 'url' => self::URL, 'auth' => 'oauth'], tools: false);
+        $before = $connection->fresh()->getAttributes();
+        $this->tokenServer();
+
+        $this->postJson("/brain/tools/connections/{$connection->id}/reconnect")
+            ->assertUnprocessable()
+            ->assertExactJson(['message' => __('brain.tools.login_failed.bad_token'), 'reason' => 'bad_token']);
+
+        $this->assertSame($before, $connection->fresh()->getAttributes());
+    }
+
     public function test_reconnecting_over_oauth_asks_for_the_ticked_scopes_still_announced(): void
     {
         $connection = $this->connection([
@@ -827,7 +847,10 @@ class BrainToolsRoutesTest extends TestCase
         $this->travel(1)->minutes();
         $this->postJson("/brain/tools/connections/{$connection->id}/reconnect", ['scopes' => ['mail']])
             ->assertUnprocessable()
-            ->assertExactJson(['message' => __('brain.tools.login_failed.manual_registration_required')]);
+            ->assertExactJson([
+                'message' => __('brain.tools.login_failed.manual_registration_required'),
+                'reason' => 'manual_registration_required',
+            ]);
 
         $this->assertSame($before, $connection->fresh()->getAttributes());
         $this->assertNull(session('brain_tools.oauth_pending'));
@@ -880,8 +903,8 @@ class BrainToolsRoutesTest extends TestCase
 
         $this->assertSame(['search_mail', 'send_mail'], array_column($rows, 'name'));
         $this->assertSame([
-            'id', 'name', 'title', 'description', 'level', 'suggested_level', 'send_profile', 'suggested_send_profile',
-            'properties', 'required', 'definition_hash', 'changed', 'missing', 'previous',
+            'id', 'name', 'title', 'description', 'description_cut', 'level', 'suggested_level', 'send_profile',
+            'suggested_send_profile', 'properties', 'required', 'definition_hash', 'changed', 'missing', 'previous',
         ], array_keys($rows[0]));
 
         [$search, $sent] = $rows;
@@ -897,16 +920,84 @@ class BrainToolsRoutesTest extends TestCase
         $this->assertFalse($search['missing']);
         $this->assertNull($search['previous']);
 
-        $this->assertSame(500, mb_strlen($sent['description']));
+        $this->assertSame(str_repeat('ż', 600), $sent['description']);
+        $this->assertFalse($sent['description_cut']);
         $this->assertSame('send', $sent['level']);
         $this->assertSame(['to'], $sent['send_profile']['recipients']);
         $this->assertSame(['to'], $sent['suggested_send_profile']['recipients']);
         $this->assertSame('subject', $sent['suggested_send_profile']['subject']);
         $this->assertTrue($sent['changed']);
         $this->assertTrue($sent['missing']);
-        $this->assertSame(['description', 'properties'], array_keys($sent['previous']));
+        $this->assertSame(
+            ['description', 'description_cut', 'description_changed', 'properties'],
+            array_keys($sent['previous']),
+        );
         $this->assertSame('Older text.', $sent['previous']['description']);
+        $this->assertFalse($sent['previous']['description_cut']);
+        $this->assertTrue($sent['previous']['description_changed']);
         $this->assertEqualsCanonicalizing(['to', 'body'], $sent['previous']['properties']);
+    }
+
+    /** The server offers `search_mail` with these descriptions one after the other; its row afterwards. */
+    private function rowAfter(?string ...$descriptions): array
+    {
+        $connection = $this->connection(tools: false);
+
+        foreach ($descriptions as $i => $description) {
+            app(ToolCatalogue::class)->sync($connection, [new ToolDefinition(
+                name: 'search_mail',
+                description: $description,
+                // Something changes every time, so that the tool is marked also when the text is the same
+                annotations: ['version' => $i],
+            )]);
+        }
+
+        return $this->getJson("/brain/tools/connections/{$connection->id}/tools")->assertOk()->json('tools.0');
+    }
+
+    public function test_a_description_over_the_limit_is_cut_and_the_row_says_so(): void
+    {
+        $row = $this->rowAfter(str_repeat('ż', 4001), str_repeat('ó', 4000));
+
+        $this->assertSame(str_repeat('ó', 4000), $row['description']);
+        $this->assertFalse($row['description_cut']);
+        $this->assertSame(str_repeat('ż', 4000), $row['previous']['description']);
+        $this->assertTrue($row['previous']['description_cut']);
+
+        BrainConnection::query()->delete();
+        $row = $this->rowAfter(str_repeat('ó', 4001));
+
+        $this->assertSame(str_repeat('ó', 4000), $row['description']);
+        $this->assertTrue($row['description_cut']);
+    }
+
+    public function test_a_change_past_the_shown_part_of_a_description_is_reported(): void
+    {
+        $shown = str_repeat('ż', 4000);
+
+        $row = $this->rowAfter("{$shown} Reads mail.", "{$shown} Deletes mail.");
+
+        $this->assertTrue($row['changed']);
+        $this->assertSame($row['description'], $row['previous']['description']);
+        $this->assertTrue($row['previous']['description_changed']);
+    }
+
+    /** @return array<string, array{?string, ?string}> */
+    public static function sameDescriptions(): array
+    {
+        return [
+            'over the limit' => [str_repeat('ż', 4100), str_repeat('ż', 4100)],
+            'none and an empty one' => [null, ''],
+        ];
+    }
+
+    #[DataProvider('sameDescriptions')]
+    public function test_a_change_elsewhere_is_not_reported_as_a_new_description(?string $before, ?string $now): void
+    {
+        $row = $this->rowAfter($before, $now);
+
+        $this->assertTrue($row['changed']);
+        $this->assertFalse($row['previous']['description_changed']);
     }
 
     public function test_refreshing_reads_the_list_again_and_reports_it(): void

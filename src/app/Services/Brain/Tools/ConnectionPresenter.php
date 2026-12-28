@@ -14,7 +14,8 @@ use Illuminate\Support\Str;
  */
 final class ConnectionPresenter
 {
-    private const MAX_DESCRIPTION_CHARS = 500;
+    /** The owner approves a tool by its description, so a longer one is cut only with a word about it. */
+    private const MAX_DESCRIPTION_CHARS = 4000;
 
     /** @return list<array<string, mixed>> the owner's connections, without the disconnected ones */
     public function connections(int $userId): array
@@ -80,7 +81,7 @@ final class ConnectionPresenter
             'id' => $tool->id,
             'name' => $tool->name,
             'title' => $tool->title,
-            'description' => $this->shortened($tool->description),
+            ...$this->description($tool->description),
             'level' => $tool->level->value,
             'suggested_level' => $tool->suggested_level?->value,
             'send_profile' => $tool->send_profile,
@@ -92,15 +93,21 @@ final class ConnectionPresenter
             'changed' => $tool->changed_at !== null,
             'missing' => $tool->missing_at !== null,
             'previous' => $previous === null ? null : [
-                'description' => $this->shortened($previous['description'] ?? null),
+                ...$this->description($previous['description'] ?? null),
+                // Of the whole texts: the difference may lie in a part that is not shown.
+                'description_changed' => (string) ($previous['description'] ?? null) !== (string) $tool->description,
                 'properties' => $this->properties($previous['input_schema'] ?? []),
             ],
         ];
     }
 
-    private function shortened(?string $description): ?string
+    /** @return array{description: ?string, description_cut: bool} */
+    private function description(?string $description): array
     {
-        return $description === null ? null : Str::substr($description, 0, self::MAX_DESCRIPTION_CHARS);
+        return [
+            'description' => $description === null ? null : Str::substr($description, 0, self::MAX_DESCRIPTION_CHARS),
+            'description_cut' => Str::length((string) $description) > self::MAX_DESCRIPTION_CHARS,
+        ];
     }
 
     /** @return list<string> the names of the fields the schema describes */

@@ -20,11 +20,10 @@ export async function ask(request, t) {
 
 /**
  * Why a request failed, in the user's language: `message` for the request as a whole, `fields`
- * with the first text of each refused field. `refused` marks an answer of the module itself (the
- * tool server or its login said no), as opposed to a broken connection or a bad field.
+ * with the first text of each refused field, `reason` why a login failed, in the server's word for it.
  */
 function failureOf(response, t) {
-    const failure = { message: "", fields: {}, refused: false };
+    const failure = { message: "", fields: {}, reason: "" };
 
     if (!response) return { ...failure, message: t("brain.tools.failures.network") };
 
@@ -34,7 +33,7 @@ function failureOf(response, t) {
         const first = ([field, messages]) => [field, [messages].flat()[0]];
         return { ...failure, fields: Object.fromEntries(Object.entries(data.errors).map(first)) };
     }
-    if (status === 422) return { ...failure, message: data?.message ?? "", refused: true };
+    if (status === 422) return { ...failure, message: data?.message ?? "", reason: data?.reason ?? "" };
     // Without GOLD there is nothing to add: the upgrade dialog has just opened (bootstrap.js)
     if (status === 402) return failure;
     if (status === 401 || status === 419) return { ...failure, message: t("brain.tools.failures.session") };
@@ -42,6 +41,12 @@ function failureOf(response, t) {
 
     return { ...failure, message: t("common.notifications.error_occurred") };
 }
+
+/**
+ * Why a login was refused => the way of signing in whose fields the owner has to fill in now. After
+ * any other refusal there is nothing to fill in, only its message to read.
+ */
+export const ASKS_FOR = { manual_registration_required: "oauth", bad_token: "token" };
 
 /**
  * Sends the browser to the login page a tool server named. The address comes from outside, so

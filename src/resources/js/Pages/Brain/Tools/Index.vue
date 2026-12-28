@@ -5,7 +5,7 @@ import { useI18n } from "vue-i18n";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import AddConnectionDialog from "@/Components/Brain/Tools/AddConnectionDialog.vue";
 import ToolReview from "@/Components/Brain/Tools/ToolReview.vue";
-import { ask, openLoginPage } from "@/Components/Brain/Tools/requests";
+import { ASKS_FOR, ask, openLoginPage } from "@/Components/Brain/Tools/requests";
 import ConfirmModal from "@/Components/ConfirmModal.vue";
 import GoldNotice from "@/Components/License/GoldNotice.vue";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
@@ -44,8 +44,12 @@ const linkClass =
 
 const statuses = computed(() => ({
     connected: { tone: "success", label: t("brain.tools.status.connected") },
-    needs_reauth: { tone: "warning", label: t("brain.tools.status.needs_reauth") },
-    error: { tone: "danger", label: t("brain.tools.status.error") },
+    needs_reauth: {
+        tone: "warning",
+        label: t("brain.tools.status.needs_reauth"),
+        text: t("brain.tools.list.needs_reauth_text"),
+    },
+    error: { tone: "danger", label: t("brain.tools.status.error"), text: t("brain.tools.list.error_text") },
     pending: { tone: "neutral", label: t("brain.tools.status.pending") },
 }));
 
@@ -120,9 +124,9 @@ const summary = (report) => {
 };
 
 // --- Signing in -----------------------------------------------------------------------
-const login = reactive({ show: false, connection: null, refusal: "" });
+const login = reactive({ show: false, connection: null, refusal: null });
 
-const openLogin = (connection = null, refusal = "") => {
+const openLogin = (connection = null, refusal = null) => {
     dismiss();
     warning.value = "";
     Object.assign(login, { show: true, connection, refusal });
@@ -164,8 +168,7 @@ const signInAgain = async (connection) => {
     const current = props.connections.find(({ id }) => id === connection.id);
     const stillWaits = ["pending", "needs_reauth"].includes(current?.status);
 
-    // The server's answer has to be acted on: client data of one's own, or a token
-    if (failure.refused && stillWaits) openLogin(current, failure.message);
+    if (ASKS_FOR[failure.reason] && stillWaits) openLogin(current, failure);
     else showToast(failure.message, false);
 };
 
@@ -352,7 +355,7 @@ watch(
                                             {{ t("brain.tools.list.changed", { count: connection.counts.changed }) }}
                                         </StatusPill>
                                     </p>
-                                    <p class="mt-1 break-all">{{ connection.host }}</p>
+                                    <p v-if="connection.host !== connection.name" class="mt-1 break-all">{{ connection.host }}</p>
 
                                     <p v-if="connection.status === 'pending'" class="mt-1">{{ t("brain.tools.list.pending") }}</p>
                                     <template v-else>
@@ -371,12 +374,15 @@ watch(
                                         </p>
                                     </template>
 
+                                    <p v-if="statuses[connection.status].text" class="mt-1 text-slate-900 dark:text-white">
+                                        {{ statuses[connection.status].text }}
+                                    </p>
+                                    <!-- As it was recorded, in English: for whoever looks after the server -->
                                     <p
                                         v-if="connection.last_error && connection.status !== 'connected'"
-                                        class="mt-1 wrap-anywhere text-slate-900 dark:text-white"
+                                        class="mt-1 wrap-anywhere text-xs"
                                     >
-                                        <span class="font-medium">{{ t("brain.tools.list.reason") }}</span>
-                                        {{ connection.last_error }}
+                                        {{ t("brain.tools.list.details") }} {{ connection.last_error }}
                                     </p>
                                 </div>
 

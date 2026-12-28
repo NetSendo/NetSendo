@@ -9026,7 +9026,7 @@
             "title": "Externe Werkzeuge",
             "subtitle": "Verbindungen zu anderen Programmen und was Sie ihnen erlauben.",
             "open": "Werkzeuge öffnen",
-            "enabled_account": "Im gesamten Konto eingeschaltet: {count} von {max}",
+            "enabled_account": "Im Konto eingeschaltet: {count} von {max}",
             "status": {
                 "connected": "verbunden",
                 "needs_reauth": "muss neu verbunden werden",
@@ -9043,7 +9043,9 @@
                 "unread": "Die Werkzeugliste wurde noch nicht gelesen.",
                 "last_used": "Zuletzt verwendet: {when}",
                 "never_used": "Noch nicht verwendet",
-                "reason": "Grund:",
+                "needs_reauth_text": "Der Server akzeptiert die gespeicherte Anmeldung nicht mehr. Er muss neu verbunden werden.",
+                "error_text": "Der Server antwortet nicht oder meldet Fehler. Prüfen Sie, ob er läuft, und aktualisieren Sie die Verbindung.",
+                "details": "Details:",
                 "permissions": "Erteilte Berechtigungen: {count}"
             },
             "actions": {
@@ -9138,6 +9140,8 @@
                 "unsaved": "nicht gespeichert",
                 "no_description": "Der Server hat keine Beschreibung angegeben.",
                 "more": "Ganze Beschreibung anzeigen",
+                "more_part": "Mehr von der Beschreibung anzeigen",
+                "description_cut": "Das ist nur der Anfang. Die Beschreibung des Servers ist länger.",
                 "less": "Weniger anzeigen",
                 "missing_text": "Der Server bietet dieses Werkzeug nicht mehr an. Es zählt zum Limit des Kontos, bis Sie es ausschalten.",
                 "show_change": "Änderungen ansehen",
@@ -9146,6 +9150,8 @@
                 "keep": "So lassen",
                 "description_before": "Bisherige Beschreibung",
                 "description_now": "Aktuelle Beschreibung",
+                "description_further": "Ein späterer Teil der Beschreibung hat sich geändert",
+                "description_further_text": "Der hier gezeigte Anfang ist gleich geblieben. Der Unterschied liegt weiter hinten, in dem Teil, der nicht gezeigt wird. Prüfen Sie die Beschreibung beim Anbieter des Servers, bevor Sie das Werkzeug eingeschaltet lassen.",
                 "fields_added": "Hinzugefügte Felder",
                 "fields_removed": "Entfernte Felder",
                 "details_changed": "Einzelheiten haben sich geändert",
@@ -9153,8 +9159,8 @@
                 "try": "Ausprobieren",
                 "reload": "Liste neu laden",
                 "over_limit": "Das sind {count} zu viel. Schalten Sie einige Werkzeuge aus, bevor Sie speichern.",
-                "unsaved_count": "Nicht gespeicherte Änderungen: {count}. Vor dem Speichern wirkt nichts davon.",
-                "save_note": "Vor dem Speichern wirkt keine Änderung.",
+                "unsaved_count": "Ungespeichert: {count}. Wirkt erst nach dem Speichern.",
+                "save_note": "Änderungen wirken erst nach dem Speichern.",
                 "saved": "Gespeichert.",
                 "not_saved": "Es wurde nichts gespeichert. Korrigieren Sie die markierten Werkzeuge und speichern Sie erneut."
             },

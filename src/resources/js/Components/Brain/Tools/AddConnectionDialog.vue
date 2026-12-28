@@ -6,7 +6,7 @@ import FormDialog from "@/Components/Ui/FormDialog.vue";
 import Notice from "@/Components/Ui/Notice.vue";
 import SecretField from "@/Components/Ui/SecretField.vue";
 import { errorClass, fieldClass, hintClass, labelClass } from "@/Components/Ui/fieldClass";
-import { ask, openLoginPage } from "./requests";
+import { ASKS_FOR, ask, openLoginPage } from "./requests";
 
 /**
  * Signing in to a tool server. A new connection takes two steps: the address, then what the
@@ -19,8 +19,8 @@ const props = defineProps({
     show: { type: Boolean, required: true },
     // The connection to sign in to again, or null to add a new one
     connection: { type: Object, default: null },
-    // Why the server refused a login that was started without this dialog
-    refusal: { type: String, default: "" },
+    // { message, reason }: why a login that was started without this dialog was refused
+    refusal: { type: Object, default: null },
     callbackUrl: { type: String, required: true },
 });
 
@@ -40,6 +40,8 @@ const blank = () => ({ url: "", scopes: [], token: "", clientId: "", clientSecre
 const form = reactive(blank());
 // What the server said about itself in the first step
 const found = ref(null);
+// Set when a refused login shows that the server wants another way of signing in than was known
+const wanted = ref(null);
 const ownClient = ref(false);
 const processing = ref(false);
 const errors = ref({});
@@ -48,10 +50,14 @@ const body = ref(null);
 
 // How to sign in; null while the address has not been checked
 const auth = computed(() => {
+    if (wanted.value) return wanted.value;
     if (!props.connection) return found.value?.auth ?? null;
 
     return props.connection.auth === "oauth" ? "oauth" : "token";
 });
+
+// What the first step said about the login page; nothing when the server asked for a token then
+const loginPage = computed(() => (found.value?.auth === "oauth" ? found.value : null));
 
 const title = computed(() => {
     if (!props.connection) return t("brain.tools.add.title");
@@ -72,6 +78,14 @@ const focusFirst = async (selector) => {
     body.value?.querySelector(selector)?.focus();
 };
 
+const askFor = (reason) => {
+    if (!ASKS_FOR[reason]) return;
+
+    wanted.value = ASKS_FOR[reason];
+    ownClient.value = wanted.value === "oauth";
+    focusFirst(ownClient.value ? "#tool-server-client-id" : "#tool-server-token");
+};
+
 // Raised by every request and by closing: an answer to an older one is not acted on
 let attempt = 0;
 
@@ -85,10 +99,12 @@ watch(
         if (!show) return;
 
         found.value = null;
+        wanted.value = null;
+        ownClient.value = false;
         errors.value = {};
-        failure.value = props.refusal;
-        ownClient.value = props.refusal !== "";
+        failure.value = props.refusal?.message ?? "";
         focusFirst("input");
+        askFor(props.refusal?.reason);
     },
 );
 
@@ -108,10 +124,8 @@ const send = async (path, data) => {
     if (result.failure) {
         errors.value = result.failure.fields;
         failure.value = result.failure.message;
-        // The answer does not say in a form a program can read that the server wants a client
-        // made by hand, only in its text. So the fields for one open with every refused login.
-        if (result.failure.refused && auth.value === "oauth") ownClient.value = true;
         focusFirst("[aria-invalid=true]");
+        askFor(result.failure.reason);
     }
 
     return result.answer;
@@ -139,7 +153,11 @@ const connect = async () => {
     const answer = props.connection
         // Without `scopes` the server is asked for the permissions ticked the last time
         ? await send(`/brain/tools/connections/${props.connection.id}/reconnect`, credentials())
-        : await send("/brain/tools/connections", { url: form.url, scopes: form.scopes, ...credentials() });
+        : await send("/brain/tools/connections", {
+              url: form.url,
+              scopes: auth.value === "oauth" ? form.scopes : [],
+              ...credentials(),
+          });
 
     if (answer === null) return emit("changed");
     if (!answer.authorize_url) return emit("connected", answer.warning);
@@ -162,6 +180,7 @@ const submit = () => {
 
 const changeAddress = () => {
     found.value = null;
+    wanted.value = null;
     errors.value = {};
     failure.value = "";
     form.scopes = [];
@@ -214,7 +233,9 @@ const changeAddress = () => {
                 <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                     <div data-server tabindex="-1" class="min-w-0 focus:outline-none">
                         <p class="break-words text-sm font-semibold text-slate-900 dark:text-white">{{ server.name }}</p>
-                        <p class="break-all text-sm text-slate-600 dark:text-slate-400">{{ server.host }}</p>
+                        <p v-if="server.host !== server.name" class="break-all text-sm text-slate-600 dark:text-slate-400">
+                            {{ server.host }}
+                        </p>
                     </div>
                     <button v-if="!connection" type="button" :disabled="processing" :class="linkClass" @click="changeAddress">
                         {{ t("brain.tools.add.change_address") }}
@@ -222,16 +243,16 @@ const changeAddress = () => {
                 </div>
 
                 <template v-if="auth === 'oauth'">
-                    <Notice v-if="found && !found.can_register" tone="warning" :title="t('brain.tools.add.manual_title')">
+                    <Notice v-if="loginPage && !loginPage.can_register" tone="warning" :title="t('brain.tools.add.manual_title')">
                         {{ t("brain.tools.add.manual_text") }}
                     </Notice>
 
-                    <fieldset v-if="found?.scopes.length" aria-describedby="tool-server-scopes-help">
+                    <fieldset v-if="loginPage?.scopes.length" aria-describedby="tool-server-scopes-help">
                         <legend :class="labelClass">{{ t("brain.tools.add.scopes_label") }}</legend>
                         <div
                             class="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-slate-700/60"
                         >
-                            <label v-for="scope in found.scopes" :key="scope" class="flex min-h-8 items-start gap-2.5 py-1">
+                            <label v-for="scope in loginPage.scopes" :key="scope" class="flex min-h-8 items-start gap-2.5 py-1">
                                 <input
                                     v-model="form.scopes"
                                     type="checkbox"
@@ -246,7 +267,7 @@ const changeAddress = () => {
                             {{ errors.scopes || t("brain.tools.add.scopes_hint") }}
                         </p>
                     </fieldset>
-                    <p v-else-if="found" class="text-sm text-slate-600 dark:text-slate-400">
+                    <p v-else-if="loginPage" class="text-sm text-slate-600 dark:text-slate-400">
                         {{ t("brain.tools.add.scopes_none") }}
                     </p>
 
