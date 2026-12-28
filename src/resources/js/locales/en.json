@@ -10371,7 +10371,7 @@
             "retry": "Try again",
             "removed_title": "Will be erased",
             "not_found": "No entries of this person were found. The address will be added to the suppression list so that it does not come back with an import.",
-            "background": "Right afterwards, the program cleans the logs, notifications and export files that hold this address, in the background. It also removes the Google Calendar events and Zoom meetings of the erased tasks, and if that fails, it says so in the register.",
+            "background": "Right afterwards, the program cleans the logs, notifications and export files that hold this address, in the background. Of the tasks without a contact, it deletes those that hold only this address and cuts the address out of the others. It also removes the Google Calendar events and Zoom meetings of the erased tasks, and if that fails, it says so in the register.",
             "kept_title": "What stays",
             "kept": "Payments and accounting records, and the deals and companies in the CRM. The address stays on the suppression list and in this register.",
             "not_searched_title": "What the program does not search",

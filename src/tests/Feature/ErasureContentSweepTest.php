@@ -691,6 +691,58 @@ class ErasureContentSweepTest extends TestCase
         $this->assertSame(0, $state['retry_at']);
     }
 
+    public function test_a_loose_task_that_names_other_people_stays_without_the_persons_address(): void
+    {
+        $list = 'Send the March offers: '.self::EMAIL.', x'.self::EMAIL.', '.self::EMAIL.'.pl, Anna@Example.COM.';
+        $task = $this->task($this->owner, [
+            'title' => $list,
+            'description' => "Link: https://shop.test/?e=anna%40example.com&x=1\n'".self::EMAIL."'",
+            'notes' => 'Zażółć <'.self::EMAIL.'> 100%',
+            'attendee_emails' => [self::EMAIL],
+            'attendees_data' => [['email' => 'Anna@Example.com']],
+            'google_calendar_event_id' => 'event-9',
+            'zoom_meeting_id' => '123',
+        ]);
+        $request = $this->erase();
+        $request->update(['removed_counts' => []]);
+
+        $counts = $this->sweep($request)->removed_counts;
+
+        $task->refresh();
+        $this->assertSame('Send the March offers: […], x'.self::EMAIL.', '.self::EMAIL.'.pl, […].', $task->title);
+        $this->assertSame("Link: https://shop.test/?e=[…]&x=1\n'[…]'", $task->description);
+        $this->assertSame('Zażółć <[…]> 100%', $task->notes);
+        $this->assertSame([], $task->attendee_emails);
+        $this->assertSame([], $task->attendees_data);
+        $this->assertSame('event-9', $task->google_calendar_event_id);
+        $this->assertArrayNotHasKey('crm', $counts);
+        // The task, and the activity row each of the two subscriber rows left
+        $this->assertSame(3, $counts['logs']);
+        $this->assertEmpty($request->fresh()->sweep_state['outside'] ?? []);
+        Http::assertNothingSent();
+    }
+
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function otherPeople(): array
+    {
+        return [
+            'in the description' => [['description' => 'Also jan@example.org']],
+            'a longer address in the notes' => [['notes' => 'joanna@example.com']],
+            'on the guest list' => [['attendee_emails' => [self::NEIGHBOUR]]],
+            'among the answers of guests' => [['attendees_data' => [['email' => self::NEIGHBOUR]]]],
+        ];
+    }
+
+    #[DataProvider('otherPeople')]
+    public function test_one_other_address_keeps_a_loose_task(array $attributes): void
+    {
+        $task = $this->task($this->owner, $attributes + ['title' => 'Write to '.self::EMAIL]);
+
+        $this->sweep($this->erase());
+
+        $this->assertSame('Write to […]', $task->fresh()->title);
+    }
+
     public function test_a_deleted_task_counts_as_crm_and_a_trimmed_guest_list_as_logs(): void
     {
         $this->task($this->owner, ['title' => 'Write to '.self::EMAIL]);

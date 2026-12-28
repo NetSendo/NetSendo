@@ -660,7 +660,8 @@ class ContentSweep
 
     /**
      * A task that has neither a contact nor a deal and whose text holds the address is about
-     * the person and goes. Any other stays, without them on its guest list.
+     * the person and goes, unless it names another address too: then only their address leaves
+     * its texts. Any task that stays loses them from its guest list.
      */
     private function taskRows(): array
     {
@@ -673,28 +674,53 @@ class ContentSweep
                 ->where(fn (Builder $any) => self::whereLike($any, [...$guests, ...$texts], $this->address->likePatterns())),
             fn (object $row) => $this->writtenBefore($row->created_at),
             function (Collection $matched) use ($guests, $texts) {
-                // Read again with a lock: the guest lists are written back
+                // Read again with a lock: what stays is written back
                 $tasks = DB::table('crm_tasks')->whereIn('id', $matched)->lockForUpdate()->get();
+                $loose = fn (object $task) => $task->crm_contact_id === null && $task->crm_deal_id === null;
 
-                [$aboutThem, $others] = $tasks->partition(fn (object $task) => $task->crm_contact_id === null
-                    && $task->crm_deal_id === null && $this->mentions($task, $texts));
+                [$aboutThem, $others] = $tasks->partition(fn (object $task) => $loose($task)
+                    && $this->mentions($task, $texts)
+                    && ! $this->namesSomeoneElse($task, [...$texts, ...$guests]));
 
                 $this->removeLater(CrmTaskExternalCleanup::linksAmong($aboutThem->pluck('id')->all()));
 
                 return [
                     'crm' => $this->delete('crm_tasks', $aboutThem->pluck('id')),
-                    'logs' => $others->filter(fn (object $task) => $this->cutGuest($task, $guests))->count(),
+                    'logs' => $others->filter(
+                        fn (object $task) => $this->cutFromTask($task, $loose($task) ? $texts : [], $guests),
+                    )->count(),
                 ];
             },
         ];
     }
 
-    /** @param  array<int, string>  $columns  JSON lists of guests */
-    private function cutGuest(object $task, array $columns): bool
+    /** @param  array<int, string>  $columns */
+    private function namesSomeoneElse(object $row, array $columns): bool
+    {
+        foreach ($columns as $column) {
+            if ($this->address->namesSomeoneElse($row->$column)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<int, string>  $texts
+     * @param  array<int, string>  $lists  JSON lists of guests
+     */
+    private function cutFromTask(object $task, array $texts, array $lists): bool
     {
         $changes = [];
 
-        foreach ($columns as $column) {
+        foreach ($texts as $column) {
+            if ($this->address->mentionedIn($task->$column)) {
+                $changes[$column] = $this->address->replaceIn($task->$column);
+            }
+        }
+
+        foreach ($lists as $column) {
             $guests = json_decode($task->$column ?? '', true);
 
             if (is_array($guests) && ($kept = $this->address->cutFrom($guests)) !== $guests) {

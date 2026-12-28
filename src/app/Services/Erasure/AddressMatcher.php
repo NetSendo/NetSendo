@@ -11,6 +11,11 @@ use App\Services\SubscriberErasureService;
  */
 final class AddressMatcher
 {
+    // Neither side may run on into a longer address: joanna@, x+anna@, o'anna@, .com.pl, .community
+    private const NOTHING_BEFORE = '(?<![\p{L}\p{N}._+\-])(?<![\p{L}\p{N}]\')';
+
+    private const NOTHING_AFTER = '(?![\p{L}\p{N}\-]|\.[\p{L}\p{N}])';
+
     public readonly string $email;
 
     public function __construct(string $email)
@@ -43,10 +48,49 @@ final class AddressMatcher
             return false;
         }
 
-        // Neither side may run on into a longer address: joanna@, x+anna@, o'anna@, .com.pl, .community
-        $pattern = '/(?<![\p{L}\p{N}._+\-])(?<![\p{L}\p{N}]\')'.preg_quote($this->email, '/').'(?![\p{L}\p{N}\-]|\.[\p{L}\p{N}])/u';
+        $pattern = '/'.self::NOTHING_BEFORE.preg_quote($this->email, '/').self::NOTHING_AFTER.'/u';
 
         return preg_match($pattern, mb_strtolower(self::decode($text))) === 1;
+    }
+
+    /** The text with `[…]` where mentionedIn() finds the person, and otherwise as it was. */
+    public function replaceIn(string $text): string
+    {
+        // Over the text as stored, so each character in every way it can be written there
+        $pattern = implode('', array_map(function (string $char) {
+            $ways = [preg_quote($char, '/')];
+
+            foreach (array_unique([$char, mb_strtoupper($char)]) as $cased) {
+                $ways[] = '%(?:25){0,2}'.implode('%(?:25){0,2}', str_split(bin2hex($cased), 2));
+                $ways[] = '\\\\+u'.sprintf('%04x', mb_ord($cased));
+            }
+
+            return ($char === '/' ? '\\\\*' : '').'(?:'.implode('|', $ways).')';
+        }, mb_str_split($this->email)));
+
+        $text = mb_scrub($text, 'UTF-8');
+
+        return preg_replace_callback('/'.$pattern.'/iu', function (array $found) use ($text) {
+            [$match, $at] = $found[0];
+            // What stands around it counts as read, not as written: %20 is a space
+            $around = self::decode(substr($text, max(0, $at - 40), min($at, 40)))
+                ."\0".self::decode(substr($text, $at + strlen($match), 40));
+
+            return preg_match('/'.self::NOTHING_BEFORE.'\x00'.self::NOTHING_AFTER.'/u', $around) ? '[…]' : $match;
+        }, $text, flags: PREG_OFFSET_CAPTURE);
+    }
+
+    /** Whether the text holds any other address than the person's. */
+    public function namesSomeoneElse(?string $text): bool
+    {
+        preg_match_all(
+            '/[\p{L}\p{N}._%+\-\']+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)+/u',
+            mb_strtolower(self::decode($text ?? '')),
+            $found,
+        );
+
+        // A leading apostrophe is a quotation mark
+        return array_filter($found[0], fn (string $address) => ltrim($address, "'") !== $this->email) !== [];
     }
 
     /** Removes the person from a list of guests, at any depth. */

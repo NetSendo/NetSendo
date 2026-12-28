@@ -10371,7 +10371,7 @@
             "retry": "Intentar de nuevo",
             "removed_title": "Se eliminará",
             "not_found": "No se han encontrado entradas de esta persona. La dirección se añadirá a la lista de supresión para que no vuelva con una importación.",
-            "background": "Justo después, el programa limpiará en segundo plano los registros, las notificaciones y los archivos de exportación con esta dirección. También eliminará los eventos de Google Calendar y las reuniones de Zoom de las tareas eliminadas, y si no lo consigue, lo indicará en el registro.",
+            "background": "Justo después, el programa limpiará en segundo plano los registros, las notificaciones y los archivos de exportación con esta dirección. De las tareas sin contacto, eliminará las que solo contengan esta dirección y recortará la dirección de las demás. También eliminará los eventos de Google Calendar y las reuniones de Zoom de las tareas eliminadas, y si no lo consigue, lo indicará en el registro.",
             "kept_title": "Se conserva",
             "kept": "Los pagos y la facturación, los tratos y las empresas del CRM. La dirección permanece en la lista de supresión y en este registro.",
             "not_searched_title": "Lo que el programa no revisa",
