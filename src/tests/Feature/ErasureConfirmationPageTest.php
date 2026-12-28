@@ -340,7 +340,7 @@ class ErasureConfirmationPageTest extends TestCase
             'Polish' => ['pl', [
                 'title' => 'Usunięcie Twoich danych',
                 'text' => 'Po kliknięciu przycisku trwale usuniemy Twoje dane z naszej bazy. Tego nie da się cofnąć.',
-                'kept' => 'Zostaną tylko dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres: w rejestrze próśb i na liście blokad, żebyśmy więcej do Ciebie nie pisali.',
+                'kept' => 'Zostaną dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres: w rejestrze próśb i na liście blokad, żebyśmy więcej do Ciebie nie pisali.',
                 'button' => 'Tak, usuń moje dane',
                 'note' => 'Nic nie zostanie usunięte, dopóki nie klikniesz przycisku.',
                 'done_title' => 'Twoje dane zostały usunięte',
@@ -351,7 +351,7 @@ class ErasureConfirmationPageTest extends TestCase
             'German' => ['de', [
                 'title' => 'Löschung Ihrer Daten',
                 'text' => 'Wenn Sie auf die Schaltfläche klicken, löschen wir Ihre Daten endgültig aus unserer Datenbank. Das kann nicht rückgängig gemacht werden.',
-                'kept' => 'Erhalten bleiben nur Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse: im Register der Anfragen und auf der Sperrliste, damit wir Ihnen nicht mehr schreiben.',
+                'kept' => 'Erhalten bleiben Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse: im Register der Anfragen und auf der Sperrliste, damit wir Ihnen nicht mehr schreiben.',
                 'button' => 'Ja, meine Daten löschen',
                 'note' => 'Nichts wird gelöscht, bevor Sie auf die Schaltfläche klicken.',
                 'done_title' => 'Ihre Daten wurden gelöscht',
@@ -478,10 +478,10 @@ class ErasureConfirmationPageTest extends TestCase
     public function test_the_public_page_names_what_stays(): void
     {
         $sentences = [
-            'pl' => 'Zostaną tylko dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres w rejestrze próśb i na liście blokad.',
-            'en' => 'Only sales and payment records, if there are any, and your address in the register of requests and on the suppression list will remain.',
-            'de' => 'Erhalten bleiben nur Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse im Register der Anfragen und auf der Sperrliste.',
-            'es' => 'Solo se conservarán los datos de ventas y de facturación, si los hay, y tu dirección en el registro de solicitudes y en la lista de supresión.',
+            'pl' => 'Zostaną dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres w rejestrze próśb i na liście blokad.',
+            'en' => 'Sales and payment records, if there are any, and your address in the register of requests and on the suppression list will remain.',
+            'de' => 'Erhalten bleiben Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse im Register der Anfragen und auf der Sperrliste.',
+            'es' => 'Se conservarán los datos de ventas y de facturación, si los hay, y tu dirección en el registro de solicitudes y en la lista de supresión.',
         ];
 
         foreach ($sentences as $locale => $sentence) {

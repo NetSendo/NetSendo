@@ -18,7 +18,7 @@ return [
     'save' => 'Zapisz zmiany',
     'delete_text' => 'Chcesz usunąć swoje dane?',
     'delete_button' => 'Usuń moje dane',
-    'delete_confirm' => 'Na pewno trwale usunąć Twoje dane? Tego nie da się cofnąć. Zostaną tylko dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres w rejestrze próśb i na liście blokad.',
+    'delete_confirm' => 'Na pewno trwale usunąć Twoje dane? Tego nie da się cofnąć. Zostaną dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres w rejestrze próśb i na liście blokad.',
     'invalid_link' => 'Ten link jest nieprawidłowy albo wygasł.',
     'confirm_sent' => 'Wysłaliśmy e-mail z potwierdzeniem. Kliknij link w wiadomości, aby wrócić na wybrane listy.',
     'confirm' => [
@@ -31,7 +31,7 @@ return [
     'delete_page' => [
         'title' => 'Usunięcie Twoich danych',
         'text' => 'Po kliknięciu przycisku trwale usuniemy Twoje dane z naszej bazy. Tego nie da się cofnąć.',
-        'kept' => 'Zostaną tylko dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres: w rejestrze próśb i na liście blokad, żebyśmy więcej do Ciebie nie pisali.',
+        'kept' => 'Zostaną dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres: w rejestrze próśb i na liście blokad, żebyśmy więcej do Ciebie nie pisali.',
         'button' => 'Tak, usuń moje dane',
         'note' => 'Nic nie zostanie usunięte, dopóki nie klikniesz przycisku.',
         'done_title' => 'Twoje dane zostały usunięte',

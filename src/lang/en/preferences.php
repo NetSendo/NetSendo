@@ -18,7 +18,7 @@ return [
     'save' => 'Save changes',
     'delete_text' => 'Want to delete your data?',
     'delete_button' => 'Delete my data',
-    'delete_confirm' => 'Are you sure you want to permanently delete your data? This cannot be undone. Only sales and payment records, if there are any, and your address in the register of requests and on the suppression list will remain.',
+    'delete_confirm' => 'Are you sure you want to permanently delete your data? This cannot be undone. Sales and payment records, if there are any, and your address in the register of requests and on the suppression list will remain.',
     'invalid_link' => 'This link is invalid or has expired.',
     'confirm_sent' => 'We have sent you a confirmation email. Click the link in it to come back to the lists you chose.',
     'confirm' => [
@@ -31,7 +31,7 @@ return [
     'delete_page' => [
         'title' => 'Deleting your data',
         'text' => 'When you press the button, we will permanently delete your data from our database. This cannot be undone.',
-        'kept' => 'Only sales and payment records, if there are any, and your address will remain: in the register of requests and on the suppression list, so that we do not write to you again.',
+        'kept' => 'Sales and payment records, if there are any, and your address will remain: in the register of requests and on the suppression list, so that we do not write to you again.',
         'button' => 'Yes, delete my data',
         'note' => 'Nothing is deleted until you press the button.',
         'done_title' => 'Your data has been deleted',
