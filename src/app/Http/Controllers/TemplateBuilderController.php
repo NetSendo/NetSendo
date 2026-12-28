@@ -80,7 +80,8 @@ class TemplateBuilderController extends Controller
         ]);
 
         $file = $request->file('image');
-        $filename = Str::uuid() . '.' . $file->getClientOriginalExtension();
+        // extension() is that of the content, not of the name the browser sent
+        $filename = Str::uuid() . '.' . $file->extension();
         
         // Store in public disk under templates folder
         $path = $file->storeAs('templates/images', $filename, 'public');
@@ -147,7 +148,7 @@ class TemplateBuilderController extends Controller
             ->firstOrFail();
 
         $file = $request->file('thumbnail');
-        $filename = 'template-' . $template->id . '-' . time() . '.' . $file->getClientOriginalExtension();
+        $filename = 'template-' . $template->id . '-' . time() . '.' . $file->extension();
         
         // Store in public disk under templates/thumbnails folder
         $path = $file->storeAs('templates/thumbnails', $filename, 'public');

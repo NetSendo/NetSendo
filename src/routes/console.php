@@ -60,6 +60,12 @@ Schedule::command('queue:prune-batches --hours=48')
 Schedule::command('connector:prune')
     ->dailyAt('04:40');
 
+// Older uploads that a webserver would run as a script: moved out of the public folder.
+// Hourly, so that it happens soon after an update without a step for the administrator.
+Schedule::command('uploads:quarantine-scripts')
+    ->hourlyAt(41)
+    ->withoutOverlapping();
+
 // Czyszczenie cache (opcjonalne, raz na tydzień)
 Schedule::command('cache:prune-stale-tags')
     ->weekly()

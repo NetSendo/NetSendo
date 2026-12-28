@@ -86,7 +86,7 @@ class MediaController extends Controller
 
         $file = $request->file('file');
         $originalName = $file->getClientOriginalName();
-        $extension = $file->getClientOriginalExtension();
+        $extension = $file->extension(); // of the content, not of the name the browser sent
         $mimeType = $file->getMimeType();
 
         // Generate unique filename
@@ -152,7 +152,7 @@ class MediaController extends Controller
 
         foreach ($request->file('files') as $file) {
             $originalName = $file->getClientOriginalName();
-            $extension = $file->getClientOriginalExtension();
+            $extension = $file->extension(); // of the content, not of the name the browser sent
             $mimeType = $file->getMimeType();
 
             $filename = Str::uuid() . '.' . $extension;
