@@ -17,7 +17,10 @@ final class CallPresenter
     /** What card() reads besides the call itself, for queries of several calls */
     public const RELATIONS = ['connection', 'connectionTool'];
 
-    /** @return array<string, mixed> with the arguments and the result, so for the account owner only */
+    /** Of a result, where several calls are shown: the page asks for a task every few seconds */
+    private const PREVIEW_CHARS = 2000;
+
+    /** @return array<string, mixed> with the arguments and the whole result, so for the account owner only */
     public function card(BrainToolCall $call): array
     {
         $arguments = $this->readable($call, 'arguments');
@@ -45,6 +48,20 @@ final class CallPresenter
         ];
     }
 
+    /** @return array<string, mixed> the card with the beginning of the result; the arguments stay whole */
+    public function preview(BrainToolCall $call): array
+    {
+        $card = $this->card($call);
+        $result = (string) $card['result'];
+
+        if (mb_strlen($result) > self::PREVIEW_CHARS) {
+            $card['result'] = mb_substr($result, 0, self::PREVIEW_CHARS);
+            $card['result_truncated'] = true;
+        }
+
+        return $card;
+    }
+
     /** @return array<string, mixed> without any content, so that it can be kept with a chat message */
     public function row(BrainToolCall $call): array
     {
@@ -57,22 +74,22 @@ final class CallPresenter
         ];
     }
 
-    /** @return array<string, mixed> a task with the cards of its calls, for the account owner */
+    /** @return array<string, mixed> a task with previews of its calls, for the account owner */
     public function task(BrainOperatorTask $task): array
     {
         return [
             'id' => $task->id,
             'status' => $task->status->value,
             'stop_reason' => $task->stop_reason,
-            'calls' => $this->cards($task->calls()),
+            'calls' => $this->previews($task->calls()),
             'reply' => $task->summary,
         ];
     }
 
     /** @return list<array<string, mixed>> oldest first */
-    public function cards(Builder|HasMany $calls): array
+    public function previews(Builder|HasMany $calls): array
     {
-        return $calls->with(self::RELATIONS)->orderBy('id')->get()->map($this->card(...))->all();
+        return $calls->with(self::RELATIONS)->orderBy('id')->get()->map($this->preview(...))->all();
     }
 
     /** Null as well when the stored text cannot be decrypted: one such call must not hide the others. */

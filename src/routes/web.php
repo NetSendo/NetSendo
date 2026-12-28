@@ -343,6 +343,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
                     Route::put('/settings', 'updateSettings')->name('settings.update');
                     Route::get('/tasks/{task}', 'task')->name('tasks.show')->whereNumber('task');
                     Route::get('/calls', 'calls')->name('calls');
+                    Route::get('/calls/{call}', 'call')->name('calls.show')->whereNumber('call');
                     Route::post('/calls/{call}/approve', 'approve')->name('calls.approve')->whereNumber('call');
                     Route::post('/calls/{call}/reject', 'reject')->name('calls.reject')->whereNumber('call');
                 });

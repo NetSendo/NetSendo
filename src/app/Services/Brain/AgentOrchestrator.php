@@ -10,6 +10,7 @@ use App\Models\AiConversationMessage;
 use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
 use App\Models\AiIntegration;
+use App\Models\BrainOperatorTask;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\Agents\BaseAgent;
@@ -27,6 +28,7 @@ use App\Services\Brain\Operator\OperatorRefused;
 use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Skills\ResearchSkill;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -162,6 +164,9 @@ class AgentOrchestrator
                 $intent['requires_agent'] = true;
                 $intent['has_user_details'] = true;
                 $result = $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext);
+            } elseif ($this->continuesWithOperator($conversation, $user, $channel)) {
+                $intent = ['intent' => 'operator_reply', 'agent' => self::OPERATOR];
+                $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
             } else {
                 // Step 0.4: Deterministic follow-up detection
                 // Short messages that look like replies to bot questions/proposals
@@ -259,7 +264,7 @@ class AgentOrchestrator
                 }
             }
 
-            // The operator writes the end of its task into the conversation itself
+            // What is said about a task of the operator is in the conversation already
             $stored = $result['answer_stored'] ?? false;
             unset($result['answer_stored']);
 
@@ -285,7 +290,6 @@ class AgentOrchestrator
                         'agent' => $intent['agent'] ?? null,
                         'work_mode' => $settings->work_mode,
                         'plan_id' => $result['plan_id'] ?? null,
-                        'operator_task_id' => $result['operator_task']['id'] ?? null,
                     ], fn ($value) => $value !== null),
                     $result['tokens_input'] ?? 0,
                     $result['tokens_output'] ?? 0,
@@ -295,7 +299,8 @@ class AgentOrchestrator
 
             // Step 4.5: Auto-set continuation flag when bot proposes actions
             // This ensures follow-up replies route to handleConversation with full history
-            $this->maybeSetContinuationFlag($conversation, $result['message']);
+            // What follows an answer of the operator goes to the operator, so no flag is left for it
+            $this->maybeSetContinuationFlag($conversation, isset($result['operator_task']) ? '' : $result['message']);
 
             // Step 5: Track token usage
             $totalTokens = ($result['tokens_input'] ?? 0) + ($result['tokens_output'] ?? 0);
@@ -580,9 +585,16 @@ PROMPT;
         User $user,
         AiConversation $conversation,
     ): array {
-        $language = AiBrainSettings::getForUser($user->id)->resolveLanguage($user);
-        // The tokens of a task are charged while it works
-        $result = ['type' => 'message', 'tokens_charged' => true];
+        $settings = AiBrainSettings::getForUser($user->id);
+        $language = $settings->resolveLanguage($user);
+
+        // One task at a time: a message never approves a call, and never starts work beside it
+        $last = BrainOperatorTask::where('user_id', $user->id)->find($this->lastOperatorTaskId($conversation));
+        $unfinished = $last ? $this->tellUnfinished($last, $conversation, $settings, $language) : null;
+
+        if ($unfinished !== null) {
+            return $unfinished;
+        }
 
         $history = $conversation->getRecentMessages(10)
             ->reject(fn (AiConversationMessage $said) => $said->is($userMessage))
@@ -594,31 +606,94 @@ PROMPT;
         try {
             $task = $runner->start($user, $conversation, $message, $history);
         } catch (OperatorRefused $e) {
-            $key = "brain.operator.refused.{$e->reason}";
-
-            return $result + [
-                'message' => __(Lang::has($key, $language) ? $key : 'brain.operator.refused.other', [], $language),
+            return [
+                'type' => 'message',
+                'message' => $this->operatorText("refused.{$e->reason}", 'refused.other', $language),
                 'model' => 'Brain',
             ];
         }
 
         $task = $runner->advance($task, (int) config('netsendo.brain_tools.operator.sync_seconds'));
-        $result += ['model' => $task->model, 'operator_task' => app(CallPresenter::class)->task($task)];
+        $unfinished = $this->tellUnfinished($task, $conversation, $settings, $language);
 
-        if (in_array($task->status, [TaskStatus::Running, TaskStatus::Waiting], true)) {
-            return $result + ['message' => __("brain.operator.progress.{$task->status->value}", [], $language)];
+        if ($unfinished !== null) {
+            return $unfinished;
         }
 
+        $task->refresh();
         // The runner has counted its message on a model of its own
         $conversation->refresh();
-        $said = $conversation->messages()->reorder()->where('role', 'assistant')
-            ->where('metadata->operator_task_id', $task->id)->orderByDesc('id')->first();
 
-        return $result + [
-            'message' => $said->content ?? $task->summary ?? __('brain.operator.ended.other', [], $language),
-            'answer_stored' => $said !== null,
+        return $this->operatorResult($task, $task->summary ?? $this->operatorText("ended.{$task->stop_reason}", 'ended.other', $language));
+    }
+
+    /**
+     * Says in the conversation that a task still works or waits, or returns null when it is over.
+     * The runner ends a task under the lock of its row, so this is never said after its answer.
+     */
+    protected function tellUnfinished(
+        BrainOperatorTask $task,
+        AiConversation $conversation,
+        AiBrainSettings $settings,
+        string $language,
+    ): ?array {
+        return DB::transaction(function () use ($task, $conversation, $settings, $language) {
+            $task = BrainOperatorTask::whereKey($task->id)->lockForUpdate()->first();
+
+            if (!in_array($task?->status, [TaskStatus::Running, TaskStatus::Waiting], true)) {
+                return null;
+            }
+
+            $text = __("brain.operator.progress.{$task->status->value}", [], $language);
+
+            $this->conversationManager->addAssistantMessage($conversation, $text, [
+                'agent' => self::OPERATOR,
+                'work_mode' => $settings->work_mode,
+                'operator_task_id' => $task->id,
+            ], model: $task->model);
+
+            return $this->operatorResult($task, $text);
+        });
+    }
+
+    /** The answer of the chat about a task, whose message is in the conversation already. */
+    protected function operatorResult(BrainOperatorTask $task, string $text): array
+    {
+        return [
+            'type' => 'message',
+            'message' => $text,
+            'model' => $task->model,
+            'operator_task' => app(CallPresenter::class)->task($task),
+            // The tokens of a task are charged while it works
+            'tokens_charged' => true,
+            'answer_stored' => true,
             'failed' => $task->status === TaskStatus::Failed,
         ];
+    }
+
+    protected function operatorText(string $key, string $otherwise, string $language): string
+    {
+        $key = Lang::has("brain.operator.{$key}", $language) ? $key : $otherwise;
+
+        return __("brain.operator.{$key}", [], $language);
+    }
+
+    /**
+     * Whether the next message belongs to the operator without being classified: it follows a
+     * message of the operator, whose own model can also answer when no tool is needed.
+     */
+    protected function continuesWithOperator(AiConversation $conversation, User $user, string $channel): bool
+    {
+        return $this->operatorAvailability->available($user, $channel)
+            && $this->lastOperatorTaskId($conversation) !== null;
+    }
+
+    /** The task of the last assistant message. Read each time: the queue writes messages as well. */
+    protected function lastOperatorTaskId(AiConversation $conversation): ?int
+    {
+        return $conversation->messages()->where('role', 'assistant')
+            ->reorder()->orderByDesc('created_at')->orderByDesc('id')
+            ->first()?->metadata['operator_task_id'] ?? null;
     }
 
     /**
@@ -1350,6 +1425,10 @@ PROMPT;
 
         if ($pendingAgent && isset($this->agents[$pendingAgent])) {
             return null; // Agent flow — not streamable, processMessage will handle
+        }
+
+        if ($this->continuesWithOperator($conversation, $user, $channel)) {
+            return null; // Work with the connected tools — not streamable either
         }
 
         // Check for deterministic follow-up BEFORE calling AI classifier

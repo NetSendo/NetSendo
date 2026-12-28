@@ -65,6 +65,7 @@ class OperatorRoutesTest extends TestCase
             'approve' => ['POST', "/brain/operator/calls/{$call}/approve"],
             'reject' => ['POST', "/brain/operator/calls/{$call}/reject"],
             'calls' => ['GET', '/brain/operator/calls'],
+            'call' => ['GET', "/brain/operator/calls/{$call}"],
             'pause' => ['PUT', "/brain/tools/connections/{$connection}/pause"],
         ];
     }
@@ -116,7 +117,7 @@ class OperatorRoutesTest extends TestCase
         $this->activateGold(now()->subDay()->toDateString());
 
         foreach ($this->everyRoute($task, $call->id, $this->connection->id) as $name => [$method, $url]) {
-            if (in_array($name, ['settings', 'task', 'approve', 'reject', 'calls'], true)) {
+            if (in_array($name, ['settings', 'task', 'approve', 'reject', 'calls', 'call'], true)) {
                 $this->assertSame(402, $this->json($method, $url)->status(), $name);
             }
         }
@@ -136,7 +137,7 @@ class OperatorRoutesTest extends TestCase
         $routes = $this->everyRoute($call->brain_operator_task_id, $call->id, $this->connection->id);
         $this->actingAs(User::factory()->create());
 
-        foreach (['task', 'stop task', 'approve', 'reject', 'pause'] as $name) {
+        foreach (['task', 'stop task', 'approve', 'reject', 'call', 'pause'] as $name) {
             [$method, $url] = $routes[$name];
             $this->assertSame(404, $this->json($method, $url, ['paused' => true])->status(), $name);
         }
@@ -152,7 +153,7 @@ class OperatorRoutesTest extends TestCase
     {
         $routes = collect(Route::getRoutes())->filter(fn ($route) => str_contains($route->uri(), 'operator'));
 
-        $this->assertCount(8, $routes);
+        $this->assertCount(9, $routes);
         $this->assertSame([], $routes->reject(fn ($route) => str_starts_with($route->uri(), 'brain/operator/'))->all());
     }
 
@@ -306,7 +307,7 @@ class OperatorRoutesTest extends TestCase
         $call = $this->waitingCall();
         $this->model->then($this->says('Sent.'));
 
-        foreach (['state', 'task', 'calls', 'approve', 'pause'] as $name) {
+        foreach (['state', 'task', 'calls', 'call', 'approve', 'pause'] as $name) {
             [$method, $url] = $this->everyRoute($call->brain_operator_task_id, $call->id, $this->connection->id)[$name];
             $this->assertLeaksNothing($this->json($method, $url, ['paused' => true])->assertOk()->getContent());
         }
@@ -410,6 +411,30 @@ class OperatorRoutesTest extends TestCase
         $this->getJson("/brain/operator/calls?outcome=refused&connection_id={$this->connection->id}")->assertJsonPath('total', 0);
         $this->getJson('/brain/operator/calls?outcome=unknown')->assertStatus(422);
         $this->getJson('/brain/operator/calls?connection_id=x')->assertStatus(422);
+        $this->getJson('/brain/operator/calls?connection_id=0')->assertStatus(422);
+    }
+
+    /** The task is asked for every few seconds, so its answer stays small. */
+    public function test_a_long_result_is_whole_only_in_the_answer_about_one_call(): void
+    {
+        $result = str_repeat('ż', 2001);
+        $text = str_repeat('a', 5000);
+        $task = $this->operatorTask($this->owner);
+        $long = $this->toolCall($task, ['arguments' => ['text' => $text], 'result' => $result]);
+        $this->toolCall($task, ['result' => str_repeat('ż', 2000)]);
+        $cutAtTheSource = $this->toolCall($task, ['result' => 'short', 'result_truncated' => true]);
+
+        $cards = $this->getJson("/brain/operator/tasks/{$task->id}")->assertOk()->json('calls');
+        $this->assertSame([[2000, true], [2000, false], [5, true]], array_map(
+            fn (array $card) => [mb_strlen($card['result']), $card['result_truncated']], $cards,
+        ));
+        $this->assertSame($text, $cards[0]['arguments']['text']);
+        $this->assertSame(array_reverse($cards), $this->getJson('/brain/operator/calls')->json('data'));
+
+        $card = $this->getJson("/brain/operator/calls/{$long->id}")->assertOk()->json();
+        $this->assertSame(self::CARD_KEYS, array_keys($card));
+        $this->assertSame([$result, false, $text], [$card['result'], $card['result_truncated'], $card['arguments']['text']]);
+        $this->getJson("/brain/operator/calls/{$cutAtTheSource->id}")->assertJsonPath('result_truncated', true);
     }
 
     public function test_content_that_is_gone_or_unreadable_is_null(): void

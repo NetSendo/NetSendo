@@ -12,6 +12,8 @@ use App\Models\User;
 use App\Services\AI\Tools\ToolCallingUnsupported;
 use App\Services\AI\Tools\ToolRequestTimedOut;
 use App\Services\Brain\AgentOrchestrator;
+use App\Services\Brain\Operator\Enums\TaskStatus;
+use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Tools\Enums\ToolLevel;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -299,6 +301,151 @@ class OperatorChatTest extends TestCase
         $this->assertSame([], array_filter($this->prompts, fn (string $prompt) => str_contains($prompt, 'HIGH-LEVEL GOAL')));
     }
 
+    /** @return array<string, array{string, string}> what the operator answered and what the owner says next */
+    public static function replies(): array
+    {
+        return [
+            'a request after a list' => ["You have two messages:\n1. Anna\n2. Bob", 'Send Anna the price list'],
+            'an answer to a question' => ['Which Anna do you mean?', 'Anna Nowak'],
+            'a word' => ['Shall I send it?', 'yes'],
+            'a number' => ["Which one?\n1. Anna\n2. Bob", '2'],
+            'a request after a date' => ['The last mail came on 28. December.', 'Check the mailbox again'],
+            'a long reply' => ['Which Anna do you mean?', 'The one who wrote to us last week about the price list and the delivery.'],
+            'a fixed phrase of Brain' => ['Done.', 'What should I do with the newest message?'],
+        ];
+    }
+
+    #[DataProvider('replies')]
+    public function test_the_next_message_after_an_operator_answer_goes_to_the_operator(string $answer, string $reply): void
+    {
+        $this->model->then($this->says($answer));
+        $this->chat()->assertJsonPath('operator_task.status', 'completed');
+        $this->assertArrayNotHasKey('awaiting_continuation', $this->conversation->fresh()->context ?? []);
+        $this->prompts = [];
+
+        $this->model->then($this->says('Second.'));
+        $this->chat($reply)->assertJsonPath('message', 'Second.')->assertJsonPath('operator_task.status', 'completed');
+        $this->model->then($this->says('Third.'));
+        $this->assertSame('Third.', $this->stream($reply)[1]['operator_task']['reply']);
+
+        $this->assertStringContainsString("Assistant: {$answer}\n\nRequest:\n{$reply}", $this->model->requests[1]['messages'][0]['text']);
+        $this->assertSame(3, BrainOperatorTask::count());
+        $this->assertSame([], $this->prompts, 'Nothing had to be classified.');
+    }
+
+    public function test_an_answer_written_in_the_background_counts_as_well(): void
+    {
+        $task = $this->start();
+        $this->model->then($this->says('Which Anna do you mean?'), $this->says('Sent.'));
+        $this->advance($task);
+
+        $this->chat('Anna Nowak')->assertJsonPath('operator_task.reply', 'Sent.');
+    }
+
+    /** @return array<string, array{string}> */
+    public static function routes(): array
+    {
+        return ['chat' => ['chat'], 'stream' => ['stream']];
+    }
+
+    #[DataProvider('routes')]
+    public function test_while_a_call_waits_no_other_task_starts_and_a_yes_approves_nothing(string $route): void
+    {
+        $this->model->then($this->calls($this->mail()));
+        $first = $this->chat()->json();
+
+        $answer = $route === 'chat' ? $this->chat('yes')->json() : $this->stream('yes')[1];
+
+        $this->assertSame($first['operator_task'], $answer['operator_task']);
+        [, $said] = $this->said();
+        $this->assertSame([$first['message'], $first['operator_task']['id']], [$said->content, $said->metadata['operator_task_id']]);
+        $this->assertDatabaseCount('brain_operator_tasks', 1);
+        $this->assertDatabaseHas('brain_tool_calls', ['outcome' => 'pending']);
+        $this->assertSame([], $this->made());
+    }
+
+    public function test_while_a_task_runs_no_other_task_starts(): void
+    {
+        Queue::fake();
+        $this->model->then(new ToolRequestTimedOut);
+        $first = $this->chat()->json();
+
+        $this->chat('And now?')->assertJsonPath('operator_task', $first['operator_task'])->assertJsonPath('message', $first['message']);
+
+        $this->assertDatabaseCount('brain_operator_tasks', 1);
+        Queue::assertPushed(ContinueOperatorTask::class, 1);
+    }
+
+    /** With another assistant message last, or without the operator, everything is as before. */
+    public function test_a_reply_to_anything_else_takes_the_old_path(): void
+    {
+        $this->model->then($this->says('Shall I send it?'));
+        $this->chat();
+
+        config(['netsendo.brain_tools.enabled' => false]);
+        $this->chat('yes')->assertJsonPath('message', 'Brain answer')->assertJsonMissingPath('operator_task');
+        config(['netsendo.brain_tools.enabled' => true]);
+
+        $this->conversation->addMessage('assistant', 'Shall I plan a campaign?');
+        $this->chat('yes')->assertJsonPath('message', 'Brain answer')->assertJsonMissingPath('operator_task');
+        $this->assertDatabaseCount('brain_operator_tasks', 1);
+    }
+
+    /** Another process ends the task right after this one has read that it still goes on. */
+    private function endBehindTheBack(Closure $when, Closure $end): void
+    {
+        $done = false;
+        BrainOperatorTask::retrieved(function (BrainOperatorTask $task) use (&$done, $when, $end) {
+            if (! $done && $when()) {
+                $done = true;
+                $end($task->replicate()->forceFill(['id' => $task->id])->syncOriginal());
+            }
+        });
+    }
+
+    public function test_still_working_is_never_said_after_the_answer(): void
+    {
+        Queue::fake();
+        $this->model->then(new ToolRequestTimedOut, $this->says('Done.'));
+        $this->endBehindTheBack(
+            fn () => Queue::pushed(ContinueOperatorTask::class)->isNotEmpty(),
+            fn (BrainOperatorTask $task) => $this->advance(BrainOperatorTask::find($task->id)),
+        );
+
+        $this->chat()->assertJsonPath('message', 'Done.')
+            ->assertJsonPath('operator_task.status', 'completed')->assertJsonPath('operator_task.reply', 'Done.');
+
+        $this->assertSame(['Done.'], array_column($this->said(), 'content'));
+    }
+
+    public function test_a_task_that_failed_meanwhile_is_said_once(): void
+    {
+        Queue::fake();
+        $this->model->then(new ToolRequestTimedOut);
+        $this->endBehindTheBack(
+            fn () => Queue::pushed(ContinueOperatorTask::class)->isNotEmpty(),
+            fn (BrainOperatorTask $task) => app(OperatorRunner::class)->end($task, TaskStatus::Failed, 'interrupted'),
+        );
+
+        $answer = $this->chat()->assertJsonPath('operator_task.status', 'failed')->json('message');
+
+        $this->assertSame(__('brain.operator.ended.interrupted', [], 'en'), $answer);
+        $this->assertSame([$answer], array_column($this->said(), 'content'));
+    }
+
+    public function test_a_message_is_not_lost_when_the_last_task_ends_meanwhile(): void
+    {
+        $this->model->then($this->calls($this->mail()));
+        $this->chat();
+        $this->endBehindTheBack(
+            fn () => true,
+            fn (BrainOperatorTask $task) => app(OperatorRunner::class)->end($task, TaskStatus::Stopped, 'by_owner'),
+        );
+        $this->model->then($this->says('Two.'));
+
+        $this->chat('How many messages?')->assertJsonPath('operator_task.reply', 'Two.');
+    }
+
     /** The panel asks this route first. */
     public function test_the_stream_hands_over_the_task_too(): void
     {
@@ -322,7 +469,7 @@ class OperatorChatTest extends TestCase
     }
 
     /** @return list<array<string, mixed>> */
-    private function stream(): array
+    private function stream(string $message = 'Check the mailbox'): array
     {
         // The route ends the innermost output buffer, which has to be ours
         ob_start();
@@ -333,7 +480,7 @@ class OperatorChatTest extends TestCase
             return '';
         });
         ob_start();
-        $this->post('/brain/api/chat/stream', ['message' => 'Check the mailbox', 'conversation_id' => $this->conversation->id])
+        $this->post('/brain/api/chat/stream', ['message' => $message, 'conversation_id' => $this->conversation->id])
             ->baseResponse->sendContent();
         ob_end_clean();
         ob_end_clean();

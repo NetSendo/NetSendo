@@ -139,7 +139,7 @@ class BrainOperatorController extends Controller
     public function calls(Request $request): JsonResponse
     {
         $filters = $request->validate([
-            'connection_id' => 'nullable|integer',
+            'connection_id' => 'nullable|integer|min:1',
             'outcome' => ['nullable', Rule::enum(CallOutcome::class)],
         ]);
 
@@ -151,8 +151,14 @@ class BrainOperatorController extends Controller
                 ->orderByDesc('id')
                 ->paginate(self::JOURNAL_PAGE)
                 ->withQueryString()
-                ->through($this->presenter->card(...)),
+                ->through($this->presenter->preview(...)),
         );
+    }
+
+    /** GET /brain/operator/calls/{call}: one call with its whole result */
+    public function call(Request $request, string $call): JsonResponse
+    {
+        return response()->json($this->presenter->card($this->ownCall($request, $call)));
     }
 
     private function stateOf(User $owner): JsonResponse
@@ -172,7 +178,7 @@ class BrainOperatorController extends Controller
                 $limits, array_map(fn (string $key) => config("netsendo.brain_tools.operator.{$key}"), $limits),
             )),
             'used_today' => array_combine($counted, array_map(fn (string $key) => $counters->used($owner->id, $key), $counted)),
-            'pending' => $this->presenter->cards($this->callsOf($owner)->where('outcome', CallOutcome::Pending)),
+            'pending' => $this->presenter->previews($this->callsOf($owner)->where('outcome', CallOutcome::Pending)),
             'available' => $reason === null,
             'unavailable_reason' => $reason,
         ]);
