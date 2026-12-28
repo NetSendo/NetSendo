@@ -3,10 +3,16 @@
 namespace Tests\Feature;
 
 use App\Events\CrmContactReplied;
+use App\Events\EmailClicked;
+use App\Events\PageVisited;
+use App\Events\PixelVisitorActive;
 use App\Jobs\DispatchListWebhookJob;
 use App\Jobs\DispatchWebhookJob;
+use App\Jobs\ProcessCalendlyWebhook;
 use App\Jobs\SendFunnelSmsJob;
+use App\Jobs\SendWebinarEmail;
 use App\Jobs\SweepErasedPerson;
+use App\Jobs\SyncTaskToCalendar;
 use App\Listeners\LeadScoringListener;
 use App\Models\ContactList;
 use App\Models\CrmContact;
@@ -18,6 +24,7 @@ use App\Models\User;
 use App\Models\WebinarRegistration;
 use App\Services\Erasure\ContentSweep;
 use App\Services\ErasureRequestService;
+use Illuminate\Broadcasting\BroadcastEvent;
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
@@ -678,6 +685,82 @@ class ErasureContentSweepTest extends TestCase
         $this->sweep($request);
 
         $this->assertSame($kept, DB::table('failed_jobs')->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    private function registration(User $user, string $email): WebinarRegistration
+    {
+        $webinar = $this->insert('webinars', ['user_id' => $user->id, 'name' => 'Webinar', 'slug' => Str::random(12)]);
+
+        return WebinarRegistration::findOrFail($this->insert('webinar_registrations', [
+            'webinar_id' => $webinar, 'email' => $email, 'access_token' => Str::random(32), 'created_at' => now(),
+        ]));
+    }
+
+    public function test_a_failed_webinar_mail_task_sync_or_tracking_job_of_the_person_goes(): void
+    {
+        $mail = fn (User $user, string $email) => $this->failedJob(
+            new SendWebinarEmail($this->registration($user, $email), SendWebinarEmail::TYPE_REPLAY, 1),
+        );
+        $sync = fn (Subscriber $subscriber) => $this->failedJob(new SyncTaskToCalendar(
+            $this->task($this->owner, ['crm_contact_id' => CrmContact::createFromSubscriber($subscriber)->id]),
+            'update',
+        ));
+        $neighbour = $this->subscriber($this->owner, self::NEIGHBOUR, '511222333');
+        $scoring = fn (string $method, object $event) => $this->failedJob(
+            new CallQueuedListener(LeadScoringListener::class, $method, [$event]),
+        );
+        $click = fn (Subscriber $subscriber) => $scoring(
+            'handleEmailClicked',
+            new EmailClicked(1, $subscriber->id, 'https://shop.test/'),
+        );
+        $page = 'https://shop.test/?email='.urlencode(self::EMAIL);
+        $visit = fn (User $user, string $url) => $scoring('handlePageVisited', new PageVisited(999999, $url, $user->id));
+        $live = fn (User $user, string $url) => $this->failedJob(
+            new BroadcastEvent(new PixelVisitorActive($user->id, 'token', $url, null, 'desktop', null, 1)),
+        );
+
+        $kept = [
+            $mail($this->other, self::EMAIL), $mail($this->owner, self::NEIGHBOUR),
+            $sync($neighbour),
+            $click($this->theirs),
+            $visit($this->other, $page), $visit($this->owner, 'https://shop.test/'),
+            $live($this->other, $page), $live($this->owner, 'https://shop.test/'),
+        ];
+        // These go
+        $mail($this->owner, self::EMAIL);
+        $sync($this->person);
+        $click($this->person);
+        $visit($this->owner, $page);
+        $live($this->member, 'https://shop.test/?phone='.self::PHONE);
+        $request = $this->erase();
+
+        $this->sweep($request);
+
+        $this->assertSame($kept, $this->failedJobIds());
+    }
+
+    public function test_a_failed_calendly_booking_of_the_person_goes(): void
+    {
+        $integration = fn (User $user) => $this->insert('calendly_integrations', ['user_id' => $user->id]);
+        [$theirs, $mine] = [$integration($this->other), $integration($this->owner)];
+        $booking = fn (int $integration, array $invitee) => $this->failedJob(
+            new ProcessCalendlyWebhook(['event' => 'invitee.created', 'payload' => $invitee], $integration),
+        );
+
+        $kept = [
+            $booking($theirs, ['email' => self::EMAIL]),
+            $booking($mine, ['email' => self::NEIGHBOUR]),
+        ];
+        // These go
+        $booking($mine, ['email' => 'Anna@Example.com', 'name' => 'Anna']);
+        $booking($mine, ['text_reminder_number' => '+48 600 100 200']);
+        $request = $this->erase();
+        $this->travel(1)->minutes();
+        $kept[] = $booking($mine, ['email' => self::EMAIL]);
+
+        $this->sweep($request);
+
+        $this->assertSame($kept, $this->failedJobIds());
     }
 
     /** @return array<string, mixed> webhook data as the listeners build it */

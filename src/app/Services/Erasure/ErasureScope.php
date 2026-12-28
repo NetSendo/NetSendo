@@ -160,7 +160,7 @@ class ErasureScope
      *
      * @return array{
      *     subscriber_ids: array<int, int>, contact_ids: array<int, int>, task_ids: array<int, int>,
-     *     message_ids: array<int, int>, phones: array<int, string>,
+     *     message_ids: array<int, int>, registration_ids: array<int, int>, phones: array<int, string>,
      *     outside: array<int, array<string, int|string|null>>, files: array<int, array{disk: string, path: string}>
      * }
      */
@@ -175,6 +175,7 @@ class ErasureScope
             'contact_ids' => $contactIds,
             'task_ids' => $taskIds,
             'message_ids' => $messageIds,
+            'registration_ids' => $this->findRegistrationIds(),
             'phones' => $this->findPhones(),
             'outside' => CrmTaskExternalCleanup::linksAmong($taskIds),
             'files' => $this->findFiles($this->findCards($contactIds)['scans'], $messageIds),

@@ -352,7 +352,7 @@ class ErasureScopeCrmTest extends TestCase
         $left = $this->leftovers();
 
         $this->assertSame(
-            ['subscriber_ids', 'contact_ids', 'task_ids', 'message_ids', 'phones', 'outside', 'files'],
+            ['subscriber_ids', 'contact_ids', 'task_ids', 'message_ids', 'registration_ids', 'phones', 'outside', 'files'],
             array_keys($left),
         );
         $this->assertEqualsCanonicalizing([$this->owners->id, $this->members->id], $left['subscriber_ids']);

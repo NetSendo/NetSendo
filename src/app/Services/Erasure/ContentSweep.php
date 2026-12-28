@@ -2,8 +2,11 @@
 
 namespace App\Services\Erasure;
 
+use App\Events\PixelVisitorActive;
 use App\Jobs\DispatchListWebhookJob;
 use App\Jobs\DispatchWebhookJob;
+use App\Jobs\ProcessCalendlyWebhook;
+use App\Listeners\LeadScoringListener;
 use App\Models\ErasureRequest;
 use App\Models\Message;
 use App\Models\Subscriber;
@@ -224,7 +227,7 @@ class ContentSweep
         // Read before the delete: afterwards the rows that say it are gone
         $left = $scope->leftovers();
 
-        foreach (['task_ids', 'message_ids', 'phones'] as $key) {
+        foreach (['task_ids', 'message_ids', 'registration_ids', 'phones'] as $key) {
             if ($left[$key]) {
                 $this->state[$key] = array_values(array_unique([...$this->state[$key] ?? [], ...$left[$key]]));
             }
@@ -689,19 +692,27 @@ class ContentSweep
     }
 
     /**
-     * A failed job carries the person as a model, by id, or is a webhook of the account
-     * with them in its data.
+     * A failed job is the person's when it carries one of their old ids, as a model or as the
+     * subscriber of an event, or when it is the account's and holds their address or phone.
      */
     private function failedJobRows(): array
     {
         $models = [
             'Subscriber' => $this->state['subscriber_ids'] ?? [],
             'CrmContact' => $this->state['contact_ids'] ?? [],
+            'CrmTask' => $this->state['task_ids'] ?? [],
+            'WebinarRegistration' => $this->state['registration_ids'] ?? [],
         ];
         // The webhook jobs: the property that names the webhook or list, and the account's own
         $webhooks = [
             DispatchWebhookJob::class => ['webhookId', $this->accountIds('webhooks')],
             DispatchListWebhookJob::class => ['listId', $this->accountIds('contact_lists')],
+        ];
+        // Jobs that carry text instead: the property that says whose they are, and the account's own
+        $texts = [
+            ProcessCalendlyWebhook::class => ['integrationId', $this->accountIds('calendly_integrations')],
+            PixelVisitorActive::class => ['userId', $this->userIds],
+            LeadScoringListener::class => ['userId', $this->userIds],
         ];
         $phones = $this->phones();
 
@@ -710,9 +721,12 @@ class ContentSweep
             fn (Builder $rows) => $rows->where(fn (Builder $any) => self::whereLike(
                 $any,
                 ['payload'],
-                ['%subscriber%', '%crmcontact%', '%webhookjob%'],
+                [
+                    '%subscriber%', '%crmcontact%', '%crmtask%', '%webinarregistration%', '%webhookjob%',
+                    '%calendlywebhook%', '%pixelvisitoractive%', '%leadscoring%',
+                ],
             )),
-            function (object $row) use ($models, $webhooks, $phones) {
+            function (object $row) use ($models, $webhooks, $texts, $phones) {
                 $payload = json_decode($row->payload, true);
                 $command = (string) ($payload['data']['command'] ?? '');
 
@@ -720,6 +734,20 @@ class ContentSweep
                     if (array_intersect($this->serializedIds($command, $model), $ids)) {
                         return true;
                     }
+                }
+
+                // Events like an opened mail name the subscriber by a number
+                if (array_intersect($this->serializedNumbers($command, 'subscriberId'), $this->state['subscriber_ids'] ?? [])) {
+                    return true;
+                }
+
+                $mentioned = fn () => $this->queuedBefore($payload['createdAt'] ?? null, $row->failed_at)
+                    && ($this->address->mentionedIn($command) || $phones->mentionedIn($command));
+
+                [$property, $own] = $texts[$payload['displayName'] ?? ''] ?? [null, []];
+
+                if ($property && array_intersect($this->serializedNumbers($command, $property), $own) && $mentioned()) {
+                    return true;
                 }
 
                 [$property, $own] = $webhooks[$payload['displayName'] ?? ''] ?? [null, []];
@@ -740,8 +768,7 @@ class ContentSweep
                     return true;
                 }
 
-                return $this->queuedBefore($payload['createdAt'] ?? null, $row->failed_at)
-                    && ($this->address->mentionedIn($command) || $phones->mentionedIn($command));
+                return $mentioned();
             },
             fn (Collection $matched) => ['logs' => $this->delete('failed_jobs', $matched)],
         ];
@@ -768,6 +795,14 @@ class ContentSweep
         return $queuedAt === null
             ? $this->writtenBefore($failedAt)
             : $queuedAt <= date_create($this->limit)->getTimestamp();
+    }
+
+    /** @return array<int, int> the numbers a serialised job holds under one property name */
+    private function serializedNumbers(string $command, string $property): array
+    {
+        preg_match_all('/s:\d+:"'.$property.'";i:(\d+);/', $command, $found);
+
+        return array_map('intval', $found[1]);
     }
 
     /**
