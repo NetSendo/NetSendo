@@ -32,6 +32,12 @@ class OperatorChatTest extends TestCase
 
     private const OPERATOR = '{"requires_agent": true, "agent": "operator", "intent": "check the mailbox", "task_type": "operator"}';
 
+    private const CAMPAIGN = '{"requires_agent": true, "agent": "campaign", "intent": "create a campaign", "task_type": "campaign"}';
+
+    private const PLAIN = '{"requires_agent": false, "agent": null, "intent": "conversation", "task_type": "general"}';
+
+    private const CAMPAIGN_REQUEST = 'Create a campaign about the new price list for all customers';
+
     private string $classification = self::OPERATOR;
 
     /** @var list<string> prompts of everything but the operator, which has a model of its own here */
@@ -330,7 +336,92 @@ class OperatorChatTest extends TestCase
 
         $this->assertStringContainsString("Assistant: {$answer}\n\nRequest:\n{$reply}", $this->model->requests[1]['messages'][0]['text']);
         $this->assertSame(3, BrainOperatorTask::count());
-        $this->assertSame([], $this->prompts, 'Nothing had to be classified.');
+        if (mb_strlen($reply) < 40) {
+            $this->assertSame([], $this->prompts, 'A short reply is not classified.');
+        }
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function answersWithoutAnAgent(): array
+    {
+        $situation = '{"requires_agent": false, "agent": null, "intent": "overview", "task_type": "situation_analysis"}';
+
+        return [
+            'plain, chat' => [self::PLAIN, 'chat'],
+            'plain, stream' => [self::PLAIN, 'stream'],
+            'situation, chat' => [$situation, 'chat'],
+            'situation, stream' => [$situation, 'stream'],
+        ];
+    }
+
+    /** The plain chat has no tools, so it does not answer in the middle of work with them. */
+    #[DataProvider('answersWithoutAnAgent')]
+    public function test_a_longer_message_no_agent_would_take_goes_to_the_operator(string $classification, string $route): void
+    {
+        $this->giveModel($this->owner, ['work_mode' => 'semi_auto']);
+        $this->model->then($this->says('You have two messages.'), $this->says('Both are from Anna.'));
+        $this->chat();
+        $this->classification = $classification;
+        $this->prompts = [];
+
+        $answer = $this->send($route, 'And who has written them, and what are they about?');
+
+        $this->assertSame('Both are from Anna.', $answer['operator_task']['reply']);
+        $this->assertCount(1, $this->prompts, 'Classified once, and neither a goal nor plain chat.');
+        $this->assertStringContainsString("Classify the user's intent", $this->prompts[0]);
+    }
+
+    #[DataProvider('routes')]
+    public function test_a_longer_request_for_an_agent_of_brain_reaches_it_after_an_operator_answer(string $route): void
+    {
+        $this->model->then($this->says('Which Anna do you mean?'));
+        $this->chat();
+        $this->classification = self::CAMPAIGN;
+
+        $answer = $this->send($route, self::CAMPAIGN_REQUEST);
+
+        $this->assertArrayNotHasKey('operator_task', $answer);
+        $this->assertSame('campaign', $this->said()[1]->metadata['agent']);
+        $this->assertArrayNotHasKey('operator_task_id', $this->said()[1]->metadata);
+        $this->assertDatabaseCount('brain_operator_tasks', 1);
+    }
+
+    #[DataProvider('routes')]
+    public function test_a_waiting_call_does_not_block_the_agents_of_brain(string $route): void
+    {
+        $this->model->then($this->calls($this->mail()));
+        $this->chat();
+        $this->classification = self::CAMPAIGN;
+
+        $this->assertArrayNotHasKey('operator_task', $this->send($route, self::CAMPAIGN_REQUEST));
+
+        $this->assertSame('campaign', $this->said()[1]->metadata['agent']);
+        $this->assertDatabaseCount('brain_operator_tasks', 1);
+        $this->assertDatabaseHas('brain_operator_tasks', ['status' => 'waiting_approval']);
+        $this->assertDatabaseHas('brain_tool_calls', ['outcome' => 'pending']);
+        $this->assertSame([], $this->made());
+    }
+
+    #[DataProvider('routes')]
+    public function test_while_a_call_waits_a_longer_message_for_the_operator_starts_nothing(string $route): void
+    {
+        $this->model->then($this->calls($this->mail()));
+        $first = $this->chat()->json();
+
+        foreach ([self::OPERATOR, self::PLAIN] as $i => $this->classification) {
+            $answer = $this->send($route, "Please look into the mailbox once more, number {$i}");
+            $this->assertSame($first['operator_task'], $answer['operator_task']);
+            $this->assertSame($first['message'], $this->said()[$i + 1]->content);
+        }
+
+        $this->assertDatabaseCount('brain_operator_tasks', 1);
+        $this->assertSame([], $this->made());
+    }
+
+    /** @return array<string, mixed> the answer of the route, or the last event of the stream */
+    private function send(string $route, string $message): array
+    {
+        return $route === 'chat' ? $this->chat($message)->assertOk()->json() : $this->stream($message)[1];
     }
 
     public function test_an_answer_written_in_the_background_counts_as_well(): void
@@ -353,9 +444,11 @@ class OperatorChatTest extends TestCase
     {
         $this->model->then($this->calls($this->mail()));
         $first = $this->chat()->json();
+        $this->prompts = [];
 
-        $answer = $route === 'chat' ? $this->chat('yes')->json() : $this->stream('yes')[1];
+        $answer = $this->send($route, 'yes');
 
+        $this->assertSame([], $this->prompts);
         $this->assertSame($first['operator_task'], $answer['operator_task']);
         [, $said] = $this->said();
         $this->assertSame([$first['message'], $first['operator_task']['id']], [$said->content, $said->metadata['operator_task_id']]);

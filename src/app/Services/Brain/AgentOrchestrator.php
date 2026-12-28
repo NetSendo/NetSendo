@@ -164,7 +164,7 @@ class AgentOrchestrator
                 $intent['requires_agent'] = true;
                 $intent['has_user_details'] = true;
                 $result = $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext);
-            } elseif ($this->continuesWithOperator($conversation, $user, $channel)) {
+            } elseif ($this->continuesWithOperator($message, $conversation, $user, $channel)) {
                 $intent = ['intent' => 'operator_reply', 'agent' => self::OPERATOR];
                 $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
             } else {
@@ -679,13 +679,24 @@ PROMPT;
     }
 
     /**
-     * Whether the next message belongs to the operator without being classified: it follows a
-     * message of the operator, whose own model can also answer when no tool is needed.
+     * Whether a message that follows one of the operator belongs to it as well. A short one is a
+     * reply and is not classified. A longer one may be a request for another agent; what no agent
+     * would take stays here, because the plain chat has no tools.
      */
-    protected function continuesWithOperator(AiConversation $conversation, User $user, string $channel): bool
+    protected function continuesWithOperator(string $message, AiConversation $conversation, User $user, string $channel): bool
     {
-        return $this->operatorAvailability->available($user, $channel)
-            && $this->lastOperatorTaskId($conversation) !== null;
+        if (!$this->operatorAvailability->available($user, $channel) || $this->lastOperatorTaskId($conversation) === null) {
+            return false;
+        }
+
+        // The length up to which isFollowUpMessage() takes any reply; its fixed phrases are shorter
+        if (mb_strlen(trim($message)) < 40) {
+            return true;
+        }
+
+        $intent = $this->classifyIntent($message, $conversation, $user, $channel);
+
+        return empty($intent['requires_agent']) || $this->isForOperator($intent);
     }
 
     /** The task of the last assistant message. Read each time: the queue writes messages as well. */
@@ -1427,7 +1438,7 @@ PROMPT;
             return null; // Agent flow — not streamable, processMessage will handle
         }
 
-        if ($this->continuesWithOperator($conversation, $user, $channel)) {
+        if ($this->continuesWithOperator($message, $conversation, $user, $channel)) {
             return null; // Work with the connected tools — not streamable either
         }
 
