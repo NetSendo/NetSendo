@@ -93,7 +93,8 @@ final class ToolCatalogue
 
                 if ($isNew) {
                     $added[] = $name;
-                } elseif ($isChanged) {
+                } elseif ($isChanged && $tool->changed_at !== null) {
+                    // Not one that is again as the owner reviewed it.
                     $changed[] = $name;
                 }
             }

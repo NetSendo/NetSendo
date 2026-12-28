@@ -27,6 +27,12 @@ class LaravelMcpGateway implements McpGateway
 
     private const MAX_MESSAGE_CHARS = 500;
 
+    /** An address in a message: the scheme, a user name if any, the host with its port, the rest. */
+    private const ADDRESS = '~(https?://)(?:[^\s/?#]*@)?(\[[^\s/?#\]]*\](?::\d+)?|[^\s/?#\]@]+)(\S*+)~i';
+
+    /** What a sentence puts right after an address; the package writes addresses in brackets. */
+    private const PUNCTUATION = '])>"\'.,:;';
+
     public function hello(string $url, #[\SensitiveParameter] ?string $token): ServerHello
     {
         return $this->withClient($url, $token, function (WebClient $client) use ($url): ServerHello {
@@ -144,7 +150,8 @@ class LaravelMcpGateway implements McpGateway
     }
 
     /**
-     * The message without the token and without query strings, which may hold a key.
+     * The message without the token, and with only the host of every address: a path or a query
+     * may hold a key.
      * The original exception is not attached: a log would print its message.
      */
     private function safeMessage(string $message, #[\SensitiveParameter] ?string $token): string
@@ -153,7 +160,11 @@ class LaravelMcpGateway implements McpGateway
             $message = str_replace($token, '[token]', $message);
         }
 
-        $message = (string) preg_replace('~(https?://[^\s?\]]+)\?[^\s\]]*~i', '$1', $message);
+        $message = (string) preg_replace_callback(
+            self::ADDRESS,
+            fn (array $part): string => $part[1].$part[2].substr($part[3], strlen(rtrim($part[3], self::PUNCTUATION))),
+            $message,
+        );
 
         return Str::limit($message, self::MAX_MESSAGE_CHARS);
     }

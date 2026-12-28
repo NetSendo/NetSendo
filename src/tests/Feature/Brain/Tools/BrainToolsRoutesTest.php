@@ -1402,6 +1402,23 @@ class BrainToolsRoutesTest extends TestCase
             ->assertJsonPath('text', 'Two messages.');
     }
 
+    public function test_a_key_in_the_address_stays_out_of_the_stored_error_and_of_the_page(): void
+    {
+        $this->realGateway();
+        Http::swap(new Factory);
+        Http::fake(['*' => Http::response('', 404)]);
+        $connection = $this->connection(['url' => 'https://tools.example.com/s/KEY-IN-PATH/mcp?key=a]KEY-IN-QUERY']);
+
+        $answer = $this->postJson("/brain/tools/connections/{$connection->id}/refresh")->assertUnprocessable()->getContent();
+        $page = $this->get('/brain/tools')->assertOk()->getContent();
+
+        $error = $connection->fresh()->last_error;
+        $this->assertStringContainsString('https://tools.example.com', $error);
+        foreach ([$answer, $page, $error] as $text) {
+            $this->assertStringNotContainsString('KEY-IN', $text);
+        }
+    }
+
     // Disconnecting
 
     public function test_disconnect_clears_tokens_and_switches_tools_off_even_if_revocation_fails(): void

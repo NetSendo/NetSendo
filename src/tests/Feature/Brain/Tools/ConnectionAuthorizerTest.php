@@ -14,6 +14,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Http\Request as IncomingRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Facade;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
@@ -1017,6 +1018,45 @@ class ConnectionAuthorizerTest extends TestCase
         $this->authorizer()->revoke($this->connection());
 
         Http::assertNothingSent();
+    }
+
+    // Disconnecting: first the row, then the server
+
+    public function test_disconnect_revokes_only_after_the_row_is_cleared(): void
+    {
+        $connection = $this->expiredConnection(['oauth_client_secret' => 'my-secret']);
+        $level = DB::transactionLevel();
+        $seen = [];
+        $this->fakeLoginServer(answers: [self::LOGIN.'/revoke' => function () use ($connection, &$seen) {
+            $row = $connection->fresh();
+            $seen[] = [$row->status, $row->access_token, $row->refresh_token, DB::transactionLevel()];
+
+            return Http::response();
+        }]);
+
+        $this->authorizer()->disconnect($connection);
+
+        $this->assertSame(array_fill(0, 2, [ConnectionStatus::Disconnected, null, null, $level]), $seen);
+        $client = ['client_id' => 'my-client', 'client_secret' => 'my-secret'];
+        $this->assertEquals([
+            ['token' => 'old-refresh', 'token_type_hint' => 'refresh_token', ...$client],
+            ['token' => 'old-access', 'token_type_hint' => 'access_token', ...$client],
+        ], $this->revocations());
+    }
+
+    public function test_disconnect_revokes_the_tokens_that_are_stored_now(): void
+    {
+        $connection = $this->expiredConnection();
+        BrainConnection::find($connection->id)->update(['access_token' => 'newer-access', 'refresh_token' => 'newer-refresh']);
+
+        $this->authorizer()->disconnect($connection);
+
+        $this->assertSame(['newer-refresh', 'newer-access'], array_column($this->revocations(), 'token'));
+        $this->assertStaysDisconnected($connection);
+
+        // Once more, from another tab that still shows it: nothing is left to revoke.
+        $this->authorizer()->disconnect($connection);
+        $this->assertCount(2, $this->revocations());
     }
 
     // Storing the result of a login: the row may have changed while the server was answering

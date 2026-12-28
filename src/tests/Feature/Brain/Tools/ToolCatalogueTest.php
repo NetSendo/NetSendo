@@ -230,12 +230,14 @@ class ToolCatalogueTest extends TestCase
         $this->sync($connection, $original);
         $this->sync($connection, $this->definition('find', description: 'B'));
 
-        $this->sync($connection, $original);
+        $report = $this->sync($connection, $original);
 
         $tool = $this->tool($connection, 'find');
         $this->assertSame('A', $tool->description);
         $this->assertNull($tool->changed_at);
         $this->assertNull($tool->previous_definition);
+        // Nor anything to tell the owner about.
+        $this->assertSame([], $report->changed);
     }
 
     public function test_the_same_definition_in_another_key_order_is_not_a_change(): void

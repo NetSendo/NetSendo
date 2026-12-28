@@ -318,9 +318,51 @@ class McpGatewayTest extends TestCase
         Http::swap(new Factory);
         Http::fake(['*' => Http::response('', 503)]);
         $e = $this->unreachable(fn () => $this->gateway()->hello(self::URL.'?key=url-secret', null));
-        $this->assertStringContainsString(self::URL, $e->getMessage());
+        $this->assertStringContainsString('https://tools.example.com', $e->getMessage());
         $this->assertStringNotContainsString('url-secret', $e->getMessage());
         $this->assertNull($e->getPrevious());
+    }
+
+    /** @return array<string, array{\Closure, string}> what the server does, and the message about it */
+    public static function failuresThatNameTheAddress(): array
+    {
+        $server = 'https://tools.example.com';
+
+        return [
+            'a redirect' => [
+                fn () => Http::response('', 302, ['Location' => '/elsewhere']),
+                "The endpoint [{$server}] responded with a redirect [302], which is not followed.",
+            ],
+            'an error status' => [
+                fn () => Http::response('', 500),
+                "Unexpected HTTP status [500] from endpoint [{$server}].",
+            ],
+            'no connection' => [
+                fn (string $url) => Http::failedConnection("cURL error 7: Failed to connect for {$url}"),
+                "HTTP request to [{$server}] failed: cURL error 7: Failed to connect for {$server}",
+            ],
+            'an answer that is too large' => [
+                fn () => Http::response(str_repeat(' ', GuardedHttpTransport::MAX_TOTAL_RESPONSE_BYTES + 1)),
+                "The response from [{$server}] was too large.",
+            ],
+            'an error of its own with addresses in it' => [
+                fn () => Http::response(['jsonrpc' => '2.0', 'id' => 1, 'error' => [
+                    'code' => -32603,
+                    'message' => 'See https://me:SECRET@help.example.com/SECRET, (http://[2001:db8::1]:8080/SECRET?a=SECRET) or HTTPS://plain.example.com.',
+                ]]),
+                'See https://help.example.com, (http://[2001:db8::1]:8080) or HTTPS://plain.example.com.',
+            ],
+        ];
+    }
+
+    #[DataProvider('failuresThatNameTheAddress')]
+    public function test_only_the_host_of_an_address_stays_in_the_failure_message(\Closure $answer, string $message): void
+    {
+        $url = 'https://tools.example.com/s/SECRET-IN-PATH/mcp?key=a]SECRET-IN-QUERY';
+        Http::fake(fn () => $answer($url));
+
+        $this->assertStringContainsString($message, $this->unreachable(fn () => $this->gateway()->hello($url, null))->getMessage());
+        $this->assertStringNotContainsString('SECRET', $this->unreachable(fn () => $this->gateway()->hello($url, null))->getMessage());
     }
 
     public function test_a_token_that_does_not_fit_in_a_header_is_not_repeated_in_the_message(): void
@@ -438,7 +480,7 @@ class McpGatewayTest extends TestCase
 
         $e = $this->unreachable(fn () => $this->gateway()->hello(self::URL, null));
 
-        $this->assertStringContainsString(self::URL, $e->getMessage());
+        $this->assertStringContainsString('https://tools.example.com', $e->getMessage());
     }
 
     public function test_listing_stops_just_over_the_maximum(): void

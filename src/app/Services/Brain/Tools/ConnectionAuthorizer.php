@@ -156,19 +156,20 @@ final class ConnectionAuthorizer
     }
 
     /**
-     * Ends a connection: tells the server, then drops the tokens and the client data and switches
-     * every tool off. Works when the server cannot be told.
+     * Ends a connection: drops the tokens and the client data and switches every tool off, then
+     * tells the server. Works when the server cannot be told.
      */
     public function disconnect(BrainConnection $connection): void
     {
-        $this->revoke($connection);
-
-        DB::transaction(function () use ($connection): void {
+        $ended = DB::transaction(function () use ($connection): ?BrainConnection {
             $row = BrainConnection::whereKey($connection->id)->lockForUpdate()->first();
 
             if ($row === null) {
-                return;
+                return null;
             }
+
+            // With the tokens stored now: a refresh may have replaced those of $connection.
+            $ended = clone $row;
 
             $row->fill([
                 'status' => ConnectionStatus::Disconnected,
@@ -179,7 +180,14 @@ final class ConnectionAuthorizer
                 'token_expires_at' => null,
             ])->save();
             $row->tools()->update(['level' => ToolLevel::Off]);
+
+            return $ended;
         });
+
+        // Last, because it asks another server. No new tokens can be stored any more.
+        if ($ended !== null) {
+            $this->revoke($ended);
+        }
     }
 
     /**
