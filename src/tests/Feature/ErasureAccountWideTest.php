@@ -209,4 +209,10 @@ class ErasureAccountWideTest extends TestCase
         $this->assertSame(4, Subscriber::withTrashed()->count());
         $this->assertSame(0, SuppressionList::count());
     }
+
+    public function test_an_address_stored_with_a_tab_around_it_is_not_reported_as_the_same_address(): void
+    {
+        $this->assertSame("\tanna@example.com", SubscriberErasureService::normaliseAddress("\tanna@example.com"));
+        $this->assertSame(self::EMAIL, SubscriberErasureService::normaliseAddress(' Anna@example.com '));
+    }
 }

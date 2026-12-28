@@ -1,0 +1,90 @@
+<?php
+
+namespace App\Services\Erasure;
+
+use App\Services\SubscriberErasureService;
+
+/**
+ * Finds one e-mail address inside stored text. The database narrows the rows down with
+ * likePatterns(), mentionedIn() decides.
+ */
+final class AddressMatcher
+{
+    private readonly string $email;
+
+    public function __construct(string $email)
+    {
+        $this->email = SubscriberErasureService::normaliseAddress($email);
+    }
+
+    /**
+     * For `LOWER(column) LIKE ?`. They only find candidates.
+     *
+     * @return array<int, string>
+     */
+    public function likePatterns(): array
+    {
+        $spellings = [
+            $this->email,
+            str_replace('@', '%40', $this->email),
+            mb_strtolower(rawurlencode($this->email)),
+            // `_` stands for the backslash, which LIKE treats differently on MySQL and SQLite
+            str_replace('\\', '_', trim(json_encode($this->email), '"')),
+        ];
+
+        return array_values(array_unique(array_map(fn (string $spelling) => "%{$spelling}%", $spellings)));
+    }
+
+    public function mentionedIn(?string $text): bool
+    {
+        if ($text === null) {
+            return false;
+        }
+
+        // Neither side may run on into a longer address: joanna@, x+anna@, .com.pl, .community
+        $pattern = '/(?<![\p{L}\p{N}._+\-])'.preg_quote($this->email, '/').'(?![\p{L}\p{N}\-]|\.[\p{L}\p{N}])/u';
+
+        return preg_match($pattern, mb_strtolower($this->decode($text))) === 1;
+    }
+
+    /** Removes the person from a list of guests, at any depth. */
+    public function cutFrom(array $json): array
+    {
+        $isList = array_is_list($json);
+        $kept = [];
+
+        foreach ($json as $key => $value) {
+            if (is_array($value)) {
+                if ($this->isThePerson($value['email'] ?? null)) {
+                    continue;
+                }
+
+                $value = $this->cutFrom($value);
+            } elseif ($isList && $this->isThePerson($value)) {
+                continue;
+            }
+
+            $kept[$key] = $value;
+        }
+
+        return $isList ? array_values($kept) : $kept;
+    }
+
+    private function isThePerson(mixed $value): bool
+    {
+        return is_string($value) && SubscriberErasureService::normaliseAddress($value) === $this->email;
+    }
+
+    /** Undoes JSON and URL escaping. */
+    private function decode(string $text): string
+    {
+        $unescaped = preg_replace_callback(
+            '/\\\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|["\\\\\/bfnrt])/',
+            fn (array $escape) => json_decode('"'.$escape[0].'"') ?? $escape[0],
+            $text,
+        );
+
+        // rawurldecode, because `+` is part of an address. Bytes that are not UTF-8 would fail the match.
+        return mb_scrub(rawurldecode($unescaped), 'UTF-8');
+    }
+}

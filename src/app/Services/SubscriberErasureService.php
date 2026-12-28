@@ -19,7 +19,7 @@ class SubscriberErasureService
     /** The one spelling to store and compare: subscriber rows keep letter case, some also spaces around. */
     public static function normaliseAddress(string $email): string
     {
-        return mb_strtolower(trim($email));
+        return mb_strtolower(trim($email, ' '));
     }
 
     /**
