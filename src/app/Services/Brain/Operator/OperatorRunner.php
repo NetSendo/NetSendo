@@ -12,16 +12,20 @@ use App\Models\BrainToolCall;
 use App\Models\User;
 use App\Services\AI\Tools\ToolCall;
 use App\Services\AI\Tools\ToolCallingUnsupported;
+use App\Services\AI\Tools\ToolRequestTimedOut;
 use App\Services\AI\Tools\ToolTurn;
 use App\Services\Brain\ConversationManager;
 use App\Services\Brain\Operator\Contracts\ToolModel;
 use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
 use App\Services\Brain\Tools\Enums\ToolLevel;
+use Carbon\CarbonInterface;
 use Closure;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -166,22 +170,94 @@ final class OperatorRunner
     }
 
     /**
-     * Ends a task that runs or waits, without an answer. A task that is over stays as it is.
+     * Ends a task that runs or waits, without an answer, and says so in the conversation. A task
+     * that is over stays as it is.
+     *
+     * @param  CallOutcome  $pending  what becomes of the calls that wait: Expired, or Rejected when
+     *                                the owner stopped the task
      */
-    public function end(BrainOperatorTask $task, TaskStatus $status, string $reason): BrainOperatorTask
+    public function end(
+        BrainOperatorTask $task,
+        TaskStatus $status,
+        string $reason,
+        CallOutcome $pending = CallOutcome::Expired,
+    ): BrainOperatorTask {
+        $this->finish($task, $status, $reason, $pending);
+
+        return $task->fresh() ?? $task;
+    }
+
+    /** Ends a running task as interrupted, unless it has made progress since that moment. */
+    public function endStale(BrainOperatorTask $task, CarbonInterface $since): bool
     {
-        DB::transaction(function () use ($task, $status, $reason) {
+        return $this->finish($task, TaskStatus::Failed, 'interrupted', CallOutcome::Expired, $since);
+    }
+
+    private function finish(
+        BrainOperatorTask $task,
+        TaskStatus $status,
+        string $reason,
+        CallOutcome $pending,
+        ?CarbonInterface $staleSince = null,
+    ): bool {
+        return DB::transaction(function () use ($task, $status, $reason, $pending, $staleSince) {
             $row = BrainOperatorTask::whereKey($task->id)->lockForUpdate()->first();
 
-            if (! in_array($row?->status, [TaskStatus::Running, TaskStatus::Waiting], true)) {
-                return;
+            if (! in_array($row?->status, [TaskStatus::Running, TaskStatus::Waiting], true)
+                || ($staleSince !== null && ($row->status !== TaskStatus::Running || $row->last_progress_at >= $staleSince))) {
+                return false;
             }
 
             $row->update(['status' => $status, 'stop_reason' => $reason, 'finished_at' => now()]);
-            $row->calls()->where('outcome', CallOutcome::Pending)->update(['outcome' => CallOutcome::Expired]);
-        });
 
-        return $task->fresh() ?? $task;
+            $waiting = $row->calls()->where('outcome', CallOutcome::Pending)->pluck('id');
+            BrainToolCall::whereKey($waiting)->update(['outcome' => $pending]);
+
+            if ($pending === CallOutcome::Rejected) {
+                $this->note($waiting->all(), 'task stopped by the owner');
+            }
+
+            // Afterwards, so that a message that cannot be stored does not keep the task open
+            DB::afterCommit(fn () => $this->sayItEnded($row, $reason));
+
+            return true;
+        });
+    }
+
+    /** @param  list<int>  $callIds */
+    private function note(array $callIds, string $text): void
+    {
+        foreach (BrainToolCall::findMany($callIds) as $call) {
+            try {
+                // Through the model, which keeps the hashes of the content
+                $call->update(['note' => $text]);
+            } catch (DecryptException) {
+                // An unreadable call is closed without a note
+            }
+        }
+    }
+
+    /** One sentence for the owner, without anything of the task. */
+    private function sayItEnded(BrainOperatorTask $task, string $reason): void
+    {
+        try {
+            $conversation = $task->conversation()->first();
+
+            if ($conversation === null) {
+                return;
+            }
+
+            $language = AiBrainSettings::getForUser($task->user_id)->resolveLanguage($task->user);
+            $key = "brain.operator.ended.{$reason}";
+
+            $this->conversations->addAssistantMessage(
+                $conversation,
+                __(Lang::has($key, $language) ? $key : 'brain.operator.ended.other', [], $language),
+                ['operator_task_id' => $task->id],
+            );
+        } catch (Throwable $e) {
+            Log::error('Brain operator: the end of a task could not be told', ['task_id' => $task->id, 'exception' => $e::class]);
+        }
     }
 
     /**
@@ -278,14 +354,16 @@ final class OperatorRunner
             $limit = $this->reachedLimit($task);
 
             if ($limit !== null) {
-                $this->summarise($task, $limit, $timeout);
-
-                return self::OVER;
+                return $this->summarise($task, $toolbox, $limit, $timeout);
             }
 
             try {
                 $turn = $this->model->turn($task, $task->transcript, $toolbox->specs(), $timeout);
             } catch (Throwable $e) {
+                if ($this->canWaitLonger($e, $timeout)) {
+                    return $this->handOver($task);
+                }
+
                 $this->logModelError($task, $e);
                 $this->end($task, TaskStatus::Failed, $e instanceof ToolCallingUnsupported ? 'model_without_tools' : 'model_error');
 
@@ -318,7 +396,8 @@ final class OperatorRunner
     private function finishTurn(BrainOperatorTask $task, Toolbox $toolbox, array $calls, int $deadline): ?string
     {
         $records = $this->recordsOfRound($task)->get()->all();
-        $limit = BrainOperatorSettings::forOwner($task->user_id)->limit('task_calls');
+        $settings = BrainOperatorSettings::forOwner($task->user_id);
+        $limit = $settings->limit('task_calls');
 
         foreach ($calls as $i => $call) {
             $record = $records[$i] ?? null;
@@ -339,6 +418,11 @@ final class OperatorRunner
                 continue;
             }
 
+            // The calls left get no record, only a result that says why
+            if ($this->workingTimeIsUp($task, $settings)) {
+                break;
+            }
+
             if (hrtime(true) >= $deadline) {
                 return self::HAND_OVER;
             }
@@ -350,7 +434,7 @@ final class OperatorRunner
 
         $waits = false;
 
-        $saved = $this->save($task, function () use ($task, $calls, &$waits) {
+        $saved = $this->save($task, function () use ($task, $calls, $limit, &$waits) {
             // Locked, so that an erasure does not empty a result while it is being copied
             $records = $this->recordsOfRound($task)->lockForUpdate()->get()->all();
 
@@ -364,13 +448,17 @@ final class OperatorRunner
                 }
             }
 
-            $results = array_map(fn (array $call, ?BrainToolCall $record) => [
+            $results = array_map(fn (array $call, ?BrainToolCall $record, int $i) => [
                 'role' => 'tool',
                 'call_id' => $call['id'],
                 'name' => $call['name'],
-                'text' => $record === null ? 'too many calls in one turn' : $record->result ?? self::INTERRUPTED,
+                'text' => match (true) {
+                    $record !== null => $record->result ?? self::INTERRUPTED,
+                    $i >= $limit => 'too many calls in one turn',
+                    default => 'the working time of this task is used up, the call was not made',
+                },
                 'is_error' => $record === null || $record->result === null || $record->is_error,
-            ], $calls, array_pad($records, count($calls), null));
+            ], $calls, array_pad($records, count($calls), null), array_keys($calls));
 
             $task->transcript = [...$task->transcript, ...$results];
         });
@@ -447,49 +535,83 @@ final class OperatorRunner
     private function reachedLimit(BrainOperatorTask $task): ?string
     {
         $settings = BrainOperatorSettings::forOwner($task->user_id);
-        $tokens = AiBrainSettings::getForUser($task->user_id)->taskTokenLimit();
 
         return match (true) {
             $task->rounds >= $settings->limit('task_rounds') => 'rounds',
             // Only when it stood in the way: a task may use its last call and then answer
             $this->recordsOfRound($task)->where('refusal_reason', 'task_limit')->exists() => 'calls',
-            $task->work_ms >= $settings->limit('task_minutes') * 60_000 => 'time',
-            $tokens > 0 && $task->tokens_input + $task->tokens_output >= $tokens => 'tokens',
+            $this->workingTimeIsUp($task, $settings) => 'time',
+            $task->tokens_input + $task->tokens_output >= $settings->limit('task_tokens') => 'tokens',
             default => null,
         };
     }
 
-    /** One last request, without tools; when it fails, the records of the calls say what was done. */
-    private function summarise(BrainOperatorTask $task, string $limit, ?int $timeout): void
+    /** With the work of this run that is not in work_ms yet */
+    private function workingTimeIsUp(BrainOperatorTask $task, BrainOperatorSettings $settings): bool
     {
-        $question = ['role' => 'user', 'text' => 'This task has reached its limit of '.self::LIMITS[$limit].'. No more tools can be used. '
+        $worked = $task->work_ms + intdiv(hrtime(true) - $this->countedUntil, 1_000_000);
+
+        return $worked >= $settings->limit('task_minutes') * 60_000;
+    }
+
+    /** A request has less time for the model than the queue. Nothing was executed, so it can be asked again. */
+    private function canWaitLonger(Throwable $e, ?int $timeout): bool
+    {
+        return $e instanceof ToolRequestTimedOut && $timeout !== null;
+    }
+
+    private function handOver(BrainOperatorTask $task): string
+    {
+        // Counts the time the model took
+        return $this->save($task, fn () => null) ? self::HAND_OVER : self::OVER;
+    }
+
+    /**
+     * One last request. It keeps the system text and the tools, which some models insist on. When it
+     * brings no summary, the records of the calls say what was done; calls it asks for are not made.
+     */
+    private function summarise(BrainOperatorTask $task, Toolbox $toolbox, string $limit, ?int $timeout): string
+    {
+        $question = ['role' => 'user', 'text' => 'This task has reached its limit of '.self::LIMITS[$limit].'. Do not call any tool. '
             .'In the language of my request, tell me briefly what was done and what was not.'];
 
         try {
-            $turn = $this->model->turn($task, [...$task->transcript, $question], [], $timeout);
+            $turn = $this->model->turn($task, [...$task->transcript, $question], $toolbox->specs(), $timeout);
         } catch (Throwable $e) {
+            if ($this->canWaitLonger($e, $timeout)) {
+                return $this->handOver($task);
+            }
+
             $this->logModelError($task, $e);
             $turn = null;
         }
 
         $this->complete($task, $turn, $limit, $question);
+
+        return self::OVER;
     }
 
     /**
      * Ends the task with its answer, which goes into the conversation in the same transaction:
      * neither is there without the other.
      *
+     * @param  ?ToolTurn  $turn  one with calls is no answer: only its tokens count
      * @param  ?array<string, mixed>  $question  that the turn answers, if it is not in the transcript
      */
     private function complete(BrainOperatorTask $task, ?ToolTurn $turn, ?string $reason, ?array $question = null): void
     {
         $this->save($task, function () use ($task, $turn, $reason, $question) {
+            $answers = $turn?->calls === [];
+
             if ($turn !== null) {
-                $task->transcript = [...$task->transcript, ...($question ? [$question] : []), $this->message($turn)];
                 $this->addTokens($task, $turn);
             }
 
-            $answer = $turn->text ?? $this->fromRecords($task);
+            if ($answers) {
+                $task->transcript = [...$task->transcript, ...($question ? [$question] : []), $this->message($turn)];
+            }
+
+            $answer = ($answers ? $turn->text : null) ?? $this->fromRecords($task);
 
             $task->fill([
                 'status' => TaskStatus::Completed,

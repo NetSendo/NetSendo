@@ -3,6 +3,7 @@
 namespace App\Services\AI\Contracts;
 
 use App\Services\AI\Tools\ToolCallingUnsupported;
+use App\Services\AI\Tools\ToolRequestTimedOut;
 use App\Services\AI\Tools\ToolSpec;
 use App\Services\AI\Tools\ToolTurn;
 
@@ -29,6 +30,7 @@ interface CallsTools
      * @param  array{model?: ?string, max_tokens?: int, temperature?: float, timeout?: int, num_ctx?: int}  $options
      *
      * @throws ToolCallingUnsupported when the chosen model takes no tools
+     * @throws ToolRequestTimedOut when the provider did not answer in time or could not be reached
      * @throws \RuntimeException on any other error, a refusal, a blocked prompt or an unreadable answer
      */
     public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn;

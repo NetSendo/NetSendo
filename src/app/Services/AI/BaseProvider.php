@@ -105,7 +105,11 @@ abstract class BaseProvider implements AiProviderInterface
                 'endpoint' => $endpoint,
             ]);
 
-            return ['success' => false, 'error' => $e->getMessage()];
+            return [
+                'success' => false,
+                'error' => $e->getMessage(),
+                'timed_out' => $e instanceof \Illuminate\Http\Client\ConnectionException,
+            ];
         }
 
         if ($response->successful()) {

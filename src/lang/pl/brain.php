@@ -563,6 +563,20 @@ return [
 
     // === Brain using the connected tools itself ===
     'operator' => [
+        // Said in the conversation when a task ends without an answer, by stop reason
+        'ended' => [
+            'model_without_tools' => '⚠️ Używany model AI nie potrafi pracować z narzędziami. Wybierz w ustawieniach Brain inny model do pracy z narzędziami i poproś ponownie.',
+            'model_error' => '⚠️ Model AI nie odpowiedział, więc zadanie zostało zakończone. Sprawdź integrację AI w ustawieniach albo poproś ponownie za chwilę.',
+            'save_failed' => '⚠️ Zadanie zostało zakończone, bo nie udało się zapisać jego postępu. Część wywołań mogła zostać wykonana: zanim poprosisz ponownie, sprawdź listę wywołań narzędzi.',
+            'interrupted' => '⚠️ Zadanie zostało przerwane przed końcem. Na liście wywołań narzędzi sprawdzisz, co zostało zrobione. Możesz poprosić ponownie.',
+            'stopped' => '⏹️ Zadanie zostało zatrzymane, bo używanie podłączonych narzędzi jest wstrzymane. Włącz je ponownie, żeby zlecać takie zadania.',
+            'switched_off' => '⏹️ Zadanie zostało zatrzymane, bo podłączone narzędzia są wyłączone w tej instalacji.',
+            'no_licence' => '⏹️ Zadanie zostało zatrzymane, bo praca z podłączonymi narzędziami wymaga aktywnej licencji GOLD.',
+            'not_owner' => '⏹️ Zadanie zostało zatrzymane, bo zadania z podłączonymi narzędziami może zlecać tylko właściciel konta.',
+            'person_erased' => '⏹️ Zadanie zostało zatrzymane, bo usunięto dane osoby, której dotyczyło.',
+            'content_removed' => '⏹️ Zadanie zostało zatrzymane, bo jego treść nie jest już przechowywana. Możesz poprosić ponownie.',
+            'other' => '⏹️ Zadanie zostało zakończone bez odpowiedzi.',
+        ],
         // Stands in for the answer when the model gave none
         'log' => [
             'intro' => 'Wywołania narzędzi w tym zadaniu:',

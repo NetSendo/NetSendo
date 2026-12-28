@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\AI\Tools\ToolCall;
 use App\Services\AI\Tools\ToolCallingUnsupported;
+use App\Services\AI\Tools\ToolRequestTimedOut;
 use App\Services\AI\Tools\ToolTurn;
 use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
@@ -22,9 +23,12 @@ use App\Services\Brain\Operator\RoutedToolModel;
 use App\Services\Brain\Tools\Enums\ToolLevel;
 use App\Services\LicenseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Feature\Brain\Operator\Concerns\RunsOperatorTasks;
 use Tests\TestCase;
@@ -178,8 +182,8 @@ class OperatorRunnerTest extends TestCase
         $this->assertEnded($task, TaskStatus::Completed, 'rounds');
         $this->assertSame(15, $task->rounds);
         $this->assertSame('Here is what I did.', $task->summary);
-        $this->assertSame([], $this->model->requests[15]['tools']);
-        $this->assertNotSame([], $this->model->requests[14]['tools']);
+        $this->assertEquals($this->model->requests[0]['tools'], $this->model->requests[15]['tools']);
+        $this->assertStringContainsString('Do not call any tool', last($this->model->requests[15]['messages'])['text']);
         $this->assertSame('Here is what I did.', $this->conversation->messages()->sole()->content);
     }
 
@@ -230,9 +234,16 @@ class OperatorRunnerTest extends TestCase
         $this->model->then($this->says('Out of time.'));
         $this->assertEnded($this->advance($task), TaskStatus::Completed, 'time');
 
+        // The limit of Brain's plans says nothing about the operator
         AiBrainSettings::getForUser($this->owner->id)->update(['task_token_limit' => 1000]);
+        $this->settings(['limits' => ['task_tokens' => 2000]]);
         $task = $this->start();
-        $task->update(['tokens_input' => 900, 'tokens_output' => 100]);
+        $task->update(['tokens_input' => 1900, 'tokens_output' => 99]);
+        $this->model->then($this->says('In time.'));
+        $this->assertEnded($this->advance($task), TaskStatus::Completed, null);
+
+        $task = $this->start();
+        $task->update(['tokens_input' => 1900, 'tokens_output' => 100]);
         $this->model->then($this->says('Out of tokens.'));
         $this->assertEnded($this->advance($task), TaskStatus::Completed, 'tokens');
     }
@@ -339,7 +350,10 @@ class OperatorRunnerTest extends TestCase
 
         $this->model->then(new RuntimeException('down'));
         $this->assertEnded($this->advance($this->start()), TaskStatus::Failed, 'model_error');
-        $this->assertSame(0, $this->conversation->messages()->count());
+        $this->assertSame(
+            [__('brain.operator.ended.model_without_tools'), __('brain.operator.ended.model_error')],
+            $this->conversation->messages()->orderBy('id')->pluck('content')->all(),
+        );
     }
 
     public function test_an_empty_and_a_cut_answer(): void
@@ -436,7 +450,7 @@ class OperatorRunnerTest extends TestCase
 
         $this->assertEnded($task, TaskStatus::Stopped, 'person_erased');
         $this->assertNull($task->transcript);
-        $this->assertSame(0, $this->conversation->messages()->count());
+        $this->assertSame(__('brain.operator.ended.person_erased'), $this->conversation->messages()->sole()->content);
     }
 
     public function test_a_task_without_its_transcript_is_stopped(): void
@@ -534,5 +548,133 @@ class OperatorRunnerTest extends TestCase
         $integration->delete();
         $this->expectException(RuntimeException::class);
         app(RoutedToolModel::class)->turn($task, $task->transcript, []);
+    }
+
+    /** @return array<string, array{TaskStatus, string}> */
+    public static function ends(): array
+    {
+        $ends = [];
+
+        foreach (['model_without_tools', 'model_error', 'save_failed', 'interrupted'] as $reason) {
+            $ends[$reason] = [TaskStatus::Failed, $reason];
+        }
+        foreach (['stopped', 'switched_off', 'no_licence', 'not_owner', 'person_erased', 'content_removed'] as $reason) {
+            $ends[$reason] = [TaskStatus::Stopped, $reason];
+        }
+
+        return $ends;
+    }
+
+    #[DataProvider('ends')]
+    public function test_every_end_without_an_answer_is_said_in_the_conversation(TaskStatus $status, string $reason): void
+    {
+        foreach (['en', 'pl', 'de', 'es'] as $language) {
+            $this->assertTrue(Lang::hasForLocale("brain.operator.ended.{$reason}", $language), "{$language} {$reason}");
+        }
+        $this->owner->update(['locale' => 'pl']);
+        $task = $this->start('Write to anna@example.com');
+
+        app(OperatorRunner::class)->end($task, $status, $reason);
+        app(OperatorRunner::class)->end($task, $status, $reason);
+
+        $message = $this->conversation->messages()->sole();
+        $this->assertSame(__("brain.operator.ended.{$reason}", [], 'pl'), $message->content);
+        $this->assertSame(['assistant', $task->id], [$message->role, $message->metadata['operator_task_id']]);
+    }
+
+    public function test_a_task_of_a_deleted_conversation_ends_too(): void
+    {
+        $task = $this->start();
+        $this->conversation->delete();
+
+        $this->assertEnded(app(OperatorRunner::class)->end($task, TaskStatus::Stopped, 'stopped'), TaskStatus::Stopped, 'stopped');
+    }
+
+    public function test_a_model_too_slow_for_a_request_is_asked_again_in_the_queue(): void
+    {
+        $this->model->then(new ToolRequestTimedOut('too slow'));
+
+        $task = $this->advance($this->start(), 45);
+
+        $this->assertSame([TaskStatus::Running, null, 0], [$task->status, $task->stop_reason, $task->rounds]);
+        Queue::assertPushed(ContinueOperatorTask::class, 1);
+
+        $this->model->then(new ToolRequestTimedOut('still too slow'));
+        $this->assertEnded($this->advance($task), TaskStatus::Failed, 'model_error');
+        Queue::assertPushed(ContinueOperatorTask::class, 1);
+    }
+
+    public function test_a_summary_too_slow_for_a_request_is_asked_for_again_in_the_queue(): void
+    {
+        $this->settings(['limits' => ['task_rounds' => 1]]);
+        $this->model->then($this->calls('list'), new ToolRequestTimedOut('too slow'));
+
+        $task = $this->advance($this->start(), 45);
+        $this->assertSame(TaskStatus::Running, $task->status);
+        Queue::assertPushed(ContinueOperatorTask::class, 1);
+
+        $this->model->then($this->says('One look at the mail.'));
+        $task = $this->advance($task);
+        $this->assertEnded($task, TaskStatus::Completed, 'rounds');
+        $this->assertSame('One look at the mail.', $task->summary);
+    }
+
+    public function test_a_provider_that_does_not_answer_in_time_is_told_from_other_errors(): void
+    {
+        $integration = AiIntegration::create([
+            'provider' => 'openai', 'name' => 'OpenAI', 'api_key' => 'k', 'default_model' => 'gpt-5.2', 'is_active' => true,
+        ]);
+        $task = $this->start();
+        $task->update(['ai_integration_id' => $integration->id]);
+
+        Http::fake(fn () => throw new ConnectionException('cURL error 28: Operation timed out'));
+
+        $this->expectException(ToolRequestTimedOut::class);
+        app(RoutedToolModel::class)->turn($task, $task->transcript, [], 60);
+    }
+
+    public function test_calls_in_place_of_a_summary_are_not_made(): void
+    {
+        $this->auto();
+        $this->settings(['limits' => ['task_rounds' => 1]]);
+        $asksAgain = $this->calls($this->mail());
+        $this->model->then($this->calls('list'), new ToolTurn('Let me send it', $asksAgain->calls, 10, 5, 'm', 'test', []));
+
+        $task = $this->advance($this->start());
+
+        $this->assertEnded($task, TaskStatus::Completed, 'rounds');
+        $this->assertSame("Tool calls in this task:\n- Mail · list: done", $task->summary);
+        $this->assertSame(['list'], $this->made());
+        $this->assertSame(1, $task->calls()->count());
+        $this->assertSame(20, $task->tokens_input);
+    }
+
+    public function test_the_working_time_is_looked_at_before_every_call(): void
+    {
+        $task = $this->start();
+        $this->model->then($this->calls('list', 'list', 'list'), $this->says('Only one of three.'));
+        // The first call uses up what is left
+        $task->update(['work_ms' => 599_500]);
+        $this->gateway->during(fn () => usleep(600_000));
+
+        $task = $this->advance($task);
+
+        $this->assertEnded($task, TaskStatus::Completed, 'time');
+        $this->assertSame(['list'], $this->made());
+        $late = ['the working time of this task is used up, the call was not made', true];
+        $this->assertSame([['Two messages', false], $late, $late], $this->results(1));
+        $this->assertSame(1, $task->calls()->count());
+    }
+
+    public function test_the_time_of_a_request_is_looked_at_before_every_call(): void
+    {
+        $this->model->then($this->calls('list', 'list'), $this->says('Both.'));
+        $this->gateway->during(fn () => usleep(1_100_000));
+
+        $task = $this->advance($this->start(), 1);
+        $this->assertSame([TaskStatus::Running, 1], [$task->status, count($this->made())]);
+
+        $this->assertEnded($this->advance($task), TaskStatus::Completed, null);
+        $this->assertCount(2, $this->made());
     }
 }

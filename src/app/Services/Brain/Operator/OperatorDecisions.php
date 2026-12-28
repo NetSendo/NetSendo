@@ -27,6 +27,7 @@ final class OperatorDecisions
         private CallGate $gate,
         private CallExecutor $executor,
         private OperatorRunner $runner,
+        private OperatorAvailability $availability,
     ) {}
 
     /**
@@ -37,6 +38,7 @@ final class OperatorDecisions
     public function approve(BrainToolCall $call, User $owner): BrainToolCall
     {
         $this->ensureOwner($call, $owner);
+        $this->ensureAvailable($owner);
         $tool = null;
 
         $claimed = $this->claim($call, function (BrainOperatorTask $task, BrainToolCall $row) use ($owner, &$tool) {
@@ -116,6 +118,16 @@ final class OperatorDecisions
     {
         if ($call->user_id !== $owner->id || ! $owner->isAdmin()) {
             throw new OperatorRefused('not_owner');
+        }
+    }
+
+    /** What the gate finds itself, the kill switch and tools switched off, becomes a refusal instead. */
+    private function ensureAvailable(User $owner): void
+    {
+        $reason = $this->availability->reason($owner, OperatorAvailability::PANEL_CHANNEL);
+
+        if (! in_array($reason, [null, 'stopped', 'no_tools'], true)) {
+            throw new OperatorRefused($reason);
         }
     }
 

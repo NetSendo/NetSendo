@@ -558,6 +558,20 @@ return [
 
     // === Brain using the connected tools itself ===
     'operator' => [
+        // Said in the conversation when a task ends without an answer, by stop reason
+        'ended' => [
+            'model_without_tools' => '⚠️ The AI model in use cannot work with tools. Choose another model for working with tools in the Brain settings and ask again.',
+            'model_error' => '⚠️ The AI model did not answer, so the task was ended. Check the AI integration in the settings or ask again in a moment.',
+            'save_failed' => '⚠️ The task was ended because its progress could not be saved. Some calls may have been made: check the list of tool calls before you ask again.',
+            'interrupted' => '⚠️ The task was interrupted before it was finished. Check the list of tool calls to see what was done. You can ask again.',
+            'stopped' => '⏹️ The task was stopped, because the use of connected tools is stopped. Allow it again to go on with such tasks.',
+            'switched_off' => '⏹️ The task was stopped, because connected tools are switched off on this installation.',
+            'no_licence' => '⏹️ The task was stopped, because working with connected tools needs an active GOLD licence.',
+            'not_owner' => '⏹️ The task was stopped, because only the account owner can have tasks done with connected tools.',
+            'person_erased' => '⏹️ The task was stopped, because the data of a person it was about was erased.',
+            'content_removed' => '⏹️ The task was stopped, because its content is no longer stored. You can ask again.',
+            'other' => '⏹️ The task was ended without an answer.',
+        ],
         // Stands in for the answer when the model gave none
         'log' => [
             'intro' => 'Tool calls in this task:',

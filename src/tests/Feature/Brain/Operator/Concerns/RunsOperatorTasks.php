@@ -117,10 +117,14 @@ trait RunsOperatorTasks
         return array_column(array_filter($this->gateway->calls, fn (array $call) => $call['method'] === 'callTool'), 'tool');
     }
 
-    /** @return list<array{string, bool}> text and error flag of the results the model read last */
-    protected function results(): array
+    /**
+     * @param  int  $after  messages that follow the results, such as the question for a summary
+     * @return list<array{string, bool}> text and error flag of the results the model read last
+     */
+    protected function results(int $after = 0): array
     {
         $messages = $this->model->requests[array_key_last($this->model->requests)]['messages'];
+        $messages = array_slice($messages, 0, count($messages) - $after);
         $results = [];
 
         foreach (array_reverse($messages) as $message) {

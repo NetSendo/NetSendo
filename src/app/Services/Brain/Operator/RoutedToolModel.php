@@ -49,7 +49,7 @@ final class RoutedToolModel implements ToolModel
         }
 
         try {
-            // Today's statistics and the budget of the running Brain task (TaskTokenBudget)
+            // Statistics: the operator has its own limit, task_tokens
             AiBrainSettings::getForUser($task->user_id)->addTokensUsed($tokens);
 
             AiExecutionLog::logSuccess(

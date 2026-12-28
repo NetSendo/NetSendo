@@ -14,6 +14,7 @@ use App\Models\Message;
 use App\Models\Subscriber;
 use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
+use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Operator\PersonHashes;
 use App\Services\Crm\CrmTaskExternalCleanup;
 use App\Services\SubscriberErasureService;
@@ -535,8 +536,8 @@ class ContentSweep
 
     /**
      * The content of the operator is encrypted, so the person is found by the hash of their
-     * address, or the row counts as naming everyone. It stays without its content. What still
-     * waited cannot go on without it.
+     * address, or the row counts as naming everyone. It stays without its content. A task goes with
+     * any of its calls, because its transcript repeats them. What still waited cannot go on.
      */
     private function operatorRows(string $table): array
     {
@@ -550,25 +551,30 @@ class ContentSweep
             ),
             fn (object $row) => $this->writtenBefore($row->created_at),
             function (Collection $matched) use ($table) {
-                $isTask = $table === 'brain_operator_tasks';
-
-                BrainToolCall::whereIn($isTask ? 'brain_operator_task_id' : 'id', $matched)
-                    ->where('outcome', CallOutcome::Pending)
-                    ->update(['outcome' => CallOutcome::Expired]);
-
-                if (! $isTask) {
-                    return ['logs' => BrainToolCall::whereKey($matched)->update(BrainToolCall::withoutContent())];
+                if ($table === 'brain_operator_tasks') {
+                    return ['logs' => $this->emptyTasks($matched)];
                 }
 
-                BrainOperatorTask::whereKey($matched)
-                    ->whereIn('status', [TaskStatus::Running, TaskStatus::Waiting])
-                    ->update([
-                        'status' => TaskStatus::Stopped, 'stop_reason' => 'person_erased', 'finished_at' => now(),
-                    ]);
+                // The tasks first, in the order in which the operator locks them
+                $tasks = $this->emptyTasks(BrainToolCall::whereKey($matched)->distinct()->pluck('brain_operator_task_id'));
 
-                return ['logs' => BrainOperatorTask::whereKey($matched)->update(BrainOperatorTask::withoutContent())];
+                return ['logs' => $tasks + BrainToolCall::whereKey($matched)->update(BrainToolCall::withoutContent())];
             },
         ];
+    }
+
+    /** @return int how many still had their content */
+    private function emptyTasks(Collection $ids): int
+    {
+        BrainOperatorTask::whereKey($ids)->whereIn('status', [TaskStatus::Running, TaskStatus::Waiting])->select('id')->get()
+            ->each(fn (BrainOperatorTask $task) => app(OperatorRunner::class)->end($task, TaskStatus::Stopped, 'person_erased'));
+
+        // A call of a task that is over can still be marked as waiting
+        BrainToolCall::whereIn('brain_operator_task_id', $ids)
+            ->where('outcome', CallOutcome::Pending)
+            ->update(['outcome' => CallOutcome::Expired]);
+
+        return BrainOperatorTask::whereKey($ids)->whereNull('content_pruned_at')->update(BrainOperatorTask::withoutContent());
     }
 
     /**

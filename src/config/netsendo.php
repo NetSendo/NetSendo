@@ -99,6 +99,8 @@ return [
             'task_rounds' => 15,
             'task_calls' => 30,
             'task_minutes' => 10,
+            // Every round sends the whole conversation again, so a task needs more than a plan of Brain
+            'task_tokens' => (int) env('BRAIN_OPERATOR_TASK_TOKENS', 300000),
             'daily_tasks' => 300,
             'daily_sends' => 30,
             'daily_changes' => 200,

@@ -5,6 +5,7 @@ namespace Tests\Feature\Brain\Operator;
 use App\Jobs\ContinueOperatorTask;
 use App\Models\BrainOperatorTask;
 use App\Models\BrainToolCall;
+use App\Models\Setting;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\User;
@@ -12,7 +13,10 @@ use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
 use App\Services\Brain\Operator\OperatorDecisions;
 use App\Services\Brain\Operator\OperatorRefused;
+use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Tools\Enums\ToolLevel;
+use App\Services\ErasureRequestService;
+use App\Services\LicenseService;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -246,5 +250,67 @@ class OperatorDecisionsTest extends TestCase
 
         Queue::assertPushed(ContinueOperatorTask::class, fn (ContinueOperatorTask $job) => $job->taskId === $call->brain_operator_task_id);
         $this->assertSame(TaskStatus::Running, $call->task->fresh()->status);
+    }
+
+    /** @return array<string, array{Closure(self): void, string}> */
+    public static function unavailable(): array
+    {
+        return [
+            'switched off' => [fn (self $t) => config(['netsendo.brain_tools.enabled' => false]), 'switched_off'],
+            'no licence' => [function (self $t) {
+                Setting::where('key', 'like', 'license_%')->delete();
+                $t->app->forgetInstance(LicenseService::class);
+            }, 'no_licence'],
+        ];
+    }
+
+    #[DataProvider('unavailable')]
+    public function test_an_approval_needs_the_operator_and_a_rejection_does_not(Closure $change, string $reason): void
+    {
+        [$call] = $this->waiting();
+        $change($this);
+
+        try {
+            $this->decisions()->approve($call, $this->owner);
+            $this->fail('The call was approved.');
+        } catch (OperatorRefused $e) {
+            $this->assertSame($reason, $e->reason);
+        }
+
+        $this->assertSame(CallOutcome::Pending, $call->fresh()->outcome);
+        $this->assertSame([], $this->made());
+
+        $this->assertSame(CallOutcome::Rejected, $this->decisions()->reject($call, $this->owner)->outcome);
+        $this->assertSame([TaskStatus::Stopped, $reason], [$call->task->fresh()->status, $call->task->fresh()->stop_reason]);
+    }
+
+    public function test_an_erasure_of_a_result_stops_the_call_that_waits_beside_it(): void
+    {
+        $this->gateway->answer('list', 'From: anna@example.com');
+        [$send, $list] = $this->waiting($this->mail('office@example.com'), 'list');
+        $person = Subscriber::factory()->create(['user_id' => $this->owner->id, 'email' => 'anna@example.com']);
+
+        app(ErasureRequestService::class)->completeFromPanel($person, $this->owner);
+
+        $task = $send->task->fresh();
+        $this->assertSame([TaskStatus::Stopped, 'person_erased', null], [$task->status, $task->stop_reason, $task->transcript]);
+        $this->assertNull($list->fresh()->result);
+        $this->assertSame(CallOutcome::Expired, $send->fresh()->outcome);
+        $this->assertDecided(fn () => $this->decisions()->approve($send, $this->owner));
+        $this->assertSame(['list'], $this->made());
+        $this->assertSame(__('brain.operator.ended.person_erased'), $this->conversation->messages()->sole()->content);
+    }
+
+    public function test_the_calls_of_a_task_the_owner_stops_count_as_declined(): void
+    {
+        [$first, $second] = $this->waiting($this->mail(), $this->mail('ewa@example.com'));
+
+        app(OperatorRunner::class)->end($first->task, TaskStatus::Stopped, 'by_owner', CallOutcome::Rejected);
+
+        foreach ([$first->fresh(), $second->fresh()] as $call) {
+            $this->assertSame([CallOutcome::Rejected, 'task stopped by the owner'], [$call->outcome, $call->note]);
+        }
+        $this->assertSame([TaskStatus::Stopped, 'by_owner'], [$first->task->fresh()->status, $first->task->fresh()->stop_reason]);
+        $this->assertSame([], $this->made());
     }
 }

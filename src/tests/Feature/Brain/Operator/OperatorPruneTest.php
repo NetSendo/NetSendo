@@ -246,4 +246,17 @@ class OperatorPruneTest extends TestCase
         $this->assertSame(TaskStatus::Waiting, $unrelated->refresh()->status);
         $this->assertSame(CallOutcome::Pending, $unrelatedCall->refresh()->outcome);
     }
+
+    public function test_a_task_is_emptied_with_a_call_that_names_the_person(): void
+    {
+        [$task, $call] = $this->taskWithCall([], ['result' => 'From: anna@example.com']);
+        $this->assertNull($task->fresh()->person_hashes);
+        [$other, $otherCall] = $this->taskWithCall();
+
+        $this->erase('anna@example.com');
+
+        $this->assertContentGone($task, $call);
+        $this->assertSame([TaskStatus::Completed, null], [$task->status, $task->stop_reason]);
+        $this->assertContentKept($other, $otherCall);
+    }
 }

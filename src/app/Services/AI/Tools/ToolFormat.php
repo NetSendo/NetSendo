@@ -17,7 +17,7 @@ abstract class ToolFormat
     /**
      * The body of a successful request, or an exception that says what went wrong.
      *
-     * @param  array{success: bool, body?: string, error?: mixed, status?: int}  $response  from BaseProvider::makeToolRequest()
+     * @param  array{success: bool, body?: string, error?: mixed, status?: int, timed_out?: bool}  $response  from BaseProvider::makeToolRequest()
      */
     public static function body(array $response, string $label): \stdClass
     {
@@ -27,6 +27,10 @@ abstract class ToolFormat
 
             if (in_array($response['status'] ?? null, [400, 404, 422], true) && ToolCallingUnsupported::matches($error)) {
                 throw new ToolCallingUnsupported("{$label} Error: {$error}");
+            }
+
+            if ($response['timed_out'] ?? false) {
+                throw new ToolRequestTimedOut("{$label} Error: {$error}");
             }
 
             throw new \RuntimeException("{$label} Error: {$error}");

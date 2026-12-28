@@ -558,6 +558,20 @@ return [
 
     // === Brain using the connected tools itself ===
     'operator' => [
+        // Said in the conversation when a task ends without an answer, by stop reason
+        'ended' => [
+            'model_without_tools' => '⚠️ Das verwendete KI-Modell kann nicht mit Werkzeugen arbeiten. Wählen Sie in den Brain-Einstellungen ein anderes Modell für die Arbeit mit Werkzeugen und fragen Sie erneut.',
+            'model_error' => '⚠️ Das KI-Modell hat nicht geantwortet, daher wurde die Aufgabe beendet. Prüfen Sie die KI-Integration in den Einstellungen oder fragen Sie gleich noch einmal.',
+            'save_failed' => '⚠️ Die Aufgabe wurde beendet, weil ihr Fortschritt nicht gespeichert werden konnte. Einige Aufrufe können ausgeführt worden sein: Prüfen Sie die Liste der Werkzeugaufrufe, bevor Sie erneut fragen.',
+            'interrupted' => '⚠️ Die Aufgabe wurde vor dem Ende unterbrochen. Die Liste der Werkzeugaufrufe zeigt, was erledigt wurde. Sie können erneut fragen.',
+            'stopped' => '⏹️ Die Aufgabe wurde gestoppt, weil die Nutzung verbundener Werkzeuge angehalten ist. Erlauben Sie sie wieder, um solche Aufgaben zu erteilen.',
+            'switched_off' => '⏹️ Die Aufgabe wurde gestoppt, weil verbundene Werkzeuge in dieser Installation ausgeschaltet sind.',
+            'no_licence' => '⏹️ Die Aufgabe wurde gestoppt, weil die Arbeit mit verbundenen Werkzeugen eine aktive GOLD-Lizenz braucht.',
+            'not_owner' => '⏹️ Die Aufgabe wurde gestoppt, weil nur der Kontoinhaber Aufgaben mit verbundenen Werkzeugen erteilen kann.',
+            'person_erased' => '⏹️ Die Aufgabe wurde gestoppt, weil die Daten einer Person gelöscht wurden, um die es ging.',
+            'content_removed' => '⏹️ Die Aufgabe wurde gestoppt, weil ihr Inhalt nicht mehr gespeichert ist. Sie können erneut fragen.',
+            'other' => '⏹️ Die Aufgabe wurde ohne Antwort beendet.',
+        ],
         // Stands in for the answer when the model gave none
         'log' => [
             'intro' => 'Werkzeugaufrufe in dieser Aufgabe:',
