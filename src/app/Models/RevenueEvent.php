@@ -35,6 +35,11 @@ class RevenueEvent extends Model
     public const ATTRIBUTION_FUNNEL = 'funnel';
     public const ATTRIBUTION_NONE = 'none';
 
+    // The column default is only applied by the database; a new model needs it too
+    protected $attributes = [
+        'kind' => self::KIND_SALE,
+    ];
+
     protected $fillable = [
         'user_id',
         'source',

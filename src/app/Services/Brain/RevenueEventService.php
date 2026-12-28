@@ -2,15 +2,13 @@
 
 namespace App\Services\Brain;
 
-use App\Models\AiBrainSettings;
-use App\Models\EmailClick;
 use App\Models\FunnelGoalConversion;
 use App\Models\PolarTransaction;
 use App\Models\RevenueEvent;
 use App\Models\StripeTransaction;
-use App\Models\Subscriber;
 use App\Models\TpayTransaction;
 use App\Models\User;
+use App\Services\Sales\SaleAttribution;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -28,7 +26,7 @@ use Illuminate\Support\Facades\Log;
 class RevenueEventService
 {
     /** Default last-click attribution window in days. */
-    public const DEFAULT_ATTRIBUTION_WINDOW_DAYS = 7;
+    public const DEFAULT_ATTRIBUTION_WINDOW_DAYS = SaleAttribution::DEFAULT_WINDOW_DAYS;
 
     /**
      * Import new revenue from all sources for a user, then attribute it.
@@ -198,73 +196,19 @@ class RevenueEventService
     }
 
     /**
-     * Attribute all not-yet-attributed events for a user.
+     * Attribute all not-yet-attributed sales of a user.
      */
     public function attributePending(User $user): int
     {
-        $events = RevenueEvent::forUser($user->id)
-            ->unattributed()
-            ->orderBy('id')
-            ->limit(500)
-            ->get();
-
-        $attributed = 0;
-        foreach ($events as $event) {
-            if ($this->attribute($event)) {
-                $attributed++;
-            }
-        }
-
-        return $attributed;
+        return app(SaleAttribution::class)->attributePending($user->id);
     }
 
     /**
-     * Attribute one event: last e-mail click by the same subscriber within
-     * the attribution window before the purchase wins the credit.
-     *
      * @return bool true when attributed to a message
      */
     public function attribute(RevenueEvent $event): bool
     {
-        if ($event->attribution_type !== null) {
-            return $event->attributed_message_id !== null;
-        }
-
-        // Backfill subscriber by e-mail if missing
-        if (!$event->subscriber_id && $event->customer_email) {
-            $subscriberId = Subscriber::where('user_id', $event->user_id)
-                ->whereRaw('LOWER(email) = ?', [$event->customer_email])
-                ->value('id');
-            if ($subscriberId) {
-                $event->subscriber_id = $subscriberId;
-            }
-        }
-
-        if (!$event->subscriber_id) {
-            $event->fill(['attribution_type' => RevenueEvent::ATTRIBUTION_NONE, 'attributed_at' => now()])->save();
-            return false;
-        }
-
-        $windowDays = $this->attributionWindowDays($event->user_id);
-
-        $lastClick = EmailClick::where('subscriber_id', $event->subscriber_id)
-            ->whereHas('message', fn ($q) => $q->where('user_id', $event->user_id))
-            ->where('clicked_at', '<=', $event->occurred_at)
-            ->where('clicked_at', '>=', $event->occurred_at->copy()->subDays($windowDays))
-            ->orderByDesc('clicked_at')
-            ->first();
-
-        if ($lastClick) {
-            $event->fill([
-                'attributed_message_id' => $lastClick->message_id,
-                'attribution_type' => RevenueEvent::ATTRIBUTION_LAST_CLICK,
-                'attributed_at' => now(),
-            ])->save();
-            return true;
-        }
-
-        $event->fill(['attribution_type' => RevenueEvent::ATTRIBUTION_NONE, 'attributed_at' => now()])->save();
-        return false;
+        return app(SaleAttribution::class)->attribute($event);
     }
 
     /**
@@ -272,12 +216,6 @@ class RevenueEventService
      */
     public function attributionWindowDays(int $userId): int
     {
-        try {
-            $settings = AiBrainSettings::getForUser($userId);
-            $days = (int) (($settings->preferences ?? [])['attribution_window_days'] ?? 0);
-            return $days > 0 ? min(90, $days) : self::DEFAULT_ATTRIBUTION_WINDOW_DAYS;
-        } catch (\Exception $e) {
-            return self::DEFAULT_ATTRIBUTION_WINDOW_DAYS;
-        }
+        return app(SaleAttribution::class)->windowDays($userId);
     }
 }
