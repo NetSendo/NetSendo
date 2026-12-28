@@ -10,6 +10,8 @@ use App\Models\ContactIntelligenceRecord;
 use App\Models\CrmActivity;
 use App\Models\CrmContact;
 use App\Models\CrmTask;
+use App\Models\DirectThread;
+use App\Models\DirectThreadMessage;
 use App\Models\FormSubmission;
 use App\Models\Message;
 use App\Models\MessageAttachment;
@@ -159,7 +161,8 @@ class ErasureScope
         return [
             // The bookings that name some of the tasks are only deleted further down
             'crm' => [$this->crmHistory($contactIds), CrmTask::whereKey($this->findTaskIds($contactIds, $bookingIds))],
-            'messages' => [Message::withTrashed()->whereKey($this->findIndividualMessageIds())],
+            // The threads and what we sent in them go with the subscribers; the replies are counted here
+            'messages' => [Message::withTrashed()->whereKey($this->findIndividualMessageIds()), $this->replies()],
             // Scripts go first: deleting a registration deletes its chat messages
             'webinars' => [
                 AutoWebinarChatScript::whereKey($this->findChatScriptIds($registrationIds)),
@@ -207,15 +210,16 @@ class ErasureScope
     }
 
     /**
-     * Messages written to this person alone, trashed ones too. A duplicate keeps the
-     * is_individual mark and can go to whole lists, and the queue may not show them yet or
-     * any more, so a message with lists or CRM contacts of its own stays.
+     * Messages written to this person alone, trashed ones too: the mails of their one-to-one
+     * threads, and what the queue shows as theirs. A duplicate keeps the is_individual mark
+     * and can go to whole lists, and the queue may not show them yet or any more, so there
+     * a message with lists or CRM contacts of its own stays.
      *
      * @return array<int, int>
      */
     private function findIndividualMessageIds(): array
     {
-        return Message::withTrashed()
+        $queued = Message::withTrashed()
             ->whereIn('user_id', $this->userIds)
             ->where('is_individual', true)
             ->whereHas('queueEntries', fn (Builder $entries) => $entries->whereIn('subscriber_id', $this->subscriberIds))
@@ -224,6 +228,43 @@ class ErasureScope
             ->whereDoesntHave('crmContacts', fn (Builder $contacts) => $contacts->withTrashed())
             ->pluck('id')
             ->all();
+
+        return array_values(array_unique([...$queued, ...$this->findThreadMailIds()]));
+    }
+
+    /**
+     * The queue entry of a thread's mail can be gone, so the thread itself names it.
+     *
+     * @return array<int, int>
+     */
+    private function findThreadMailIds(): array
+    {
+        return Message::withTrashed()
+            ->whereIn('user_id', $this->userIds)
+            ->whereIn('id', DirectThreadMessage::whereIn('direct_thread_id', $this->findThreadIds())
+                ->where('direction', DirectThreadMessage::DIRECTION_OUTBOUND)
+                ->select('message_id'))
+            ->pluck('id')
+            ->all();
+    }
+
+    /**
+     * Also a thread of one user of the account on the subscriber row of another.
+     *
+     * @return array<int, int>
+     */
+    private function findThreadIds(): array
+    {
+        return DirectThread::whereIn('user_id', $this->userIds)
+            ->whereIn('subscriber_id', $this->subscriberIds)
+            ->pluck('id')
+            ->all();
+    }
+
+    private function replies(): Builder
+    {
+        return DirectThreadMessage::whereIn('direct_thread_id', $this->findThreadIds())
+            ->where('direction', DirectThreadMessage::DIRECTION_INBOUND);
     }
 
     private function accountWebinars(): Builder
