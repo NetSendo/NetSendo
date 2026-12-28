@@ -329,6 +329,25 @@ class OperatorRoutesTest extends TestCase
         $this->assertSame(['send'], $this->made());
     }
 
+    public function test_while_the_tools_are_stopped_an_approval_answers_why_and_keeps_the_request(): void
+    {
+        $call = $this->waitingCall();
+        $this->settings(['stopped' => true]);
+        $texts = [];
+
+        foreach (['en', 'pl', 'de', 'es'] as $language) {
+            $this->owner->update(['locale' => $language]);
+            $texts[] = $text = __('brain.operator.decision.stopped', [], $language);
+
+            $this->postJson("/brain/operator/calls/{$call->id}/approve")->assertStatus(409)
+                ->assertExactJson(['reason' => 'stopped', 'message' => $text]);
+        }
+
+        $this->assertCount(4, array_unique($texts));
+        $this->getJson('/brain/operator/state')->assertJsonPath('pending.0.id', $call->id);
+        $this->assertSame([], $this->made());
+    }
+
     public function test_a_rejection_with_a_note(): void
     {
         $call = $this->waitingCall();

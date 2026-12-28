@@ -22,6 +22,7 @@ use App\Services\Brain\Agents\MessageAgent;
 use App\Services\Brain\Agents\ResearchAgent;
 use App\Services\Brain\Agents\SegmentationAgent;
 use App\Services\Brain\Operator\CallPresenter;
+use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
 use App\Services\Brain\Operator\OperatorAvailability;
 use App\Services\Brain\Operator\OperatorRefused;
@@ -39,6 +40,14 @@ class AgentOrchestrator
 {
     /** Not one of the agents: Brain works on such a request itself, with the connected tools. */
     protected const OPERATOR = 'operator';
+
+    /** A message that is only one of these ends the task it answers, in the languages of the panel. */
+    protected const STOP_WORDS = [
+        'stop', 'cancel', 'abort',
+        'anuluj', 'zatrzymaj', 'przerwij',
+        'stopp', 'abbrechen', 'anhalten',
+        'para', 'parar', 'cancelar', 'detener',
+    ];
 
     protected array $agents = [];
 
@@ -149,8 +158,14 @@ class AgentOrchestrator
             $context = $conversation->context ?? [];
             $pendingAgent = $context['pending_agent'] ?? null;
             $repliesToOperator = $this->operatorSpokeLast($conversation, $user, $channel);
+            $stopped = $this->isStopForOperator($message, $conversation, $user, $channel)
+                ? $this->stopOperatorTasks($conversation, $user)
+                : null;
 
-            if ($pendingAgent && isset($this->agents[$pendingAgent])) {
+            if ($stopped !== null) {
+                $intent = ['intent' => 'operator_stop', 'agent' => self::OPERATOR];
+                $result = $stopped;
+            } elseif ($pendingAgent && isset($this->agents[$pendingAgent])) {
                 // User is replying to an info request — route directly to the agent
                 $pendingIntent = $context['pending_intent'] ?? [];
                 $pendingIntent['parameters'] = array_merge(
@@ -623,11 +638,43 @@ PROMPT;
             return $unfinished;
         }
 
-        $task->refresh();
+        return $this->tellEnded($task->refresh(), $conversation, $language);
+    }
+
+    /** What the runner has said in the conversation about a task that is over. */
+    protected function tellEnded(BrainOperatorTask $task, AiConversation $conversation, string $language): array
+    {
         // The runner has counted its message on a model of its own
         $conversation->refresh();
 
         return $this->operatorResult($task, $task->summary ?? $this->operatorText("ended.{$task->stop_reason}", 'ended.other', $language));
+    }
+
+    /**
+     * Whether a message is the owner's word to stop the task the operator has just spoken about.
+     * It counts also while the tools are stopped or without a licence, like the button does.
+     */
+    protected function isStopForOperator(string $message, AiConversation $conversation, User $user, string $channel): bool
+    {
+        return config('netsendo.brain_tools.enabled')
+            && $channel === OperatorAvailability::PANEL_CHANNEL
+            && preg_match('/^(' . implode('|', self::STOP_WORDS) . ')[.!]?$/iu', trim($message)) === 1
+            && $this->lastOperatorTaskId($conversation) !== null
+            && $this->unfinishedOperatorTasks($conversation, $user)->exists();
+    }
+
+    /** Ends every unfinished task of the conversation. Null when there is none any more. */
+    protected function stopOperatorTasks(AiConversation $conversation, User $user): ?array
+    {
+        $ended = null;
+
+        foreach ($this->unfinishedOperatorTasks($conversation, $user)->orderBy('id')->get() as $task) {
+            $ended = app(OperatorRunner::class)->end($task, TaskStatus::Stopped, 'by_owner', CallOutcome::Rejected);
+        }
+
+        return $ended === null ? null : $this->tellEnded(
+            $ended, $conversation, AiBrainSettings::getForUser($user->id)->resolveLanguage($user),
+        );
     }
 
     /**
@@ -1451,7 +1498,8 @@ PROMPT;
             return null; // Agent flow — not streamable, processMessage will handle
         }
 
-        if ($this->operatorSpokeLast($conversation, $user, $channel)) {
+        if ($this->operatorSpokeLast($conversation, $user, $channel)
+            || $this->isStopForOperator($message, $conversation, $user, $channel)) {
             return null; // Never plain chat, so not streamable — processMessage will choose who answers
         }
 

@@ -583,12 +583,17 @@ return [
             'daily_limit' => 'Dzisiejszy limit zadań z podłączonymi narzędziami jest wyczerpany. Możesz go podnieść w limitach narzędzi Brain albo poprosić ponownie jutro.',
             'stopped' => 'Używanie podłączonych narzędzi jest wstrzymane, więc to zadanie się nie rozpoczęło. Włącz je ponownie i powtórz prośbę.',
             'no_tools' => 'Żadne podłączone narzędzie nie jest teraz włączone, więc to zadanie się nie rozpoczęło. Włącz potrzebne narzędzia w narzędziach Brain i powtórz prośbę.',
+            'no_model' => 'Nie ma modelu AI, który mógłby wykonać to zadanie, więc się nie rozpoczęło. W ustawieniach Brain wybierz do „Praca z narzędziami” model, który potrafi używać narzędzi, i powtórz prośbę.',
             'other' => 'Nie można teraz rozpocząć tego zadania, bo podłączone narzędzia są niedostępne.',
+        ],
+        // Said when a call cannot be approved now
+        'decision' => [
+            'stopped' => 'Narzędzia są zatrzymane. Pozwól na nie znowu, żeby to zatwierdzić.',
         ],
         // Said when the time of the chat request is up or a call needs the owner, by task status
         'progress' => [
-            'waiting_approval' => '⏳ Wywołanie narzędzia czeka na Twoją zgodę. Sprawdź je i zatwierdź albo odrzuć, a praca ruszy dalej.',
-            'running' => '⏳ Praca nad tym jeszcze trwa. Wynik pojawi się w tej rozmowie.',
+            'waiting_approval' => '⏳ Wywołanie narzędzia czeka na Twoją zgodę. Sprawdź je i zatwierdź albo odrzuć, a praca ruszy dalej. „Zatrzymaj to zadanie” kończy pracę.',
+            'running' => '⏳ Praca nad tym jeszcze trwa. Wynik pojawi się w tej rozmowie. „Zatrzymaj to zadanie” kończy pracę.',
         ],
         // Stands in for the answer when the model gave none
         'log' => [

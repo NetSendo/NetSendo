@@ -17,6 +17,8 @@ const props = defineProps({
     failure: { type: String, default: "" },
     // The page has stopped asking about it
     overdue: { type: Boolean, default: false },
+    // The owner has stopped all tools
+    stopped: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -65,6 +67,7 @@ const stop = async () => {
             v-for="call in waiting"
             :key="call.id"
             :call="call"
+            :stopped="stopped"
             @decided="$emit('changed', $event.task)"
             @outdated="$emit('refresh')"
         />

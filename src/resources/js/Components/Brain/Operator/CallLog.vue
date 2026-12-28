@@ -122,7 +122,14 @@ defineExpose({ refresh });
             <h2 class="text-base font-semibold text-slate-900 dark:text-white">
                 {{ t("brain.operator.chat.waiting", { count: pending.length }) }}
             </h2>
-            <CallCard v-for="call in pending" :key="call.id" :call="call" @decided="onDecided" @outdated="onDecided" />
+            <CallCard
+                v-for="call in pending"
+                :key="call.id"
+                :call="call"
+                :stopped="stopped"
+                @decided="onDecided"
+                @outdated="onDecided"
+            />
         </section>
 
         <Panel :title="t('brain.operator.log.title')" flush>

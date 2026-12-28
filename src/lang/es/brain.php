@@ -578,12 +578,17 @@ return [
             'daily_limit' => 'Se ha agotado el límite de hoy de tareas con herramientas conectadas. Puedes aumentarlo en los límites de las herramientas de Brain o volver a pedirlo mañana.',
             'stopped' => 'El uso de las herramientas conectadas está detenido, así que esta tarea no ha empezado. Vuelve a permitirlo y repite la petición.',
             'no_tools' => 'Ahora no hay ninguna herramienta conectada activada, así que esta tarea no ha empezado. Activa las que necesites en las herramientas de Brain y repite la petición.',
+            'no_model' => 'No hay ningún modelo de IA que pueda hacer esta tarea, así que no ha empezado. En los ajustes de Brain elige para «Trabajo con herramientas» un modelo que pueda usar herramientas y repite la petición.',
             'other' => 'Esta tarea no puede empezar ahora porque las herramientas conectadas no están disponibles.',
+        ],
+        // Said when a call cannot be approved now
+        'decision' => [
+            'stopped' => 'Las herramientas están detenidas. Permítelas de nuevo para aprobar esto.',
         ],
         // Said when the time of the chat request is up or a call needs the owner, by task status
         'progress' => [
-            'waiting_approval' => '⏳ Una llamada a una herramienta espera tu aprobación. Revísala y apruébala o recházala, y el trabajo continuará.',
-            'running' => '⏳ Sigo trabajando en ello. El resultado aparecerá en esta conversación.',
+            'waiting_approval' => '⏳ Una llamada a una herramienta espera tu aprobación. Revísala y apruébala o recházala, y el trabajo continuará. «Detener esta tarea» termina el trabajo.',
+            'running' => '⏳ Sigo trabajando en ello. El resultado aparecerá en esta conversación. «Detener esta tarea» termina el trabajo.',
         ],
         // Stands in for the answer when the model gave none
         'log' => [

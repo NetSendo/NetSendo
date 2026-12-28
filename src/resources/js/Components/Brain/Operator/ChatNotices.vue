@@ -85,7 +85,14 @@ const onDecided = ({ call }) => {
                 </button>
             </div>
             <template v-if="open">
-                <CallCard v-for="call in waiting" :key="call.id" :call="call" @decided="onDecided" @outdated="$emit('changed')" />
+                <CallCard
+                    v-for="call in waiting"
+                    :key="call.id"
+                    :call="call"
+                    :stopped="!!state?.stopped"
+                    @decided="onDecided"
+                    @outdated="$emit('changed')"
+                />
                 <ul
                     v-if="decided.length"
                     class="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 dark:divide-slate-700/60 dark:border-slate-700/60"

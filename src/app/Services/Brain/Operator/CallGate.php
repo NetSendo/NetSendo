@@ -2,6 +2,7 @@
 
 namespace App\Services\Brain\Operator;
 
+use App\Models\AiBrainSettings;
 use App\Models\BrainConnectionTool;
 use App\Models\BrainOperatorSettings;
 use App\Models\BrainOperatorTask;
@@ -21,6 +22,8 @@ use App\Services\SubscriberErasureService;
  *
  * It goes by what is stored now, not by what the model was shown: the owner may have changed a tool
  * since the task started, and a call that waited for the owner is checked again before it is made.
+ * The mode and the simulation of a task are kept from its start, and what is set now counts only
+ * where it is stricter: tightening applies at once, loosening to tasks started afterwards.
  */
 final class CallGate
 {
@@ -88,8 +91,10 @@ final class CallGate
 
         $addresses = array_values(array_unique($addresses));
 
-        return $this->overLimit($task, BrainOperatorSettings::forOwner($task->user_id), $level, count($addresses))
-            ?? $this->byRecipientsAndMode($task, $level, $addresses);
+        $settings = BrainOperatorSettings::forOwner($task->user_id);
+
+        return $this->overLimit($task, $settings, $level, count($addresses))
+            ?? $this->byRecipientsAndMode($task, $settings, $level, $addresses);
     }
 
     /**
@@ -168,7 +173,7 @@ final class CallGate
     }
 
     /** @param  list<string>  $addresses */
-    private function byRecipientsAndMode(BrainOperatorTask $task, ToolLevel $level, array $addresses): Decision
+    private function byRecipientsAndMode(BrainOperatorTask $task, BrainOperatorSettings $settings, ToolLevel $level, array $addresses): Decision
     {
         $outsideBase = false;
 
@@ -185,8 +190,8 @@ final class CallGate
 
         return new Decision(match (true) {
             $level === ToolLevel::Read => Decision::EXECUTE,
-            $task->dry_run => Decision::DRY_RUN,
-            $task->mode === OperatorMode::Auto => Decision::EXECUTE,
+            $task->dry_run || AiBrainSettings::getForUser($task->user_id)->isDryRun() => Decision::DRY_RUN,
+            $task->mode === OperatorMode::Auto && $settings->mode() === OperatorMode::Auto => Decision::EXECUTE,
             default => Decision::ASK,
         }, outsideBase: $outsideBase);
     }

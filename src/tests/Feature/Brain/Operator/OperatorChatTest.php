@@ -291,6 +291,7 @@ class OperatorChatTest extends TestCase
             'daily limit' => ['daily_limit', fn (self $test) => $test->settings(['limits' => ['daily_tasks' => 0]])],
             'stopped meanwhile' => ['stopped', fn (self $test) => $test->settings(['stopped' => true])],
             'switched off meanwhile' => ['no_tools', fn (self $test) => $test->connection->tools()->update(['level' => ToolLevel::Off])],
+            'no model meanwhile' => ['no_model', fn () => AiIntegration::query()->update(['is_active' => false])],
             'any other reason' => ['other', fn () => config(['netsendo.brain_tools.enabled' => false])],
         ];
     }
@@ -551,6 +552,105 @@ class OperatorChatTest extends TestCase
 
         $this->assertDatabaseCount('brain_operator_tasks', 1);
         Queue::assertPushed(ContinueOperatorTask::class, 1);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function stopWords(): array
+    {
+        $cases = [];
+
+        foreach (['stop', 'Anuluj.', ' STOPP! ', 'para'] as $word) {
+            foreach (self::routes() as $name => [$route]) {
+                $cases["{$word}, {$name}"] = [$route, $word];
+            }
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('stopWords')]
+    public function test_a_stop_word_ends_a_task_that_waits(string $route, string $word): void
+    {
+        $this->model->then($this->calls($this->mail(), $this->mail('ewa@example.com')));
+        $first = $this->chat()->json();
+        $this->prompts = [];
+
+        $answer = $this->send($route, $word);
+
+        $text = __('brain.operator.ended.by_owner', [], 'en');
+        $this->assertSame([$first['operator_task']['id'], 'stopped', 'by_owner'], [
+            $answer['operator_task']['id'], $answer['operator_task']['status'], $answer['operator_task']['stop_reason'],
+        ]);
+        $this->assertSame(['rejected', 'rejected'], array_column($answer['operator_task']['calls'], 'outcome'));
+        $this->assertSame([$first['message'], $text], array_column($this->said(), 'content'), 'Said once.');
+        $this->assertSame('rejected', $this->said()[1]->tool_calls[0]['outcome']);
+        $this->assertSame([], $this->prompts);
+        $this->assertDatabaseCount('brain_operator_tasks', 1);
+        $this->assertSame(4, $this->conversation->fresh()->message_count);
+        $this->assertSame([], $this->made());
+    }
+
+    #[DataProvider('stopWords')]
+    public function test_a_stop_word_ends_a_task_that_runs(string $route, string $word): void
+    {
+        Queue::fake();
+        $this->auto();
+        $this->model->then(new ToolRequestTimedOut);
+        $this->chat();
+
+        $answer = $this->send($route, $word);
+
+        $this->assertSame('stopped', $answer['operator_task']['status']);
+        $this->assertSame(__('brain.operator.ended.by_owner', [], 'en'), $this->said()[1]->content);
+        // The job that was to go on with it finds it over
+        $this->advance(BrainOperatorTask::sole());
+        $this->assertSame([], $this->made());
+        $this->assertCount(1, $this->model->requests);
+    }
+
+    #[DataProvider('routes')]
+    public function test_a_stop_word_works_while_the_tools_are_stopped(string $route): void
+    {
+        $this->model->then($this->calls($this->mail()));
+        $this->chat();
+        $this->settings(['stopped' => true]);
+
+        $this->assertSame('by_owner', $this->send($route, 'stop')['operator_task']['stop_reason']);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function otherWords(): array
+    {
+        $cases = [];
+
+        foreach (['no', 'nie', 'nein', 'stop it with the second mail'] as $words) {
+            foreach (self::routes() as $name => [$route]) {
+                $cases["{$words}, {$name}"] = [$route, $words];
+            }
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('otherWords')]
+    public function test_a_no_does_not_end_a_task(string $route, string $words): void
+    {
+        $this->model->then($this->calls($this->mail()));
+        $first = $this->chat()->json();
+
+        $this->assertSame($first['operator_task'], $this->send($route, $words)['operator_task']);
+        $this->assertSame([], $this->made());
+    }
+
+    #[DataProvider('routes')]
+    public function test_a_stop_word_answers_the_agent_that_asked_while_a_call_waits(string $route): void
+    {
+        $task = $this->agentAsksWhileACallWaits();
+
+        $this->assertArrayNotHasKey('operator_task', $this->send($route, 'cancel'));
+
+        $this->assertSame(TaskStatus::Waiting, $task->fresh()->status);
+        $this->assertDatabaseHas('brain_tool_calls', ['outcome' => 'pending']);
     }
 
     /** With another assistant message last, or without the operator, everything is as before. */

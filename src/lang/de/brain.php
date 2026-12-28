@@ -578,12 +578,17 @@ return [
             'daily_limit' => 'Das heutige Limit für Aufgaben mit verbundenen Werkzeugen ist erreicht. Sie können es in den Limits der Brain-Werkzeuge erhöhen oder morgen erneut fragen.',
             'stopped' => 'Die Nutzung verbundener Werkzeuge ist angehalten, daher wurde diese Aufgabe nicht begonnen. Erlauben Sie sie wieder und wiederholen Sie die Anfrage.',
             'no_tools' => 'Zurzeit ist kein verbundenes Werkzeug eingeschaltet, daher wurde diese Aufgabe nicht begonnen. Schalten Sie die benötigten Werkzeuge in den Brain-Werkzeugen ein und wiederholen Sie die Anfrage.',
+            'no_model' => 'Es gibt kein KI-Modell, das diese Aufgabe übernehmen kann, daher wurde sie nicht begonnen. Wählen Sie in den Brain-Einstellungen für „Arbeit mit Werkzeugen“ ein Modell, das Werkzeuge nutzen kann, und wiederholen Sie die Anfrage.',
             'other' => 'Diese Aufgabe kann jetzt nicht begonnen werden, weil die verbundenen Werkzeuge nicht verfügbar sind.',
+        ],
+        // Said when a call cannot be approved now
+        'decision' => [
+            'stopped' => 'Die Werkzeuge sind gestoppt. Erlauben Sie sie wieder, um das zu genehmigen.',
         ],
         // Said when the time of the chat request is up or a call needs the owner, by task status
         'progress' => [
-            'waiting_approval' => '⏳ Ein Werkzeugaufruf wartet auf Ihre Zustimmung. Prüfen Sie ihn und stimmen Sie zu oder lehnen Sie ab, dann geht es weiter.',
-            'running' => '⏳ Die Arbeit daran läuft noch. Das Ergebnis erscheint in dieser Unterhaltung.',
+            'waiting_approval' => '⏳ Ein Werkzeugaufruf wartet auf Ihre Zustimmung. Prüfen Sie ihn und stimmen Sie zu oder lehnen Sie ab, dann geht es weiter. „Diese Aufgabe stoppen“ beendet die Arbeit.',
+            'running' => '⏳ Die Arbeit daran läuft noch. Das Ergebnis erscheint in dieser Unterhaltung. „Diese Aufgabe stoppen“ beendet die Arbeit.',
         ],
         // Stands in for the answer when the model gave none
         'log' => [

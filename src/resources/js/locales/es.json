@@ -9721,7 +9721,7 @@
                 "approval_text": "Brain lee por su cuenta, pero te pregunta antes de cambiar, enviar o borrar algo.",
                 "auto": "Automático total",
                 "auto_text": "Brain cambia, envía y borra sin preguntar, dentro de los límites.",
-                "new_tasks": "El cambio de este ajuste se aplica a las tareas que empiecen después."
+                "new_tasks": "El cambio a «Con aprobación» se aplica al momento, también a una tarea en curso. El automático total se aplica a las tareas que empiecen después de activarlo."
             },
             "stopped": {
                 "title": "Las herramientas están detenidas",
@@ -9769,6 +9769,7 @@
                 "level": "Tipo: {level}",
                 "outside_base": "dirección fuera de tus contactos",
                 "expires": "Si no decides antes del {when}, Brain no lo hará.",
+                "stopped": "Las herramientas están detenidas. Permítelas de nuevo para aprobar esto.",
                 "approve": "Aprobar",
                 "reject": "Rechazar",
                 "reject_with_note": "Rechazar con una nota",

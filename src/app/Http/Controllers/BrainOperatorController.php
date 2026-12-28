@@ -172,7 +172,7 @@ class BrainOperatorController extends Controller
         return response()->json([
             'mode' => $settings->mode()->value,
             'stopped' => $settings->isStopped(),
-            'dry_run' => (bool) (AiBrainSettings::getForUser($owner->id)->preferences['dry_run_mode'] ?? false),
+            'dry_run' => AiBrainSettings::getForUser($owner->id)->isDryRun(),
             'limits' => array_combine($limits, array_map($settings->limit(...), $limits)),
             'defaults' => array_map(intval(...), array_combine(
                 $limits, array_map(fn (string $key) => config("netsendo.brain_tools.operator.{$key}"), $limits),
@@ -200,7 +200,9 @@ class BrainOperatorController extends Controller
         try {
             $call = $decide();
         } catch (OperatorRefused $e) {
-            return response()->json(['reason' => $e->reason], match ($e->reason) {
+            $message = $e->reason === 'stopped' ? ['message' => __('brain.operator.decision.stopped')] : [];
+
+            return response()->json(['reason' => $e->reason] + $message, match ($e->reason) {
                 'not_owner', 'no_licence' => 403,
                 'switched_off' => 404,
                 default => 409,

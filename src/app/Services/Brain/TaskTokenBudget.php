@@ -14,7 +14,8 @@ use App\Models\User;
  * every other task keeps working.
  *
  * Every AI call Brain makes is charged through AiBrainSettings::addTokensUsed(), which feeds
- * the running task; the AI call sites ask ensureAvailable() before they call the provider.
+ * the running task; the AI call sites ask ensureAvailable() before they call the provider. The
+ * operator has a limit of its own (task_tokens), so its calls are only counted for the day.
  * Tasks do not nest: a plan run inside a chat message (autonomous mode) or a goal step started
  * from it counts towards the message's task.
  */

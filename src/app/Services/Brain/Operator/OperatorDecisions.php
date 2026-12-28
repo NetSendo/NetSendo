@@ -34,7 +34,8 @@ final class OperatorDecisions
     ) {}
 
     /**
-     * Makes the call with the arguments the owner saw, if the rules still allow it.
+     * Makes the call with the arguments the owner saw, if the rules still allow it. While the owner
+     * keeps all tools stopped, the request stays as it is and can be approved later.
      *
      * @throws OperatorRefused
      */
@@ -52,6 +53,11 @@ final class OperatorDecisions
 
             $tool = Toolbox::fromArray($task->tool_scope)->resolve($row->model_name);
             $decision = $this->gate->decide($task, $tool, new ToolCall($row->provider_call_id, $row->model_name, $row->arguments));
+
+            // Stopped since ensureAvailable() has looked
+            if ($decision->reason === 'stopped') {
+                throw new OperatorRefused('stopped');
+            }
 
             return ['decided_by' => $owner->id, 'decided_at' => now()] + match ($decision->kind) {
                 Decision::REFUSE => [
@@ -111,7 +117,7 @@ final class OperatorDecisions
             }
 
             return $task->update(['status' => TaskStatus::Running, 'last_progress_at' => now()]);
-        });
+        }, self::ATTEMPTS);
 
         if ($goesOn) {
             ContinueOperatorTask::dispatch($taskId)->afterCommit();
@@ -125,12 +131,12 @@ final class OperatorDecisions
         }
     }
 
-    /** What the gate finds itself, the kill switch and tools switched off, becomes a refusal instead. */
+    /** Tools switched off are left to the gate, which refuses the call itself. */
     private function ensureAvailable(User $owner): void
     {
         $reason = $this->availability->reason($owner, OperatorAvailability::PANEL_CHANNEL);
 
-        if (! in_array($reason, [null, 'stopped', 'no_tools'], true)) {
+        if (! in_array($reason, [null, 'no_tools'], true)) {
             throw new OperatorRefused($reason);
         }
     }

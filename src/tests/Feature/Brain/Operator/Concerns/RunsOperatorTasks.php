@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Brain\Operator\Concerns;
 
+use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
+use App\Models\AiIntegration;
 use App\Models\BrainConnection;
 use App\Models\BrainConnectionTool;
 use App\Models\BrainOperatorSettings;
@@ -49,6 +51,11 @@ trait RunsOperatorTasks
             ->answer('list', 'Two messages')->answer('send', 'Sent');
         $this->model = $this->app->instance(ToolModel::class, new ScriptedToolModel);
 
+        // A task starts only when there is a model for it; what it answers comes from the script
+        AiIntegration::create([
+            'provider' => 'anthropic', 'name' => 'Anthropic', 'api_key' => 'a-test', 'default_model' => 'claude-sonnet-4-5', 'is_active' => true,
+        ]);
+
         $this->owner = User::factory()->create(['locale' => 'en']);
         $this->conversation = AiConversation::create(['user_id' => $this->owner->id, 'channel' => 'web', 'status' => 'active']);
         $this->connection = BrainConnection::create([
@@ -75,6 +82,11 @@ trait RunsOperatorTasks
     protected function auto(): void
     {
         $this->settings(['mode' => OperatorMode::Auto]);
+    }
+
+    protected function simulation(bool $on = true): void
+    {
+        AiBrainSettings::getForUser($this->owner->id)->update(['preferences' => ['dry_run_mode' => $on]]);
     }
 
     protected function start(string $instruction = 'Check the mailbox', array $history = []): BrainOperatorTask

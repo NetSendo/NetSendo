@@ -336,6 +336,12 @@ class AiBrainSettings extends Model
         return $this->autonomyLicensed() && ($this->isPerplexityConfigured() || $this->isSerpApiConfigured());
     }
 
+    /** Whether Brain only simulates what would change or send something. */
+    public function isDryRun(): bool
+    {
+        return (bool) ($this->preferences['dry_run_mode'] ?? false);
+    }
+
     /** Tokens one task may use when the user has not set a limit (TaskTokenBudget). */
     public const DEFAULT_TASK_TOKEN_LIMIT = 100000;
 
@@ -364,7 +370,14 @@ class AiBrainSettings extends Model
     public function addTokensUsed(int $tokens): void
     {
         \App\Services\Brain\TaskTokenBudget::charge((int) $this->user_id, $tokens);
+        $this->countTokensUsed($tokens);
+    }
 
+    /**
+     * Count tokens in today's statistics only, for work with a token limit of its own (the operator).
+     */
+    public function countTokensUsed(int $tokens): void
+    {
         if (!$this->countsForToday()) {
             $this->update([
                 'tokens_used_today' => $tokens,

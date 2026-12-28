@@ -15,12 +15,15 @@ use App\Services\AI\Tools\ToolCall;
 use App\Services\AI\Tools\ToolCallingUnsupported;
 use App\Services\AI\Tools\ToolRequestTimedOut;
 use App\Services\AI\Tools\ToolTurn;
+use App\Services\Brain\Operator\DailyCounters;
 use App\Services\Brain\Operator\Enums\CallOutcome;
+use App\Services\Brain\Operator\Enums\OperatorMode;
 use App\Services\Brain\Operator\Enums\TaskStatus;
 use App\Services\Brain\Operator\OperatorRefused;
 use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Operator\RoutedToolModel;
 use App\Services\Brain\Tools\Enums\ToolLevel;
+use App\Services\Brain\TaskTokenBudget;
 use App\Services\LicenseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -161,7 +164,7 @@ class OperatorRunnerTest extends TestCase
     public function test_a_dry_run_only_reads(): void
     {
         $this->auto();
-        AiBrainSettings::getForUser($this->owner->id)->update(['preferences' => ['dry_run_mode' => true]]);
+        $this->simulation();
         $this->model->then($this->calls('list', $this->mail()), $this->says('Would send.'));
 
         $task = $this->advance($this->start());
@@ -171,6 +174,55 @@ class OperatorRunnerTest extends TestCase
         $this->assertSame([['Two messages', false], ['dry run, not executed', false]], $this->results());
         $this->assertSame(CallOutcome::DryRun, $task->calls()->latest('id')->first()->outcome);
         $this->assertSame(2, $task->calls_count);
+    }
+
+    public function test_back_with_approval_the_next_call_of_a_running_task_asks(): void
+    {
+        $this->auto();
+        $this->model->then($this->calls($this->mail()), function () {
+            $this->settings(['mode' => OperatorMode::Approval]);
+
+            return $this->calls('list', $this->mail('ewa@example.com'));
+        });
+
+        $task = $this->advance($this->start());
+
+        $this->assertSame([TaskStatus::Waiting, OperatorMode::Auto], [$task->status, $task->mode]);
+        $this->assertSame(['send', 'list'], $this->made());
+        $this->assertSame(
+            [CallOutcome::Auto, CallOutcome::Auto, CallOutcome::Pending],
+            $task->calls()->orderBy('id')->get()->pluck('outcome')->all(),
+        );
+    }
+
+    public function test_simulation_switched_on_reaches_a_running_task(): void
+    {
+        $this->auto();
+        $this->model->then($this->calls($this->mail()), function () {
+            $this->simulation();
+
+            return $this->calls('list', $this->mail('ewa@example.com'));
+        }, $this->says('The second one was not sent.'));
+
+        $task = $this->advance($this->start());
+
+        $this->assertEnded($task, TaskStatus::Completed, null);
+        $this->assertFalse($task->dry_run);
+        $this->assertSame(['send', 'list'], $this->made());
+        $this->assertSame([['Two messages', false], ['dry run, not executed', false]], $this->results());
+        $this->assertSame(CallOutcome::DryRun, $task->calls()->latest('id')->first()->outcome);
+    }
+
+    public function test_full_automatic_switched_on_does_not_release_a_running_task(): void
+    {
+        $this->model->then(function () {
+            $this->auto();
+
+            return $this->calls($this->mail());
+        });
+
+        $this->assertSame(TaskStatus::Waiting, $this->advance($this->start())->status);
+        $this->assertSame([], $this->made());
     }
 
     public function test_the_sixteenth_round_does_not_start(): void
@@ -519,6 +571,19 @@ class OperatorRunnerTest extends TestCase
         $this->assertSame(1, BrainOperatorTask::count());
     }
 
+    public function test_a_task_does_not_start_without_a_model(): void
+    {
+        AiIntegration::query()->update(['is_active' => false]);
+
+        $this->assertRefused('no_model');
+
+        $this->assertDatabaseCount('brain_operator_tasks', 0);
+        $this->assertSame(0, app(DailyCounters::class)->used($this->owner->id, 'tasks'));
+        foreach (['en', 'pl', 'de', 'es'] as $language) {
+            $this->assertTrue(Lang::hasForLocale('brain.operator.refused.no_model', $language), $language);
+        }
+    }
+
     public function test_three_hundred_tasks_a_day_are_the_limit(): void
     {
         $row = $this->start()->getAttributes();
@@ -542,7 +607,11 @@ class OperatorRunnerTest extends TestCase
                 && $used->is($integration) && $options === ['model' => 'qwen3', 'timeout' => 60, 'num_ctx' => 16384])
             ->andReturn($this->says('Hi'));
 
-        $this->assertSame('Hi', app(RoutedToolModel::class)->turn($task, $task->transcript, [], 60)->text);
+        // Counted for the day, but not against what one message of Brain may use
+        TaskTokenBudget::run($this->owner, function () use ($task) {
+            $this->assertSame('Hi', app(RoutedToolModel::class)->turn($task, $task->transcript, [], 60)->text);
+            $this->assertSame(0, TaskTokenBudget::used());
+        });
         $this->assertSame(15, AiBrainSettings::getForUser($this->owner->id)->tokensUsedToday());
 
         $integration->delete();

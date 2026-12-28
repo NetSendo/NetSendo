@@ -5,7 +5,7 @@ const PAUSE_MS = 800;
 </script>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import DangerButton from "@/Components/DangerButton.vue";
 import PrimaryButton from "@/Components/PrimaryButton.vue";
@@ -23,6 +23,8 @@ import { useCallTexts } from "./useCallTexts";
  */
 const props = defineProps({
     call: { type: Object, required: true },
+    // The owner has stopped all tools: until they are allowed again the call can only be rejected
+    stopped: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -42,6 +44,9 @@ const writing = ref(false);
 const note = ref("");
 const noteField = ref(null);
 
+// What a refusal said about the tools being stopped is out of date once that changes
+watch(() => props.stopped, () => (failure.value = ""));
+
 const ApproveButton = computed(() => (props.call.level === "destructive" ? DangerButton : PrimaryButton));
 
 const decide = async (verdict, data = {}) => {
@@ -55,7 +60,11 @@ const decide = async (verdict, data = {}) => {
 
     decidedAt = Date.now();
     if (answer) emit("decided", answer);
-    else if (refused.status === 409) emit("outdated");
+    else if (refused.reason === "stopped") {
+        // The request is kept, only the page did not know yet
+        failure.value = t("brain.operator.call.stopped");
+        emit("outdated");
+    } else if (refused.status === 409) emit("outdated");
     else failure.value = refused.fields.note ?? refused.message;
 };
 
@@ -136,6 +145,9 @@ onBeforeUnmount(() => watcher.disconnect());
             </div>
 
             <p v-if="failure" role="alert" class="!mt-0" :class="errorClass">{{ failure }}</p>
+            <p v-else-if="stopped" :id="`call-stopped-${call.id}`" class="!mt-0 text-sm text-slate-600 dark:text-slate-400">
+                {{ t("brain.operator.call.stopped") }}
+            </p>
 
             <div class="flex flex-wrap gap-2">
                 <template v-if="writing">
@@ -149,7 +161,8 @@ onBeforeUnmount(() => watcher.disconnect());
                     <component
                         :is="ApproveButton"
                         type="button"
-                        :disabled="!!deciding || call.arguments === null"
+                        :disabled="!!deciding || stopped || call.arguments === null"
+                        :aria-describedby="stopped && !failure ? `call-stopped-${call.id}` : undefined"
                         @click="decide('approve')"
                     >
                         {{ deciding === "approve" ? t("common.processing") : t("brain.operator.call.approve") }}

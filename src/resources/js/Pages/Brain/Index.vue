@@ -215,6 +215,12 @@ const { tasks, failures, overdue, refresh, update, markAnswered } = useOperatorT
     },
 );
 
+/** With the state: a task can be out of date because the tools were stopped somewhere else. */
+const refreshTasks = () => {
+    refresh();
+    loadOperatorState();
+};
+
 const allowTools = async () => {
     const refused = await setStopped(false);
     if (!refused?.message) return;
@@ -1246,8 +1252,9 @@ const getLastMessage = (conversation) => {
                                     :task="tasks[taskUnder.get(msg.id)] ?? null"
                                     :failure="failures[taskUnder.get(msg.id)] ?? ''"
                                     :overdue="overdue"
+                                    :stopped="!!operatorState?.stopped"
                                     @changed="update"
-                                    @refresh="refresh"
+                                    @refresh="refreshTasks"
                                 />
 
                                 <!-- Action Plan Preview -->

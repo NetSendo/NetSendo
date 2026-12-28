@@ -53,6 +53,9 @@ final class OperatorRunner
     /** Longer than any run, so that a lock never ends under one; a killed run leaves it for this long */
     private const LOCK_SECONDS = 900;
 
+    /** An erasure or a decision can lock the same rows; the one that loses is run again */
+    private const ATTEMPTS = 3;
+
     private const HISTORY_MESSAGES = 6;
 
     private const HISTORY_CHARS = 1000;
@@ -113,18 +116,22 @@ final class OperatorRunner
         $brain = AiBrainSettings::getForUser($owner->id);
         [$integration, $model] = $brain->aiFor('tools');
 
+        if ($integration === null) {
+            throw new OperatorRefused('no_model');
+        }
+
         $task = new BrainOperatorTask([
             'user_id' => $owner->id,
             'ai_conversation_id' => $conversation?->id,
             'mode' => $settings->mode(),
-            'dry_run' => (bool) ($brain->preferences['dry_run_mode'] ?? false),
+            'dry_run' => $brain->isDryRun(),
             'status' => TaskStatus::Running,
             'instruction' => $instruction,
             'transcript' => [['role' => 'user', 'text' => $this->request($instruction, $history)]],
             'tool_scope' => $this->toolboxes->forChat($owner)->toArray(),
-            'ai_integration_id' => $integration?->id,
+            'ai_integration_id' => $integration->id,
             // Written down, so that a new default model does not come in halfway
-            'model' => $model ?? $integration?->default_model,
+            'model' => $model ?? $integration->default_model,
             'last_progress_at' => now(),
         ]);
         $task->system_prompt = OperatorPrompt::system($owner, $task);
@@ -213,8 +220,11 @@ final class OperatorRunner
             $row->update(['status' => $status, 'stop_reason' => $reason, 'finished_at' => now()]);
 
             // Locked, and asked for again in the update: an erasure ends tasks inside its own
-            // transaction, whose snapshot can still show a call as pending that has been approved
-            $waiting = $row->calls()->where('outcome', CallOutcome::Pending)->lockForUpdate()->get();
+            // transaction, whose snapshot can still show a call as pending that has been approved.
+            // The outcome is looked at here and not in the locking read: by the index on it MySQL
+            // would lock calls of other tasks, in the opposite order to a decision about them
+            $waiting = $row->calls()->orderBy('id')->lockForUpdate()->get()
+                ->filter(fn (BrainToolCall $call) => $call->outcome === CallOutcome::Pending);
             BrainToolCall::whereKey($waiting->modelKeys())
                 ->where('outcome', CallOutcome::Pending)
                 ->update(['outcome' => $pending]);
@@ -227,7 +237,7 @@ final class OperatorRunner
             DB::afterCommit(fn () => $this->sayItEnded($row, $reason));
 
             return true;
-        });
+        }, self::ATTEMPTS);
     }
 
     /** @param  Collection<int, BrainToolCall>  $calls */
@@ -283,7 +293,7 @@ final class OperatorRunner
                 && ! self::hasResult($row)) {
                 $row->fill(['result' => $text, 'is_error' => true])->save();
             }
-        });
+        }, self::ATTEMPTS);
     }
 
     /** @param  list<array{role: string, content: string}>  $history */

@@ -10136,7 +10136,7 @@
                 "approval_text": "Brain reads on its own, but asks you before it changes, sends or deletes anything.",
                 "auto": "Full automatic",
                 "auto_text": "Brain changes, sends and deletes without asking, within the limits.",
-                "new_tasks": "A change of this setting applies to tasks started after it."
+                "new_tasks": "Switching to \"With approval\" applies at once, also to a running task. Full automatic applies to tasks started after you switch it on."
             },
             "stopped": {
                 "title": "The tools are stopped",
@@ -10184,6 +10184,7 @@
                 "level": "Kind: {level}",
                 "outside_base": "address outside your contacts",
                 "expires": "If you do not decide by {when}, Brain will not do it.",
+                "stopped": "The tools are stopped. Allow them again to approve this.",
                 "approve": "Approve",
                 "reject": "Reject",
                 "reject_with_note": "Reject with a note",

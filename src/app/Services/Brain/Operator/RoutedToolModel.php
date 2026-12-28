@@ -49,8 +49,8 @@ final class RoutedToolModel implements ToolModel
         }
 
         try {
-            // Statistics: the operator has its own limit, task_tokens
-            AiBrainSettings::getForUser($task->user_id)->addTokensUsed($tokens);
+            // Only for the day: the operator has its own limit, task_tokens
+            AiBrainSettings::getForUser($task->user_id)->countTokensUsed($tokens);
 
             AiExecutionLog::logSuccess(
                 $task->user_id, 'operator', 'operator_turn', ['task_id' => $task->id], [],

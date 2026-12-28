@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Brain\Operator;
 
+use App\Models\AiBrainSettings;
 use App\Models\BrainConnection;
 use App\Models\BrainConnectionTool;
 use App\Models\BrainOperatorSettings;
@@ -46,6 +47,14 @@ class CallGateTest extends TestCase
             'user_id' => $this->owner->id, 'name' => 'Mail', 'url' => 'https://tools.example.com/mcp',
             'auth' => 'none', 'status' => ConnectionStatus::Connected,
         ]);
+        $this->live(OperatorMode::Auto);
+    }
+
+    /** What the owner has set now, next to what the task was started with. */
+    private function live(OperatorMode $mode, bool $dryRun = false): void
+    {
+        BrainOperatorSettings::updateOrCreate(['user_id' => $this->owner->id], ['mode' => $mode]);
+        AiBrainSettings::getForUser($this->owner->id)->update(['preferences' => ['dry_run_mode' => $dryRun]]);
     }
 
     private function tool(ToolLevel $level, array $attributes = []): BrainConnectionTool
@@ -105,7 +114,7 @@ class CallGateTest extends TestCase
 
     public function test_the_kill_switch_stops_connected_tools_only(): void
     {
-        BrainOperatorSettings::create(['user_id' => $this->owner->id, 'stopped' => true]);
+        BrainOperatorSettings::updateOrCreate(['user_id' => $this->owner->id], ['stopped' => true]);
 
         $this->assertRefused('stopped', $this->decide($this->tool(ToolLevel::Read)));
         $this->assertSame(Decision::EXECUTE, $this->decide($this->builtIn(), ['query' => 'anna'])->kind);
@@ -467,6 +476,7 @@ class CallGateTest extends TestCase
     public function test_the_level_and_the_mode_decide(ToolLevel $level, OperatorMode $mode, string $expected, string $dry): void
     {
         $tool = $this->tool($level);
+        $this->live($mode);
 
         $this->assertSame($expected, $this->decide($tool, task: $this->running(['mode' => $mode]))->kind);
         $this->assertSame($dry, $this->decide($tool, task: $this->running(['mode' => $mode, 'dry_run' => true]))->kind);
@@ -483,5 +493,29 @@ class CallGateTest extends TestCase
                 yield "{$level->value}, {$mode->value}" => [$level, $mode, $expected, Decision::DRY_RUN];
             }
         }
+    }
+
+    /** A stricter setting reaches the tasks that go on, a looser one only the tasks started after it. */
+    #[DataProvider('settingsChangedSinceTheStart')]
+    public function test_the_stricter_of_the_task_and_the_settings_counts(array $started, array $now, string $expected): void
+    {
+        $task = $this->running(['mode' => $started[0], 'dry_run' => $started[1]]);
+        $this->live(...$now);
+
+        $this->assertSame($expected, $this->decide($this->tool(ToolLevel::Write), task: $task)->kind);
+        $this->assertSame(Decision::EXECUTE, $this->decide($this->tool(ToolLevel::Read, ['name' => 'mail_read']), task: $task)->kind);
+    }
+
+    public static function settingsChangedSinceTheStart(): array
+    {
+        [$auto, $approval] = [OperatorMode::Auto, OperatorMode::Approval];
+
+        return [
+            'back to approval' => [[$auto, false], [$approval, false], Decision::ASK],
+            'to full automatic' => [[$approval, false], [$auto, false], Decision::ASK],
+            'simulation on, full automatic' => [[$auto, false], [$auto, true], Decision::DRY_RUN],
+            'simulation on, approval' => [[$approval, false], [$approval, true], Decision::DRY_RUN],
+            'simulation off' => [[$auto, true], [$auto, false], Decision::DRY_RUN],
+        ];
     }
 }

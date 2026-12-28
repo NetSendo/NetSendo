@@ -10131,7 +10131,7 @@
                 "approval_text": "Brain sam czyta dane, ale pyta o zgodę, zanim coś zmieni, wyśle albo usunie.",
                 "auto": "Pełny automat",
                 "auto_text": "Brain zmienia, wysyła i usuwa bez pytania, w granicach limitów.",
-                "new_tasks": "Zmiana tego ustawienia dotyczy zadań rozpoczętych po niej."
+                "new_tasks": "Przejście na „Z zatwierdzaniem” działa od razu, także w trwającym zadaniu. Pełny automat dotyczy zadań rozpoczętych po jego włączeniu."
             },
             "stopped": {
                 "title": "Narzędzia są zatrzymane",
@@ -10179,6 +10179,7 @@
                 "level": "Rodzaj: {level}",
                 "outside_base": "adres spoza Twoich kontaktów",
                 "expires": "Bez Twojej decyzji do {when} Brain tego nie zrobi.",
+                "stopped": "Narzędzia są zatrzymane. Pozwól na nie znowu, żeby to zatwierdzić.",
                 "approve": "Zatwierdź",
                 "reject": "Odrzuć",
                 "reject_with_note": "Odrzuć z uwagą",

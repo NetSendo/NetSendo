@@ -9370,7 +9370,7 @@
                 "approval_text": "Brain liest selbstständig, fragt Sie aber, bevor es etwas ändert, sendet oder löscht.",
                 "auto": "Vollautomatik",
                 "auto_text": "Brain ändert, sendet und löscht ohne Rückfrage, innerhalb der Limits.",
-                "new_tasks": "Eine Änderung dieser Einstellung gilt für Aufgaben, die danach beginnen."
+                "new_tasks": "Der Wechsel zu „Mit Genehmigung“ gilt sofort, auch für eine laufende Aufgabe. Die Vollautomatik gilt für Aufgaben, die nach dem Einschalten beginnen."
             },
             "stopped": {
                 "title": "Die Werkzeuge sind gestoppt",
@@ -9418,6 +9418,7 @@
                 "level": "Art: {level}",
                 "outside_base": "Adresse nicht in Ihren Kontakten",
                 "expires": "Ohne Ihre Entscheidung bis {when} führt Brain das nicht aus.",
+                "stopped": "Die Werkzeuge sind gestoppt. Erlauben Sie sie wieder, um das zu genehmigen.",
                 "approve": "Genehmigen",
                 "reject": "Ablehnen",
                 "reject_with_note": "Mit Hinweis ablehnen",
