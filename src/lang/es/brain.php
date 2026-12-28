@@ -586,6 +586,7 @@ return [
         ],
         'warnings' => [
             'tool_list_unread' => 'El servidor está conectado, pero no se pudo leer su lista de herramientas. Actualiza la conexión dentro de un momento.',
+            'login_refused' => 'El servidor rechazó el inicio de sesión o sus permisos. Vuelve a conectar y revisa qué permisos están marcados.',
         ],
         'review' => [
             'unknown_tool' => 'Esta herramienta no pertenece a esta conexión.',

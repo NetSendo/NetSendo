@@ -432,6 +432,9 @@ class ConnectionAuthorizerTest extends TestCase
 
             $this->assertSame(['mail', 'mail_read'], $connection->scopes);
             $this->assertSame(explode(' ', $granted), $connection->granted_scopes);
+
+            // A next login is for a connection that asks for one.
+            $connection->update(['status' => ConnectionStatus::NeedsReauth]);
             $this->assertSame('mail mail_read', $this->start($connection)['scope']);
         }
     }
@@ -1079,5 +1082,41 @@ class ConnectionAuthorizerTest extends TestCase
         $this->assertNull($stored->last_error);
         $this->assertSame('abc-token', $stored->access_token);
         $this->assertSame(ConnectionStatus::Connected, $connection->status);
+    }
+
+    // Starting a login stores it only for a connection that still waits for one
+
+    /** @return array<string, array{string}> */
+    public static function statusesThatWaitForNoLogin(): array
+    {
+        return ['disconnected meanwhile' => ['disconnected'], 'connected meanwhile' => ['connected']];
+    }
+
+    #[DataProvider('statusesThatWaitForNoLogin')]
+    public function test_a_start_does_not_overwrite_a_row_that_no_longer_waits(string $status): void
+    {
+        $connection = $this->connection();
+        $this->start($connection);
+        $connection->fill(['scopes' => ['mail'], 'oauth_client_id' => 'typed-client', 'oauth_client_source' => 'manual']);
+        BrainConnection::whereKey($connection->id)->update(['status' => $status]);
+        $before = BrainConnection::find($connection->id)->getAttributes();
+
+        $this->assertLoginFails('no_pending_login', fn () => $this->authorizer()->start($connection, self::RETURN_URL));
+
+        $this->assertSame($before, BrainConnection::find($connection->id)->getAttributes());
+        $this->assertNull(session('brain_tools.oauth_pending'));
+        $this->assertEmpty(session('brain_tools.oauth_login'));
+    }
+
+    #[DataProvider('statusesThatWaitForNoLogin')]
+    public function test_a_start_with_nothing_to_save_is_refused_too(string $status): void
+    {
+        $connection = $this->connection();
+        BrainConnection::whereKey($connection->id)->update(['status' => $status]);
+
+        $this->assertLoginFails('no_pending_login', fn () => $this->authorizer()->start($connection, self::RETURN_URL));
+
+        $this->assertNull(session('brain_tools.oauth_pending'));
+        $this->assertEmpty(session('brain_tools.oauth_login'));
     }
 }

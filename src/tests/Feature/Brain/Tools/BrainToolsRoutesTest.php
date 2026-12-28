@@ -7,6 +7,7 @@ use App\Models\BrainConnection;
 use App\Models\BrainConnectionTool;
 use App\Models\User;
 use App\Services\Brain\Tools\Data\ToolDefinition;
+use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
 use App\Services\Brain\Tools\ToolCatalogue;
@@ -210,8 +211,11 @@ class BrainToolsRoutesTest extends TestCase
         $this->assertSame(1, BrainConnection::where('status', 'connected')->count());
 
         // Before the other checks: neither a team member nor a missing licence says it differently.
+        $this->activateGold(now()->subDay()->toDateString());
+        $this->postJson('/brain/tools/probe')->assertNotFound();
         $this->actingAs(User::factory()->create(['admin_user_id' => $this->owner->id]));
         $this->getJson('/brain/tools')->assertNotFound();
+        $this->postJson('/brain/tools/probe')->assertNotFound();
     }
 
     public function test_a_team_member_gets_403(): void
@@ -222,6 +226,10 @@ class BrainToolsRoutesTest extends TestCase
         foreach (self::everyRoute($connection->id, $this->toolOf($connection, 'search_mail')->id) as $name => [$method, $url]) {
             $this->assertSame(403, $this->json($method, $url)->status(), $name);
         }
+
+        // The licence is asked about only after that.
+        $this->activateGold(now()->subDay()->toDateString());
+        $this->postJson('/brain/tools/probe')->assertForbidden();
 
         $this->assertSame([], $this->gateway->calls);
         $this->assertSame(1, BrainConnection::where('status', 'connected')->count());
@@ -467,6 +475,7 @@ class BrainToolsRoutesTest extends TestCase
             ]),
             'messages.connected',
             'warnings.tool_list_unread',
+            'warnings.login_refused',
         ];
 
         foreach (['en', 'pl', 'de', 'es'] as $locale) {
@@ -639,6 +648,29 @@ class BrainToolsRoutesTest extends TestCase
         Exceptions::assertReported(\RuntimeException::class);
     }
 
+    /** The sign-in works, but the server turns the token away when it is asked for its tools. */
+    private function refuseTheToolList(): void
+    {
+        $this->gateway->during(function (string $method): void {
+            if ($method === 'listTools') {
+                throw new LoginRequired(self::RESOURCE_METADATA);
+            }
+        });
+    }
+
+    public function test_a_login_refused_for_the_tool_list_is_not_reported_as_an_outage(): void
+    {
+        $this->tokenServer();
+        $this->refuseTheToolList();
+
+        $this->storeToken()
+            ->assertOk()
+            ->assertJsonPath('warning', __('brain.tools.warnings.login_refused'))
+            ->assertJsonPath('connection.status', 'needs_reauth');
+
+        $this->assertSame('needs_reauth', BrainConnection::sole()->status->value);
+    }
+
     // The return from the login page
 
     public function test_the_callback_connects_lists_tools_and_goes_back_with_success(): void
@@ -688,6 +720,20 @@ class BrainToolsRoutesTest extends TestCase
             ->assertSessionMissing('success');
 
         $this->assertSame('new-access', BrainConnection::sole()->access_token);
+    }
+
+    public function test_the_callback_says_when_the_server_refuses_the_login_for_the_tool_list(): void
+    {
+        $this->oauthServer();
+        $query = $this->startLogin();
+        $this->refuseTheToolList();
+
+        $this->get(route('brain.tools.callback', ['code' => 'abc', 'state' => $query['state']]))
+            ->assertRedirect('/brain/tools')
+            ->assertSessionHas('error', __('brain.tools.warnings.login_refused'))
+            ->assertSessionMissing('success');
+
+        $this->assertSame('needs_reauth', BrainConnection::sole()->status->value);
     }
 
     // Reconnecting
@@ -764,6 +810,28 @@ class BrainToolsRoutesTest extends TestCase
         $this->get(route('brain.tools.callback', ['code' => 'abc', 'state' => $query['state']]))
             ->assertSessionHas('success');
         $this->assertSame('connected', $connection->fresh()->status->value);
+    }
+
+    public function test_an_oauth_reconnect_that_cannot_start_changes_nothing(): void
+    {
+        $connection = $this->connection([
+            'status' => 'needs_reauth',
+            'url' => self::URL,
+            'auth' => 'oauth',
+            'scopes' => ['mail_read', 'gone'],
+        ], tools: false);
+        $before = $connection->fresh()->getAttributes();
+        $this->oauthServer();
+        $this->fakeLoginServer(server: ['registration_endpoint' => null]);
+
+        $this->travel(1)->minutes();
+        $this->postJson("/brain/tools/connections/{$connection->id}/reconnect", ['scopes' => ['mail']])
+            ->assertUnprocessable()
+            ->assertExactJson(['message' => __('brain.tools.login_failed.manual_registration_required')]);
+
+        $this->assertSame($before, $connection->fresh()->getAttributes());
+        $this->assertNull(session('brain_tools.oauth_pending'));
+        $this->assertEmpty(session('brain_tools.oauth_login'));
     }
 
     public function test_reconnecting_takes_new_scopes_and_client_data_and_checks_them(): void
@@ -957,6 +1025,11 @@ class BrainToolsRoutesTest extends TestCase
             'a number' => ['{"arguments": 5}'],
             'null' => ['{"arguments": null}'],
             'broken JSON' => ['{"arguments": {'],
+            'a list as the body' => ['[{"query":"x"}]'],
+            'an empty list as the body' => ['[]'],
+            'a string as the body' => ['"x"'],
+            'a number as the body' => ['5'],
+            'null as the body' => ['null'],
         ];
     }
 
@@ -990,7 +1063,7 @@ class BrainToolsRoutesTest extends TestCase
         $url = $this->tryUrl($this->connection());
         $this->gateway->fail(new ServerRefused('private_address'));
 
-        $this->postJson($url)
+        $this->raw($url, '{}')
             ->assertUnprocessable()
             ->assertExactJson(['message' => __('brain.tools.errors.private_address')]);
     }

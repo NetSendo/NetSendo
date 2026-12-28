@@ -591,6 +591,7 @@ return [
         ],
         'warnings' => [
             'tool_list_unread' => 'Serwer jest połączony, ale nie udało się odczytać listy narzędzi. Odśwież połączenie za chwilę.',
+            'login_refused' => 'Serwer odrzucił logowanie albo przyznane uprawnienia. Połącz się jeszcze raz i sprawdź, które uprawnienia są zaznaczone.',
         ],
         'review' => [
             'unknown_tool' => 'To narzędzie nie należy do tego połączenia.',

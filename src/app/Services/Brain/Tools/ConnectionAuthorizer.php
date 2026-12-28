@@ -31,6 +31,9 @@ final class ConnectionAuthorizer
 
     private const MAX_TOKEN_CHARS = 4096;
 
+    /** The states in which a login through the browser may be under way. */
+    private const AWAITING_LOGIN = [ConnectionStatus::Pending, ConnectionStatus::NeedsReauth];
+
     /** A token that runs out sooner is refreshed before use. */
     private const REFRESH_SECONDS_AHEAD = 60;
 
@@ -49,6 +52,7 @@ final class ConnectionAuthorizer
     /**
      * The address of the server's login page. Changes to $connection that are not saved yet are
      * stored once that address is known, so a login that cannot start leaves the row as it was.
+     * Only a connection that still waits for a login gets one.
      *
      * @throws LoginFailed
      */
@@ -56,8 +60,14 @@ final class ConnectionAuthorizer
     {
         $address = $this->login($connection, fn (BrainOAuthClient $client) => $client->redirect()->getTargetUrl(), $redirectUri);
 
-        if ($connection->isDirty()) {
-            $this->store($connection);
+        try {
+            $this->store($connection, onlyWhile: self::AWAITING_LOGIN);
+        } catch (LoginFailed $e) {
+            // The package has just noted the login that is not going to happen.
+            session()->forget(self::PENDING);
+            BrainOAuthClient::forgetLogins();
+
+            throw $e;
         }
 
         session()->put(self::PENDING, $connection->id);
@@ -83,7 +93,7 @@ final class ConnectionAuthorizer
     private function finishPending(User $owner, ?int $id): BrainConnection
     {
         $connection = $id === null ? null : BrainConnection::forOwner($owner->id)
-            ->whereIn('status', [ConnectionStatus::Pending, ConnectionStatus::NeedsReauth])
+            ->whereIn('status', self::AWAITING_LOGIN)
             ->find($id);
 
         if ($connection === null) {
@@ -397,17 +407,21 @@ final class ConnectionAuthorizer
      * owner may have disconnected it while the server was answering.
      *
      * @param  array<string, mixed>  $attributes
+     * @param  ?list<ConnectionStatus>  $onlyWhile  the states of the row that allow it; null for
+     *     any but disconnected
      *
-     * @throws LoginFailed when the connection is gone or disconnected
+     * @throws LoginFailed when the connection is gone, disconnected or in another state
      */
-    private function store(BrainConnection $connection, #[\SensitiveParameter] array $attributes = []): void
+    private function store(BrainConnection $connection, #[\SensitiveParameter] array $attributes = [], ?array $onlyWhile = null): void
     {
         $attributes += $connection->only(array_keys($connection->getDirty()));
 
-        $row = DB::transaction(function () use ($connection, $attributes): BrainConnection {
+        $row = DB::transaction(function () use ($connection, $attributes, $onlyWhile): BrainConnection {
             $row = BrainConnection::whereKey($connection->id)->lockForUpdate()->first();
 
-            if ($row === null || $row->status === ConnectionStatus::Disconnected) {
+            if ($row === null
+                || $row->status === ConnectionStatus::Disconnected
+                || ($onlyWhile !== null && ! in_array($row->status, $onlyWhile, true))) {
                 throw new LoginFailed('no_pending_login');
             }
 

@@ -586,6 +586,7 @@ return [
         ],
         'warnings' => [
             'tool_list_unread' => 'The server is connected, but its tool list could not be read. Refresh the connection in a moment.',
+            'login_refused' => 'The server refused the login or its permissions. Connect again and check which permissions are ticked.',
         ],
         'review' => [
             'unknown_tool' => 'This tool does not belong to this connection.',

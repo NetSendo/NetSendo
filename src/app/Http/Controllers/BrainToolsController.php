@@ -321,7 +321,10 @@ class BrainToolsController extends Controller
             $this->client->syncTools($connection);
 
             return null;
-        } catch (ConnectionUnavailable|LoginRequired|ServerRefused|ServerUnreachable) {
+        } catch (LoginRequired) {
+            // The connection now needs a new login: refreshing it would be refused.
+            return __('brain.tools.warnings.login_refused');
+        } catch (ConnectionUnavailable|ServerRefused|ServerUnreachable) {
             // Expected, and recorded on the connection.
         } catch (Throwable $e) {
             report($e);
@@ -375,13 +378,19 @@ class BrainToolsController extends Controller
     private function arguments(Request $request): ?array
     {
         $content = trim((string) $request->getContent());
+
+        if ($content === '') {
+            return [];
+        }
+
         $body = json_decode($content);
 
-        if ($content !== '' && json_last_error() !== JSON_ERROR_NONE) {
+        // Also what is not JSON at all.
+        if (! is_object($body)) {
             return null;
         }
 
-        if (! is_object($body) || ! property_exists($body, 'arguments')) {
+        if (! property_exists($body, 'arguments')) {
             return [];
         }
 
