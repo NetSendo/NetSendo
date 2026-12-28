@@ -17,7 +17,7 @@ abstract class ToolFormat
     /**
      * The body of a successful request, or an exception that says what went wrong.
      *
-     * @param  array{success: bool, body?: string, error?: mixed, status?: int}  $response  from BaseProvider::makeRequest()
+     * @param  array{success: bool, body?: string, error?: mixed, status?: int}  $response  from BaseProvider::makeToolRequest()
      */
     public static function body(array $response, string $label): \stdClass
     {
@@ -42,10 +42,15 @@ abstract class ToolFormat
 
     /**
      * JSON to objects. A number PHP cannot hold (an integer above 64 bits, a longer decimal than a
-     * float has) becomes a string with the same digits instead of being rounded.
+     * float has) becomes a string with the same digits instead of being rounded. Null when the
+     * text is not valid JSON, which has to be checked first: quoting would repair 007 or 2026-12-28.
      */
     protected static function decode(string $json): mixed
     {
+        if (! json_validate($json)) {
+            return null;
+        }
+
         return json_decode(self::numbers($json, fn (string $number) => self::fits($number) ? $number : "\"{$number}\""));
     }
 
@@ -133,7 +138,12 @@ abstract class ToolFormat
     {
         $value = json_decode($number);
 
-        return is_int($value) || (is_float($value) && is_finite($value) && self::digits($number) === self::digits(json_encode($value)));
+        // A whole number that became a float is above 64 bits, even when its digits look the same
+        if (strpbrk($number, '.eE') === false) {
+            return is_int($value);
+        }
+
+        return is_finite($value) && self::digits($number) === self::digits(json_encode($value));
     }
 
     /** The significant digits and their exponent, equal for equal numbers: 1.50 and 15e-1 give 15 and -1. */

@@ -271,7 +271,8 @@ class ToolCallingTest extends TestCase
 
     public static function undecodableArguments(): array
     {
-        return ['cut off' => ['{"to": "ann@'], 'not an object' => ['"ann"'], 'a list' => ['["ann"]']];
+        return ['cut off' => ['{"to": "ann@'], 'not an object' => ['"ann"'], 'a list' => ['["ann"]'],
+            'a bare date' => ['{"d":2026-12-28}'], 'leading zeros' => ['{"a":007}'], 'a lone minus' => ['{"n":-}'], 'a thousands separator' => ['{"l":[1,000]}']];
     }
 
     public function test_openai_limits_and_reasoning_follow_the_model(): void
@@ -515,6 +516,10 @@ class ToolCallingTest extends TestCase
             'openrouter error in a choice' => ['openrouter', 200, '{"choices":[{"message":{"content":"par"},"finish_reason":"error","error":{"message":"upstream broke"}}]}', 'upstream broke'],
             'gemini malformed call' => ['gemini', 200, '{"candidates":[{"finishReason":"MALFORMED_FUNCTION_CALL"}]}', 'MALFORMED_FUNCTION_CALL'],
             'gemini blocked' => ['gemini', 200, '{"promptFeedback":{"blockReason":"SAFETY"}}', 'SAFETY'],
+            'anthropic malformed number' => ['anthropic', 200, '{"content":[{"type":"tool_use","id":"t","name":"n","input":{"d":2026-12-28}}]}', 'unreadable'],
+            'openai malformed number' => ['openai', 200, '{"choices":[{"message":{"content":"ok"}}],"created":007}', 'unreadable'],
+            'gemini malformed number' => ['gemini', 200, '{"candidates":[{"content":{"parts":[{"functionCall":{"name":"n","args":{"n":-}}}]}}]}', 'unreadable'],
+            'ollama malformed number' => ['ollama', 200, '{"message":{"content":"","tool_calls":[{"function":{"name":"n","arguments":{"l":[1,000]}}}]}}', 'unreadable'],
             'not json' => ['openai', 200, '<html>proxy</html>', 'unreadable'],
         ];
     }
@@ -623,7 +628,7 @@ class ToolCallingTest extends TestCase
         // A number PHP would round reaches the tool as text with all its digits
         $this->assertNull($turn->calls[0]->invalid);
         $this->assertSame(
-            ['price' => 1.0, 'id' => '12345678901234567890', 'rate' => '0.12345678901234567891', 'n' => 7, 'note' => 'about 1.0 or \\"2.0'],
+            ['price' => 1.0, 'id' => '12345678901234567890', 'round' => '12345678901234567000', 'ten' => '10000000000000000000', 'rate' => '0.12345678901234567891', 'n' => 7, 'note' => 'about 1.0 or \\"2.0'],
             $turn->calls[0]->arguments,
         );
 
@@ -638,7 +643,7 @@ class ToolCallingTest extends TestCase
 
     public static function turnsWithNumbers(): array
     {
-        $arguments = '{"price":1.0,"id":12345678901234567890,"rate":0.12345678901234567891,"n":7,"note":"about 1.0 or \\\\\"2.0"}';
+        $arguments = '{"price":1.0,"id":12345678901234567890,"round":12345678901234567000,"ten":10000000000000000000,"rate":0.12345678901234567891,"n":7,"note":"about 1.0 or \\\\\"2.0"}';
 
         return [
             'anthropic' => ['anthropic', '{"content":%s,"stop_reason":"tool_use"}', '[{"type":"tool_use","id":"t1","name":"send_mail","input":'.$arguments.'}]'],
