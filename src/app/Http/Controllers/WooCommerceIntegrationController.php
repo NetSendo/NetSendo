@@ -136,7 +136,8 @@ class WooCommerceIntegrationController extends Controller
 
         // Check if store URL is changing and if new URL already exists
         $newUrl = rtrim(trim($validated['store_url']), '/');
-        if ($newUrl !== $store->store_url) {
+        $addressChanged = $newUrl !== $store->store_url;
+        if ($addressChanged) {
             $existingStore = WooCommerceSettings::where('user_id', Auth::id())
                 ->where('store_url', $newUrl)
                 ->where('id', '!=', $id)
@@ -167,8 +168,9 @@ class WooCommerceIntegrationController extends Controller
             $store->setAsDefault();
         }
 
-        // Re-test connection if credentials were updated
-        if (!empty($validated['consumer_key']) && !empty($validated['consumer_secret'])) {
+        // A new address, a new key or a new secret is not known to work until the shop has
+        // answered with it: until then the shop is not shown as connected
+        if ($addressChanged || !empty($validated['consumer_key']) || !empty($validated['consumer_secret'])) {
             $service = new WooCommerceApiService($store);
             $result = $service->testConnection();
 
@@ -179,6 +181,8 @@ class WooCommerceIntegrationController extends Controller
                     'connection_verified_at' => null,
                     'store_info' => null,
                 ]);
+
+                return back()->with('error', __('settings.woocommerce.connection_failed') . ': ' . ($result['error'] ?? 'Unknown error'));
             }
         }
 
@@ -242,10 +246,22 @@ class WooCommerceIntegrationController extends Controller
         if (!empty($validated['store_id'])) {
             $store = WooCommerceSettings::getByIdForUser($validated['store_id'], Auth::id());
             if (!$store) {
-                return response()->json(['success' => false, 'error' => 'Store not found']);
+                return response()->json(['success' => false, 'error' => __('settings.woocommerce.store_not_found')]);
             }
             $service = new WooCommerceApiService($store);
-            return response()->json($service->testConnection());
+            $result = $service->testConnection();
+
+            // The status shown for the shop follows what the test found. A shop that is down
+            // or slow for a moment keeps its status: that says nothing about the key
+            if ($store->is_active) {
+                if ($result['success']) {
+                    $store->markAsVerified($result['store_info'] ?? []);
+                } elseif (!$result['transient']) {
+                    $store->update(['connection_verified_at' => null]);
+                }
+            }
+
+            return response()->json($this->testAnswer($result) + ['is_connected' => $store->isConnected()]);
         }
 
         // Create temporary settings object for testing
@@ -261,7 +277,16 @@ class WooCommerceIntegrationController extends Controller
         $service = new WooCommerceApiService($settings);
         $result = $service->testConnection();
 
-        return response()->json($result);
+        return response()->json($this->testAnswer($result));
+    }
+
+    /**
+     * What the page gets of a connection test: the outcome, the reason in words, the details
+     * of the shop. Nothing else of the request or of the shop's answer.
+     */
+    private function testAnswer(array $result): array
+    {
+        return array_intersect_key($result, array_flip(['success', 'reason', 'error', 'store_info']));
     }
 
     /**
