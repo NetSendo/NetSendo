@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Jobs\Concerns\DispatchesSmsWebhooks;
 use App\Models\Message;
 use App\Models\Subscriber;
@@ -93,7 +94,7 @@ class SendSmsJob implements ShouldQueue
             Log::error('SendSmsJob failed', [
                 'message_id' => $this->message->id,
                 'subscriber_id' => $this->subscriber->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $this->subscriber->phone),
             ]);
 
             $this->recordFailure($e->getMessage(), 'EXCEPTION');
@@ -220,7 +221,7 @@ class SendSmsJob implements ShouldQueue
         Log::error('SendSmsJob permanently failed', [
             'message_id' => $this->message->id,
             'subscriber_id' => $this->subscriber->id,
-            'error' => $exception->getMessage(),
+            'error' => AddressMatcher::withoutAddress($exception, (string) $this->subscriber->phone),
         ]);
 
         $this->updateQueueEntry('failed', [

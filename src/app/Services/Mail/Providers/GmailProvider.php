@@ -2,6 +2,7 @@
 
 namespace App\Services\Mail\Providers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Helpers\EmailHtmlDocument;
 use App\Helpers\EmailPlainText;
 use App\Services\Mail\MailProviderInterface;
@@ -83,15 +84,14 @@ class GmailProvider implements MailProviderInterface
             if (!$response->successful()) {
                 Log::error('Gmail API send failed', [
                     'status' => $response->status(),
-                    'body' => $response->body(),
-                    'error' => $response->json('error')
+                    'body' => AddressMatcher::hideAddress($response->body(), $to),
                 ]);
                 throw new Exception('Gmail API Error: ' . $response->json('error.message', 'Unknown error'));
             }
 
             return true;
         } catch (Exception $e) {
-            Log::error("GmailProvider send failed: " . $e->getMessage());
+            Log::error("GmailProvider send failed: " . AddressMatcher::withoutAddress($e, $to));
             throw $e;
         }
     }

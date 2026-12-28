@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\Mailbox;
 use App\Models\WebinarRegistration;
 use App\Services\Mail\MailProviderService;
@@ -91,7 +92,7 @@ class SendWebinarEmail implements ShouldQueue
             Log::error('SendWebinarEmail: Exception while sending', [
                 'registration_id' => $this->registration->id,
                 'email_type' => $this->emailType,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $this->registration->email),
             ]);
 
             throw $e; // Re-throw for retry

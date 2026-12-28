@@ -2,6 +2,7 @@
 
 namespace App\Services\Mail;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\Mailbox;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
@@ -144,9 +145,8 @@ class SystemMailService
             return true;
         } catch (\Exception $e) {
             Log::error('SystemMailService: Failed to send email', [
-                'to' => $to,
-                'subject' => $subject,
-                'error' => $e->getMessage(),
+                'subject' => AddressMatcher::hideAddress($subject, $to),
+                'error' => AddressMatcher::withoutAddress($e, $to),
             ]);
             return false;
         }

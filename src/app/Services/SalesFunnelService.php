@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\ContactList;
 use App\Models\SalesFunnel;
 use App\Models\Subscriber;
@@ -26,7 +27,6 @@ class SalesFunnelService
 
         Log::info('Processing sales funnel purchase', [
             'funnel_id' => $funnel->id,
-            'email' => $email,
             'target_list_id' => $funnel->target_list_id,
             'purchase_tag' => $funnel->purchase_tag,
         ]);
@@ -79,8 +79,7 @@ class SalesFunnelService
         } catch (\Exception $e) {
             Log::error('Sales funnel: failed to subscribe to list', [
                 'funnel_id' => $funnel->id,
-                'email' => $email,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, $email),
             ]);
         }
     }
@@ -98,7 +97,6 @@ class SalesFunnelService
             if (!$subscriber) {
                 Log::info('Sales funnel: subscriber not found for tag', [
                     'funnel_id' => $funnel->id,
-                    'email' => $email,
                 ]);
                 return;
             }
@@ -115,8 +113,7 @@ class SalesFunnelService
         } catch (\Exception $e) {
             Log::error('Sales funnel: failed to add tag', [
                 'funnel_id' => $funnel->id,
-                'email' => $email,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, $email),
             ]);
         }
     }

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Mail\SystemEmailMailable;
 use App\Models\ContactList;
 use App\Models\Mailbox;
@@ -118,7 +119,6 @@ class SystemEmailService
             Log::info("System email sent: {$slug}", [
                 'subscriber_id' => $subscriber->id,
                 'list_id' => $list->id,
-                'recipient' => $recipient,
                 'mailbox_id' => $mailbox?->id,
                 'mailbox_name' => $mailbox?->name,
             ]);
@@ -129,7 +129,7 @@ class SystemEmailService
                 'subscriber_id' => $subscriber->id,
                 'list_id' => $list->id,
                 'mailbox_id' => $mailbox?->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, $recipient),
             ]);
             return false;
         }
@@ -230,7 +230,7 @@ class SystemEmailService
                 'subscriber_id' => $subscriber->id,
                 'list_id' => $list->id,
                 'mailbox_id' => $mailbox?->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, $recipient),
             ]);
             return false;
         }

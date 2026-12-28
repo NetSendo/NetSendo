@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Http\Controllers\Controller;
 use App\Models\RevenueEvent;
 use App\Models\Subscriber;
@@ -86,7 +87,10 @@ class PurchaseWebhookController extends Controller
         $subscriber = Subscriber::where('user_id', $request->user()->id)->where('email', $email)->first();
 
         if (!$subscriber) {
-            Log::info("Purchase webhook: subscriber not found for email: {$email}");
+            Log::info('Purchase webhook: subscriber not found', [
+                'user_id' => $request->user()->id,
+                'order_id' => $data['order_id'],
+            ]);
 
             return response()->json([
                 'success' => false,
@@ -130,7 +134,7 @@ class PurchaseWebhookController extends Controller
                     );
                 }
             } catch (\Exception $revenueEx) {
-                Log::warning('Purchase webhook revenue event failed', ['error' => $revenueEx->getMessage()]);
+                Log::warning('Purchase webhook revenue event failed', ['error' => AddressMatcher::withoutAddress($revenueEx, $email)]);
             }
 
             Log::info("Purchase webhook processed for subscriber: {$subscriber->id}", [
@@ -145,8 +149,8 @@ class PurchaseWebhookController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            Log::error("Purchase webhook error: " . $e->getMessage(), [
-                'email' => $email,
+            Log::error("Purchase webhook error: " . AddressMatcher::withoutAddress($e, $email), [
+                'subscriber_id' => $subscriber->id,
                 'order_id' => $data['order_id'],
             ]);
 

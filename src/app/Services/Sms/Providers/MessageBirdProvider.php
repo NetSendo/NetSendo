@@ -2,6 +2,7 @@
 
 namespace App\Services\Sms\Providers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Services\Sms\SmsProviderInterface;
 use App\Services\Sms\SmsResult;
 use Illuminate\Support\Facades\Http;
@@ -51,8 +52,7 @@ class MessageBirdProvider implements SmsProviderInterface
             );
         } catch (\Exception $e) {
             Log::error('MessageBird SMS send failed', [
-                'error' => $e->getMessage(),
-                'to' => $to,
+                'error' => AddressMatcher::withoutAddress($e, $to),
             ]);
 
             return SmsResult::failure($e->getMessage(), 'EXCEPTION');

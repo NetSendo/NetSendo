@@ -114,7 +114,7 @@ class FunnelGoalController extends Controller
 
         Log::info("External goal conversion recorded", [
             'funnel_id' => $funnel->id,
-            'subscriber_email' => $subscriber->email,
+            'subscriber_id' => $subscriber->id,
             'goal_type' => $validated['goal_type'],
             'value' => $validated['value'] ?? 0,
         ]);

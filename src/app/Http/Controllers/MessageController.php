@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Helpers\DateHelper;
 use App\Models\AutomationRule;
 use App\Models\ContactList;
@@ -1614,7 +1615,7 @@ class MessageController extends Controller
 
             return response()->json(['success' => true, 'message' => 'Test email sent']);
         } catch (\Exception $e) {
-            \Log::error('Test email failed: ' . $e->getMessage());
+            \Log::error('Test email failed: ' . AddressMatcher::withoutAddress($e, (string) $request->input('email')));
             return response()->json(['error' => $e->getMessage()], 500);
         }
     }

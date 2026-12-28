@@ -40,7 +40,7 @@ class FunnelTaskController extends Controller
         $subscribers = Subscriber::where('email', $validated['subscriber_email'])->get();
 
         if ($subscribers->isEmpty()) {
-            Log::warning("Task completion attempted for unknown subscriber: {$validated['subscriber_email']}");
+            Log::warning('Task completion attempted for unknown subscriber', ['task_id' => $validated['task_id']]);
             return $this->subscriberNotFound();
         }
 

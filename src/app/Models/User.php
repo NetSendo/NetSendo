@@ -63,6 +63,12 @@ class User extends Authenticatable
      */
     protected static function booted(): void
     {
+        static::created(function (User $user) {
+            if (!$user->isAdmin()) {
+                SuppressionList::copyErasuresTo($user->admin_user_id, $user->id);
+            }
+        });
+
         // Auto-seed Lead Scoring rules for new admin users
         static::created(function (User $user) {
             // Only seed for admin users (not team members)

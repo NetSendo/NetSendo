@@ -97,6 +97,27 @@ class SuppressionList extends Model
     }
 
     /**
+     * A team member keeps contacts under their own ID and imports check their own list: without
+     * the owner's erased addresses a member could bring an erased person back. An entry the
+     * member already has stays as it is.
+     */
+    public static function copyErasuresTo(int $ownerId, int $memberId): void
+    {
+        static::where('user_id', $ownerId)
+            ->where('reason', 'gdpr_erasure')
+            ->chunkById(500, function ($entries) use ($memberId) {
+                static::insertOrIgnore($entries->map(fn (self $entry) => [
+                    'user_id' => $memberId,
+                    'email' => $entry->email,
+                    'reason' => $entry->reason,
+                    'suppressed_at' => $entry->getRawOriginal('suppressed_at'),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ])->all());
+            });
+    }
+
+    /**
      * Handle re-subscription for a previously suppressed email.
      * Removes from suppression list and logs the event.
      * Returns true if the email was previously suppressed (and is now allowed).
@@ -116,7 +137,6 @@ class SuppressionList extends Model
         // Log the re-subscription attempt
         Log::info('Previously suppressed email re-subscribed (GDPR consent renewed)', [
             'user_id' => $userId,
-            'email' => $email,
             'original_suppression_reason' => $suppression->reason,
             'original_suppression_date' => $suppression->suppressed_at->toISOString(),
             'resubscription_source' => $source,

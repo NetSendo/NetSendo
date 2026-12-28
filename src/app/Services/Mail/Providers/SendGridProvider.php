@@ -2,6 +2,7 @@
 
 namespace App\Services\Mail\Providers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Helpers\EmailHtmlDocument;
 use App\Helpers\EmailPlainText;
 use App\Services\Mail\MailProviderInterface;
@@ -100,10 +101,10 @@ class SendGridProvider implements MailProviderInterface
                 return true;
             }
 
-            \Log::error('SendGrid API error: ' . $response->body());
+            \Log::error('SendGrid API error: ' . AddressMatcher::hideAddress($response->body(), $to));
             throw new Exception('SendGrid API error: ' . $response->body());
         } catch (Exception $e) {
-            \Log::error("SendGridProvider send failed: " . $e->getMessage());
+            \Log::error("SendGridProvider send failed: " . AddressMatcher::withoutAddress($e, $to));
             throw $e;
         }
     }

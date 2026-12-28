@@ -2,6 +2,7 @@
 
 namespace App\Services\Sms\Providers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Services\Sms\SmsProviderInterface;
 use App\Services\Sms\SmsResult;
 use Illuminate\Support\Facades\Http;
@@ -61,7 +62,10 @@ class SmsApiProvider implements SmsProviderInterface
 
             // SMS API returns error in specific format
             if (isset($data['error'])) {
-                Log::error('SMS API error', ['response' => $data]);
+                Log::error('SMS API error', [
+                    'code' => $data['error'],
+                    'message' => AddressMatcher::hideAddress((string) ($data['message'] ?? ''), $to),
+                ]);
                 return SmsResult::failure(
                     errorMessage: $data['message'] ?? 'SMS API error',
                     errorCode: (string) ($data['error'] ?? 'UNKNOWN')
@@ -87,7 +91,7 @@ class SmsApiProvider implements SmsProviderInterface
                 errorCode: 'INVALID_RESPONSE'
             );
         } catch (Exception $e) {
-            Log::error('SmsApiProvider send failed', ['error' => $e->getMessage()]);
+            Log::error('SmsApiProvider send failed', ['error' => AddressMatcher::withoutAddress($e, $to)]);
             return SmsResult::failure(
                 errorMessage: $e->getMessage(),
                 errorCode: 'EXCEPTION'

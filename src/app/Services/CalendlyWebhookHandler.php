@@ -222,7 +222,6 @@ class CalendlyWebhookHandler
 
             Log::info('Created new subscriber from Calendly booking', [
                 'subscriber_id' => $subscriber->id,
-                'email' => $email,
             ]);
         } else {
             // Update name if not set

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\Subscriber;
 use App\Models\SubscriptionForm;
 use App\Models\SystemPage;
@@ -69,7 +70,7 @@ class PublicFormController extends Controller
         } catch (\Exception $e) {
             Log::error('Form submission exception', [
                 'form_id' => $form->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $request->input('email')),
             ]);
 
             return $this->errorResponse($request, 'Wystąpił nieoczekiwany błąd. Spróbuj ponownie.');

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Http\Controllers\Api\V1\Concerns\ManagesContactLists;
 use App\Http\Controllers\Controller;
 use App\Models\Mailbox;
@@ -1213,7 +1214,7 @@ class MessageController extends Controller
                         : ['type' => 'sample'],
                 ];
             } catch (\Throwable $e) {
-                Log::error('API test email failed: ' . $e->getMessage(), ['message_id' => $message->id]);
+                Log::error('API test email failed: ' . AddressMatcher::withoutAddress($e, $email), ['message_id' => $message->id]);
                 $failed[] = ['email' => $email, 'error' => $e->getMessage()];
             }
         }

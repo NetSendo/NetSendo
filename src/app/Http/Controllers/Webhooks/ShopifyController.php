@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Webhooks;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Http\Controllers\Controller;
 use App\Models\ContactList;
 use App\Models\RevenueEvent;
@@ -134,9 +135,10 @@ class ShopifyController extends Controller implements HasMiddleware
             }
 
             Log::error('Shopify webhook error', [
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) ($payload['email'] ?? $payload['customer']['email'] ?? '')),
                 'topic' => $topic,
-                'payload' => $payload,
+                'user_id' => $userId,
+                'shopify_id' => is_scalar($payload['id'] ?? null) ? $payload['id'] : null,
             ]);
 
             return response()->json([
@@ -354,7 +356,6 @@ class ShopifyController extends Controller implements HasMiddleware
 
         Log::info('Shopify subscriber processed', [
             'topic' => $topic,
-            'email' => $email,
             'list_id' => $list->id,
             'subscriber_id' => $subscriber->id,
             'is_new' => $isNew,
@@ -408,7 +409,6 @@ class ShopifyController extends Controller implements HasMiddleware
         }
 
         Log::info('Shopify customer processed', [
-            'email' => $email,
             'list_id' => $list->id,
             'subscriber_id' => $subscriber->id,
             'is_new' => $isNew,

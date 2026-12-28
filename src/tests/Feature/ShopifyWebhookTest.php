@@ -173,14 +173,15 @@ class ShopifyWebhookTest extends TestCase
     {
         Log::spy();
 
-        // No e-mail and no total in the order: the handler fails and logs the payload
+        // No e-mail and no total in the order: the handler fails and logs it
         $this->webhook('orders/paid', ['id' => 1, 'netsendo_list_id' => $this->list->id], $this->plainKey)
             ->assertStatus(500)
             ->assertJson(['success' => false]);
 
         Log::shouldHaveReceived('error')
             ->withArgs(fn (string $message, array $context) => $message === 'Shopify webhook error'
-                && $context['payload'] === ['id' => 1, 'netsendo_list_id' => $this->list->id])
+                // Neither the payload (the buyer's data) nor the key record
+                && array_keys($context) === ['error', 'topic', 'user_id', 'shopify_id'])
             ->once();
     }
 

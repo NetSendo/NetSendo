@@ -2,6 +2,7 @@
 
 namespace App\Services\Lists;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\SubscriberSignedUp;
 use App\Models\ContactList;
 use App\Models\CustomField;
@@ -721,8 +722,8 @@ class SubscriberFileImportService
 
                 Log::error('Subscriber import row failed', [
                     'row' => $row['row'],
-                    'email' => $row['email'],
-                    'error' => $e->getMessage(),
+                    'user_id' => $user->id,
+                    'error' => AddressMatcher::withoutAddress($e, (string) $row['email']),
                 ]);
 
                 continue;
@@ -784,7 +785,6 @@ class SubscriberFileImportService
 
             Log::info('Restored and reset soft-deleted subscriber during import', [
                 'subscriber_id' => $subscriber->id,
-                'email' => $subscriber->email,
             ]);
 
             $wasTrashed = true;

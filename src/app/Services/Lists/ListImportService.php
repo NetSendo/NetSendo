@@ -2,6 +2,7 @@
 
 namespace App\Services\Lists;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\SubscriberSignedUp;
 use App\Models\ContactList;
 use App\Models\CustomField;
@@ -935,7 +936,6 @@ class ListImportService
 
                         Log::info('Restored and reset soft-deleted subscriber during API import', [
                             'subscriber_id' => $subscriber->id,
-                            'email' => $subscriber->email,
                             'list_id' => $list->id,
                         ]);
                     }
@@ -1032,7 +1032,7 @@ class ListImportService
                 Log::error('API list import row failed', [
                     'list_id' => $list->id,
                     'row' => $entry['row'],
-                    'error' => $e->getMessage(),
+                    'error' => AddressMatcher::withoutAddress($e, (string) $entry['email']),
                 ]);
             }
         }

@@ -2,6 +2,7 @@
 
 namespace App\Listeners;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\SubscriberUnsubscribed;
 use App\Models\SystemEmail;
 use App\Services\SystemEmailService;
@@ -53,10 +54,9 @@ class SendUnsubscribeConfirmation implements ShouldQueue
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Failed to send unsubscribe confirmation: ' . $e->getMessage(), [
+            Log::error('Failed to send unsubscribe confirmation: ' . AddressMatcher::withoutAddress($e, (string) $event->subscriber->email), [
                 'subscriber_id' => $event->subscriber->id ?? null,
                 'list_id' => $event->list->id ?? null,
-                'exception' => $e,
             ]);
         }
     }
@@ -71,7 +71,7 @@ class SendUnsubscribeConfirmation implements ShouldQueue
         Log::error('SendUnsubscribeConfirmation failed permanently', [
             'subscriber_id' => $event->subscriber->id ?? null,
             'list_id' => $event->list->id ?? null,
-            'error' => $exception->getMessage(),
+            'error' => AddressMatcher::withoutAddress($exception, (string) $event->subscriber?->email),
         ]);
     }
 }

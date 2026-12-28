@@ -2,6 +2,7 @@
 
 namespace App\Services\Forms;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\SubscriptionForm;
 use App\Models\FormSubmission;
 use App\Models\Subscriber;
@@ -228,7 +229,7 @@ class FormSubmissionService
             DB::rollBack();
             Log::error('Form submission error', [
                 'form_id' => $form->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) ($data['email'] ?? '')),
 
             ]);
             $submission->markError($e->getMessage());
@@ -481,7 +482,7 @@ class FormSubmissionService
 
         if ($wasSuppressed) {
             Log::info('Subscriber re-subscribed after GDPR deletion', [
-                'email' => $email,
+                'user_id' => $list->user_id,
                 'form_slug' => $form->slug,
                 'list_id' => $list->id,
             ]);
@@ -513,7 +514,6 @@ class FormSubmissionService
 
             Log::info('Restored and reset soft-deleted subscriber via form', [
                 'subscriber_id' => $subscriber->id,
-                'email' => $subscriber->email,
             ]);
 
             $isNew = false; // Not technically new, but was deleted

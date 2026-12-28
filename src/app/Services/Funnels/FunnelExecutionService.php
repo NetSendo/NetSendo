@@ -2,6 +2,7 @@
 
 namespace App\Services\Funnels;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\ContactList;
 use App\Models\EmailClick;
 use App\Models\EmailOpen;
@@ -643,7 +644,8 @@ class FunnelExecutionService
             $enrollment->addToHistory('notification_sent', ['email' => $email]);
         } catch (\Throwable $e) {
             $enrollment->addToHistory('notification_failed', ['email' => $email, 'error' => $e->getMessage()]);
-            Log::warning("Funnel notification to {$email} failed: {$e->getMessage()}");
+            $error = AddressMatcher::withoutAddress($e, (string) $subscriber->email);
+            Log::warning("Funnel notification to {$email} failed: {$error}");
         }
     }
 

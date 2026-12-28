@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Helpers\DateHelper;
-use App\Http\Controllers\Concerns\RemovesAddressFromErrors;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -23,8 +23,6 @@ use Illuminate\Support\Facades\Log;
 
 class SubscriberController extends Controller
 {
-    use RemovesAddressFromErrors;
-
     public function index(Request $request)
     {
         // Get accessible list IDs for the current user (includes shared lists for team members)
@@ -235,7 +233,6 @@ class SubscriberController extends Controller
                 $wasSuppressed = SuppressionList::handleResubscription(auth()->id(), $validated['email'], 'manual');
                 if ($wasSuppressed) {
                     Log::info('Manually added subscriber was previously GDPR-forgotten', [
-                        'email' => $validated['email'],
                         'added_by_user_id' => auth()->id(),
                     ]);
                 }
@@ -292,7 +289,6 @@ class SubscriberController extends Controller
 
                     Log::info('Restored and reset soft-deleted subscriber', [
                         'subscriber_id' => $subscriber->id,
-                        'email' => $subscriber->email,
                     ]);
                 }
 
@@ -921,7 +917,6 @@ class SubscriberController extends Controller
             // Subscriber has no lists - soft delete (keep record but mark as orphan)
             Log::info('Subscriber removed from all lists', [
                 'subscriber_id' => $subscriber->id,
-                'email' => $subscriber->email,
             ]);
         }
 
@@ -952,7 +947,7 @@ class SubscriberController extends Controller
             Log::error('GDPR deletion failed', [
                 'subscriber_id' => $subscriber->id,
                 'deleted_by' => auth()->id(),
-                'error' => $this->errorWithoutAddress($e, $email),
+                'error' => AddressMatcher::withoutAddress($e, (string) $email),
             ]);
             return back()->with('error', 'Wystąpił błąd podczas usuwania danych.');
         }
@@ -991,7 +986,7 @@ class SubscriberController extends Controller
         } catch (\Exception $e) {
             Log::error('Failed to add subscriber to CRM', [
                 'subscriber_id' => $subscriber->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
             ]);
             return back()->with('error', __('subscribers.crm_add_failed'));
         }

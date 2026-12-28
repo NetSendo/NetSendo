@@ -2,6 +2,7 @@
 
 namespace App\Services\Erasure;
 
+use Illuminate\Database\QueryException;
 use App\Services\SubscriberErasureService;
 
 /**
@@ -74,6 +75,23 @@ final class AddressMatcher
     private function isThePerson(mixed $value): bool
     {
         return is_string($value) && SubscriberErasureService::normaliseAddress($value) === $this->email;
+    }
+
+    /**
+     * The error text for a log line, without the address. A database error repeats the values
+     * of the query, the address among them: the driver's own message is taken instead.
+     */
+    public static function withoutAddress(\Throwable $e, string $email): string
+    {
+        $message = $e instanceof QueryException ? $e->getPrevious()->getMessage() : $e->getMessage();
+
+        return self::hideAddress($message, $email);
+    }
+
+    /** Also for a phone number. A stored address can have spaces around it that a text does not repeat. */
+    public static function hideAddress(string $text, string $email): string
+    {
+        return str_ireplace([trim($email), SubscriberErasureService::normaliseAddress($email)], '[address]', $text);
     }
 
     /** Undoes JSON and URL escaping, also of text encoded more than once. */

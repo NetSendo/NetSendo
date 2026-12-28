@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\SubscriberSignedUp;
-use App\Http\Controllers\Concerns\RemovesAddressFromErrors;
 use App\Http\Controllers\Concerns\SpeaksSubscriberLanguage;
 use App\Models\ContactList;
 use App\Models\ErasureRequest;
@@ -37,7 +37,6 @@ use Illuminate\Support\Facades\URL;
  */
 class SubscriberPreferencesController extends Controller
 {
-    use RemovesAddressFromErrors;
     use SpeaksSubscriberLanguage;
 
     public function __construct(
@@ -443,7 +442,7 @@ class SubscriberPreferencesController extends Controller
             // Caught here because a database error names the address, and the exception log would keep it
             Log::error('GDPR deletion request failed', [
                 'subscriber_id' => $subscriber->id,
-                'error' => $this->errorWithoutAddress($e, $subscriber->email),
+                'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
             ]);
 
             return $this->renderSystemPage('unsubscribe_error', $subscriber, null);
@@ -535,7 +534,7 @@ class SubscriberPreferencesController extends Controller
             );
         } catch (\Throwable $e) {
             Log::error('GDPR deletion failed', [
-                'error' => $this->errorWithoutAddress($e, $email),
+                'error' => AddressMatcher::withoutAddress($e, (string) $email),
             ]);
 
             return $this->renderSystemPage('unsubscribe_error', $person, null);
@@ -586,7 +585,7 @@ class SubscriberPreferencesController extends Controller
         } catch (\Throwable $e) {
             Log::error('GDPR deletion confirmation email failed', [
                 'subscriber_id' => $subscriber->id,
-                'error' => $this->errorWithoutAddress($e, $subscriber->email),
+                'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
             ]);
 
             return false;

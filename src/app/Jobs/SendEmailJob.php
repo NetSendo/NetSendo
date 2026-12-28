@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\EmailBounced;
 use App\Helpers\EmailPlainText;
 use App\Models\ContactList;
@@ -311,7 +312,7 @@ class SendEmailJob implements ShouldQueue
                 $imageService = app(EmailImageService::class);
                 if ($imageService->hasImagesToProcess($content)) {
                     $content = $imageService->processInlineImages($content);
-                    Log::debug("Processed inline images for email to {$this->subscriber->email}");
+                    Log::debug("Processed inline images for email to subscriber {$this->subscriber->id}");
                 }
             }
 
@@ -359,7 +360,7 @@ class SendEmailJob implements ShouldQueue
             // Track sent count for rate limiting
             $mailbox->incrementSentCount();
 
-            Log::info("Email sent via {$mailbox->provider} ({$mailbox->name}) to {$this->subscriber->email}");
+            Log::info("Email sent via {$mailbox->provider} ({$mailbox->name}) to subscriber {$this->subscriber->id}");
 
             // 7. Update queue entry status on successful delivery
             $this->markQueueEntryAsSent();
@@ -370,12 +371,14 @@ class SendEmailJob implements ShouldQueue
                 try {
                     app(DirectMailService::class)->recordSent($this->message);
                 } catch (\Throwable $e) {
-                    Log::error("Email {$this->message->id} sent, but its thread was not updated: {$e->getMessage()}");
+                    $error = AddressMatcher::withoutAddress($e, (string) $this->subscriber->email);
+                    Log::error("Email {$this->message->id} sent, but its thread was not updated: {$error}");
                 }
             }
 
         } catch (\Exception $e) {
             $errorMsg = $e->getMessage();
+            $loggedError = AddressMatcher::withoutAddress($e, (string) $this->subscriber->email);
             $bounceService = app(BounceProcessingService::class);
 
             // Intelligent retry for transient SMTP failures (issue #21).
@@ -393,11 +396,12 @@ class SendEmailJob implements ShouldQueue
                 $jitter = (int) config('netsendo.email.transient_backoff_jitter', 15);
                 $delay = ($base * $this->attempts()) + ($jitter > 0 ? random_int(0, $jitter) : 0);
 
-                Log::warning("Transient SMTP error for {$this->subscriber->email} — releasing back to queue", [
+                Log::warning('Transient SMTP error — releasing back to queue', [
+                    'subscriber_id' => $this->subscriber->id,
                     'attempt' => $this->attempts(),
                     'max_tries' => $this->tries,
                     'retry_in_seconds' => $delay,
-                    'error' => $errorMsg,
+                    'error' => $loggedError,
                 ]);
 
                 // Leave the queue entry as 'queued' (do NOT mark failed) so it is
@@ -407,13 +411,15 @@ class SendEmailJob implements ShouldQueue
                 return;
             }
 
-            Log::error("Failed to send email to {$this->subscriber->email}: " . $errorMsg);
+            Log::error("Failed to send email: {$loggedError}", [
+                'subscriber_id' => $this->subscriber->id,
+            ]);
 
             // Detect inline SMTP bounce from error codes (5xx = hard bounce)
             try {
                 if ($bounceService->isHardBounceError($errorMsg)) {
-                    Log::info("Inline hard bounce detected for {$this->subscriber->email}", [
-                        'error' => $errorMsg,
+                    Log::info("Inline hard bounce detected for subscriber {$this->subscriber->id}", [
+                        'error' => $loggedError,
                     ]);
                     $bounceService->processBounce(
                         email: $this->subscriber->email,
@@ -424,8 +430,8 @@ class SendEmailJob implements ShouldQueue
                         userId: $this->subscriber->user_id
                     );
                 } elseif ($bounceService->isSoftBounceError($errorMsg)) {
-                    Log::info("Inline soft bounce detected for {$this->subscriber->email}", [
-                        'error' => $errorMsg,
+                    Log::info("Inline soft bounce detected for subscriber {$this->subscriber->id}", [
+                        'error' => $loggedError,
                     ]);
                     $bounceService->processBounce(
                         email: $this->subscriber->email,
@@ -437,7 +443,7 @@ class SendEmailJob implements ShouldQueue
                     );
                 }
             } catch (\Exception $bounceEx) {
-                Log::warning("Failed to process inline bounce: " . $bounceEx->getMessage());
+                Log::warning("Failed to process inline bounce: " . AddressMatcher::withoutAddress($bounceEx, (string) $this->subscriber->email));
             }
 
             // Mark queue entry as failed
@@ -569,7 +575,7 @@ class SendEmailJob implements ShouldQueue
             'message_id' => $this->message->id ?? null,
             'subscriber_id' => $this->subscriber->id ?? null,
             'entry_id' => $this->queueEntryId,
-            'error' => $exception?->getMessage(),
+            'error' => $exception ? AddressMatcher::withoutAddress($exception, (string) $this->subscriber->email) : null,
         ]);
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Services\Automation;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\AutomationRule;
 use App\Models\AutomationRuleLog;
 use App\Models\Subscriber;
@@ -35,7 +36,8 @@ class AutomationService
     {
         Log::info('AutomationService: Processing event', [
             'trigger_event' => $triggerEvent,
-            'context' => $context,
+            'subscriber_id' => $context['subscriber_id'] ?? null,
+            'user_id' => $context['user_id'] ?? null,
         ]);
 
         $subscriber = $this->getSubscriberFromContext($context);
@@ -549,7 +551,7 @@ class AutomationService
                 Log::error('Automation action failed', [
                     'rule_id' => $rule->id,
                     'action' => $actionConfig,
-                    'error' => $e->getMessage(),
+                    'error' => AddressMatcher::withoutAddress($e, (string) $subscriber?->email),
                 ]);
             }
         }

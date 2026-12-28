@@ -171,7 +171,6 @@ class SubscriberController extends Controller
 
                 Log::info('Restored and reset soft-deleted subscriber via API', [
                     'subscriber_id' => $existing->id,
-                    'email' => $existing->email,
                 ]);
             }
 
@@ -627,7 +626,6 @@ class SubscriberController extends Controller
 
                         Log::info('Restored and reset soft-deleted subscriber via batch API', [
                             'subscriber_id' => $existing->id,
-                            'email' => $existing->email,
                         ]);
                     }
 

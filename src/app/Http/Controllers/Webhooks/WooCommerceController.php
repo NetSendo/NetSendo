@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Webhooks;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Http\Controllers\Controller;
 use App\Models\ContactList;
 use App\Models\RevenueEvent;
@@ -87,8 +88,10 @@ class WooCommerceController extends Controller implements HasMiddleware
             ]);
         } catch (\Exception $e) {
             Log::error('WooCommerce webhook error', [
-                'error' => $e->getMessage(),
-                'payload' => $validated,
+                'error' => AddressMatcher::withoutAddress($e, $validated['email']),
+                'event' => $validated['event'],
+                'user_id' => $request->user()->id,
+                'order_id' => $validated['order_id'] ?? null,
             ]);
 
             return response()->json([
@@ -257,7 +260,6 @@ class WooCommerceController extends Controller implements HasMiddleware
 
         Log::info('WooCommerce subscriber processed', [
             'event' => $data['event'],
-            'email' => $data['email'],
             'list_id' => $list->id,
             'subscriber_id' => $subscriber->id,
             'is_new' => $isNew,

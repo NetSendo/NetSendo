@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\AbTest;
 use App\Models\ContactList;
 use App\Models\ContactListCronSetting;
@@ -513,7 +514,7 @@ class CronScheduleService
                         $stats['errors']++;
                         $log->incrementFailed();
                         $log->appendError("Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $e->getMessage());
-                        Log::error("CRON dispatch error: " . $e->getMessage(), [
+                        Log::error("CRON dispatch error: " . AddressMatcher::withoutAddress($e, (string) $subscriber->email), [
                             'entry_id' => $entry->id,
                             'message_id' => $message->id,
                             'subscriber_id' => $subscriber->id,
@@ -773,7 +774,7 @@ class CronScheduleService
                         $stats['errors']++;
                         $log->incrementFailed();
                         $log->appendError("SMS Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $e->getMessage());
-                        Log::error("CRON SMS dispatch error: " . $e->getMessage(), [
+                        Log::error("CRON SMS dispatch error: " . AddressMatcher::withoutAddress($e, (string) $subscriber->phone), [
                             'entry_id' => $entry->id,
                             'message_id' => $message->id,
                             'subscriber_id' => $subscriber->id,
@@ -860,7 +861,12 @@ class CronScheduleService
             $results['deleted_unconfirmed_subscribers'] = $unconfirmedResults['subscribers_deleted'];
             $results['lists_checked_for_unconfirmed'] = $unconfirmedResults['lists_processed'];
 
-            // 3. Tu można dodać inne operacje dzienne:
+            // 3. Old export and import files
+            $files = app(TemporaryFiles::class);
+            $files->removeOldExports();
+            $files->removeAbandonedUploads();
+
+            // 4. Tu można dodać inne operacje dzienne:
             // - Przetwarzanie odbitych wiadomości
             // - Archiwizacja starej kolejki
 

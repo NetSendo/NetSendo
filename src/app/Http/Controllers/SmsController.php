@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Helpers\DateHelper;
 use App\Models\Message;
 use App\Models\ContactList;
@@ -528,7 +529,6 @@ class SmsController extends Controller
             $provider = $smsProviderService->getProvider($smsProvider);
 
             \Log::info('Sending test SMS', [
-                'phone' => $validated['phone'],
                 'content_length' => strlen($content),
                 'provider' => $smsProvider->provider,
             ]);
@@ -538,7 +538,7 @@ class SmsController extends Controller
                 content: '[TEST] ' . $content
             );
 
-            \Log::info('Test SMS result', ['result' => $result]);
+            \Log::info('Test SMS result', ['success' => $result->success, 'code' => $result->errorCode]);
 
             if (!$result->success) {
                 return response()->json(['error' => $result->errorMessage ?: 'The SMS provider rejected the test SMS'], 422);
@@ -546,7 +546,7 @@ class SmsController extends Controller
 
             return response()->json(['success' => true, 'message' => 'Test SMS sent']);
         } catch (\Throwable $e) {
-            \Log::error('Test SMS failed: ' . $e->getMessage());
+            \Log::error('Test SMS failed: ' . AddressMatcher::withoutAddress($e, (string) $request->input('phone')));
             return response()->json(['error' => $e->getMessage()], 500);
         }
     }

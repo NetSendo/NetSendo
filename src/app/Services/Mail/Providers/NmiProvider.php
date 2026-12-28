@@ -2,6 +2,7 @@
 
 namespace App\Services\Mail\Providers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\DedicatedIpAddress;
 use App\Models\DomainConfiguration;
 use App\Helpers\EmailHtmlDocument;
@@ -239,14 +240,13 @@ class NmiProvider implements MailProviderInterface
             }
 
             Log::debug('NMI email sent', [
-                'to' => $to,
                 'domain' => $this->domain->domain,
                 'ip' => $this->dedicatedIp?->ip_address,
             ]);
 
             return true;
         } catch (Exception $e) {
-            Log::error("NmiProvider send failed: " . $e->getMessage(), [
+            Log::error("NmiProvider send failed: " . AddressMatcher::withoutAddress($e, $to), [
                 'domain' => $this->domain->domain,
                 'ip' => $this->dedicatedIp?->ip_address,
             ]);

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\AiIntegration;
 use App\Models\CardIntelScan;
 use App\Models\CardIntelSettings;
@@ -572,7 +573,6 @@ class CardIntelController extends Controller
             Log::info('CardIntel email sent', [
                 'scan_id' => $scan->id,
                 'crm_contact_id' => $crmContact->id,
-                'recipient' => $recipientEmail,
             ]);
 
             return [
@@ -583,7 +583,7 @@ class CardIntelController extends Controller
         } catch (\Exception $e) {
             Log::error('CardIntel email send failed', [
                 'scan_id' => $scan->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $recipientEmail),
             ]);
 
             CardIntelAction::createForScan($scan, CardIntelAction::TYPE_SEND_EMAIL)

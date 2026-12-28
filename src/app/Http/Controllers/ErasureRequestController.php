@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Concerns\RemovesAddressFromErrors;
+use App\Services\Erasure\AddressMatcher;
 use App\Models\ErasureRequest;
 use App\Models\User;
 use App\Services\ErasureRequestService;
@@ -25,8 +25,6 @@ use Inertia\Response;
  */
 class ErasureRequestController extends Controller
 {
-    use RemovesAddressFromErrors;
-
     private const TABS = ['open', 'done', 'all'];
 
     private const PER_PAGE = 30;
@@ -83,7 +81,7 @@ class ErasureRequestController extends Controller
         } catch (\Throwable $e) {
             Log::error('GDPR erasure request not added', [
                 'added_by' => $request->user()->id,
-                'error' => $this->errorWithoutAddress($e, $validated['email']),
+                'error' => AddressMatcher::withoutAddress($e, $validated['email']),
             ]);
 
             return back()->with('error', __('erasure_requests.flash.failed'));
@@ -104,7 +102,7 @@ class ErasureRequestController extends Controller
         } catch (\Throwable $e) {
             Log::error('GDPR erasure preview failed', [
                 'erasure_request_id' => $erasureRequest->id,
-                'error' => $this->errorWithoutAddress($e, $erasureRequest->email),
+                'error' => AddressMatcher::withoutAddress($e, $erasureRequest->email),
             ]);
 
             return response()->json(['message' => 'Server Error'], 500);
@@ -124,7 +122,7 @@ class ErasureRequestController extends Controller
             $entry = $this->erasureRequests->erase($erasureRequest, $request->user());
         } catch (\Throwable $e) {
             Log::error('GDPR erasure request failed', $logContext + [
-                'error' => $this->errorWithoutAddress($e, $erasureRequest->email),
+                'error' => AddressMatcher::withoutAddress($e, $erasureRequest->email),
             ]);
 
             return back()->with('error', __('erasure_requests.flash.failed'));
