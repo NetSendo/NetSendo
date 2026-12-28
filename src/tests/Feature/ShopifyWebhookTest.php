@@ -161,9 +161,11 @@ class ShopifyWebhookTest extends TestCase
         $stranger = User::factory()->create();
         $strangerKey = ApiKey::generate($stranger->id, 'Other shop', ['subscribers:write'])['key'];
 
-        $response = $this->webhook('orders/paid', $this->order(), $strangerKey);
+        // The sale is the key owner's own; the list is not
+        $this->webhook('orders/paid', $this->order(), $strangerKey)->assertOk()->assertJson(['contact_saved' => false]);
+        $this->webhook('orders/create', $this->order(), $strangerKey)->assertStatus(500)->assertJson(['success' => false]);
 
-        $this->assertNotTrue($response->json('success'));
+        $this->assertSame($stranger->id, RevenueEvent::sole()->user_id);
         $this->assertNothingRecorded();
     }
 
@@ -171,7 +173,7 @@ class ShopifyWebhookTest extends TestCase
     {
         Log::spy();
 
-        // No e-mail in the order: the handler fails and logs the payload
+        // No e-mail and no total in the order: the handler fails and logs the payload
         $this->webhook('orders/paid', ['id' => 1, 'netsendo_list_id' => $this->list->id], $this->plainKey)
             ->assertStatus(500)
             ->assertJson(['success' => false]);
@@ -241,17 +243,72 @@ class ShopifyWebhookTest extends TestCase
         $this->assertSame(1, Subscriber::count());
     }
 
-    public function test_a_paid_order_without_an_address_or_a_list_is_still_a_sale(): void
+    /** @return array<string, array{array<string, mixed>, string}> */
+    public static function ordersWithoutAUsableContact(): array
     {
-        $noList = $this->order();
-        unset($noList['netsendo_list_id']);
-        $noAddress = ['id' => 77, 'total_price' => '10.00', 'currency' => 'PLN', 'netsendo_list_id' => $this->list->id];
+        return [
+            'no e-mail' => [['email' => null, 'customer' => null], 'No email found in order data'],
+            'no list' => [['netsendo_list_id' => null], 'No list_id provided. Include netsendo_list_id in webhook configuration.'],
+            'a list the account does not have' => [['netsendo_list_id' => 999999], 'List not found or access denied'],
+        ];
+    }
 
-        foreach ([$noList, $noList, $noAddress] as $order) {
-            $this->webhook('orders/paid', $order, $this->plainKey)->assertStatus(500)->assertJson(['success' => false]);
+    #[DataProvider('ordersWithoutAUsableContact')]
+    public function test_a_booked_order_whose_contact_cannot_be_saved_is_not_asked_for_again(array $overrides, string $reason): void
+    {
+        Log::spy();
+
+        // The second time the sale is in the ledger already
+        foreach (['first', 'repeated'] as $delivery) {
+            $this->webhook('orders/paid', $overrides + $this->order(), $this->plainKey)
+                ->assertOk()
+                ->assertExactJson([
+                    'success' => true,
+                    'topic' => 'orders/paid',
+                    'sale_recorded' => true,
+                    'contact_saved' => false,
+                    'message' => $reason,
+                ]);
         }
 
-        $this->assertSame([19900, 1000], RevenueEvent::orderBy('id')->pluck('amount')->all());
+        $this->assertSame(19900, RevenueEvent::sole()->amount);
+        $this->assertNothingRecorded();
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn (string $message, array $context) => $message === 'Shopify webhook error'
+                && $context === [
+                    'error' => $reason,
+                    'topic' => 'orders/paid',
+                    'user_id' => $this->user->id,
+                    'order_id' => 820982911946154508,
+                ])
+            ->twice();
+    }
+
+    #[DataProvider('ordersWithoutAUsableContact')]
+    public function test_an_order_without_a_usable_contact_and_without_a_sale_is_an_error(array $overrides, string $reason): void
+    {
+        $order = $overrides + $this->order();
+
+        $this->webhook('orders/create', $order, $this->plainKey)
+            ->assertStatus(500)
+            ->assertExactJson(['success' => false, 'error' => $reason]);
+        $this->webhook('orders/paid', ['test' => true] + $order, $this->plainKey)
+            ->assertStatus(500)
+            ->assertExactJson(['success' => false, 'error' => $reason]);
+
+        $this->assertSame(0, RevenueEvent::count());
+        $this->assertNothingRecorded();
+    }
+
+    public function test_a_booked_order_whose_contact_failed_to_save_is_to_be_sent_again(): void
+    {
+        Subscriber::creating(fn () => throw new \RuntimeException('database is away'));
+
+        $this->webhook('orders/paid', $this->order(), $this->plainKey)
+            ->assertStatus(500)
+            ->assertExactJson(['success' => false, 'error' => 'database is away']);
+
+        $this->assertSame(1, RevenueEvent::count());
         $this->assertNothingRecorded();
     }
 

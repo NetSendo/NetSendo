@@ -4,6 +4,7 @@ namespace App\Services\Sales;
 
 use App\Models\Subscriber;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Finds the contact behind a buyer. Only the seller's account (the owner and
@@ -28,8 +29,12 @@ class BuyerMatcher
             [$ownerUserId, ...User::accountUserIdsOf($ownerUserId)]
         )));
 
+        // LOWER() would keep MySQL off the unique index (user_id, email), and the
+        // column's collation ignores letter case there anyway
+        $caseIgnored = in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
+
         return Subscriber::whereIn('user_id', array_keys($priority))
-            ->whereRaw('LOWER(email) = ?', [$email])
+            ->whereRaw($caseIgnored ? 'email = ?' : 'LOWER(email) = ?', [$email])
             ->orderBy('id')
             ->get(['id', 'user_id'])
             ->sortBy(fn (Subscriber $subscriber) => $priority[$subscriber->user_id])

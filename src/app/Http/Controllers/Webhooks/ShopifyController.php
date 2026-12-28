@@ -72,6 +72,7 @@ class ShopifyController extends Controller implements HasMiddleware
 
         // The ledger comes first: a sale must not depend on the contact data being
         // complete, and after a ledger failure Shopify has to send the event again
+        $saleRecorded = false;
         if (in_array($topic, ['orders/paid', 'refunds/create'], true)) {
             try {
                 if ($topic === 'refunds/create') {
@@ -82,7 +83,7 @@ class ShopifyController extends Controller implements HasMiddleware
                     ]);
                 }
 
-                $this->recordSale($payload, $request->user());
+                $saleRecorded = $this->recordSale($payload, $request->user());
             } catch (Throwable $e) {
                 // Neither the message nor the payload: both can hold the buyer's address
                 Log::error('Shopify webhook: ledger entry not recorded', [
@@ -114,6 +115,24 @@ class ShopifyController extends Controller implements HasMiddleware
                 ...$result,
             ]);
         } catch (\Exception $e) {
+            // A repeat could not mend it, and Shopify removes a webhook that keeps failing
+            if ($saleRecorded && $e instanceof UnusableOrderContact) {
+                Log::error('Shopify webhook error', [
+                    'error' => $e->getMessage(),
+                    'topic' => $topic,
+                    'user_id' => $userId,
+                    'order_id' => $payload['id'],
+                ]);
+
+                return response()->json([
+                    'success' => true,
+                    'topic' => $topic,
+                    'sale_recorded' => true,
+                    'contact_saved' => false,
+                    'message' => $e->getMessage(),
+                ]);
+            }
+
             Log::error('Shopify webhook error', [
                 'error' => $e->getMessage(),
                 'topic' => $topic,
@@ -183,14 +202,16 @@ class ShopifyController extends Controller implements HasMiddleware
 
     /**
      * Book a paid order in the sales ledger. Test orders moved no money.
+     *
+     * @return bool whether the ledger holds the sale, from now or from before
      */
-    protected function recordSale(array $data, User $owner): void
+    protected function recordSale(array $data, User $owner): bool
     {
         $orderId = $data['id'] ?? null;
         $total = $data['total_price'] ?? null;
 
         if (!is_scalar($orderId) || !is_scalar($total) || ($data['test'] ?? false) === true) {
-            return;
+            return false;
         }
 
         // Repeats would not mend it, and the contact still has to be saved
@@ -201,17 +222,17 @@ class ShopifyController extends Controller implements HasMiddleware
                 'order_id' => $orderId,
             ]);
 
-            return;
+            return false;
         }
 
-        app(SalesLedger::class)->recordOrder(
+        return app(SalesLedger::class)->recordOrder(
             $owner,
             RevenueEvent::SOURCE_SHOPIFY,
             (string) $orderId,
             SalesLedger::toMinor($total),
             (string) $currency,
             $data['email'] ?? $data['customer']['email'] ?? null,
-        );
+        ) !== null;
     }
 
     /**
@@ -278,14 +299,14 @@ class ShopifyController extends Controller implements HasMiddleware
         $email = $data['email'] ?? $customer['email'] ?? null;
 
         if (!$email) {
-            throw new \Exception('No email found in order data');
+            throw new UnusableOrderContact('No email found in order data');
         }
 
         // Get list_id from request meta or use default
         $listId = $data['netsendo_list_id'] ?? null;
 
         if (!$listId) {
-            throw new \Exception('No list_id provided. Include netsendo_list_id in webhook configuration.');
+            throw new UnusableOrderContact('No list_id provided. Include netsendo_list_id in webhook configuration.');
         }
 
         $list = ContactList::where('id', $listId)
@@ -293,7 +314,7 @@ class ShopifyController extends Controller implements HasMiddleware
             ->first();
 
         if (!$list) {
-            throw new \Exception('List not found or access denied');
+            throw new UnusableOrderContact('List not found or access denied');
         }
 
         // Extract name
