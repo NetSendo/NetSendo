@@ -24,6 +24,8 @@ class FakeMcpGateway implements McpGateway
 
     private ?string $loginMetadataUrl = null;
 
+    private ?\Closure $during = null;
+
     private ?\Throwable $failure = null;
 
     /** Calls left to fail; null means every call until recover(). */
@@ -96,6 +98,14 @@ class FakeMcpGateway implements McpGateway
         return $this;
     }
 
+    /** Runs $hook, given the method name, inside every call: what happens elsewhere while the server answers. */
+    public function during(\Closure $hook): static
+    {
+        $this->during = $hook;
+
+        return $this;
+    }
+
     public function hello(string $url, ?string $token): ServerHello
     {
         $this->receive('hello', $url, $token);
@@ -130,6 +140,10 @@ class FakeMcpGateway implements McpGateway
     private function receive(string $method, string $url, ?string $token, ?string $tool = null, ?array $arguments = null): void
     {
         $this->calls[] = compact('method', 'url', 'token', 'tool', 'arguments');
+
+        if ($this->during !== null) {
+            ($this->during)($method);
+        }
 
         if ($this->failure !== null && $this->failuresLeft !== 0) {
             if ($this->failuresLeft !== null) {

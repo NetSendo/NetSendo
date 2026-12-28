@@ -565,5 +565,16 @@ return [
             'send_profile_required' => 'Para que esta herramienta pueda enviar, indica el campo del destinatario o marca que no escribe a una dirección de correo.',
             'too_many_enabled' => 'En toda la cuenta se pueden activar como máximo :max herramientas.',
         ],
+        'notifications' => [
+            'needs_login_title' => 'Vuelve a iniciar sesión en una conexión',
+            'needs_login_message' => 'La conexión «:name» requiere que vuelvas a iniciar sesión. Hasta entonces no se pueden usar sus herramientas.',
+            'unreachable_title' => 'Una conexión no funciona',
+            'unreachable_message' => 'NetSendo no pudo conectar con «:name» tres veces seguidas. Comprueba que el servidor esté en marcha.',
+            'tools_changed_title' => 'Las herramientas de una conexión han cambiado',
+            'tools_changed_message' => 'El servidor de la conexión «:name» ha cambiado sus herramientas.',
+            'changed_tools' => 'Cambiadas: :tools',
+            'switched_off_tools' => 'Desactivadas hasta que las revises: :tools',
+            'and_more' => 'y :count más',
+        ],
     ],
 ];

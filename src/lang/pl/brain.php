@@ -570,5 +570,16 @@ return [
             'send_profile_required' => 'Aby to narzędzie mogło wysyłać, wskaż pole z odbiorcą albo zaznacz, że nie pisze na adres e-mail.',
             'too_many_enabled' => 'Na całym koncie można włączyć najwyżej :max narzędzi.',
         ],
+        'notifications' => [
+            'needs_login_title' => 'Zaloguj się ponownie w połączeniu',
+            'needs_login_message' => 'Połączenie „:name” wymaga ponownego zalogowania. Do tego czasu nie można używać jego narzędzi.',
+            'unreachable_title' => 'Połączenie nie działa',
+            'unreachable_message' => 'NetSendo trzy razy z rzędu nie mogło połączyć się z „:name”. Sprawdź, czy serwer działa.',
+            'tools_changed_title' => 'Narzędzia w połączeniu się zmieniły',
+            'tools_changed_message' => 'Serwer połączenia „:name” zmienił swoje narzędzia.',
+            'changed_tools' => 'Zmienione: :tools',
+            'switched_off_tools' => 'Wyłączone, dopóki ich nie sprawdzisz: :tools',
+            'and_more' => 'i jeszcze :count',
+        ],
     ],
 ];

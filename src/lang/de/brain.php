@@ -565,5 +565,16 @@ return [
             'send_profile_required' => 'Damit dieses Werkzeug senden darf, gib das Empfängerfeld an oder markiere, dass es nicht an eine E-Mail-Adresse schreibt.',
             'too_many_enabled' => 'Im gesamten Konto können höchstens :max Werkzeuge eingeschaltet werden.',
         ],
+        'notifications' => [
+            'needs_login_title' => 'Bei einer Verbindung neu anmelden',
+            'needs_login_message' => 'Für die Verbindung „:name“ müssen Sie sich neu anmelden. Bis dahin können ihre Werkzeuge nicht verwendet werden.',
+            'unreachable_title' => 'Eine Verbindung funktioniert nicht',
+            'unreachable_message' => 'NetSendo konnte „:name“ dreimal hintereinander nicht erreichen. Prüfen Sie, ob der Server läuft.',
+            'tools_changed_title' => 'Werkzeuge einer Verbindung haben sich geändert',
+            'tools_changed_message' => 'Der Server der Verbindung „:name“ hat seine Werkzeuge geändert.',
+            'changed_tools' => 'Geändert: :tools',
+            'switched_off_tools' => 'Ausgeschaltet, bis Sie sie geprüft haben: :tools',
+            'and_more' => 'und :count weitere',
+        ],
     ],
 ];

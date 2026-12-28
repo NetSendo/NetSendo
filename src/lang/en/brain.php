@@ -565,5 +565,16 @@ return [
             'send_profile_required' => 'To let this tool send, point out the recipient field or mark that it does not write to an e-mail address.',
             'too_many_enabled' => 'You can switch on at most :max tools on the whole account.',
         ],
+        'notifications' => [
+            'needs_login_title' => 'Sign in to a connection again',
+            'needs_login_message' => 'The connection ":name" needs you to sign in again. Until then its tools cannot be used.',
+            'unreachable_title' => 'A connection is not working',
+            'unreachable_message' => 'NetSendo could not reach ":name" three times in a row. Check that the server is running.',
+            'tools_changed_title' => 'Tools of a connection have changed',
+            'tools_changed_message' => 'The server of the connection ":name" has changed its tools.',
+            'changed_tools' => 'Changed: :tools',
+            'switched_off_tools' => 'Switched off until you check them: :tools',
+            'and_more' => 'and :count more',
+        ],
     ],
 ];
