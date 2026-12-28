@@ -289,7 +289,8 @@ class CalendlyController extends Controller
             'settings.crm.enabled' => 'boolean',
             'settings.crm.default_status' => 'nullable|string',
             'settings.crm.create_tasks' => 'boolean',
-            'settings.crm.default_owner_id' => 'nullable|integer|exists:users,id',
+            // The owner of contacts created from bookings: a user of this account
+            'settings.crm.default_owner_id' => ['nullable', 'integer', \App\Models\User::accountMemberRule($request->user()->getAdminUserId())],
             'settings.mailing_lists.enabled' => 'boolean',
             'settings.mailing_lists.default_list_ids' => 'nullable|array',
             'settings.mailing_lists.default_tag_ids' => 'nullable|array',

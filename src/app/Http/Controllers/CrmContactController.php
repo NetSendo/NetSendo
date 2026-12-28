@@ -20,6 +20,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Lang;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -196,8 +197,8 @@ class CrmContactController extends Controller
             'first_name' => 'nullable|string|max:255',
             'last_name' => 'nullable|string|max:255',
             'phone' => 'nullable|string|max:50',
-            'crm_company_id' => 'nullable|exists:crm_companies,id',
-            'owner_id' => 'nullable|exists:users,id',
+            'crm_company_id' => ['nullable', Rule::exists('crm_companies', 'id')->where('user_id', $userId)],
+            'owner_id' => ['nullable', User::accountMemberRule($userId)],
             'status' => 'required|in:lead,prospect,client,dormant,archived',
             'source' => 'nullable|string|max:100',
             'position' => 'nullable|string|max:255',
@@ -383,8 +384,8 @@ class CrmContactController extends Controller
         }
 
         $validated = $request->validate([
-            'crm_company_id' => 'nullable|exists:crm_companies,id',
-            'owner_id' => 'nullable|exists:users,id',
+            'crm_company_id' => ['nullable', Rule::exists('crm_companies', 'id')->where('user_id', $userId)],
+            'owner_id' => ['nullable', User::accountMemberRule($userId)],
             'status' => 'required|in:lead,prospect,client,dormant,archived',
             'source' => 'nullable|string|max:100',
             'position' => 'nullable|string|max:255',

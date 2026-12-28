@@ -339,7 +339,7 @@ class SubscriberController extends Controller
 
             // Handle Custom Fields
             if ($request->has('custom_fields')) {
-                foreach ($request->input('custom_fields') as $fieldId => $value) {
+                foreach ($this->ownCustomFieldValues($request) as $fieldId => $value) {
                     if (blank($value)) continue; // Skip empty values if desired, or save null
 
                     $subscriber->fieldValues()->updateOrCreate(
@@ -829,7 +829,7 @@ class SubscriberController extends Controller
 
             // Handle Custom Fields
             if ($request->has('custom_fields')) {
-                foreach ($request->input('custom_fields') as $fieldId => $value) {
+                foreach ($this->ownCustomFieldValues($request) as $fieldId => $value) {
                     if (blank($value)) continue;
 
                     $subscriber->fieldValues()->updateOrCreate(
@@ -1139,7 +1139,7 @@ class SubscriberController extends Controller
 
         $validated = $request->validate([
             'tags' => 'present|array',
-            'tags.*' => 'integer|exists:tags,id',
+            'tags.*' => ['integer', Rule::exists('tags', 'id')->where('user_id', auth()->id())],
         ]);
 
         $subscriber->syncTagsWithEvents($validated['tags']);
@@ -1398,5 +1398,20 @@ class SubscriberController extends Controller
 
         return back()->with('success', "Usunięto {$count} subskrybentów z listy \"{$list->name}\".");
     }
-}
 
+    /**
+     * The custom field values of the form, for the user's own fields only (the ones
+     * the form offers): the values come keyed by the field's id.
+     */
+    private function ownCustomFieldValues(Request $request): array
+    {
+        $values = (array) $request->input('custom_fields');
+
+        $ownFieldIds = \App\Models\CustomField::where('user_id', auth()->id())
+            ->whereIn('id', array_filter(array_keys($values), 'is_numeric'))
+            ->pluck('id')
+            ->all();
+
+        return array_intersect_key($values, array_flip($ownFieldIds));
+    }
+}

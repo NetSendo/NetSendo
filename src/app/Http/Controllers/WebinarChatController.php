@@ -40,7 +40,7 @@ class WebinarChatController extends Controller
 
         $validated = $request->validate([
             'message' => 'required|string|max:1000',
-            'session_id' => 'nullable|exists:webinar_sessions,id',
+            'session_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('webinar_sessions', 'id')->where('webinar_id', $webinar->id)],
             'is_moderator' => 'boolean',
         ]);
 
@@ -63,6 +63,7 @@ class WebinarChatController extends Controller
     public function pin(Webinar $webinar, WebinarChatMessage $message): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureMessageOf($webinar, $message);
 
         $this->chatService->pinMessage($message);
 
@@ -72,6 +73,7 @@ class WebinarChatController extends Controller
     public function unpin(Webinar $webinar, WebinarChatMessage $message): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureMessageOf($webinar, $message);
 
         $this->chatService->unpinMessage($message);
 
@@ -81,6 +83,7 @@ class WebinarChatController extends Controller
     public function delete(Webinar $webinar, WebinarChatMessage $message): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureMessageOf($webinar, $message);
 
         $this->chatService->deleteMessage($message);
 
@@ -90,6 +93,7 @@ class WebinarChatController extends Controller
     public function highlight(Webinar $webinar, WebinarChatMessage $message): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureMessageOf($webinar, $message);
 
         $this->chatService->highlightMessage($message);
 
@@ -114,6 +118,7 @@ class WebinarChatController extends Controller
     public function answer(Request $request, Webinar $webinar, WebinarChatMessage $question): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureMessageOf($webinar, $question);
 
         $validated = $request->validate([
             'answer' => 'required|string|max:1000',
@@ -144,6 +149,7 @@ class WebinarChatController extends Controller
     public function approve(Webinar $webinar, WebinarChatMessage $message): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureMessageOf($webinar, $message);
 
         $this->chatService->approveMessage($message);
 
@@ -155,10 +161,12 @@ class WebinarChatController extends Controller
      */
     public function addReaction(Request $request, Webinar $webinar): JsonResponse
     {
-        // Anyone viewing can add reactions
+        // The host panel's reaction bar; viewers of the public room have no session here
+        $this->authorize('view', $webinar);
+
         $validated = $request->validate([
             'type' => 'required|string|in:heart,thumbs_up,fire,clap,wow,laugh,think',
-            'session_id' => 'nullable|exists:webinar_sessions,id',
+            'session_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('webinar_sessions', 'id')->where('webinar_id', $webinar->id)],
             'registration_token' => 'nullable|string',
         ]);
 
@@ -199,6 +207,8 @@ class WebinarChatController extends Controller
      */
     public function reactionStats(Request $request, Webinar $webinar): JsonResponse
     {
+        $this->authorize('view', $webinar);
+
         $sessionId = $request->session_id;
         $recentSeconds = $request->get('seconds', 60);
 
@@ -222,6 +232,9 @@ class WebinarChatController extends Controller
      */
     public function like(Webinar $webinar, WebinarChatMessage $message): JsonResponse
     {
+        $this->authorize('view', $webinar);
+        $this->ensureMessageOf($webinar, $message);
+
         $this->chatService->likeMessage($message);
 
         return response()->json([
@@ -229,5 +242,13 @@ class WebinarChatController extends Controller
             'likes_count' => $message->fresh()->likes_count,
         ]);
     }
-}
 
+    /**
+     * The message named in the address belongs to the webinar named next to it. Route
+     * binding finds any account's message, and only the webinar is authorised.
+     */
+    private function ensureMessageOf(Webinar $webinar, WebinarChatMessage $message): void
+    {
+        abort_unless((int) $message->webinar_id === (int) $webinar->id, 404);
+    }
+}

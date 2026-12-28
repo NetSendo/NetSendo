@@ -32,8 +32,9 @@ class WebinarProductController extends Controller
             'price' => 'required|numeric|min:0',
             'currency' => 'string|size:3',
             'original_price' => 'nullable|numeric|min:0',
-            'stripe_product_id' => 'nullable|exists:stripe_products,id',
-            'polar_product_id' => 'nullable|exists:polar_products,id',
+            // The host's own payment products
+            'stripe_product_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('stripe_products', 'id')->where('user_id', auth()->id())],
+            'polar_product_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('polar_products', 'id')->where('user_id', auth()->id())],
             'external_checkout_url' => 'nullable|url',
             'image_url' => 'nullable|url',
             'cta_text' => 'string|max:50',
@@ -56,6 +57,7 @@ class WebinarProductController extends Controller
     public function update(Request $request, Webinar $webinar, WebinarProduct $product): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureProductOf($webinar, $product);
 
         $validated = $request->validate([
             'name' => 'string|max:255',
@@ -83,6 +85,7 @@ class WebinarProductController extends Controller
     public function destroy(Webinar $webinar, WebinarProduct $product): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureProductOf($webinar, $product);
 
         $product->delete();
 
@@ -92,6 +95,7 @@ class WebinarProductController extends Controller
     public function pin(Webinar $webinar, WebinarProduct $product): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureProductOf($webinar, $product);
 
         $session = $webinar->sessions()->where('status', 'live')->first();
         $this->chatService->pinProduct($webinar, $product, $session);
@@ -104,6 +108,7 @@ class WebinarProductController extends Controller
     public function unpin(Webinar $webinar, WebinarProduct $product): JsonResponse
     {
         $this->authorize('update', $webinar);
+        $this->ensureProductOf($webinar, $product);
 
         $this->chatService->unpinProduct($product);
 
@@ -126,5 +131,14 @@ class WebinarProductController extends Controller
         }
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * The product named in the address belongs to the webinar named next to it. Route
+     * binding finds any account's product, and only the webinar is authorised.
+     */
+    private function ensureProductOf(Webinar $webinar, WebinarProduct $product): void
+    {
+        abort_unless((int) $product->webinar_id === (int) $webinar->id, 404);
     }
 }

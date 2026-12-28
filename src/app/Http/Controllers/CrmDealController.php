@@ -11,6 +11,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -95,11 +96,12 @@ class CrmDealController extends Controller
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'crm_pipeline_id' => 'required|exists:crm_pipelines,id',
-            'crm_stage_id' => 'required|exists:crm_stages,id',
-            'crm_contact_id' => 'nullable|exists:crm_contacts,id',
-            'crm_company_id' => 'nullable|exists:crm_companies,id',
-            'owner_id' => 'nullable|exists:users,id',
+            // Every id below must name a row of this account
+            'crm_pipeline_id' => ['required', Rule::exists('crm_pipelines', 'id')->where('user_id', $userId)],
+            'crm_stage_id' => ['required', $this->accountStageRule($userId)],
+            'crm_contact_id' => ['nullable', Rule::exists('crm_contacts', 'id')->where('user_id', $userId)],
+            'crm_company_id' => ['nullable', Rule::exists('crm_companies', 'id')->where('user_id', $userId)],
+            'owner_id' => ['nullable', User::accountMemberRule($userId)],
             'value' => 'nullable|numeric|min:0',
             'currency' => 'nullable|string|size:3',
             'expected_close_date' => 'nullable|date',
@@ -136,6 +138,16 @@ class CrmDealController extends Controller
     }
 
     /**
+     * A stage id posted by a client: a stage of one of this account's pipelines
+     * (crm_stages has no owner column of its own).
+     */
+    private function accountStageRule(int $userId): \Illuminate\Validation\Rules\Exists
+    {
+        return Rule::exists('crm_stages', 'id')
+            ->whereIn('crm_pipeline_id', CrmPipeline::where('user_id', $userId)->pluck('id')->all());
+    }
+
+    /**
      * Update deal stage (for drag-and-drop).
      */
     public function updateStage(Request $request, CrmDeal $deal): RedirectResponse
@@ -147,7 +159,7 @@ class CrmDealController extends Controller
         }
 
         $validated = $request->validate([
-            'crm_stage_id' => 'required|exists:crm_stages,id',
+            'crm_stage_id' => ['required', $this->accountStageRule($userId)],
         ]);
 
         $newStage = CrmStage::findOrFail($validated['crm_stage_id']);
@@ -171,9 +183,9 @@ class CrmDealController extends Controller
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'crm_contact_id' => 'nullable|exists:crm_contacts,id',
-            'crm_company_id' => 'nullable|exists:crm_companies,id',
-            'owner_id' => 'nullable|exists:users,id',
+            'crm_contact_id' => ['nullable', Rule::exists('crm_contacts', 'id')->where('user_id', $userId)],
+            'crm_company_id' => ['nullable', Rule::exists('crm_companies', 'id')->where('user_id', $userId)],
+            'owner_id' => ['nullable', User::accountMemberRule($userId)],
             'value' => 'nullable|numeric|min:0',
             'currency' => 'nullable|string|size:3',
             'expected_close_date' => 'nullable|date',

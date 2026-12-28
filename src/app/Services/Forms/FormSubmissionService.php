@@ -95,7 +95,7 @@ class FormSubmissionService
 
             // Handle co-registration
             if (!empty($form->coregister_lists)) {
-                $this->handleCoregistration($subscriber, $form->coregister_lists);
+                $this->handleCoregistration($subscriber, $form->coregister_lists, $form->contactList->user_id);
             }
 
             // Mark as confirmed (or pending if double opt-in)
@@ -650,10 +650,12 @@ class FormSubmissionService
     /**
      * Handle co-registration to additional lists
      */
-    public function handleCoregistration(Subscriber $subscriber, array $listIds): void
+    public function handleCoregistration(Subscriber $subscriber, array $listIds, int $accountId): void
     {
         foreach ($listIds as $listId) {
-            $list = ContactList::find($listId);
+            // Lists of the form's own account only: the ids are stored as the panel
+            // or the API received them
+            $list = ContactList::where('user_id', $accountId)->find($listId);
             if (!$list) continue;
 
             $existingPivot = $subscriber->contactLists()->where('contact_list_id', $listId)->first();

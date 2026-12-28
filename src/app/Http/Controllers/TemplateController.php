@@ -157,7 +157,14 @@ class TemplateController extends Controller
             'name' => 'required|string|max:255',
             'preheader' => 'nullable|string|max:500',
             'category' => 'nullable|string|max:50',
-            'category_id' => 'nullable|exists:template_categories,id',
+            // A system category or the user's own, as in the API
+            'category_id' => [
+                'nullable',
+                'integer',
+                \Illuminate\Validation\Rule::exists('template_categories', 'id')->where(
+                    fn ($query) => $query->where('is_system', true)->orWhere('user_id', auth()->id())
+                ),
+            ],
             'json_structure' => 'nullable|array',
             'settings' => 'nullable|array',
             'content' => 'nullable|string',
@@ -249,7 +256,14 @@ class TemplateController extends Controller
             'name' => 'required|string|max:255',
             'preheader' => 'nullable|string|max:500',
             'category' => 'nullable|string|max:50',
-            'category_id' => 'nullable|exists:template_categories,id',
+            // A system category or the user's own, as in the API
+            'category_id' => [
+                'nullable',
+                'integer',
+                \Illuminate\Validation\Rule::exists('template_categories', 'id')->where(
+                    fn ($query) => $query->where('is_system', true)->orWhere('user_id', auth()->id())
+                ),
+            ],
             'json_structure' => 'nullable|array',
             'settings' => 'nullable|array',
             'content' => 'nullable|string',

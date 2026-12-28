@@ -127,10 +127,21 @@ class PageVisit extends Model
 
     /**
      * Try to identify a visitor by their token and link to subscriber.
+     *
+     * Only visits recorded for the subscriber's own account are linked: the endpoint is
+     * public, and a visit linked across accounts would run one account's "page visited"
+     * automations on another account's subscriber.
      */
     public static function linkVisitorToSubscriber(string $visitorToken, int $subscriberId): int
     {
+        $accountId = Subscriber::whereKey($subscriberId)->value('user_id');
+
+        if ($accountId === null) {
+            return 0;
+        }
+
         return static::where('visitor_token', $visitorToken)
+            ->where('user_id', $accountId)
             ->whereNull('subscriber_id')
             ->update(['subscriber_id' => $subscriberId]);
     }

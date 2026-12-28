@@ -113,12 +113,15 @@ class SmsListController extends Controller
 
     public function store(Request $request)
     {
+        $accountIds = [auth()->id(), auth()->user()->getAdminUser()->id];
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string|max:1000',
-            'contact_list_group_id' => 'nullable|exists:contact_list_groups,id',
+            // The group and the tags offered by the form: the account's own
+            'contact_list_group_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('contact_list_groups', 'id')->whereIn('user_id', $accountIds)],
             'tags' => 'nullable|array',
-            'tags.*' => 'exists:tags,id',
+            'tags.*' => ['integer', \Illuminate\Validation\Rule::exists('tags', 'id')->where('user_id', auth()->user()->getAdminUser()->id)],
             'is_public' => 'boolean',
         ]);
 
@@ -200,12 +203,15 @@ class SmsListController extends Controller
             abort(404, 'Lista nie jest listą SMS.');
         }
 
+        $accountIds = [auth()->id(), auth()->user()->getAdminUser()->id];
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string|max:1000',
-            'contact_list_group_id' => 'nullable|exists:contact_list_groups,id',
+            // The group and the tags offered by the form: the account's own
+            'contact_list_group_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('contact_list_groups', 'id')->whereIn('user_id', $accountIds)],
             'tags' => 'nullable|array',
-            'tags.*' => 'exists:tags,id',
+            'tags.*' => ['integer', \Illuminate\Validation\Rule::exists('tags', 'id')->where('user_id', auth()->user()->getAdminUser()->id)],
             'is_public' => 'boolean',
 
             // Settings
@@ -219,7 +225,7 @@ class SmsListController extends Controller
             'webhook_events.*' => 'string|in:subscribe,unsubscribe,update',
 
             // Advanced
-            'parent_list_id' => 'nullable|exists:contact_lists,id',
+            'parent_list_id' => ['nullable', 'integer', auth()->user()->accessibleListRule($smsList->parent_list_id)],
             'sync_settings' => 'nullable|array',
             'sync_settings.sync_on_subscribe' => 'boolean',
             'sync_settings.sync_on_unsubscribe' => 'boolean',
