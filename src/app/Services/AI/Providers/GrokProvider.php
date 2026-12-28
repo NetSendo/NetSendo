@@ -3,8 +3,11 @@
 namespace App\Services\AI\Providers;
 
 use App\Services\AI\BaseProvider;
+use App\Services\AI\Contracts\CallsTools;
+use App\Services\AI\Tools\OpenAiToolFormat;
+use App\Services\AI\Tools\ToolTurn;
 
-class GrokProvider extends BaseProvider
+class GrokProvider extends BaseProvider implements CallsTools
 {
     protected function getDefaultModel(): string
     {
@@ -110,6 +113,17 @@ class GrokProvider extends BaseProvider
         ];
 
         return $names[$modelId] ?? ucfirst(str_replace('-', ' ', $modelId));
+    }
+
+    public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn
+    {
+        $model = $this->getModel($options['model'] ?? null);
+        $request = OpenAiToolFormat::request($model, 'grok', $system, $messages, $tools, [
+            'max_tokens' => (int) ($options['max_tokens'] ?? 4000),
+            'temperature' => $options['temperature'] ?? 0.7,
+        ]);
+
+        return OpenAiToolFormat::read($this->makeRequest('post', 'chat/completions', $request), $model, 'grok', 'Grok');
     }
 
     /**

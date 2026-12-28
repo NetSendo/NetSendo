@@ -4,9 +4,12 @@ namespace App\Services\AI\Providers;
 
 use App\Services\AI\BaseProvider;
 use App\Services\AI\Concerns\OpenAiCompatibleEmbeddings;
+use App\Services\AI\Contracts\CallsTools;
 use App\Services\AI\EmbeddingProviderInterface;
+use App\Services\AI\Tools\OpenAiToolFormat;
+use App\Services\AI\Tools\ToolTurn;
 
-class OpenrouterProvider extends BaseProvider implements EmbeddingProviderInterface
+class OpenrouterProvider extends BaseProvider implements CallsTools, EmbeddingProviderInterface
 {
     use OpenAiCompatibleEmbeddings;
 
@@ -184,6 +187,17 @@ class OpenrouterProvider extends BaseProvider implements EmbeddingProviderInterf
         }
 
         return $modelId;
+    }
+
+    public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn
+    {
+        $model = $this->getModel($options['model'] ?? null);
+        $request = OpenAiToolFormat::request($model, 'openrouter', $system, $messages, $tools, [
+            'max_tokens' => (int) ($options['max_tokens'] ?? 4000),
+            'temperature' => $options['temperature'] ?? 0.7,
+        ]);
+
+        return OpenAiToolFormat::read($this->makeRequest('post', 'chat/completions', $request), $model, 'openrouter', 'OpenRouter');
     }
 
     /**

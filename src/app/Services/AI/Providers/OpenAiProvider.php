@@ -4,9 +4,12 @@ namespace App\Services\AI\Providers;
 
 use App\Services\AI\BaseProvider;
 use App\Services\AI\Concerns\OpenAiCompatibleEmbeddings;
+use App\Services\AI\Contracts\CallsTools;
 use App\Services\AI\EmbeddingProviderInterface;
+use App\Services\AI\Tools\OpenAiToolFormat;
+use App\Services\AI\Tools\ToolTurn;
 
-class OpenAiProvider extends BaseProvider implements EmbeddingProviderInterface
+class OpenAiProvider extends BaseProvider implements CallsTools, EmbeddingProviderInterface
 {
     use OpenAiCompatibleEmbeddings;
 
@@ -167,6 +170,30 @@ class OpenAiProvider extends BaseProvider implements EmbeddingProviderInterface
         ];
 
         return $names[$modelId] ?? strtoupper(str_replace('-', ' ', $modelId));
+    }
+
+    public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn
+    {
+        $model = $this->getModel($options['model'] ?? null);
+        $request = OpenAiToolFormat::request($model, 'openai', $system, $messages, $tools, $this->toolParams($model, $options));
+
+        return OpenAiToolFormat::read($this->makeRequest('post', 'chat/completions', $request), $model, 'openai', 'OpenAI');
+    }
+
+    /**
+     * From GPT-5.4 on, chat completions takes tools only with reasoning switched off. Models that
+     * cannot switch it off answer with an error that names the Responses API.
+     */
+    private function toolParams(string $modelId, array $options): array
+    {
+        if (preg_match('/^gpt-(5\.([4-9]|\d{2,})|[6-9])(?!\d)/i', $modelId) && !str_contains(strtolower($modelId), '-chat')) {
+            return [
+                'max_completion_tokens' => (int) ($options['max_tokens'] ?? 4000),
+                'reasoning_effort' => 'none',
+            ];
+        }
+
+        return $this->generationParams($modelId, $options, 4000);
     }
 
     /**

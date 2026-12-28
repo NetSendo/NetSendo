@@ -3,15 +3,28 @@
 namespace App\Services\AI;
 
 use App\Models\AiIntegration;
+use App\Services\AI\Contracts\CallsTools;
 use App\Services\AI\Providers\AnthropicProvider;
 use App\Services\AI\Providers\GeminiProvider;
 use App\Services\AI\Providers\GrokProvider;
 use App\Services\AI\Providers\OllamaProvider;
 use App\Services\AI\Providers\OpenAiProvider;
 use App\Services\AI\Providers\OpenrouterProvider;
+use App\Services\AI\Tools\ToolCallingUnsupported;
+use App\Services\AI\Tools\ToolSpec;
+use App\Services\AI\Tools\ToolTurn;
 
 class AiService
 {
+    private const PROVIDERS = [
+        'openai' => OpenAiProvider::class,
+        'anthropic' => AnthropicProvider::class,
+        'grok' => GrokProvider::class,
+        'openrouter' => OpenrouterProvider::class,
+        'ollama' => OllamaProvider::class,
+        'gemini' => GeminiProvider::class,
+    ];
+
     /**
      * Get a provider instance for the given integration.
      */
@@ -22,17 +35,10 @@ class AiService
             app(\App\Services\LicenseService::class)->ensureAllows($feature);
         }
 
-        $provider = match ($integration->provider) {
-            'openai' => new OpenAiProvider(),
-            'anthropic' => new AnthropicProvider(),
-            'grok' => new GrokProvider(),
-            'openrouter' => new OpenrouterProvider(),
-            'ollama' => new OllamaProvider(),
-            'gemini' => new GeminiProvider(),
-            default => throw new \InvalidArgumentException("Unknown provider: {$integration->provider}"),
-        };
+        $class = self::PROVIDERS[(string) $integration->provider]
+            ?? throw new \InvalidArgumentException("Unknown provider: {$integration->provider}");
 
-        return $provider->setIntegration($integration);
+        return (new $class())->setIntegration($integration);
     }
 
     /**
@@ -135,6 +141,35 @@ class AiService
             'tokens_output' => (int) ($result['tokens_output'] ?? 0),
             'model' => $model,
         ];
+    }
+
+    /**
+     * One turn of a conversation in which the model may call tools. The shape of the messages and
+     * the options are described in {@see CallsTools::generateWithTools()}.
+     *
+     * @param  array<int, array<string, mixed>>  $messages
+     * @param  ToolSpec[]  $tools
+     *
+     * @throws ToolCallingUnsupported when the provider or the chosen model takes no tools
+     */
+    public function generateWithTools(string $system, array $messages, array $tools, AiIntegration $integration, array $options = []): ToolTurn
+    {
+        $provider = $this->getProvider($integration);
+
+        if (!$provider instanceof CallsTools) {
+            throw new ToolCallingUnsupported("Provider {$integration->provider} does not support tools");
+        }
+
+        return $provider->generateWithTools($system, $messages, $tools, $options);
+    }
+
+    /**
+     * Whether the provider can call tools at all. A single model may still refuse them, which
+     * only its answer shows ({@see ToolCallingUnsupported}).
+     */
+    public function supportsTools(AiIntegration $integration): bool
+    {
+        return is_a(self::PROVIDERS[(string) $integration->provider] ?? '', CallsTools::class, true);
     }
 
     /**

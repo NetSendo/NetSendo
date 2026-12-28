@@ -64,6 +64,7 @@ abstract class BaseProvider implements AiProviderInterface
                 return [
                     'success' => true,
                     'data' => $response->json(),
+                    'body' => $response->body(),
                 ];
             }
 
