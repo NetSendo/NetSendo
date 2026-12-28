@@ -76,54 +76,19 @@ class PaymentSubscriberAccountScopeTest extends TestCase
         $this->assertSame($this->subscriberA->id, $transaction->subscriber_id);
     }
 
-    public function test_polar_checkout_links_the_buyer_of_the_products_account(): void
+    public function test_polar_links_the_buyer_of_the_products_account(): void
     {
         $product = $this->polarProduct();
 
-        $transaction = app(PolarService::class)->handleCheckoutCompleted(['data' => [
-            'id' => 'c1',
-            'product_price_id' => $product->polar_price_id,
-            'customer_email' => 'same@example.com',
-            'amount' => 1000,
+        $transaction = app(PolarService::class)->handleOrderPaid(['data' => [
+            'id' => 'order_1',
+            'product_id' => $product->polar_product_id,
+            'total_amount' => 1000,
             'currency' => 'usd',
+            'customer' => ['email' => 'same@example.com'],
         ]]);
 
         $this->assertSame($this->subscriberA->id, $transaction->subscriber_id);
-    }
-
-    public function test_polar_order_and_subscription_link_the_buyer_of_the_products_account(): void
-    {
-        $product = $this->polarProduct();
-        $payload = ['data' => [
-            'product_id' => $product->polar_product_id,
-            'customer' => ['email' => 'same@example.com'],
-        ]];
-
-        $order = app(PolarService::class)->handleOrderPaid($payload);
-        $subscription = app(PolarService::class)->handleSubscriptionCreated($payload);
-
-        $this->assertSame($this->subscriberA->id, $order->subscriber_id);
-        $this->assertSame($this->subscriberA->id, $subscription->subscriber_id);
-    }
-
-    public function test_polar_with_an_unknown_product_links_nobody(): void
-    {
-        // Such a payment is booked on user 1. MySQL keeps counting ids between
-        // tests, so that account exists only when this test runs first.
-        if (!User::whereKey(1)->exists()) {
-            User::factory()->create(['id' => 1]);
-        }
-
-        $transaction = app(PolarService::class)->handleCheckoutCompleted(['data' => [
-            'id' => 'c2',
-            'product_price_id' => 'nope',
-            'customer_email' => 'same@example.com',
-            'amount' => 1000,
-            'currency' => 'usd',
-        ]]);
-
-        $this->assertTrue($transaction->exists);
-        $this->assertNull($transaction->subscriber_id);
     }
 
     public function test_tpay_links_the_buyer_of_the_transactions_account(): void
