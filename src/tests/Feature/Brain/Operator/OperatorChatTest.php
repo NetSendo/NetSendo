@@ -4,6 +4,7 @@ namespace Tests\Feature\Brain\Operator;
 
 use App\Jobs\ContinueOperatorTask;
 use App\Models\AiBrainSettings;
+use App\Models\AiConversation;
 use App\Models\AiConversationMessage;
 use App\Models\AiIntegration;
 use App\Models\ApiKey;
@@ -616,6 +617,107 @@ class OperatorChatTest extends TestCase
         $this->settings(['stopped' => true]);
 
         $this->assertSame('by_owner', $this->send($route, 'stop')['operator_task']['stop_reason']);
+    }
+
+    /** @return array<string, array{string, bool, bool}> */
+    public static function noUsableModel(): array
+    {
+        $cases = [];
+
+        foreach (self::routes() as $name => [$route]) {
+            foreach (['no integration' => false, 'one that needs the licence' => true] as $state => $unlicensed) {
+                $cases["{$name}, {$state}, waiting"] = [$route, $unlicensed, false];
+                $cases["{$name}, {$state}, running"] = [$route, $unlicensed, true];
+            }
+        }
+
+        return $cases;
+    }
+
+    private function loseTheModel(bool $unlicensed): void
+    {
+        AiIntegration::query()->delete();
+
+        if ($unlicensed) {
+            $this->activateGold(now()->subDay()->toDateString());
+            $integration = AiIntegration::create([
+                'provider' => 'ollama', 'name' => 'Ollama', 'default_model' => 'llama3.1', 'is_active' => true,
+            ]);
+            $this->assertFalse($integration->isUsable());
+        }
+    }
+
+    private function startTask(bool $running): array
+    {
+        Queue::fake();
+        $this->model->then($running ? new ToolRequestTimedOut : $this->calls($this->mail()));
+        $answer = $this->chat()->json();
+        $this->assertSame($running ? 'running' : 'waiting_approval', $answer['operator_task']['status']);
+
+        return $answer;
+    }
+
+    #[DataProvider('noUsableModel')]
+    public function test_a_stop_word_needs_no_usable_model(string $route, bool $unlicensed, bool $running): void
+    {
+        $first = $this->startTask($running);
+        $this->loseTheModel($unlicensed);
+        $this->prompts = [];
+
+        $answer = $this->send($route, 'Stop.');
+
+        $this->assertSame(['stopped', 'by_owner'], [$answer['operator_task']['status'] ?? null, $answer['operator_task']['stop_reason'] ?? null]);
+        $this->assertSame($running ? [] : ['rejected'], array_column($answer['operator_task']['calls'], 'outcome'));
+        $this->assertSame(TaskStatus::Stopped, BrainOperatorTask::sole()->status);
+        $this->assertSame(
+            [$first['message'], __('brain.operator.ended.by_owner', [], 'en')],
+            array_column($this->said(), 'content'),
+            'Said once.',
+        );
+        $this->assertSame([[], []], [$this->prompts, $this->made()]);
+    }
+
+    private function assertNoModel(string $route, string $message): void
+    {
+        $text = __('brain.no_ai_integration', [], 'en');
+
+        $route === 'chat'
+            ? $this->chat($message)->assertOk()->assertExactJson(['type' => 'error', 'message' => $text])
+            : $this->assertSame($text, $this->stream($message)[0]['delta']);
+    }
+
+    #[DataProvider('noUsableModel')]
+    public function test_any_other_message_still_needs_a_model(string $route, bool $unlicensed, bool $running): void
+    {
+        $this->startTask($running);
+        $this->loseTheModel($unlicensed);
+        $task = BrainOperatorTask::sole();
+
+        $this->assertNoModel($route, 'And the second mail?');
+        $this->assertSame(2, $task->conversation->messages()->count());
+
+        // In a conversation without a task there is nothing to stop
+        $this->conversation = AiConversation::create(['user_id' => $this->owner->id, 'channel' => 'web', 'status' => 'active']);
+        $this->assertNoModel($route, 'stop');
+        $this->assertSame(0, $this->conversation->messages()->count());
+
+        $this->assertSame($task->status, $task->fresh()->status);
+    }
+
+    public function test_without_a_model_the_conversation_is_found_but_never_opened(): void
+    {
+        $this->startTask(false);
+        $this->loseTheModel(false);
+
+        foreach ([['force_new' => true], ['conversation_id' => 999999]] as $where) {
+            $this->postJson('/brain/api/chat', ['message' => 'stop'] + $where)->assertOk()->assertJsonPath('type', 'error');
+        }
+
+        $this->assertSame(1, AiConversation::count());
+
+        // None named: the active one, as with a model
+        $this->postJson('/brain/api/chat', ['message' => 'stop'])->assertOk()->assertJsonPath('operator_task.stop_reason', 'by_owner');
+        $this->assertSame(1, AiConversation::count());
     }
 
     /** @return array<string, array{string, string}> */

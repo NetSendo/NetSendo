@@ -131,11 +131,11 @@ class AgentOrchestrator
 
         [$integration, $conversationModel] = $this->brainModel($settings, 'conversation');
 
-        if (!$integration) {
-            return [
-                'type' => 'error',
-                'message' => __('brain.no_ai_integration'),
-            ];
+        $noModel = ['type' => 'error', 'message' => __('brain.no_ai_integration')];
+
+        // Stopping a task asks no model, so it works without one
+        if (!$integration && !$this->isStopForOpenConversation($message, $user, $channel, $conversationId, $forceNew)) {
+            return $noModel;
         }
 
         // Resolve conversation: specific ID, force new, or auto-find
@@ -165,6 +165,9 @@ class AgentOrchestrator
             if ($stopped !== null) {
                 $intent = ['intent' => 'operator_stop', 'agent' => self::OPERATOR];
                 $result = $stopped;
+            } elseif (!$integration) {
+                // The task has ended by itself in the meantime
+                return $noModel;
             } elseif ($pendingAgent && isset($this->agents[$pendingAgent])) {
                 // User is replying to an info request — route directly to the agent
                 $pendingIntent = $context['pending_intent'] ?? [];
@@ -326,7 +329,7 @@ class AgentOrchestrator
             }
 
             // Step 6: Auto-generate title for new conversations
-            if (!$conversation->title && $conversation->message_count <= 3) {
+            if ($integration && !$conversation->title && $conversation->message_count <= 3) {
                 $this->generateConversationTitle($conversation, $message, $result['message'], $integration);
             }
 
@@ -652,7 +655,8 @@ PROMPT;
 
     /**
      * Whether a message is the owner's word to stop the task the operator has just spoken about.
-     * It counts also while the tools are stopped or without a licence, like the button does.
+     * It counts also while the tools are stopped, without a licence or without a usable model, like
+     * the button does.
      */
     protected function isStopForOperator(string $message, AiConversation $conversation, User $user, string $channel): bool
     {
@@ -661,6 +665,18 @@ PROMPT;
             && preg_match('/^(' . implode('|', self::STOP_WORDS) . ')[.!]?$/iu', trim($message)) === 1
             && $this->lastOperatorTaskId($conversation) !== null
             && $this->unfinishedOperatorTasks($conversation, $user)->exists();
+    }
+
+    /** The same for a message whose conversation is not opened yet; none is created to find out. */
+    protected function isStopForOpenConversation(string $message, User $user, string $channel, ?int $conversationId, bool $forceNew): bool
+    {
+        $conversation = match (true) {
+            (bool) $conversationId => $this->conversationManager->getConversationById($conversationId, $user->id),
+            $forceNew => null,
+            default => AiConversation::findActive($user->id, $channel),
+        };
+
+        return $conversation !== null && $this->isStopForOperator($message, $conversation, $user, $channel);
     }
 
     /** Ends every unfinished task of the conversation. Null when there is none any more. */
