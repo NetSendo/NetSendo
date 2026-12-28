@@ -142,9 +142,13 @@ const copy = (value) => JSON.parse(JSON.stringify(value ?? null));
 const normalise = (settings) => {
     const source = copy(settings) || {};
     const mappings = source.event_type_mappings;
+    const crm = { enabled: true, default_status: "lead", create_tasks: true, default_owner_id: null, ...(source.crm || {}) };
+
+    // Saved by older versions; the CRM calls this status "client"
+    if (crm.default_status === "customer") crm.default_status = "client";
 
     return {
-        crm: { enabled: true, default_status: "lead", create_tasks: true, default_owner_id: null, ...(source.crm || {}) },
+        crm,
         mailing_lists: {
             enabled: true,
             ...(source.mailing_lists || {}),
@@ -531,7 +535,7 @@ const optionRow = "flex min-h-10 cursor-pointer items-center gap-3 text-sm text-
                         >
                             <option value="lead">{{ t("crm.contacts.status.lead") }}</option>
                             <option value="prospect">{{ t("crm.contacts.status.prospect") }}</option>
-                            <option value="customer">{{ t("crm.contacts.status.customer") }}</option>
+                            <option value="client">{{ t("crm.contacts.status.client") }}</option>
                         </select>
                     </div>
                     <div>

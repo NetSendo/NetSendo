@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Events\CrmContactCreated;
+use App\Events\SubscriberSignedUp;
+use App\Events\TagAdded;
 use App\Models\CalendlyEvent;
 use App\Models\CalendlyIntegration;
 use App\Models\ContactList;
@@ -10,8 +13,10 @@ use App\Models\CrmContact;
 use App\Models\CrmTask;
 use App\Models\Subscriber;
 use App\Models\Tag;
+use App\Models\User;
 use App\Services\WebhookDispatcher;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 
 class CalendlyWebhookHandler
@@ -34,9 +39,15 @@ class CalendlyWebhookHandler
         $scheduledEvent = $eventData['scheduled_event'] ?? [];
         $invitee = $eventData;
 
-        DB::transaction(function () use ($eventData, $scheduledEvent, $invitee, $integration, $payload) {
-            // Create or update the Calendly event record
-            $calendlyEvent = $this->createOrUpdateEvent($eventData, $scheduledEvent, $invitee, $integration, $payload);
+        // What listens to these events queues mail, sequences and webhooks, which a rollback does not
+        // take back: they wait for the booking to be saved, so a retried webhook does not repeat them.
+        $booking = Event::defer(fn () => DB::transaction(function () use ($eventData, $scheduledEvent, $invitee, $integration, $payload) {
+            if ($this->isRecorded($scheduledEvent, $invitee, $integration)) {
+                return null;
+            }
+
+            // Create the Calendly event record
+            $calendlyEvent = $this->createEvent($eventData, $scheduledEvent, $invitee, $integration, $payload);
 
             // Find or create subscriber
             $subscriber = $this->findOrCreateSubscriber($invitee, $integration);
@@ -62,11 +73,33 @@ class CalendlyWebhookHandler
                 }
             }
 
-            // Trigger automation rules
-            if ($integration->getSetting('automation.trigger_on_booking', true)) {
-                $this->dispatchWebhook($integration, 'calendly.booking_created', $calendlyEvent, $subscriber);
-            }
-        });
+            return [$calendlyEvent, $subscriber];
+        }), [SubscriberSignedUp::class, TagAdded::class, CrmContactCreated::class]);
+
+        if (!$booking) {
+            Log::info('Calendly booking already recorded, skipping repeated webhook', [
+                'integration_id' => $integration->id,
+            ]);
+            return;
+        }
+
+        // Trigger automation rules
+        if ($integration->getSetting('automation.trigger_on_booking', true)) {
+            $this->dispatchWebhook($integration, 'calendly.booking_created', ...$booking);
+        }
+    }
+
+    /**
+     * Whether this booking was already saved, all of it: an attempt that failed left no event.
+     * A rescheduled meeting and the next person at a group event have addresses of their own.
+     * Of two deliveries at the same moment the unique index refuses one; its retry ends here.
+     */
+    private function isRecorded(array $scheduledEvent, array $invitee, CalendlyIntegration $integration): bool
+    {
+        return $integration->events()
+            ->where('calendly_event_uri', $scheduledEvent['uri'] ?? null)
+            ->where('calendly_invitee_uri', $invitee['uri'] ?? null)
+            ->exists();
     }
 
     /**
@@ -81,7 +114,7 @@ class CalendlyWebhookHandler
         $eventData = $payload['payload'] ?? [];
         $cancellation = $eventData['cancellation'] ?? [];
 
-        $calendlyEvent = CalendlyEvent::where('calendly_invitee_uri', $eventData['uri'] ?? null)->first();
+        $calendlyEvent = $integration->events()->where('calendly_invitee_uri', $eventData['uri'] ?? null)->first();
 
         if (!$calendlyEvent) {
             Log::warning('Calendly event not found for cancellation', [
@@ -103,7 +136,7 @@ class CalendlyWebhookHandler
         // Cancel CRM task if exists
         if ($calendlyEvent->crm_task_id) {
             CrmTask::where('id', $calendlyEvent->crm_task_id)->update([
-                'status' => 'canceled',
+                'status' => 'cancelled',
                 'notes' => 'Canceled via Calendly: ' . ($cancellation['reason'] ?? 'No reason provided'),
             ]);
         }
@@ -115,17 +148,17 @@ class CalendlyWebhookHandler
     }
 
     /**
-     * Handle invitee.no_show webhook event.
+     * Handle invitee_no_show.created webhook event.
      */
     public function handleInviteeNoShow(array $payload, CalendlyIntegration $integration): void
     {
-        Log::info('Processing Calendly invitee.no_show webhook', [
+        Log::info('Processing Calendly invitee_no_show.created webhook', [
             'integration_id' => $integration->id,
         ]);
 
         $eventData = $payload['payload'] ?? [];
 
-        $calendlyEvent = CalendlyEvent::where('calendly_invitee_uri', $eventData['uri'] ?? null)->first();
+        $calendlyEvent = $integration->events()->where('calendly_invitee_uri', $eventData['uri'] ?? null)->first();
 
         if (!$calendlyEvent) {
             Log::warning('Calendly event not found for no-show', [
@@ -156,9 +189,9 @@ class CalendlyWebhookHandler
     }
 
     /**
-     * Create or update the Calendly event record.
+     * Create the Calendly event record.
      */
-    private function createOrUpdateEvent(
+    private function createEvent(
         array $eventData,
         array $scheduledEvent,
         array $invitee,
@@ -169,26 +202,24 @@ class CalendlyWebhookHandler
         $inviteeUri = $invitee['uri'] ?? null;
         $eventType = $scheduledEvent['event_type'] ?? null;
 
-        return CalendlyEvent::updateOrCreate(
-            ['calendly_event_uri' => $eventUri],
-            [
-                'calendly_integration_id' => $integration->id,
-                'user_id' => $integration->user_id,
-                'calendly_invitee_uri' => $inviteeUri,
-                'event_type_uri' => $eventType,
-                'event_type_name' => $scheduledEvent['name'] ?? null,
-                'event_type_slug' => $this->extractSlugFromName($scheduledEvent['name'] ?? ''),
-                'invitee_email' => $invitee['email'] ?? '',
-                'invitee_name' => $invitee['name'] ?? null,
-                'invitee_timezone' => $invitee['timezone'] ?? null,
-                'start_time' => $scheduledEvent['start_time'] ?? now(),
-                'end_time' => $scheduledEvent['end_time'] ?? now(),
-                'status' => CalendlyEvent::STATUS_SCHEDULED,
-                'location' => $scheduledEvent['location'] ?? null,
-                'questions_and_answers' => $invitee['questions_and_answers'] ?? null,
-                'raw_payload' => $rawPayload,
-            ]
-        );
+        return CalendlyEvent::create([
+            'calendly_integration_id' => $integration->id,
+            'user_id' => $integration->user_id,
+            'calendly_event_uri' => $eventUri,
+            'calendly_invitee_uri' => $inviteeUri,
+            'event_type_uri' => $eventType,
+            'event_type_name' => $scheduledEvent['name'] ?? null,
+            'event_type_slug' => $this->extractSlugFromName($scheduledEvent['name'] ?? ''),
+            'invitee_email' => $invitee['email'] ?? '',
+            'invitee_name' => $invitee['name'] ?? null,
+            'invitee_timezone' => $invitee['timezone'] ?? null,
+            'start_time' => $scheduledEvent['start_time'] ?? now(),
+            'end_time' => $scheduledEvent['end_time'] ?? now(),
+            'status' => CalendlyEvent::STATUS_SCHEDULED,
+            'location' => $scheduledEvent['location'] ?? null,
+            'questions_and_answers' => $invitee['questions_and_answers'] ?? null,
+            'raw_payload' => $rawPayload,
+        ]);
     }
 
     /**
@@ -310,7 +341,7 @@ class CalendlyWebhookHandler
                 ]);
 
                 // Start autoresponder sequences / automations for this list
-                event(new \App\Events\SubscriberSignedUp($subscriber, $list, null, 'calendly'));
+                event(new SubscriberSignedUp($subscriber, $list, null, 'calendly'));
 
                 Log::info('Added subscriber to mailing list from Calendly', [
                     'subscriber_id' => $subscriber->id,
@@ -358,9 +389,9 @@ class CalendlyWebhookHandler
 
         if (!$crmContact) {
             $crmContact = CrmContact::createFromSubscriber($subscriber, [
-                'status' => $integration->getSetting('crm.default_status', 'lead'),
+                'status' => $this->newContactStatus($integration),
                 'source' => 'calendly',
-                'owner_id' => $integration->getSetting('crm.default_owner_id'),
+                'owner_id' => $this->accountMemberId($integration->getSetting('crm.default_owner_id'), $integration),
             ]);
 
             Log::info('Created CRM contact from Calendly booking', [
@@ -376,7 +407,35 @@ class CalendlyWebhookHandler
     }
 
     /**
-     * Create a CRM task for the meeting.
+     * The status chosen for new contacts. The settings page used to save the client status
+     * as "customer", which the CRM does not have.
+     */
+    private function newContactStatus(CalendlyIntegration $integration): string
+    {
+        $status = $integration->getSetting('crm.default_status') ?: 'lead';
+
+        return $status === 'customer' ? 'client' : $status;
+    }
+
+    /**
+     * The given user's id when they belong to the integration's account, otherwise null.
+     */
+    private function accountMemberId(?int $userId, CalendlyIntegration $integration): ?int
+    {
+        if (!$userId) {
+            return null;
+        }
+
+        $accountId = $integration->user->getAdminUserId();
+
+        return User::whereKey($userId)
+            ->where(fn ($query) => $query->where('id', $accountId)->orWhere('admin_user_id', $accountId))
+            ->value('id');
+    }
+
+    /**
+     * Create a CRM task for the meeting. It goes to the owner chosen in the settings, then to
+     * the contact's own, then to whoever connected Calendly, so that somebody always has it.
      */
     private function createMeetingTask(CalendlyEvent $event, CrmContact $contact, CalendlyIntegration $integration): ?CrmTask
     {
@@ -389,20 +448,16 @@ class CalendlyWebhookHandler
 
         $task = CrmTask::create([
             'user_id' => $integration->user_id,
+            'owner_id' => $this->accountMemberId($integration->getSetting('crm.default_owner_id'), $integration)
+                ?? $this->accountMemberId($contact->owner_id, $integration)
+                ?? $integration->user_id,
             'crm_contact_id' => $contact->id,
             'title' => "Meeting: {$event->event_type_name}",
             'description' => $description,
             'type' => 'meeting',
-            'status' => 'scheduled',
+            'status' => 'pending',
             'priority' => 'medium',
             'due_date' => $event->start_time,
-            'assigned_to' => $integration->getSetting('crm.default_owner_id'),
-            'metadata' => [
-                'calendly_event_id' => $event->id,
-                'calendly_event_uri' => $event->calendly_event_uri,
-                'invitee_email' => $event->invitee_email,
-                'meeting_url' => $meetingUrl,
-            ],
         ]);
 
         Log::info('Created CRM task for Calendly meeting', [
@@ -414,9 +469,10 @@ class CalendlyWebhookHandler
     }
 
     /**
-     * Log a CRM activity.
+     * Log a CRM activity. The history has a fixed set of types, so everything about a booking
+     * is a meeting there; what happened to it is kept in the metadata.
      */
-    private function logCrmActivity(CalendlyEvent $event, string $type, string $content, ?CrmContact $contact = null): void
+    private function logCrmActivity(CalendlyEvent $event, string $action, string $content, ?CrmContact $contact = null): void
     {
         $contact = $contact ?? $event->crmContact;
 
@@ -424,7 +480,8 @@ class CalendlyWebhookHandler
             return;
         }
 
-        $contact->logActivity($type, $content, [
+        $contact->logActivity('meeting', $content, [
+            'calendly_action' => $action,
             'calendly_event_id' => $event->id,
             'calendly_event_uri' => $event->calendly_event_uri,
             'event_type' => $event->event_type_name,

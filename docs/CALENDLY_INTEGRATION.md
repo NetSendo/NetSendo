@@ -45,9 +45,9 @@ After connecting, configure how bookings should be handled:
 #### CRM Integration
 
 - **Create CRM contacts:** Automatically create contacts for new invitees
-- **Default status:** Set the initial status for new contacts (e.g., "Lead", "New")
+- **Default status:** Set the initial status for new contacts ("Lead", "Prospect" or "Client")
 - **Create tasks:** Automatically create follow-up tasks for bookings
-- **Default owner:** Assign tasks/contacts to a specific team member
+- **Default owner:** Assign new contacts and meeting tasks to a specific team member. Without one, the task goes to the contact's own owner, then to the user who connected Calendly
 
 #### Mailing List Integration
 
@@ -76,11 +76,11 @@ Calendly Booking → Webhook → NetSendo → CRM Contact + Mailing List + Task
 
 ### Supported Events
 
-| Event              | Description               |
-| ------------------ | ------------------------- |
-| `invitee.created`  | New booking created       |
-| `invitee.canceled` | Booking canceled          |
-| `invitee.no_show`  | Invitee marked as no-show |
+| Event                     | Description               |
+| ------------------------- | ------------------------- |
+| `invitee.created`         | New booking created       |
+| `invitee.canceled`        | Booking canceled          |
+| `invitee_no_show.created` | Invitee marked as no-show |
 
 ## Security
 

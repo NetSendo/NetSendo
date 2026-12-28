@@ -73,7 +73,7 @@ class ProcessCalendlyWebhook implements ShouldQueue
             match ($event) {
                 'invitee.created' => $handler->handleInviteeCreated($this->payload, $integration),
                 'invitee.canceled' => $handler->handleInviteeCanceled($this->payload, $integration),
-                'invitee.no_show' => $handler->handleInviteeNoShow($this->payload, $integration),
+                'invitee_no_show.created' => $handler->handleInviteeNoShow($this->payload, $integration),
                 default => Log::info('Unhandled Calendly webhook event', ['event' => $event]),
             };
         } catch (\Exception $e) {

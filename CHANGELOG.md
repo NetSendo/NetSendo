@@ -133,6 +133,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **A quick win is listed once.** The advisor repeated the same advice for every message that needed it, and the copies used up the places meant for other recommendations.
 - **An interrupted audit no longer blocks the next ones.** An audit stopped by a PHP error, or whose process was killed (a restart during an update, for example), stayed *in progress* for good, and every later audit of the account was refused. An error now ends the audit as failed, and an audit without an end after 15 minutes is closed as failed when the next one is started.
   - Covered by `tests/Feature/CampaignAuditorRunsAndSettingsTest.php`.
+- **Calendly bookings reach NetSendo again.** With the default settings every booking failed on MySQL and MariaDB: the CRM history does not know the entry type the booking wrote, and the CRM task does not know its status. Nothing of the booking was saved, neither the contact nor the task. A booking now adds the contact, a *Meeting* entry in the contact's history and one open meeting task with the date and the meeting link. Cancellations failed the same way, and no-shows were ignored because NetSendo expected another event name than the one Calendly sends; both now close the task and appear in the history.
+  - The task goes to the person chosen as the contact owner in *Settings → Calendly*, who was ignored for tasks. Without one, or when that user is not in the account, it goes to the contact's own owner, then to the user who connected Calendly.
+  - The same booking sent again changes nothing: no second task, history entry or outgoing webhook, and a canceled meeting stays canceled. Autoresponders, notifications, automations and webhooks start only once the booking is saved; a failed attempt used to start them each time it was tried.
+  - Every person at a group event has their own booking and task. The next person to book the same event used to replace the one before, so a cancellation by the first was lost. A meeting with hosts in two accounts is now kept in both.
+  - The *Customer* status for new contacts, which the CRM does not have, made bookings fail too. It is now *Client*, also where it was already saved.
+  - Covered by `tests/Feature/CalendlyBookingTest.php`.
 
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 
