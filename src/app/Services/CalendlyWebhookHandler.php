@@ -148,11 +148,11 @@ class CalendlyWebhookHandler
     }
 
     /**
-     * Handle invitee.no_show webhook event.
+     * Handle invitee_no_show.created webhook event.
      */
     public function handleInviteeNoShow(array $payload, CalendlyIntegration $integration): void
     {
-        Log::info('Processing Calendly invitee.no_show webhook', [
+        Log::info('Processing Calendly invitee_no_show.created webhook', [
             'integration_id' => $integration->id,
         ]);
 

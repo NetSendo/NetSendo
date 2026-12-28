@@ -311,7 +311,7 @@ class CalendlyBookingTest extends TestCase
     public function test_a_no_show_closes_the_task(): void
     {
         $this->deliver('invitee.created', $this->integration);
-        $this->deliver('invitee.no_show', $this->integration);
+        $this->deliver('invitee_no_show.created', $this->integration);
 
         $this->assertSame('completed', CrmTask::sole()->status);
 
@@ -353,7 +353,7 @@ class CalendlyBookingTest extends TestCase
         $this->assertSame('pending', CrmTask::where('user_id', $this->otherOwner->id)->sole()->status);
         $this->assertSame('cancelled', CrmTask::where('user_id', $this->owner->id)->sole()->status);
 
-        $this->deliver('invitee.no_show', $this->otherIntegration);
+        $this->deliver('invitee_no_show.created', $this->otherIntegration);
 
         $this->assertSame('completed', CrmTask::where('user_id', $this->otherOwner->id)->sole()->status);
         $this->assertSame('cancelled', CrmTask::where('user_id', $this->owner->id)->sole()->status);

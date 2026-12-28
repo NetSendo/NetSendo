@@ -76,11 +76,11 @@ Calendly Booking → Webhook → NetSendo → CRM Contact + Mailing List + Task
 
 ### Supported Events
 
-| Event              | Description               |
-| ------------------ | ------------------------- |
-| `invitee.created`  | New booking created       |
-| `invitee.canceled` | Booking canceled          |
-| `invitee.no_show`  | Invitee marked as no-show |
+| Event                     | Description               |
+| ------------------------- | ------------------------- |
+| `invitee.created`         | New booking created       |
+| `invitee.canceled`        | Booking canceled          |
+| `invitee_no_show.created` | Invitee marked as no-show |
 
 ## Security
 
