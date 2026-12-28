@@ -20,10 +20,20 @@ class StripeTransaction extends Model
         'currency',
         'status',
         'metadata',
+        'amount_refunded',
+        'stripe_invoice_id',
+        'stripe_subscription_id',
+        'stripe_customer_id',
+    ];
+
+    // The column default is not read back after create().
+    protected $attributes = [
+        'amount_refunded' => 0,
     ];
 
     protected $casts = [
         'amount' => 'integer',
+        'amount_refunded' => 'integer',
         'metadata' => 'array',
     ];
 

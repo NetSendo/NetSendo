@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Brain 2.0 — unified revenue event (one completed payment/conversion).
@@ -20,6 +21,15 @@ class RevenueEvent extends Model
     public const SOURCE_WOOCOMMERCE = 'woocommerce';
     public const SOURCE_PURCHASE_WEBHOOK = 'purchase_webhook';
     public const SOURCE_FUNNEL_GOAL = 'funnel_goal';
+    public const SOURCE_SHOPIFY = 'shopify';
+
+    public const KIND_SALE = 'sale';
+    public const KIND_REFUND = 'refund';   // negative amount
+    public const KIND_DECLARED = 'declared'; // a stated value, no payment behind it
+
+    public const PAYMENT_ONE_TIME = 'one_time';
+    public const PAYMENT_SUBSCRIPTION_FIRST = 'subscription_first';
+    public const PAYMENT_SUBSCRIPTION_RENEWAL = 'subscription_renewal';
 
     public const ATTRIBUTION_LAST_CLICK = 'last_click';
     public const ATTRIBUTION_FUNNEL = 'funnel';
@@ -39,12 +49,20 @@ class RevenueEvent extends Model
         'attribution_type',
         'attributed_at',
         'metadata',
+        'kind',
+        'refund_of_id',
+        'product_name',
+        'customer_name',
+        'payment_kind',
+        'provider_url',
+        'buyer_checked_at',
     ];
 
     protected $casts = [
         'amount' => 'integer',
         'occurred_at' => 'datetime',
         'attributed_at' => 'datetime',
+        'buyer_checked_at' => 'datetime',
         'metadata' => 'array',
     ];
 
@@ -63,6 +81,16 @@ class RevenueEvent extends Model
         return $this->belongsTo(Message::class, 'attributed_message_id');
     }
 
+    public function refundOf(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'refund_of_id');
+    }
+
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(self::class, 'refund_of_id');
+    }
+
     /**
      * Amount in major units (e.g. 49.99).
      */
@@ -76,6 +104,44 @@ class RevenueEvent extends Model
     public function scopeForUser($query, int $userId)
     {
         return $query->where('user_id', $userId);
+    }
+
+    /**
+     * Money that moved: sales and their refunds, never declared values.
+     */
+    public function scopeMoney($query)
+    {
+        return $query->whereIn('kind', [self::KIND_SALE, self::KIND_REFUND]);
+    }
+
+    public function scopeSales($query)
+    {
+        return $query->where('kind', self::KIND_SALE);
+    }
+
+    public function scopeRefunds($query)
+    {
+        return $query->where('kind', self::KIND_REFUND);
+    }
+
+    public function scopeDeclared($query)
+    {
+        return $query->where('kind', self::KIND_DECLARED);
+    }
+
+    public function scopeForAccount($query, User $user)
+    {
+        return $query->whereIn('user_id', $user->accountUserIds());
+    }
+
+    /**
+     * The account owner sees the whole account, a team member only their own entries.
+     */
+    public function scopeVisibleTo($query, User $user)
+    {
+        return $user->isAdmin()
+            ? $this->scopeForAccount($query, $user)
+            : $this->scopeForUser($query, $user->id);
     }
 
     public function scopeBetween($query, $from, $to)

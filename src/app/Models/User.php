@@ -151,6 +151,29 @@ class User extends Authenticatable
     }
 
     /**
+     * Every user ID of this account: the owner first, then team members by ID.
+     *
+     * @return list<int>
+     */
+    public function accountUserIds(): array
+    {
+        $ownerId = $this->getAdminUserId();
+        $memberIds = static::where('admin_user_id', $ownerId)->orderBy('id')->pluck('id')->all();
+
+        return [$ownerId, ...$memberIds];
+    }
+
+    /**
+     * Same as accountUserIds() when only an ID is at hand; an unknown ID stands alone.
+     *
+     * @return list<int>
+     */
+    public static function accountUserIdsOf(int $userId): array
+    {
+        return static::find($userId)?->accountUserIds() ?? [$userId];
+    }
+
+    /**
      * Get all contact lists accessible by this user.
      * Admin sees all lists, team members see their own + shared lists.
      */
