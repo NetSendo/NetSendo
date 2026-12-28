@@ -203,7 +203,8 @@ class SalesLedger
 
     /**
      * Record one refund of an order. Without a refund key the amount stands
-     * in for it, so two equal refunds of one order count as one.
+     * in for it, so two equal refunds of one order count as one. A refund
+     * stated in another currency than the order is not booked.
      *
      * @return RevenueEvent|null null when the order is unknown or there is nothing new to book
      */
@@ -214,6 +215,7 @@ class SalesLedger
         int $refundMinor,
         ?string $refundKey = null,
         ?CarbonInterface $at = null,
+        ?string $currency = null,
     ): ?RevenueEvent {
         if ($refundMinor <= 0) {
             return null;
@@ -224,6 +226,17 @@ class SalesLedger
             ->where('source_id', $this->orderKey($owner, $externalOrderId))
             ->first();
         if (!$sale) {
+            return null;
+        }
+
+        if ($currency !== null && strcasecmp($currency, $sale->currency) !== 0) {
+            Log::warning('SalesLedger: refund in another currency not booked', [
+                'user_id' => $owner->id,
+                'entry_id' => $sale->id,
+                'sale_currency' => $sale->currency,
+                'refund_currency' => strtoupper($currency),
+            ]);
+
             return null;
         }
 
@@ -401,7 +414,10 @@ class SalesLedger
 
     private function orderKey(User $owner, string $externalOrderId): string
     {
-        return "{$owner->id}:{$externalOrderId}";
+        $key = "{$owner->id}:{$externalOrderId}";
+
+        // An order number has no length limit of its own, the column has
+        return mb_strlen($key) > self::TEXT_LENGTH ? "{$owner->id}:" . sha1($externalOrderId) : $key;
     }
 
     /**

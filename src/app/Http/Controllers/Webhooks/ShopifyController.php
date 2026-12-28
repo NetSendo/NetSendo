@@ -4,10 +4,14 @@ namespace App\Http\Controllers\Webhooks;
 
 use App\Http\Controllers\Controller;
 use App\Models\ContactList;
+use App\Models\RevenueEvent;
 use App\Models\Subscriber;
+use App\Models\User;
+use App\Services\Sales\SalesLedger;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class ShopifyController extends Controller implements HasMiddleware
 {
@@ -26,8 +30,9 @@ class ShopifyController extends Controller implements HasMiddleware
      * Handle Shopify webhook
      *
      * Shopify sends webhooks for various events. We support:
-     * - orders/paid: When an order payment is completed
-     * - orders/create: When an order is created
+     * - orders/paid: When an order payment is completed (contact and sale)
+     * - orders/create: When an order is created (contact only)
+     * - refunds/create: When money of an order is given back (needs no list)
      * - customers/create: When a new customer is created
      *
      * Expected headers:
@@ -64,6 +69,36 @@ class ShopifyController extends Controller implements HasMiddleware
         // ApiKeyAuth merges the key model into the input as `api_key`; it is not
         // part of the shop's payload and must not end up in the error log below
         $payload = $request->except('api_key');
+
+        // The ledger comes first: a sale must not depend on the contact data being
+        // complete, and after a ledger failure Shopify has to send the event again
+        if (in_array($topic, ['orders/paid', 'refunds/create'], true)) {
+            try {
+                if ($topic === 'refunds/create') {
+                    return response()->json([
+                        'success' => true,
+                        'topic' => $topic,
+                        'refund_recorded' => $this->handleRefund($payload, $request->user()),
+                    ]);
+                }
+
+                $this->recordSale($payload, $request->user());
+            } catch (Throwable $e) {
+                // Neither the message nor the payload: both can hold the buyer's address
+                Log::error('Shopify webhook: ledger entry not recorded', [
+                    'user_id' => $userId,
+                    'topic' => $topic,
+                    'shopify_id' => $payload['id'] ?? null,
+                    'exception' => $e::class,
+                    'code' => $e->getCode(),
+                ]);
+
+                return response()->json([
+                    'success' => false,
+                    'error' => 'The event could not be recorded',
+                ], 500);
+            }
+        }
 
         try {
             $result = match ($topic) {
@@ -143,6 +178,66 @@ class ShopifyController extends Controller implements HasMiddleware
         $subscriber->addToList($list->id, 'shopify');
 
         return [$subscriber, $isNew];
+    }
+
+    /**
+     * Book a paid order in the sales ledger. Test orders moved no money.
+     */
+    protected function recordSale(array $data, User $owner): void
+    {
+        $orderId = $data['id'] ?? null;
+        $total = $data['total_price'] ?? null;
+
+        if (!is_scalar($orderId) || !is_scalar($total) || ($data['test'] ?? false) === true) {
+            return;
+        }
+
+        app(SalesLedger::class)->recordOrder(
+            $owner,
+            RevenueEvent::SOURCE_SHOPIFY,
+            (string) $orderId,
+            SalesLedger::toMinor($total),
+            (string) ($data['currency'] ?? ''),
+            $data['email'] ?? $data['customer']['email'] ?? null,
+        );
+    }
+
+    /**
+     * Book a refund (refunds/create): the money of its successful refund
+     * transactions. A refund can also be of goods only, with no transaction.
+     *
+     * @return bool whether an entry was added
+     */
+    protected function handleRefund(array $data, User $owner): bool
+    {
+        $orderId = $data['order_id'] ?? null;
+        if (!is_scalar($orderId)) {
+            return false;
+        }
+
+        $transactions = collect($data['transactions'] ?? [])
+            ->where('kind', 'refund')
+            ->where('status', 'success');
+
+        $currencies = $transactions->pluck('currency')->filter()->map(fn ($code) => strtoupper($code))->unique();
+        if ($currencies->count() > 1) {
+            Log::warning('Shopify webhook: refund in several currencies not booked', [
+                'user_id' => $owner->id,
+                'order_id' => $orderId,
+                'refund_id' => (string) ($data['id'] ?? ''),
+            ]);
+
+            return false;
+        }
+
+        return app(SalesLedger::class)->recordOrderRefund(
+            $owner,
+            RevenueEvent::SOURCE_SHOPIFY,
+            (string) $orderId,
+            $transactions->sum(fn ($transaction) => SalesLedger::toMinor($transaction['amount'] ?? 0)),
+            isset($data['id']) ? (string) $data['id'] : null,
+            currency: $currencies->first(),
+        ) !== null;
     }
 
     /**

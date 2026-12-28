@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Events\SubscriberSignedUp;
 use App\Models\ApiKey;
 use App\Models\ContactList;
+use App\Models\RevenueEvent;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Sales\SalesLedger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
@@ -206,6 +208,166 @@ class ShopifyWebhookTest extends TestCase
         $this->webhook('orders/paid', $this->order(), $this->plainKey, ['X-Shopify-Hmac-SHA256' => $signature])
             ->assertOk()
             ->assertJson(['success' => true]);
+    }
+
+    public function test_paid_order_is_a_sale(): void
+    {
+        $order = ['total_price' => '199.00', 'currency' => 'USD'] + $this->order();
+
+        $this->webhook('orders/create', $order, $this->plainKey)->assertOk();
+        $this->assertSame(0, RevenueEvent::count());
+
+        $this->webhook('orders/paid', $order, $this->plainKey)->assertOk();
+        $this->webhook('orders/paid', $order, $this->plainKey)->assertOk();
+        $this->webhook('orders/create', $order, $this->plainKey)->assertOk();
+
+        $sale = RevenueEvent::sole();
+        $this->assertSame(RevenueEvent::SOURCE_SHOPIFY, $sale->source);
+        $this->assertSame("{$this->user->id}:820982911946154508", $sale->source_id);
+        $this->assertSame($this->user->id, $sale->user_id);
+        $this->assertSame(19900, $sale->amount);
+        $this->assertSame('USD', $sale->currency);
+        $this->assertSame('buyer@example.com', $sale->customer_email);
+        $this->assertSame(Subscriber::sole()->id, $sale->subscriber_id);
+        $this->assertNull($sale->product_name);
+    }
+
+    public function test_a_test_order_is_not_a_sale(): void
+    {
+        $this->webhook('orders/paid', ['test' => true] + $this->order(), $this->plainKey)->assertOk();
+
+        $this->assertSame(0, RevenueEvent::count());
+        $this->assertSame(1, Subscriber::count());
+    }
+
+    public function test_a_paid_order_without_an_address_or_a_list_is_still_a_sale(): void
+    {
+        $noList = $this->order();
+        unset($noList['netsendo_list_id']);
+        $noAddress = ['id' => 77, 'total_price' => '10.00', 'currency' => 'PLN', 'netsendo_list_id' => $this->list->id];
+
+        foreach ([$noList, $noList, $noAddress] as $order) {
+            $this->webhook('orders/paid', $order, $this->plainKey)->assertStatus(500)->assertJson(['success' => false]);
+        }
+
+        $this->assertSame([19900, 1000], RevenueEvent::orderBy('id')->pluck('amount')->all());
+        $this->assertNothingRecorded();
+    }
+
+    public function test_a_sale_the_ledger_cannot_record_stops_before_the_contact(): void
+    {
+        $this->mock(SalesLedger::class, fn ($ledger) => $ledger->shouldReceive('recordOrder')
+            ->andThrow(new \RuntimeException('secret detail buyer@example.com')));
+        Log::spy();
+
+        $response = $this->webhook('orders/paid', $this->order(), $this->plainKey);
+
+        $response->assertStatus(500)->assertJson(['success' => false]);
+        $this->assertStringNotContainsString('secret detail', $response->getContent());
+        $this->assertNothingRecorded();
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn (string $message, array $context) => ! str_contains(json_encode($context), 'example.com'))
+            ->once();
+    }
+
+    public function test_refund_sums_successful_refund_transactions(): void
+    {
+        $this->sell();
+
+        $this->webhook('refunds/create', $this->refund(), $this->plainKey)
+            ->assertOk()
+            ->assertExactJson(['success' => true, 'topic' => 'refunds/create', 'refund_recorded' => true]);
+        $this->webhook('refunds/create', $this->refund(), $this->plainKey)
+            ->assertOk()
+            ->assertJson(['refund_recorded' => false]);
+
+        $refund = RevenueEvent::query()->refunds()->sole();
+        $this->assertSame(-4194, $refund->amount);
+        $this->assertSame("{$this->user->id}:820982911946154508:refund:509562969", $refund->source_id);
+    }
+
+    public function test_only_refund_transactions_that_succeeded_count(): void
+    {
+        $this->sell();
+
+        $this->webhook('refunds/create', $this->refund([
+            ['kind' => 'refund', 'status' => 'success', 'amount' => '10.00', 'currency' => null],
+            ['kind' => 'refund', 'status' => 'success', 'amount' => '5.50', 'currency' => 'USD'],
+            ['kind' => 'void', 'status' => 'success', 'amount' => '7.00', 'currency' => 'EUR'],
+            ['kind' => 'refund', 'status' => 'pending', 'amount' => '3.00', 'currency' => 'EUR'],
+        ]), $this->plainKey)->assertOk()->assertJson(['refund_recorded' => true]);
+
+        $this->assertSame(-1550, RevenueEvent::query()->refunds()->sole()->amount);
+    }
+
+    public function test_a_refund_without_money_or_of_an_unknown_order_books_nothing(): void
+    {
+        $this->sell();
+
+        foreach ([$this->refund([]), ['order_id' => 12] + $this->refund()] as $payload) {
+            $this->webhook('refunds/create', $payload, $this->plainKey)
+                ->assertOk()
+                ->assertJson(['success' => true, 'refund_recorded' => false]);
+        }
+
+        $this->assertSame(0, RevenueEvent::query()->refunds()->count());
+    }
+
+    public function test_a_refund_in_another_currency_is_not_booked(): void
+    {
+        $this->sell();
+
+        $this->webhook('refunds/create', $this->refund([
+            ['kind' => 'refund', 'status' => 'success', 'amount' => '10.00', 'currency' => 'EUR'],
+        ]), $this->plainKey)->assertOk()->assertJson(['refund_recorded' => false]);
+
+        $this->assertSame(0, RevenueEvent::query()->refunds()->count());
+    }
+
+    public function test_a_refund_with_transactions_in_two_currencies_is_not_booked(): void
+    {
+        $this->sell();
+        Log::spy();
+
+        $this->webhook('refunds/create', $this->refund([
+            ['kind' => 'refund', 'status' => 'success', 'amount' => '10.00', 'currency' => 'USD'],
+            ['kind' => 'refund', 'status' => 'success', 'amount' => '10.00', 'currency' => 'EUR'],
+        ]), $this->plainKey)->assertOk()->assertJson(['refund_recorded' => false]);
+
+        $this->assertSame(0, RevenueEvent::query()->refunds()->count());
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context) => $context['refund_id'] === '509562969'
+                && $context['user_id'] === $this->user->id)
+            ->once();
+    }
+
+    public function test_a_refund_the_ledger_cannot_record_is_to_be_sent_again(): void
+    {
+        $this->mock(SalesLedger::class, fn ($ledger) => $ledger->shouldReceive('recordOrderRefund')
+            ->andThrow(new \RuntimeException('secret detail')));
+
+        $response = $this->webhook('refunds/create', $this->refund(), $this->plainKey);
+
+        $response->assertStatus(500)->assertJson(['success' => false]);
+        $this->assertStringNotContainsString('secret detail', $response->getContent());
+    }
+
+    /** A paid order in USD, the one refund() gives money back for. */
+    private function sell(): void
+    {
+        $this->webhook('orders/paid', ['currency' => 'USD'] + $this->order(), $this->plainKey)->assertOk();
+    }
+
+    private function refund(?array $transactions = null): array
+    {
+        return [
+            'id' => 509562969,
+            'order_id' => 820982911946154508,
+            'transactions' => $transactions ?? [
+                ['kind' => 'refund', 'status' => 'success', 'amount' => '41.94', 'currency' => 'USD'],
+                ['kind' => 'refund', 'status' => 'failure', 'amount' => '10.00', 'currency' => 'USD'],
+            ],
+        ];
     }
 
     private function order(): array
