@@ -10,6 +10,7 @@ use App\Services\Sales\SalesLedger;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class WooCommerceController extends Controller implements HasMiddleware
@@ -72,7 +73,8 @@ class WooCommerceController extends Controller implements HasMiddleware
             'product_name' => 'nullable|string|max:255',
             'order_total' => 'nullable|string|max:50',
             'order_status' => 'nullable|string|max:50',
-            'currency' => 'nullable|string|alpha:ascii|size:3',
+            // Not checked here: an order must not lose its contact over this field
+            'currency' => 'nullable',
         ]);
 
         try {
@@ -112,12 +114,20 @@ class WooCommerceController extends Controller implements HasMiddleware
             }],
         ]);
 
+        // WooCommerce's own order data states refund totals as negative numbers
+        $refundMinor = abs(SalesLedger::toMinor($validated['refund_total']));
+        if ($refundMinor === 0) {
+            throw ValidationException::withMessages([
+                'refund_total' => 'The refund_total field must be an amount other than zero.',
+            ]);
+        }
+
         try {
             $refund = app(SalesLedger::class)->recordOrderRefund(
                 $request->user(),
                 RevenueEvent::SOURCE_WOOCOMMERCE,
                 (string) $validated['order_id'],
-                SalesLedger::toMinor($validated['refund_total']),
+                $refundMinor,
                 isset($validated['refund_id']) ? (string) $validated['refund_id'] : null,
             );
         } catch (Throwable $e) {
@@ -217,7 +227,15 @@ class WooCommerceController extends Controller implements HasMiddleware
 
         // Brain 2.0: record completed orders in the unified revenue ledger
         // (previously the order total only landed in subscriber custom fields)
-        if ($data['event'] === 'order_completed' && !empty($data['order_id']) && !empty($data['order_total'])) {
+        $currency = $data['currency'] ?? null;
+        $isSale = $data['event'] === 'order_completed' && !empty($data['order_id']) && !empty($data['order_total']);
+        if ($isSale && $currency !== null && !SalesLedger::isCurrencyCode($currency)) {
+            Log::warning('WooCommerce webhook: order in an unusable currency not booked', [
+                'user_id' => $userId,
+                'order_id' => $data['order_id'],
+                'subscriber_id' => $subscriber->id,
+            ]);
+        } elseif ($isSale) {
             try {
                 $user = \App\Models\User::find($userId);
                 if ($user) {
@@ -226,7 +244,7 @@ class WooCommerceController extends Controller implements HasMiddleware
                         \App\Models\RevenueEvent::SOURCE_WOOCOMMERCE,
                         (string) $data['order_id'],
                         (float) str_replace(',', '.', $data['order_total']),
-                        strtoupper($data['currency'] ?? 'PLN'),
+                        strtoupper($currency ?? 'PLN'),
                         $data['email'],
                         $subscriber->id,
                         ['product_id' => $data['product_id'] ?? null, 'product_name' => $data['product_name'] ?? null]

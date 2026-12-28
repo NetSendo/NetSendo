@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -270,6 +271,67 @@ class ShopifyWebhookTest extends TestCase
             ->once();
     }
 
+    /** @return array<string, array{mixed}> */
+    public static function unusableCurrencies(): array
+    {
+        return ['a word' => ['EURO'], 'an object' => [['code' => 'EUR']], 'a number' => [978]];
+    }
+
+    #[DataProvider('unusableCurrencies')]
+    public function test_a_paid_order_in_an_unusable_currency_keeps_the_contact_and_books_nothing(mixed $currency): void
+    {
+        Log::spy();
+
+        $this->webhook('orders/paid', ['currency' => $currency] + $this->order(), $this->plainKey)
+            ->assertOk()
+            ->assertJson(['success' => true, 'is_new' => true]);
+
+        $this->assertSame(1, $this->list->subscribers()->count());
+        $this->assertSame(0, RevenueEvent::count());
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context = []) => $context === [
+                'user_id' => $this->user->id,
+                'order_id' => 820982911946154508,
+            ])
+            ->once();
+    }
+
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function unusableRefunds(): array
+    {
+        $refund = ['kind' => 'refund', 'status' => 'success', 'amount' => '10.00', 'currency' => 'USD'];
+        $huge = ['amount' => '90000000000000000'] + $refund;
+
+        return [
+            'refund id as an object' => [['id' => ['email' => 'buyer@example.com']]],
+            'order id as an object' => [['order_id' => ['email' => 'buyer@example.com']]],
+            'order id as a boolean' => [['order_id' => true]],
+            'amount as an array' => [['transactions' => [$refund, ['amount' => ['10.00']] + $refund]]],
+            'amount as a boolean' => [['transactions' => [['amount' => true] + $refund]]],
+            'amount that is not a number' => [['transactions' => [$refund, ['amount' => 'ten'] + $refund]]],
+            'currency as an array' => [['transactions' => [['currency' => ['USD']] + $refund]]],
+            'amounts whose sum overflows' => [['transactions' => [$huge, $huge]]],
+        ];
+    }
+
+    #[DataProvider('unusableRefunds')]
+    public function test_an_unusable_refund_is_not_asked_for_again(array $overrides): void
+    {
+        $this->sell();
+        Log::spy();
+
+        $this->webhook('refunds/create', $overrides + $this->refund(), $this->plainKey)
+            ->assertOk()
+            ->assertExactJson(['success' => true, 'topic' => 'refunds/create', 'refund_recorded' => false]);
+
+        $this->assertSame(0, RevenueEvent::query()->refunds()->count());
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context) => $context['user_id'] === $this->user->id
+                && ! str_contains(json_encode($context), 'example.com'))
+            ->once();
+        Log::shouldNotHaveReceived('error');
+    }
+
     public function test_refund_sums_successful_refund_transactions(): void
     {
         $this->sell();
@@ -336,7 +398,7 @@ class ShopifyWebhookTest extends TestCase
 
         $this->assertSame(0, RevenueEvent::query()->refunds()->count());
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $message, array $context) => $context['refund_id'] === '509562969'
+            ->withArgs(fn (string $message, array $context) => $context['refund_id'] === 509562969
                 && $context['user_id'] === $this->user->id)
             ->once();
     }

@@ -187,7 +187,8 @@ class PurchaseWebhookController extends Controller
                 currency: $data['currency'] ?? null,
             );
         } catch (Throwable $e) {
-            // Not the message: a database error quotes the values, the address among them
+            // Not the message: a database error quotes the values, the address among them.
+            // Nor the order_id: it is the sender's free text and can hold anything.
             Log::error('Purchase webhook: refund not recorded', [
                 'user_id' => $owner->id,
                 'exception' => $e::class,

@@ -300,6 +300,14 @@ class SalesLedger
         return is_finite($minor) && abs($minor) < (float) PHP_INT_MAX ? (int) $minor : 0;
     }
 
+    /**
+     * Whether a value from outside fits the currency column: three ASCII letters.
+     */
+    public static function isCurrencyCode(mixed $code): bool
+    {
+        return is_string($code) && preg_match('/^[A-Za-z]{3}\z/', $code) === 1;
+    }
+
     private function bookSale(string $source, string $sourceId, LedgerFacts $facts, ?array $metadata): RevenueEvent
     {
         $key = ['source' => $source, 'source_id' => $sourceId];

@@ -88,7 +88,8 @@ class ShopifyController extends Controller implements HasMiddleware
                 Log::error('Shopify webhook: ledger entry not recorded', [
                     'user_id' => $userId,
                     'topic' => $topic,
-                    'shopify_id' => $payload['id'] ?? null,
+                    // Anything but a plain value could carry personal data
+                    'shopify_id' => is_scalar($payload['id'] ?? null) ? $payload['id'] : null,
                     'exception' => $e::class,
                     'code' => $e->getCode(),
                 ]);
@@ -192,12 +193,23 @@ class ShopifyController extends Controller implements HasMiddleware
             return;
         }
 
+        // Repeats would not mend it, and the contact still has to be saved
+        $currency = $data['currency'] ?? null;
+        if ($currency !== null && !SalesLedger::isCurrencyCode($currency)) {
+            Log::warning('Shopify webhook: order in an unusable currency not booked', [
+                'user_id' => $owner->id,
+                'order_id' => $orderId,
+            ]);
+
+            return;
+        }
+
         app(SalesLedger::class)->recordOrder(
             $owner,
             RevenueEvent::SOURCE_SHOPIFY,
             (string) $orderId,
             SalesLedger::toMinor($total),
-            (string) ($data['currency'] ?? ''),
+            (string) $currency,
             $data['email'] ?? $data['customer']['email'] ?? null,
         );
     }
@@ -205,27 +217,43 @@ class ShopifyController extends Controller implements HasMiddleware
     /**
      * Book a refund (refunds/create): the money of its successful refund
      * transactions. A refund can also be of goods only, with no transaction.
+     * A payload that cannot be read books nothing: repeats would not mend it.
      *
      * @return bool whether an entry was added
      */
     protected function handleRefund(array $data, User $owner): bool
     {
         $orderId = $data['order_id'] ?? null;
-        if (!is_scalar($orderId)) {
-            return false;
-        }
+        $refundId = $data['id'] ?? null;
+        $isId = fn (mixed $id) => is_int($id) || is_string($id);
 
         $transactions = collect($data['transactions'] ?? [])
             ->where('kind', 'refund')
             ->where('status', 'success');
 
+        $readable = $isId($orderId)
+            && ($refundId === null || $isId($refundId))
+            && $transactions->every(fn ($transaction) => is_numeric($transaction['amount'] ?? null)
+                && (($transaction['currency'] ?? null) === null || is_string($transaction['currency'])));
+        // Several large amounts can add up to more than an integer holds
+        $amount = $readable
+            ? $transactions->sum(fn ($transaction) => SalesLedger::toMinor($transaction['amount']))
+            : null;
+        $ids = [
+            'user_id' => $owner->id,
+            'order_id' => $isId($orderId) ? $orderId : null,
+            'refund_id' => $isId($refundId) ? $refundId : null,
+        ];
+
+        if (!is_int($amount)) {
+            Log::warning('Shopify webhook: unreadable refund not booked', $ids);
+
+            return false;
+        }
+
         $currencies = $transactions->pluck('currency')->filter()->map(fn ($code) => strtoupper($code))->unique();
         if ($currencies->count() > 1) {
-            Log::warning('Shopify webhook: refund in several currencies not booked', [
-                'user_id' => $owner->id,
-                'order_id' => $orderId,
-                'refund_id' => (string) ($data['id'] ?? ''),
-            ]);
+            Log::warning('Shopify webhook: refund in several currencies not booked', $ids);
 
             return false;
         }
@@ -234,8 +262,8 @@ class ShopifyController extends Controller implements HasMiddleware
             $owner,
             RevenueEvent::SOURCE_SHOPIFY,
             (string) $orderId,
-            $transactions->sum(fn ($transaction) => SalesLedger::toMinor($transaction['amount'] ?? 0)),
-            isset($data['id']) ? (string) $data['id'] : null,
+            $amount,
+            $refundId === null ? null : (string) $refundId,
             currency: $currencies->first(),
         ) !== null;
     }

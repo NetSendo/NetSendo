@@ -145,11 +145,26 @@ class PurchaseWebhookRefundTest extends TestCase
     {
         $this->mock(SalesLedger::class, fn ($ledger) => $ledger->shouldReceive('recordOrderRefund')
             ->andThrow(new \RuntimeException('secret detail buyer@example.com')));
+        Log::spy();
 
         $response = $this->refund();
 
         $response->assertStatus(500)->assertJson(['success' => false, 'message' => 'The refund could not be recorded']);
         $this->assertStringNotContainsString('secret detail', $response->getContent());
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn (string $message, array $context) => ! str_contains(json_encode($context), 'example.com'))
+            ->once();
+    }
+
+    public function test_an_order_of_another_account_cannot_be_refunded(): void
+    {
+        $this->purchase()->assertOk();
+        $stranger = User::factory()->create();
+        $this->key = ApiKey::generate($stranger->id, 'Other shop', ['subscribers:write'])['key'];
+
+        $this->refund()->assertOk()->assertJson(['refund_recorded' => false]);
+
+        $this->assertSame(0, RevenueEvent::query()->refunds()->count());
     }
 
     private function purchase(array $data = []): TestResponse
