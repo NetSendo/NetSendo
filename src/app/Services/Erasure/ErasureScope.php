@@ -52,12 +52,14 @@ class ErasureScope
      * @param  Collection<int, Subscriber>  $subscribers
      * @param  string  $email  normalised
      * @param  ?CarbonInterface  $cutoff  rows created after it are left out
+     * @param  bool  $spareUsed  and so are webinar registrations used after it
      */
     private function __construct(
         private array $userIds,
         private Collection $subscribers,
         private string $email,
         private ?CarbonInterface $cutoff = null,
+        private bool $spareUsed = false,
     ) {
         $this->subscriberIds = $subscribers->modelKeys();
         $this->visitorTokens = $this->findVisitorTokens();
@@ -79,15 +81,20 @@ class ErasureScope
     /**
      * Only what is found by the address itself and was there at the cutoff, whether or not the
      * account has the person now: what an erasure in the past or a row saved in the moment of
-     * one left behind. A webinar registration used since the cutoff is left too.
+     * one left behind.
+     *
+     * @param  bool  $spareUsed  for an erasure from before the register: it left registrations
+     *                           in place, so one used since the cutoff is the person's again.
+     *                           An erasure by us left none, so an old enough row slipped past it.
      */
-    public static function before(int $ownerId, string $email, CarbonInterface $cutoff): self
+    public static function before(int $ownerId, string $email, CarbonInterface $cutoff, bool $spareUsed = false): self
     {
         return new self(
             app(SubscriberErasureService::class)->accountUserIds($ownerId),
             new Collection,
             SubscriberErasureService::normaliseAddress($email),
             $cutoff,
+            $spareUsed,
         );
     }
 
@@ -313,12 +320,13 @@ class ErasureScope
             ...$this->findIdsByAddress($registrations(), 'email'),
         ];
 
-        return $this->cutoff ? array_values(array_diff($ids, $this->findRegistrationIdsUsedSinceCutoff())) : $ids;
+        return $this->spareUsed ? array_values(array_diff($ids, $this->findRegistrationIdsUsedSinceCutoff())) : $ids;
     }
 
     /**
-     * Those of the address that the person has come to, written in or booked a later session
-     * with. Not updated_at: any write to the row moves it.
+     * Those of the address that the person has come to or written in, or that are for a start
+     * still after the cutoff: the session's, or without one the webinar's. Not updated_at: any
+     * write to the row moves it.
      *
      * @return array<int, int>
      */
@@ -330,7 +338,9 @@ class ErasureScope
                 ->orWhere('visit_started_at', '>', $this->cutoff)
                 ->orWhere('left_at', '>', $this->cutoff)
                 ->orWhereHas('chatMessages', fn (Builder $said) => $said->where('created_at', '>', $this->cutoff))
-                ->orWhereHas('session', fn (Builder $session) => $session->where('scheduled_at', '>', $this->cutoff)));
+                ->orWhereHas('session', fn (Builder $session) => $session->where('scheduled_at', '>', $this->cutoff))
+                ->orWhere(fn (Builder $sessionless) => $sessionless->whereNull('webinar_session_id')
+                    ->whereHas('webinar', fn (Builder $webinar) => $webinar->where('scheduled_at', '>', $this->cutoff))));
 
         return $this->findIdsByAddress($used, 'email');
     }

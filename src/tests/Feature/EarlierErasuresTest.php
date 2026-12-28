@@ -657,20 +657,39 @@ class EarlierErasuresTest extends TestCase
         $this->assertSame('completed', $this->entry()->status);
     }
 
-    public function test_an_ordinary_erasure_leaves_a_registration_that_is_used_afterwards(): void
+    public function test_an_ordinary_erasure_takes_a_registration_saved_in_its_moment_for_a_later_session(): void
     {
         $subscriber = $this->subscriber($this->owner);
         config(['queue.default' => 'database']);
         $request = app(ErasureRequestService::class)->completeFromPanel($subscriber, $this->owner);
-        // Saved in the moment the erasure took its lock, and used by its owner since
         $slipped = $this->at($request->completed_at, fn () => $this->registration($this->owner));
-        $this->travel(1)->minutes();
-        $slipped->join();
+        $this->useAt($slipped, 'session', now()->addWeek());
 
         SweepErasedPerson::dispatchSync($request->id, (int) $request->fresh()->sweep_run);
 
-        $this->assertStored($slipped);
-        $this->assertSame('completed', $this->entry()->status);
+        $this->assertGone($slipped);
+        $this->assertSame(1, $this->entry()->removed_counts['webinars']);
+        $this->assertNotNull($this->entry()->logs_cleaned_at);
+    }
+
+    public function test_somebody_who_registered_again_for_a_live_webinar_still_to_come_keeps_the_registration(): void
+    {
+        $webinar = Webinar::create([
+            'user_id' => $this->owner->id, 'name' => 'Demo', 'slug' => 'demo', 'type' => 'live',
+            'status' => 'scheduled', 'scheduled_at' => now()->addWeek(),
+        ]);
+        $registration = $this->oldRegistration($webinar);
+        $this->blocked($this->owner);
+
+        $again = app(WebinarService::class)->register($webinar->fresh(), ['email' => self::EMAIL]);
+        $this->assertSame($registration->id, $again->id);
+        $this->assertNull($again->webinar_session_id);
+
+        $this->register();
+        $this->resume();
+
+        $this->assertStored($again);
+        $this->assertSame('open', $this->entry()->status);
     }
 
     public function test_the_migration_tells_addresses_apart_by_their_accents(): void

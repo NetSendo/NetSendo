@@ -56,6 +56,9 @@ class ContentSweep
     /** What matches by address or phone must have been written by then */
     private string $limit;
 
+    /** The erasure was made before there was a register: its entry has a cutoff_at */
+    private bool $earlier;
+
     private float $deadline;
 
     private ?PhoneMatcher $phones = null;
@@ -78,6 +81,7 @@ class ContentSweep
         $this->userIds = app(SubscriberErasureService::class)->accountUserIds($request->user_id);
         $this->address = new AddressMatcher($request->email);
         $this->limit = ($request->cutoff_at ?? $request->completed_at)->format('Y-m-d H:i:s');
+        $this->earlier = $request->cutoff_at !== null;
         $this->phones = null;
 
         while (! ($state['cursor']['done'] ?? false)) {
@@ -206,7 +210,7 @@ class ContentSweep
      */
     private function removeRows(): array
     {
-        $scope = ErasureScope::before($this->ownerId, $this->address->email, Carbon::parse($this->limit));
+        $scope = ErasureScope::before($this->ownerId, $this->address->email, Carbon::parse($this->limit), $this->earlier);
         // Read before the delete: afterwards the rows that say it are gone
         $left = $scope->leftovers();
 
