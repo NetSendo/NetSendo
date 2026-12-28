@@ -46,6 +46,7 @@ return [
             'funnel_ab_split' => 'Split-A/B-Schritte in Funnels',
             'brain_autonomy' => 'NetSendo-Brain-Autonomie (automatische Modi, Cron, Ziele, Digest, Telegram, Recherche, Sprache)',
             'semantic_knowledge' => 'Semantische Brain-Wissensdatenbank (Vektorsuche)',
+            'brain_external_tools' => 'Externe Werkzeuge für Brain',
             'campaign_auditor' => 'KI-Kampagnen-Auditor',
             'deliverability_shield' => 'Deliverability Shield',
             'mail_infrastructure' => 'NetSendo Mail Infrastructure (NMI)',

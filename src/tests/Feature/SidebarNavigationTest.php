@@ -75,4 +75,18 @@ class SidebarNavigationTest extends TestCase
 
         $this->assertSame([], array_keys(array_filter(array_count_values($routes), fn (int $times) => $times > 1)));
     }
+
+    /** The page answers 404 while the switch is off and 403 to a team member; the shared prop knows both. */
+    public function test_the_page_of_tool_connections_is_listed_only_where_it_can_be_opened(): void
+    {
+        $this->assertMatchesRegularExpression(
+            '/\{[^}\n]*route\("brain\.tools\.index"\)[^}\n]*gold: "brain_external_tools"[^}\n]*hidden: !brainTools[^}\n]*\}/',
+            $this->source(),
+        );
+        $this->assertStringContainsString('!item.hidden', $this->source());
+        $this->assertStringContainsString(
+            'brainTools: page.props.brainTools?.enabled',
+            File::get(resource_path('js/Components/Sidebar/Sidebar.vue')),
+        );
+    }
 }

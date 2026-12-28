@@ -802,7 +802,7 @@ class TelegramBotService
     /**
      * Send a text message to a Telegram chat.
      */
-    public function sendMessage(string $chatId, string $text, ?array $replyMarkup = null): ?array
+    public function sendMessage(string $chatId, string $text, ?array $replyMarkup = null, ?string $parseMode = 'Markdown'): ?array
     {
         $botToken = $this->resolveBotTokenByChatId($chatId);
 
@@ -820,9 +820,13 @@ class TelegramBotService
         $payload = [
             'chat_id' => $chatId,
             'text' => $text,
-            'parse_mode' => 'Markdown',
             'disable_web_page_preview' => true,
         ];
+
+        // Without a parse mode Telegram shows the text as it is.
+        if ($parseMode !== null) {
+            $payload['parse_mode'] = $parseMode;
+        }
 
         if ($replyMarkup) {
             $payload['reply_markup'] = json_encode($replyMarkup);

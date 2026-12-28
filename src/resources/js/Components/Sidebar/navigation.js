@@ -43,9 +43,11 @@ const ICONS = {
 
 /**
  * @param {(key: string) => string} t  translator
- * @param {{ isAdmin: boolean, counts: { erasureRequests?: number } }} options
+ * @param {{ isAdmin: boolean, counts: { erasureRequests?: number }, brainTools: boolean }} options
+ *     `brainTools`: whether this user may open the page of tool connections (the shared prop of
+ *     the same name)
  */
-export function buildNavigation(t, { isAdmin = false, counts = {} } = {}) {
+export function buildNavigation(t, { isAdmin = false, counts = {}, brainTools = false } = {}) {
     const sections = [
         {
             key: "dashboard",
@@ -112,6 +114,7 @@ export function buildNavigation(t, { isAdmin = false, counts = {} } = {}) {
             items: [
                 { label: t("brain.chat"), href: route("brain.index"), match: ["brain.index"] },
                 { label: t("brain.monitor_label"), href: route("brain.monitor"), match: ["brain.monitor"] },
+                { label: t("brain.tools.nav"), href: route("brain.tools.index"), match: ["brain.tools.*"], gold: "brain_external_tools", hidden: !brainTools },
                 { label: t("brain.settings_label"), href: route("brain.settings"), match: ["brain.settings"] },
                 { label: t("brain.guide_label"), href: route("brain.guide"), match: ["brain.guide"] },
             ],
@@ -190,7 +193,7 @@ export function buildNavigation(t, { isAdmin = false, counts = {} } = {}) {
     return sections.map((section) => ({
         ...section,
         icon: ICONS[section.key],
-        items: (section.items || []).filter((item) => !item.adminOnly || isAdmin),
+        items: (section.items || []).filter((item) => !item.hidden && (!item.adminOnly || isAdmin)),
     }));
 }
 

@@ -238,6 +238,8 @@ async function saveEditGoal() {
 // --- Computed ---
 const brainStatus = computed(() => monitorData.value?.brain || {});
 const agents = computed(() => monitorData.value?.agents || []);
+// A tool of a connection has no agent: what tells its calls apart is the tool
+const activityBy = (activity) => activity.metadata?.tool || activity.agent_name;
 const planStats = computed(() => monitorData.value?.plan_stats || {});
 const tokensToday = computed(() => monitorData.value?.tokens_today || {});
 const cronStatus = computed(() => monitorData.value?.cron || {});
@@ -1914,9 +1916,9 @@ function trendClass(trend, higherIsBetter = true) {
                                             )
                                         }}
                                         <span
-                                            v-if="activity.agent_name"
+                                            v-if="activityBy(activity)"
                                             class="ml-1 text-xs text-gray-500"
-                                            >({{ activity.agent_name }})</span
+                                            >({{ activityBy(activity) }})</span
                                         >
                                     </p>
                                     <p

@@ -42,7 +42,11 @@ const sections = computed(() => {
     // Recomputed on every visit: `route().current()` is not reactive by itself
     page.url;
 
-    return buildNavigation(t, { isAdmin: isAdmin.value, counts: counts.value }).map((section) => {
+    return buildNavigation(t, {
+        isAdmin: isAdmin.value,
+        counts: counts.value,
+        brainTools: page.props.brainTools?.enabled === true,
+    }).map((section) => {
         const items = section.items.map((item) => ({
             ...item,
             active: !item.heading && isCurrent(item),

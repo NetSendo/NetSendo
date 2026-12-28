@@ -46,6 +46,7 @@ return [
             'funnel_ab_split' => 'Kroki split A/B w lejkach',
             'brain_autonomy' => 'Autonomia NetSendo Brain (tryby automatyczne, cron, cele, raport, Telegram, research, głos)',
             'semantic_knowledge' => 'Semantyczna baza wiedzy Brain (wyszukiwanie wektorowe)',
+            'brain_external_tools' => 'Narzędzia zewnętrzne Braina',
             'campaign_auditor' => 'AI Campaign Auditor',
             'deliverability_shield' => 'Deliverability Shield',
             'mail_infrastructure' => 'NetSendo Mail Infrastructure (NMI)',

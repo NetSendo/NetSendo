@@ -58,6 +58,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'affiliate.auth' => \App\Http\Middleware\AffiliateAuth::class,
             // GOLD features: ->middleware('licensed:ab_tests') (values of App\Licensing\Feature)
             'licensed' => \App\Http\Middleware\RequireLicensedFeature::class,
+            // Brain tool connections: behind BRAIN_TOOLS_ENABLED, for the account owner only
+            'brain.tools' => \App\Http\Middleware\EnsureBrainToolsAvailable::class,
         ]);
 
         // Exclude routes from CSRF verification
@@ -79,7 +81,8 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        // Secrets typed into a form: a refused request must not leave them in the session
+        $exceptions->dontFlash(['token', 'client_secret']);
     })
     ->booting(function (Application $app): void {
         // Configure API rate limiting
