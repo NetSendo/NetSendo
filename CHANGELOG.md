@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Added
+
+- **Sales ledger: every payment is recorded once, on every licence plan.** Stripe and Tpay payments enter the revenue records the moment they are registered; until now only the Brain schedule (GOLD) copied payments there. A new command, `sales:sync-ledger`, runs every five minutes as a safety net: it adds payments no notification wrote (Polar payments reach the ledger this way) and links buyers who became contacts after paying. Its first run after the update reads all earlier transactions once; `sales:sync-ledger --all` repeats that.
+- **Refunds are entries of their own.** A partial refund lowers the revenue by its own amount and stays credited to the e-mail that led to the sale. A repeated notification does not book it twice, and the refunds of a sale never exceed it.
+- **Shops can report refunds and the order's currency.** Without a refund number, two refunds of the same amount for one order count as one; a refund of an order NetSendo does not know is answered with `refund_recorded: false`.
+  - `POST /api/webhooks/purchase` accepts `event: refund` with `data.order_id`, `data.value` and optional `data.refund_id` and `data.currency`. A refund in another currency than its order is not booked and is written to the log.
+  - `POST /webhooks/woocommerce` accepts `currency` (three letters; `PLN` without it) and the event `order_refunded` with `order_id`, `refund_total` and optional `refund_id`. An order with an unusable currency code still saves the contact, but its sale is not booked and is written to the log.
+  - `POST /webhooks/shopify` records the sale of `orders/paid` and the money given back in `refunds/create`. Test orders are left out.
+
+### Changed
+
+- **On a team account the owner's revenue figures include the team members' sales**: in the Brain panel, the weekly digest, Brain goals and the revenue agent. A team member still sees their own. Revenue per thousand e-mails counts the sends of the same people.
+- **Funnel goal values are kept apart from payments** and no longer count as revenue.
+- **The `stripe.payment_refunded` webhook is also sent for a partial refund**, with the sum refunded so far in the new field `amount_refunded`. The affiliate commission is taken back only when the whole payment is refunded.
+- **A payment for an archived product is treated as a payment for that product**: its sales funnel runs and the outgoing webhooks carry its name.
+
 ### Security
 
 - **The Tpay notification address takes only notifications signed by Tpay.** `POST /webhooks/tpay` checked the JWS signature and the md5 sum only when a request carried them, so a request with neither was taken for a payment notification and could mark a waiting transaction as paid. A notification is now processed only when its `X-JWS-Signature` verifies against Tpay's certificate and its `md5sum` matches the security code from *Settings → Tpay*. Anything else answers `FALSE` with HTTP 400, is written to the log and leaves the transaction as it was. Only the signed body is read, not the query string, and the signing certificate is taken only from Tpay's certificate folder (`https://secure.tpay.com/x509/…`).
@@ -20,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **The WooCommerce and Shopify webhooks accept an API key.** `POST /webhooks/woocommerce` and `POST /webhooks/shopify` looked the bearer key up in columns the API key table never had, so since they were added every call that carried a key ended in a server error and no order reached the list or the revenue records. Both now check the key the way the REST API does: it must exist and must not be expired, and it shows as used in the key list. The key needs the `subscribers:write` permission, as `POST /api/v1/subscribers` does; a key without it answers 403. Refusals have the REST API's shape (`error` and `message`).
 - **The Shopify webhook saves the buyer.** Behind the key check it searched contacts by a list column that was removed when a contact could join several lists, so orders and new customers would still have failed. The buyer is now saved as a contact of the key owner's account and added to the list, which starts the list's autoresponders and automations; a contact the account already has is reused instead of duplicated.
 - **Notifications from the Tpay sandbox are accepted in sandbox mode.** The sandbox signs with its own certificates (`secure.sandbox.tpay.com`), which were compared with the live ones, so every sandbox notification was refused. In sandbox mode the sandbox's certificates are trusted, and only they; a live account still takes only notifications signed for the live environment.
+- **Revenue import no longer stalls** after a few hundred transactions of one gateway, and a payment confirmed later than the ones created after it is no longer skipped.
+- **A repeated Stripe notification no longer creates a second transaction**, and the outgoing webhook, the sales funnel and the affiliate commission run once per purchase. The update removes repeated transactions of one checkout session together with their revenue entries, keeps the oldest and writes the removed numbers to the log. A notification that could not be saved is answered with an error, so Stripe sends it again.
+- **A partial Stripe refund no longer marks the whole payment as refunded**, and refunds of subscription payments are matched to their payment (for payments registered from this version on).
+- **Buyers are matched to contacts of the same account only.** Stripe and Tpay payments looked the buyer's address up across all accounts of the installation and could link a stranger's contact. On a team account a contact of any team member is found, not only the product owner's.
 
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 
