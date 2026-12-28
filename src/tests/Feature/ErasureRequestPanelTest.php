@@ -407,6 +407,34 @@ class ErasureRequestPanelTest extends TestCase
         $this->assertSame(0, $daysLeft());
     }
 
+    public function test_the_page_gets_the_time_zone_the_days_are_counted_in(): void
+    {
+        config(['app.timezone' => 'America/New_York']);
+
+        // The second one is an old name, still valid
+        foreach (['Europe/Warsaw', 'Europe/Kiev'] as $timezone) {
+            $this->owner->update(['timezone' => $timezone]);
+            $this->assertSame($timezone, $this->tab()['timezone']);
+        }
+
+        $this->owner->update(['timezone' => null]);
+        $this->assertSame('America/New_York', $this->tab()['timezone']);
+    }
+
+    public function test_an_unknown_time_zone_in_the_profile_does_not_break_the_page(): void
+    {
+        // 02:00 UTC on the 28th is still the 27th in New York, the application's zone here
+        config(['app.timezone' => 'America/New_York']);
+        $this->travelTo('2026-12-27 18:00:00');
+        $this->request(['requested_at' => '2026-11-28 02:00:00']);
+        $this->owner->update(['timezone' => 'nie/ma']);
+
+        $props = $this->tab();
+
+        $this->assertSame(0, $props['requests']['data'][0]['days_left']);
+        $this->assertSame('America/New_York', $props['timezone']);
+    }
+
     public function test_the_owner_adds_a_request_by_hand(): void
     {
         $this->actingAs($this->owner)

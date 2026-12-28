@@ -31,6 +31,8 @@ const props = defineProps({
     filters: { type: Object, required: true },
     // How many requests each tab holds: { open, done, all }
     counts: { type: Object, required: true },
+    // The time zone the server counts `days_left` in
+    timezone: { type: String, required: true },
 });
 
 const { t, locale } = useI18n();
@@ -104,8 +106,14 @@ const isFinished = (request) => ["completed", "dismissed"].includes(request.stat
 
 const number = (value) => new Intl.NumberFormat(locale.value).format(value ?? 0);
 
+// In the zone the days are counted in: "due today" must stand beside today's date
 const formatDate = (date) =>
-    formatDateBase(date, null, { day: "2-digit", month: "2-digit", year: "numeric" });
+    formatDateBase(date, null, {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        timeZone: props.timezone,
+    });
 
 // Empty when nobody knows: entries from before the register do not say who erased
 const completedBy = (request) => {

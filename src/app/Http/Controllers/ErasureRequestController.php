@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\RemovesAddressFromErrors;
 use App\Models\ErasureRequest;
+use App\Models\User;
 use App\Services\ErasureRequestService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -39,7 +40,7 @@ class ErasureRequestController extends Controller
         $tab = in_array($request->query('tab'), self::TABS, true) ? $request->query('tab') : 'open';
         $search = is_string($request->query('search')) ? $request->query('search') : '';
         $ownerId = $request->user()->id;
-        $timezone = $request->user()->timezone ?: config('app.timezone');
+        $timezone = $this->timezoneOf($request->user());
 
         $requests = $this->listQuery($ownerId, $tab, $search)->paginate(self::PER_PAGE)->withQueryString();
 
@@ -52,6 +53,8 @@ class ErasureRequestController extends Controller
 
         return Inertia::render('ErasureRequests/Index', [
             'filters' => ['tab' => $tab, 'search' => $search],
+            // The zone the days are counted in; the page shows its dates in it too
+            'timezone' => $timezone,
             'counts' => [
                 'open' => $this->erasureRequests->unfinishedCount($ownerId),
                 'done' => ErasureRequest::where('user_id', $ownerId)->finished()->count(),
@@ -149,6 +152,17 @@ class ErasureRequestController extends Controller
     private function closedNow(ErasureRequest $entry): bool
     {
         return $entry->wasChanged('status');
+    }
+
+    /**
+     * The profile accepts any text as a time zone. One that PHP does not know is passed over;
+     * old names such as Europe/Kiev are known.
+     */
+    private function timezoneOf(User $user): string
+    {
+        return in_array($user->timezone, timezone_identifiers_list(\DateTimeZone::ALL_WITH_BC), true)
+            ? $user->timezone
+            : config('app.timezone');
     }
 
     private function listQuery(int $ownerId, string $tab, string $search): Builder

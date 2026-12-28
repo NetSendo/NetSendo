@@ -101,7 +101,7 @@ class ErasureRequestRegisterTest extends TestCase
         $notification = Notification::sole();
         $this->assertSame('Nowa prośba o usunięcie danych', $notification->title);
         $this->assertSame(
-            'Osoba z Twojej bazy poprosiła o usunięcie danych i czeka na potwierdzenie z maila. Szczegóły są w zakładce Prośby o usunięcie danych.',
+            'Osoba z Twojej bazy poprosiła o usunięcie danych i czeka na potwierdzenie z maila. Szczegóły są w zakładce Prośby o usunięcie.',
             $notification->message
         );
         $this->assertSame('en', app()->getLocale());

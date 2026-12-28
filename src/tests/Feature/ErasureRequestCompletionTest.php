@@ -119,7 +119,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertSame(Notification::TYPE_SUCCESS, $notification->type);
         $this->assertSame('Dane osoby zostały usunięte', $notification->title);
         $this->assertSame(
-            'Osoba potwierdziła prośbę i jej dane zostały usunięte. Wpis jest w zakładce Prośby o usunięcie danych.',
+            'Osoba potwierdziła prośbę i jej dane zostały usunięte. Wpis jest w zakładce Prośby o usunięcie.',
             $notification->message
         );
         $this->assertStringNotContainsStringIgnoringCase(self::EMAIL, $notification->title.$notification->message);
