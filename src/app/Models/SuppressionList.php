@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -115,6 +116,24 @@ class SuppressionList extends Model
                     'updated_at' => now(),
                 ])->all());
             });
+    }
+
+    /**
+     * What a person did themselves, such as a booking or an order, takes their address off the
+     * account's blocklist, as signing up through a form does. Not what they did before the block:
+     * a webhook can be run again, or report an old order, much later.
+     *
+     * @param string|null $happenedAt a readable date and time, UTC unless it says otherwise; null for now
+     */
+    public static function liftIfOlderThan(?string $happenedAt, int $userId, string $email, string $source): void
+    {
+        $blockedAt = static::where('user_id', $userId)
+            ->where('email', strtolower($email))
+            ->value('suppressed_at');
+
+        if ($blockedAt && Carbon::parse($happenedAt ?? 'now')->gte($blockedAt)) {
+            static::handleResubscription($userId, $email, $source);
+        }
     }
 
     /**

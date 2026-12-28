@@ -351,6 +351,23 @@ class Subscriber extends Model
     }
 
     /**
+     * Put a buyer on the list of their shop. An order is not a new consent: somebody who
+     * unsubscribed from the list or bounced on it stays so, and an address on the blocklist
+     * joins nothing.
+     */
+    public function addBuyerToList(ContactList $list, string $shop): void
+    {
+        $status = $this->contactLists()->whereKey($list->id)->first()?->pivot->status;
+
+        if (in_array($status, [self::STATUS_UNSUBSCRIBED, self::STATUS_BOUNCED], true)
+            || SuppressionList::isSuppressed($this->user_id, $this->email)) {
+            return;
+        }
+
+        $this->addToList($list->id, $shop);
+    }
+
+    /**
      * Unsubscribe this subscriber from a list, as the unsubscribe link does:
      * the membership keeps its row with status `unsubscribed`, what is still
      * planned for the list's messages is dropped, and SubscriberUnsubscribed

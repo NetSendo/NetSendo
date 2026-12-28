@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ContactList;
 use App\Models\RevenueEvent;
 use App\Models\Subscriber;
+use App\Models\SuppressionList;
 use App\Models\User;
 use App\Services\Sales\SalesLedger;
 use Illuminate\Http\Request;
@@ -161,7 +162,7 @@ class ShopifyController extends Controller implements HasMiddleware
      * Find or create the contact in the key owner's account and put them on
      * the list, as the WooCommerce webhook does. Contacts are account-scoped
      * and list membership lives in the contact_list_subscriber pivot;
-     * addToList() also starts the list's autoresponders and automations.
+     * addBuyerToList() also starts the list's autoresponders and automations.
      *
      * @return array{0: Subscriber, 1: bool} the subscriber and whether it is new
      */
@@ -182,7 +183,6 @@ class ShopifyController extends Controller implements HasMiddleware
             $subscriber->update([
                 'first_name' => $firstName ?: $subscriber->first_name,
                 'last_name' => $lastName ?: $subscriber->last_name,
-                'is_active_global' => true,
             ]);
         } else {
             $subscriber = Subscriber::create([
@@ -197,7 +197,7 @@ class ShopifyController extends Controller implements HasMiddleware
             $isNew = true;
         }
 
-        $subscriber->addToList($list->id, 'shopify');
+        $subscriber->addBuyerToList($list, 'shopify');
 
         return [$subscriber, $isNew];
     }
@@ -328,6 +328,11 @@ class ShopifyController extends Controller implements HasMiddleware
             ?? $customer['last_name']
             ?? $data['shipping_address']['last_name']
             ?? '';
+
+        // Repeats would not mend a date that cannot be read
+        $placedAt = $data['created_at'] ?? null;
+        $placedAt = is_string($placedAt) && strtotime($placedAt) !== false ? $placedAt : null;
+        SuppressionList::liftIfOlderThan($placedAt, $userId, $email, 'shopify');
 
         [$subscriber, $isNew] = $this->saveSubscriber($userId, $list, $email, $firstName, $lastName);
 

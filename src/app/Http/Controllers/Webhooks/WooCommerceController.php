@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ContactList;
 use App\Models\RevenueEvent;
 use App\Models\Subscriber;
+use App\Models\SuppressionList;
 use App\Services\Sales\SalesLedger;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -44,8 +45,13 @@ class WooCommerceController extends Controller implements HasMiddleware
      *   "product_name": "Product Name",
      *   "order_total": "99.00",
      *   "currency": "EUR" (optional, PLN without it),
+     *   "order_date": "2026-12-28T10:15:00+01:00" (optional, UTC without an offset),
      *   "redirect_url": "https://example.com/thank-you" (optional)
      * }
+     *
+     * The buyer joins the list unless they unsubscribed from it or bounced on it. An order takes
+     * their address off the account's blocklist, except one placed before the block; without
+     * order_date it counts as placed now.
      *
      * A refund of a completed order:
      * {
@@ -74,6 +80,7 @@ class WooCommerceController extends Controller implements HasMiddleware
             'product_name' => 'nullable|string|max:255',
             'order_total' => 'nullable|string|max:50',
             'order_status' => 'nullable|string|max:50',
+            'order_date' => 'nullable|string|date',
             // Not checked here: an order must not lose its contact over this field
             'currency' => 'nullable',
         ]);
@@ -186,7 +193,6 @@ class WooCommerceController extends Controller implements HasMiddleware
             $subscriber->update([
                 'first_name' => $data['first_name'] ?? $subscriber->first_name,
                 'last_name' => $data['last_name'] ?? $subscriber->last_name,
-                'is_active_global' => true,
             ]);
         } else {
             // Create new subscriber
@@ -202,8 +208,10 @@ class WooCommerceController extends Controller implements HasMiddleware
             $isNew = true;
         }
 
-        // Attach/reactivate on the target list and start autoresponder sequences
-        $subscriber->addToList($list->id, 'woocommerce');
+        SuppressionList::liftIfOlderThan($data['order_date'] ?? null, $userId, $data['email'], 'woocommerce');
+
+        // Put them on the target list and start autoresponder sequences
+        $subscriber->addBuyerToList($list, 'woocommerce');
 
         // Store WooCommerce-specific data in custom fields if available
         $customFields = [];
