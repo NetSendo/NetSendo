@@ -10,8 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * Brain 2.0 — unified revenue event (one completed payment/conversion).
  *
  * Amounts are stored in MINOR units (grosze/cents); use amount_major for
- * display. Populated by RevenueEventService (gateway sync) and by the
- * WooCommerce/purchase webhooks at intake time.
+ * display. Written by SalesLedger: when a gateway or shop reports a payment
+ * or refund, and by the sales:sync-ledger safety net.
  */
 class RevenueEvent extends Model
 {

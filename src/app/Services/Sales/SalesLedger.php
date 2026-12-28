@@ -89,24 +89,26 @@ class SalesLedger
 
     /**
      * Sync the gateway transactions changed since the given time (all of them
-     * without one) and the declared goals reached since then.
+     * without one) and the declared goals reached since then. A row that fails
+     * is logged and skipped.
      *
-     * @return int number of entries created
+     * @return array{created: int, failed: int} entries created, rows that failed
      */
-    public function syncRecent(?CarbonInterface $since = null, ?int $userId = null): int
+    public function syncRecent(?CarbonInterface $since = null, ?int $userId = null): array
     {
-        $created = 0;
+        $created = $failed = 0;
 
         foreach ([StripeTransaction::class, PolarTransaction::class, TpayTransaction::class] as $model) {
             $model::query()
                 ->with('product')
                 ->when($since !== null, fn ($q) => $q->where('updated_at', '>=', $since))
                 ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
-                ->chunkById(500, function (Collection $transactions) use (&$created) {
+                ->chunkById(500, function (Collection $transactions) use (&$created, &$failed) {
                     foreach ($transactions as $transaction) {
                         try {
                             $created += count($this->syncTransaction($transaction));
                         } catch (Throwable $e) {
+                            $failed++;
                             // Not the message: a database error quotes the values, the address among them
                             Log::warning('SalesLedger: transaction not recorded', [
                                 'source' => $transaction->ledgerSource(),
@@ -119,7 +121,9 @@ class SalesLedger
                 });
         }
 
-        return $created + $this->syncDeclaredGoals($since, $userId);
+        $goals = $this->syncDeclaredGoals($since, $userId);
+
+        return ['created' => $created + $goals['created'], 'failed' => $failed + $goals['failed']];
     }
 
     /**
@@ -249,24 +253,25 @@ class SalesLedger
      * Copy the values of purchase goals reached in funnels. Nobody paid them
      * here, so they are declared amounts, not money.
      *
-     * @return int number of entries created
+     * @return array{created: int, failed: int} entries created, goals that failed
      */
-    public function syncDeclaredGoals(?CarbonInterface $since = null, ?int $userId = null): int
+    public function syncDeclaredGoals(?CarbonInterface $since = null, ?int $userId = null): array
     {
-        $created = 0;
+        $created = $failed = 0;
 
         FunnelGoalConversion::with(['funnel', 'subscriber'])
             ->where('goal_type', 'purchase')
             ->where('value', '>', 0)
             ->when($since !== null, fn ($q) => $q->where('created_at', '>=', $since))
             ->when($userId !== null, fn ($q) => $q->whereHas('funnel', fn ($f) => $f->where('user_id', $userId)))
-            ->chunkById(500, function (Collection $conversions) use (&$created) {
+            ->chunkById(500, function (Collection $conversions) use (&$created, &$failed) {
                 foreach ($conversions as $conversion) {
                     try {
                         if ($this->declareGoal($conversion)->wasRecentlyCreated) {
                             $created++;
                         }
                     } catch (Throwable $e) {
+                        $failed++;
                         // Not the message: a database error quotes the values, the address among them
                         Log::warning('SalesLedger: funnel goal not recorded', [
                             'conversion_id' => $conversion->id,
@@ -278,7 +283,7 @@ class SalesLedger
                 }
             });
 
-        return $created;
+        return ['created' => $created, 'failed' => $failed];
     }
 
     /**

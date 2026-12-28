@@ -590,7 +590,7 @@ class SalesLedgerTest extends TestCase
         $contact = $this->contact($owner, 'Anna@Example.com');
         $conversion = $this->conversion($owner, 250, ['subscriber_id' => $contact->id, 'converted_at' => '2026-12-05 10:00:00']);
 
-        $this->assertSame(1, $this->ledger()->syncDeclaredGoals());
+        $this->assertSame(['created' => 1, 'failed' => 0], $this->ledger()->syncDeclaredGoals());
 
         $entry = RevenueEvent::sole();
         $this->assertSame(RevenueEvent::KIND_DECLARED, $entry->kind);
@@ -612,7 +612,7 @@ class SalesLedgerTest extends TestCase
             $entry->metadata
         );
 
-        $this->assertSame(0, $this->ledger()->syncDeclaredGoals());
+        $this->assertSame(['created' => 0, 'failed' => 0], $this->ledger()->syncDeclaredGoals());
         $this->assertSame(1, RevenueEvent::count());
     }
 
@@ -622,7 +622,7 @@ class SalesLedgerTest extends TestCase
         $this->conversion($owner, 0);
         $this->conversion($owner, 100, ['goal_type' => 'signup']);
 
-        $this->assertSame(0, $this->ledger()->syncDeclaredGoals());
+        $this->assertSame(['created' => 0, 'failed' => 0], $this->ledger()->syncDeclaredGoals());
         $this->assertSame(0, RevenueEvent::count());
     }
 
@@ -634,13 +634,13 @@ class SalesLedgerTest extends TestCase
         $recent = $this->conversion($owner, 20);
         $others = $this->conversion(User::factory()->create(), 30);
 
-        $this->assertSame(1, $this->ledger()->syncDeclaredGoals(now()->subDays(3), $owner->id));
+        $this->assertSame(['created' => 1, 'failed' => 0], $this->ledger()->syncDeclaredGoals(now()->subDays(3), $owner->id));
         $this->assertSame([(string) $recent->id], RevenueEvent::pluck('source_id')->all());
 
-        $this->assertSame(1, $this->ledger()->syncDeclaredGoals(now()->subDays(3)));
+        $this->assertSame(['created' => 1, 'failed' => 0], $this->ledger()->syncDeclaredGoals(now()->subDays(3)));
         $this->assertSame(1, RevenueEvent::where('source_id', (string) $others->id)->count());
 
-        $this->assertSame(1, $this->ledger()->syncDeclaredGoals(null, $owner->id));
+        $this->assertSame(['created' => 1, 'failed' => 0], $this->ledger()->syncDeclaredGoals(null, $owner->id));
         $this->assertSame(3, RevenueEvent::count());
     }
 
@@ -656,7 +656,7 @@ class SalesLedgerTest extends TestCase
             }
         });
 
-        $this->assertSame(1, $this->ledger()->syncDeclaredGoals());
+        $this->assertSame(['created' => 1, 'failed' => 1], $this->ledger()->syncDeclaredGoals());
 
         $this->assertSame([(string) $healthy->id], RevenueEvent::pluck('source_id')->all());
         Log::shouldHaveReceived('warning')->once()->withArgs(

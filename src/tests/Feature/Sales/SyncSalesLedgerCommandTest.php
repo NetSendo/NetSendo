@@ -213,7 +213,7 @@ class SyncSalesLedgerCommandTest extends TestCase
     public function test_catch_up_that_could_not_finish_is_started_over(): void
     {
         $this->app->bind(SalesLedger::class, fn ($app) => new class($app->make(BuyerMatcher::class), $app->make(SaleAttribution::class)) extends SalesLedger {
-            public function syncDeclaredGoals(?CarbonInterface $since = null, ?int $userId = null): int
+            public function syncDeclaredGoals(?CarbonInterface $since = null, ?int $userId = null): array
             {
                 throw new RuntimeException('table cannot be read');
             }
@@ -222,6 +222,77 @@ class SyncSalesLedgerCommandTest extends TestCase
         $this->assertThrows(fn () => $this->artisan('sales:sync-ledger')->run(), RuntimeException::class);
 
         $this->assertFalse(Setting::where('key', self::MARKER)->exists());
+    }
+
+    public function test_catch_up_that_booked_nothing_is_not_marked_as_done(): void
+    {
+        $this->daysAgo(100, fn () => $this->stripe(User::factory()->create()));
+        // As on tables that are behind: every row fails and is skipped, then the run itself fails
+        $this->app->bind(SalesLedger::class, fn ($app) => new class($app->make(BuyerMatcher::class), $app->make(SaleAttribution::class)) extends SalesLedger {
+            public function syncTransaction(LedgerTransaction $transaction): array
+            {
+                throw new RuntimeException('unknown column');
+            }
+
+            public function attachLateBuyers(int $limit = 200): int
+            {
+                throw new RuntimeException('unknown column');
+            }
+        });
+
+        $this->assertThrows(fn () => $this->artisan('sales:sync-ledger')->run(), RuntimeException::class);
+        $this->assertFalse(Setting::where('key', self::MARKER)->exists());
+
+        $this->app->bind(SalesLedger::class);
+        $this->sync()->expectsOutputToContain('1 entries added');
+        $this->assertTrue(Setting::where('key', self::MARKER)->exists());
+    }
+
+    public function test_catch_up_is_not_done_before_the_sales_are_credited(): void
+    {
+        $this->app->bind(SaleAttribution::class, fn ($app) => new class($app->make(BuyerMatcher::class)) extends SaleAttribution {
+            public function attributePending(?int $userId = null, int $limit = 500): int
+            {
+                throw new RuntimeException('down');
+            }
+        });
+
+        $this->assertThrows(fn () => $this->artisan('sales:sync-ledger')->run(), RuntimeException::class);
+
+        $this->assertFalse(Setting::where('key', self::MARKER)->exists());
+    }
+
+    public function test_rows_that_could_not_be_recorded_are_counted_in_the_output(): void
+    {
+        $owner = User::factory()->create();
+        $this->stripe($owner);
+        $this->conversion($owner, 250);
+        $this->polar($owner);
+        RevenueEvent::creating(function (RevenueEvent $entry) {
+            if ($entry->source !== RevenueEvent::SOURCE_POLAR) {
+                throw new RuntimeException('down');
+            }
+        });
+
+        $this->sync()->expectsOutput(
+            'Sales ledger: 1 entries added, 0 given a buyer, 0 sales left over from earlier credited to an e-mail.'
+            . ' 2 could not be recorded, see the application log.'
+        );
+    }
+
+    public function test_output_counts_only_left_over_sales_as_credited(): void
+    {
+        $owner = User::factory()->create();
+        $contact = $this->contact($owner, 'anna@example.com');
+        $this->click($owner, $contact);
+        $this->entry($owner, 'earlier', ['source' => 'woocommerce', 'subscriber_id' => $contact->id]);
+        $this->stripe($owner, ['customer_email' => 'anna@example.com']); // credited as it is booked
+
+        $this->sync()->expectsOutput(
+            'Sales ledger: 1 entries added, 0 given a buyer, 1 sales left over from earlier credited to an e-mail.'
+        );
+
+        $this->assertSame(2, RevenueEvent::attributed()->count());
     }
 
     public function test_one_entry_that_cannot_be_attributed_does_not_stop_the_others(): void
@@ -355,13 +426,7 @@ class SyncSalesLedgerCommandTest extends TestCase
     {
         $owner = User::factory()->create(); // no licence: SILVER
         $contact = $this->contact($owner, 'anna@example.com');
-        $message = Message::factory()->create(['user_id' => $owner->id]);
-        EmailClick::create([
-            'message_id' => $message->id,
-            'subscriber_id' => $contact->id,
-            'url' => 'https://example.com/offer',
-            'clicked_at' => now()->subDay(),
-        ]);
+        $message = $this->click($owner, $contact);
         $this->stripe($owner, ['customer_email' => 'anna@example.com']);
 
         $this->sync();
@@ -380,6 +445,7 @@ class SyncSalesLedgerCommandTest extends TestCase
         $event = $events->first();
         $this->assertSame('*/5 * * * *', $event->expression);
         $this->assertTrue($event->withoutOverlapping);
+        $this->assertSame(60, $event->expiresAt); // minutes a killed run can hold the lock
         $this->assertTrue($event->runInBackground);
         $this->assertTrue($event->filtersPass($this->app)); // no licence here
     }
@@ -419,6 +485,20 @@ class SyncSalesLedgerCommandTest extends TestCase
     private function contact(User $user, string $email): Subscriber
     {
         return Subscriber::factory()->create(['user_id' => $user->id, 'email' => $email]);
+    }
+
+    /** A click yesterday on a message of the given user. */
+    private function click(User $sender, Subscriber $contact): Message
+    {
+        $message = Message::factory()->create(['user_id' => $sender->id]);
+        EmailClick::create([
+            'message_id' => $message->id,
+            'subscriber_id' => $contact->id,
+            'url' => 'https://example.com/offer',
+            'clicked_at' => now()->subDay(),
+        ]);
+
+        return $message;
     }
 
     private function entry(User $owner, string $sourceId, array $attributes = []): RevenueEvent

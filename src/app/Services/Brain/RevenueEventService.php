@@ -32,7 +32,7 @@ class RevenueEventService
      */
     public function syncForUser(User $user): array
     {
-        $imported = app(SalesLedger::class)->syncRecent(now()->subDays(3), $user->id);
+        $imported = app(SalesLedger::class)->syncRecent(now()->subDays(3), $user->id)['created'];
         $attributed = $this->attributePending($user);
 
         if ($imported > 0 || $attributed > 0) {

@@ -24,18 +24,24 @@ class SyncSalesLedgerCommand extends Command
 
     public function handle(SalesLedger $ledger, SaleAttribution $attribution): int
     {
-        if ($this->option('all') || !Setting::where('key', self::CATCHUP_SETTING)->exists()) {
-            // An exception leaves no marker, so the next run starts over
-            $created = $ledger->syncRecent();
+        $catchUp = $this->option('all') || !Setting::where('key', self::CATCHUP_SETTING)->exists();
+        $since = $catchUp ? null : now()->subDays(max(1, (int) $this->option('days')));
+
+        ['created' => $created, 'failed' => $failed] = $ledger->syncRecent($since);
+        $attached = $ledger->attachLateBuyers();
+        // Only sales left without credit earlier: a new one is credited as it is booked
+        $credited = $attribution->attributePending();
+
+        // Last: an exception above leaves no marker, so the next run starts over
+        if ($catchUp) {
             Setting::updateOrCreate(['key' => self::CATCHUP_SETTING], ['value' => now()->toIso8601String()]);
-        } else {
-            $created = $ledger->syncRecent(now()->subDays(max(1, (int) $this->option('days'))));
         }
 
-        $attached = $ledger->attachLateBuyers();
-        $attributed = $attribution->attributePending();
-
-        $this->info("Sales ledger: {$created} entries added, {$attached} given a buyer, {$attributed} sales credited to an e-mail.");
+        $this->info(
+            "Sales ledger: {$created} entries added, {$attached} given a buyer, "
+            . "{$credited} sales left over from earlier credited to an e-mail."
+            . ($failed > 0 ? " {$failed} could not be recorded, see the application log." : '')
+        );
 
         return self::SUCCESS;
     }

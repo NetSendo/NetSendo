@@ -343,9 +343,11 @@ Schedule::command('brain:index-knowledge')
 | after paying (every plan, every licence).
 */
 
+// The lock lasts an hour, not a day: a killed run must not stop the net for a
+// day, and two runs at once do no harm
 Schedule::command('sales:sync-ledger')
     ->everyFiveMinutes()
-    ->withoutOverlapping()
+    ->withoutOverlapping(60)
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/cron-sales-ledger.log'));
 
