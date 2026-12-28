@@ -6,6 +6,7 @@ use App\Models\AiBrainActivityLog;
 use App\Models\BrainConnection;
 use App\Models\BrainConnectionTool;
 use App\Models\User;
+use App\Services\Brain\Tools\ConnectionPresenter;
 use App\Services\Brain\Tools\Data\ToolDefinition;
 use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
@@ -469,7 +470,8 @@ class BrainToolsRoutesTest extends TestCase
             ...array_map(fn (string $reason) => "errors.{$reason}", [
                 'invalid_url', 'not_https', 'credentials', 'fragment', 'private_address', 'unresolvable',
                 'unreachable', 'login_required', 'token_rejected', 'unavailable', 'unknown_scope',
-                'not_reconnectable', 'tool_not_read', 'tool_not_permitted', 'arguments_not_object',
+                'not_reconnectable', 'permissions_gone', 'sign_in_changed',
+                'tool_not_read', 'tool_not_permitted', 'arguments_not_object',
             ]),
             ...array_map(fn (string $reason) => "login_failed.{$reason}", [
                 'manual_registration_required', 'no_pending_login', 'server_refused', 'bad_token', 'server_unreachable',
@@ -803,34 +805,168 @@ class BrainToolsRoutesTest extends TestCase
         $this->assertSame($before, $connection->fresh()->getAttributes());
     }
 
-    public function test_reconnecting_over_oauth_asks_for_the_ticked_scopes_still_announced(): void
+    /** An OAuth connection that waits for a new login. */
+    private function expiredLogin(array $attributes = []): BrainConnection
     {
-        $connection = $this->connection([
+        return $this->connection($attributes + [
             'status' => 'needs_reauth',
             'url' => self::URL,
             'auth' => 'oauth',
+            'scopes' => ['mail_read'],
+            'access_token' => 'old-access',
+            'refresh_token' => 'old-refresh',
+        ], tools: false);
+    }
+
+    /** @return array<string, string> the query of the login address the server is asked with */
+    private function reconnect(BrainConnection $connection, array $data = []): array
+    {
+        $url = $this->postJson("/brain/tools/connections/{$connection->id}/reconnect", $data)->assertOk()->json('authorize_url');
+        $this->assertStringStartsWith(self::LOGIN.'/authorize?', (string) $url);
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+        return $query;
+    }
+
+    private function permissionsOnThePage(BrainConnection $connection): array
+    {
+        return app(ConnectionPresenter::class)->connection($connection->fresh())['scopes'];
+    }
+
+    private function assertReconnectChangesNothing(BrainConnection $connection, string $text, array $data = []): void
+    {
+        $before = $connection->fresh()->getAttributes();
+
+        $this->travel(1)->minutes();
+        $this->postJson("/brain/tools/connections/{$connection->id}/reconnect", $data)
+            ->assertUnprocessable()
+            ->assertExactJson(['message' => __($text)]);
+
+        $this->assertSame($before, $connection->fresh()->getAttributes());
+        $this->assertNull(session('brain_tools.oauth_pending'));
+        $this->assertEmpty(session('brain_tools.oauth_login'));
+        $this->assertNotContains(self::LOGIN.'/register', $this->requestedUrls());
+    }
+
+    public function test_reconnecting_over_oauth_asks_for_the_ticked_scopes_still_announced(): void
+    {
+        $connection = $this->expiredLogin([
             'scopes' => ['mail_read', 'gone'],
             'oauth_client_id' => 'my-client',
             'oauth_client_secret' => 'my-secret',
             'oauth_client_source' => 'manual',
-        ], tools: false);
+        ]);
         $this->oauthServer();
 
-        $url = $this->postJson("/brain/tools/connections/{$connection->id}/reconnect")->assertOk()->json('authorize_url');
-        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $query = $this->reconnect($connection);
 
         $this->assertSame('mail_read', $query['scope']);
         $this->assertSame('my-client', $query['client_id']);
 
         $stored = $connection->fresh();
-        $this->assertSame(['mail_read'], $stored->scopes);
+        // What the owner ticked stays: the server may announce the other one again.
+        $this->assertSame(['mail_read', 'gone'], $stored->scopes);
         $this->assertSame(self::LOGIN, $stored->auth_server['issuer']);
         $this->assertSame('needs_reauth', $stored->status->value);
         $this->assertSame('my-secret', $stored->oauth_client_secret);
 
         $this->get(route('brain.tools.callback', ['code' => 'abc', 'state' => $query['state']]))
             ->assertSessionHas('success');
-        $this->assertSame('connected', $connection->fresh()->status->value);
+
+        $stored = $connection->fresh();
+        $this->assertSame('connected', $stored->status->value);
+        $this->assertSame(['mail_read', 'gone'], $stored->scopes);
+        // The server did not say what it granted, so it is what was asked for, and the page shows that.
+        $this->assertSame(['mail_read'], $stored->granted_scopes);
+        $this->assertSame(['mail_read'], $this->permissionsOnThePage($connection));
+    }
+
+    public function test_a_scope_announced_again_is_asked_for_again(): void
+    {
+        $connection = $this->expiredLogin(['scopes' => ['mail_read', 'mail']]);
+        $this->oauthServer();
+        $this->fakeLoginServer(resource: ['scopes_supported' => ['mail']]);
+        $this->assertSame('mail', $this->reconnect($connection)['scope']);
+
+        $this->fakeLoginServer();
+        $query = $this->reconnect($connection);
+        $this->assertSame('mail_read mail', $query['scope']);
+
+        $this->get(route('brain.tools.callback', ['code' => 'abc', 'state' => $query['state']]))
+            ->assertSessionHas('success');
+        $this->assertNull($connection->fresh()->granted_scopes);
+        $this->assertSame(['mail_read', 'mail'], $this->permissionsOnThePage($connection));
+    }
+
+    public function test_reconnecting_never_asks_for_more_than_the_owner_ticked(): void
+    {
+        $this->oauthServer();
+
+        foreach ([['other'], null] as $announced) {
+            $this->fakeLoginServer(resource: ['scopes_supported' => $announced]);
+
+            $this->assertReconnectChangesNothing($this->expiredLogin(), 'brain.tools.errors.permissions_gone');
+        }
+    }
+
+    public function test_reconnecting_without_ticked_scopes_leaves_them_to_the_server(): void
+    {
+        $this->oauthServer();
+
+        foreach ([[], null] as $ticked) {
+            $connection = $this->expiredLogin(['scopes' => $ticked]);
+
+            $this->assertArrayNotHasKey('scope', $this->reconnect($connection));
+            $this->assertSame($connection->id, session('brain_tools.oauth_pending')['id']);
+            $this->assertEmpty($connection->fresh()->scopes);
+        }
+    }
+
+    public function test_reconnecting_does_not_switch_to_a_login_the_owner_did_not_choose_permissions_for(): void
+    {
+        $this->oauthServer();
+
+        foreach (['token' => ['token' => 'fresh-token'], 'none' => []] as $auth => $data) {
+            $connection = $this->expiredLogin(['auth' => $auth, 'scopes' => [], 'refresh_token' => null]);
+
+            $this->assertReconnectChangesNothing($connection, 'brain.tools.errors.sign_in_changed', $data);
+            $this->assertReconnectChangesNothing($connection, 'brain.tools.errors.sign_in_changed', $data + ['scopes' => ['mail']]);
+        }
+    }
+
+    public function test_reconnecting_does_not_drop_a_login_the_server_no_longer_wants(): void
+    {
+        // The server lets in anyone.
+        foreach (['oauth' => [], 'token' => ['token' => 'fresh-token']] as $auth => $data) {
+            $connection = $this->expiredLogin(['auth' => $auth, 'scopes' => []]);
+
+            $this->assertReconnectChangesNothing($connection, 'brain.tools.errors.sign_in_changed', $data);
+        }
+
+        $connection = $this->expiredLogin(['auth' => 'none', 'scopes' => [], 'access_token' => null, 'refresh_token' => null]);
+        $this->postJson("/brain/tools/connections/{$connection->id}/reconnect")
+            ->assertOk()
+            ->assertJsonPath('connection.status', 'connected');
+    }
+
+    /** The page asks for the token, so the owner sees the switch. */
+    public function test_reconnecting_with_a_token_the_server_now_wants(): void
+    {
+        $this->tokenServer('fresh-token');
+
+        foreach (['oauth', 'none'] as $auth) {
+            $connection = $this->expiredLogin(['auth' => $auth]);
+            $url = "/brain/tools/connections/{$connection->id}/reconnect";
+
+            $this->postJson($url)->assertUnprocessable()->assertJsonPath('reason', 'bad_token');
+            $this->postJson($url, ['token' => 'fresh-token'])->assertOk()->assertJsonPath('connection.status', 'connected');
+
+            $stored = $connection->fresh();
+            $this->assertSame('token', $stored->auth->value);
+            $this->assertSame('fresh-token', $stored->access_token);
+            // A token has the permissions it was made with.
+            $this->assertSame([], $stored->scopes);
+        }
     }
 
     public function test_an_oauth_reconnect_that_cannot_start_changes_nothing(): void

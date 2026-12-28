@@ -571,6 +571,8 @@ return [
             'unavailable' => 'Esta conexión o herramienta no se puede usar ahora. Recarga la página y revisa su estado.',
             'unknown_scope' => 'El servidor no ofrece uno de los permisos marcados. Comprueba el servidor de nuevo y vuelve a marcarlos.',
             'not_reconnectable' => 'Esta conexión no necesita un nuevo inicio de sesión.',
+            'permissions_gone' => 'El servidor ya no ofrece los permisos que elegiste. Desconecta el servidor y añádelo de nuevo.',
+            'sign_in_changed' => 'La forma de iniciar sesión en este servidor ha cambiado. Desconecta el servidor y añádelo de nuevo.',
             'tool_not_read' => 'Solo se pueden probar las herramientas configuradas para lectura.',
             'tool_not_permitted' => 'El servidor no permite usar esta herramienta con los permisos de esta conexión. Para conceder más, desconecta el servidor y añádelo de nuevo.',
             'arguments_not_object' => 'Los datos para la herramienta deben ser un objeto JSON, por ejemplo {"query": "factura"}.',

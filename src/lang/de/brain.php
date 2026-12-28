@@ -571,6 +571,8 @@ return [
             'unavailable' => 'Diese Verbindung oder dieses Werkzeug kann gerade nicht verwendet werden. Laden Sie die Seite neu und prüfen Sie den Status.',
             'unknown_scope' => 'Der Server bietet eine der ausgewählten Berechtigungen nicht an. Prüfen Sie den Server erneut und wählen Sie sie neu aus.',
             'not_reconnectable' => 'Diese Verbindung braucht keine neue Anmeldung.',
+            'permissions_gone' => 'Der Server bietet die von Ihnen gewählten Berechtigungen nicht mehr an. Trennen Sie den Server und fügen Sie ihn neu hinzu.',
+            'sign_in_changed' => 'Die Anmeldung bei diesem Server hat sich geändert. Trennen Sie den Server und fügen Sie ihn neu hinzu.',
             'tool_not_read' => 'Ausprobieren lassen sich nur Werkzeuge, die auf Lesen eingestellt sind.',
             'tool_not_permitted' => 'Der Server erlaubt dieses Werkzeug mit den Berechtigungen dieser Verbindung nicht. Um mehr zu erteilen, trennen Sie den Server und fügen Sie ihn neu hinzu.',
             'arguments_not_object' => 'Die Angaben für das Werkzeug müssen ein JSON-Objekt sein, zum Beispiel {"query": "Rechnung"}.',

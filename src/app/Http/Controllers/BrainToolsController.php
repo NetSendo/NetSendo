@@ -145,14 +145,29 @@ class BrainToolsController extends Controller
 
         return $this->answering(function () use ($request, $probe, $connection, $input): JsonResponse {
             $found = $probe->probe($connection->url);
-            $scopes = $request->has('scopes')
-                ? $this->announced($input['scopes'] ?? [], $found)
-                : array_values(array_intersect($connection->scopes ?? [], $found->scopes));
 
-            // Not saved here: the authorizer stores it only when the sign-in gets somewhere.
-            $connection->fill(['scopes' => $scopes, ...$this->signInData($found, $input)]);
+            // A server that now wants a token is the exception: the page asks the owner for it.
+            if ($found->auth !== $connection->auth->value && $found->auth !== ConnectionAuth::Token->value) {
+                return $this->refusal(__('brain.tools.errors.sign_in_changed'));
+            }
 
-            return $this->signedIn($connection, $this->signIn($connection, $input['token'] ?? null));
+            // Nothing is saved here: the authorizer stores it only when the sign-in gets somewhere.
+            if ($request->has('scopes') || $found->auth !== ConnectionAuth::OAuth->value) {
+                $connection->scopes = $scopes = $this->announced($input['scopes'] ?? [], $found);
+            } else {
+                // Asked for is what the server still announces; what the owner ticked stays stored.
+                $ticked = $connection->scopes ?? [];
+                $scopes = array_values(array_intersect($ticked, $found->scopes));
+
+                // Asking for none would leave it to the server how much access it gives.
+                if ($ticked !== [] && $scopes === []) {
+                    return $this->refusal(__('brain.tools.errors.permissions_gone'));
+                }
+            }
+
+            $connection->fill($this->signInData($found, $input));
+
+            return $this->signedIn($connection, $this->signIn($connection, $input['token'] ?? null, $scopes));
         }, loginRequired: 'errors.token_rejected');
     }
 
@@ -286,11 +301,15 @@ class BrainToolsController extends Controller
         return $data;
     }
 
-    /** Starts the login and returns its address, or connects at once and returns null. */
-    private function signIn(BrainConnection $connection, #[\SensitiveParameter] ?string $token): ?string
+    /**
+     * Starts the login and returns its address, or connects at once and returns null.
+     *
+     * @param  ?list<string>  $scopes  what to ask for, when that is less than the connection's scopes
+     */
+    private function signIn(BrainConnection $connection, #[\SensitiveParameter] ?string $token, ?array $scopes = null): ?string
     {
         if ($connection->auth === ConnectionAuth::OAuth) {
-            return $this->authorizer->start($connection, $this->callbackUrl());
+            return $this->authorizer->start($connection, $this->callbackUrl(), $scopes);
         }
 
         $this->authorizer->connectWithToken($connection, $token);

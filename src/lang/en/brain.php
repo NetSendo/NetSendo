@@ -571,6 +571,8 @@ return [
             'unavailable' => 'This connection or tool cannot be used right now. Reload the page and check its state.',
             'unknown_scope' => 'The server does not offer one of the ticked permissions. Check the server again and tick them anew.',
             'not_reconnectable' => 'This connection does not need a new sign-in.',
+            'permissions_gone' => 'The server no longer offers the permissions you chose. Disconnect the server and add it again.',
+            'sign_in_changed' => 'The way of signing in to this server has changed. Disconnect the server and add it again.',
             'tool_not_read' => 'Only tools set to reading can be tried out.',
             'tool_not_permitted' => 'The server does not allow this tool with the permissions this connection has. To grant more, disconnect the server and add it again.',
             'arguments_not_object' => 'The tool arguments have to be a JSON object, for example {"query": "invoice"}.',

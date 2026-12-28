@@ -576,6 +576,8 @@ return [
             'unavailable' => 'Tego połączenia albo narzędzia nie można teraz użyć. Odśwież stronę i sprawdź jego stan.',
             'unknown_scope' => 'Serwer nie udostępnia jednego z zaznaczonych uprawnień. Sprawdź serwer jeszcze raz i zaznacz je od nowa.',
             'not_reconnectable' => 'To połączenie nie wymaga ponownego logowania.',
+            'permissions_gone' => 'Serwer nie udostępnia już wybranych przez Ciebie uprawnień. Rozłącz serwer i dodaj go od nowa.',
+            'sign_in_changed' => 'Sposób logowania do tego serwera się zmienił. Rozłącz serwer i dodaj go od nowa.',
             'tool_not_read' => 'Wypróbować można tylko narzędzia ustawione na odczyt.',
             'tool_not_permitted' => 'Serwer nie pozwala użyć tego narzędzia z uprawnieniami, które ma to połączenie. Aby dać ich więcej, rozłącz serwer i dodaj go od nowa.',
             'arguments_not_object' => 'Dane dla narzędzia muszą być obiektem JSON, na przykład {"query": "faktura"}.',

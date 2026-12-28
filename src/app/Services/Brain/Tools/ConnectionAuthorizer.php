@@ -26,7 +26,10 @@ use Throwable;
 /** Signs NetSendo in to a tool server and keeps the token of a connection valid. */
 final class ConnectionAuthorizer
 {
-    /** Session key: the connection whose login is under way. The package keeps state and PKCE itself. */
+    /**
+     * Session key: the connection whose login is under way and the scopes it asks for. The
+     * package keeps state and PKCE itself.
+     */
     private const PENDING = 'brain_tools.oauth_pending';
 
     private const MAX_TOKEN_CHARS = 4096;
@@ -54,11 +57,19 @@ final class ConnectionAuthorizer
      * stored once that address is known, so a login that cannot start leaves the row as it was.
      * Only a connection that still waits for a login gets one.
      *
+     * @param  ?list<string>  $scopes  what to ask for, when that is less than the connection's scopes
+     *
      * @throws LoginFailed
      */
-    public function start(BrainConnection $connection, string $redirectUri): string
+    public function start(BrainConnection $connection, string $redirectUri, ?array $scopes = null): string
     {
-        $address = $this->login($connection, fn (BrainOAuthClient $client) => $client->redirect()->getTargetUrl(), $redirectUri);
+        $scopes ??= $connection->scopes ?? [];
+        $address = $this->login(
+            $connection,
+            fn (BrainOAuthClient $client) => $client->redirect()->getTargetUrl(),
+            $redirectUri,
+            $scopes,
+        );
 
         try {
             $this->store($connection, onlyWhile: self::AWAITING_LOGIN);
@@ -70,7 +81,7 @@ final class ConnectionAuthorizer
             throw $e;
         }
 
-        session()->put(self::PENDING, $connection->id);
+        session()->put(self::PENDING, ['id' => $connection->id, 'scopes' => $scopes]);
 
         return $address;
     }
@@ -89,12 +100,16 @@ final class ConnectionAuthorizer
         }
     }
 
-    /** @throws LoginFailed */
-    private function finishPending(User $owner, ?int $id): BrainConnection
+    /**
+     * @param  ?array{id: int, scopes: list<string>}  $pending
+     *
+     * @throws LoginFailed
+     */
+    private function finishPending(User $owner, ?array $pending): BrainConnection
     {
-        $connection = $id === null ? null : BrainConnection::forOwner($owner->id)
+        $connection = $pending === null ? null : BrainConnection::forOwner($owner->id)
             ->whereIn('status', self::AWAITING_LOGIN)
-            ->find($id);
+            ->find($pending['id']);
 
         if ($connection === null) {
             throw new LoginFailed('no_pending_login');
@@ -102,12 +117,16 @@ final class ConnectionAuthorizer
 
         $token = $this->login($connection, fn (BrainOAuthClient $client) => $client->exchangeCallback());
 
+        // A server that names no scopes granted what was asked for (RFC 6749, section 5.1). That is
+        // noted when it was less than the owner ticked.
+        $askedForLess = array_diff($connection->scopes ?? [], $pending['scopes']) !== [];
+
         $this->storeConnected($connection, [
             'access_token' => $token->accessToken,
             'refresh_token' => $token->refreshToken,
             'token_expires_at' => $this->expiry($token),
             // What the owner ticked stays in scopes: it is all that a later login may ask for.
-            'granted_scopes' => GuardedAuthServerDiscovery::scopes($token->scope) ?: null,
+            'granted_scopes' => GuardedAuthServerDiscovery::scopes($token->scope) ?: ($askedForLess ? $pending['scopes'] : null),
             'oauth_client_source' => $this->hasManualClient($connection) ? 'manual' : 'registered',
             'oauth_client_id' => $token->clientId,
             'oauth_client_secret' => $token->clientSecret,
@@ -323,16 +342,17 @@ final class ConnectionAuthorizer
      * @template T
      *
      * @param  callable(BrainOAuthClient): T  $step
+     * @param  list<string>  $scopes  what a new login asks for; nothing else sends them
      * @return T
      *
      * @throws LoginFailed
      */
-    private function login(BrainConnection $connection, callable $step, ?string $redirectUri = null): mixed
+    private function login(BrainConnection $connection, callable $step, ?string $redirectUri = null, array $scopes = []): mixed
     {
         $discovery = new GuardedAuthServerDiscovery;
 
         try {
-            return $discovery->attempt(fn () => $step($this->client($connection, $discovery, $redirectUri)));
+            return $discovery->attempt(fn () => $step($this->client($connection, $discovery, $redirectUri, $scopes)));
         } catch (ServerUnreachable) {
             throw new LoginFailed('server_unreachable');
         } catch (OAuthException) {
@@ -340,8 +360,13 @@ final class ConnectionAuthorizer
         }
     }
 
-    private function client(BrainConnection $connection, GuardedAuthServerDiscovery $discovery, ?string $redirectUri = null): BrainOAuthClient
-    {
+    /** @param  list<string>  $scopes */
+    private function client(
+        BrainConnection $connection,
+        GuardedAuthServerDiscovery $discovery,
+        ?string $redirectUri = null,
+        array $scopes = [],
+    ): BrainOAuthClient {
         // A new login takes a new client unless the owner gave one: servers forget those they
         // registered, and the address to return to may have changed.
         $newLogin = $redirectUri !== null;
@@ -352,7 +377,7 @@ final class ConnectionAuthorizer
                 clientId: $useStored ? $connection->oauth_client_id : null,
                 clientSecret: $useStored ? $connection->oauth_client_secret : null,
                 // Always a string: for null the package asks for a scope of its own.
-                scope: implode(' ', $connection->scopes ?? []),
+                scope: implode(' ', $scopes),
                 redirectUri: $redirectUri,
             ),
             $connection->url,

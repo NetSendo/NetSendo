@@ -152,6 +152,7 @@ class PanelTranslationsTest extends TestCase
             'brain.tools.errors.fragment', 'brain.tools.errors.private_address', 'brain.tools.errors.unresolvable',
             'brain.tools.errors.unreachable', 'brain.tools.errors.login_required', 'brain.tools.errors.token_rejected',
             'brain.tools.errors.unavailable', 'brain.tools.errors.unknown_scope', 'brain.tools.errors.not_reconnectable',
+            'brain.tools.errors.permissions_gone', 'brain.tools.errors.sign_in_changed',
             'brain.tools.errors.tool_not_read', 'brain.tools.errors.tool_not_permitted', 'brain.tools.errors.arguments_not_object',
             'brain.tools.review.unknown_tool', 'brain.tools.review.definition_changed', 'brain.tools.review.unknown_level',
             'brain.tools.review.send_profile_required', 'brain.tools.review.too_many_enabled',
