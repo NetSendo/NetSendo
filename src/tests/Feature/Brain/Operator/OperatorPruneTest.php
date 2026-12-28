@@ -74,6 +74,24 @@ class OperatorPruneTest extends TestCase
         $this->assertContentKept(...$recent);
     }
 
+    public function test_content_written_after_an_emptying_goes_too(): void
+    {
+        [$task, $call] = $this->taskWithCall();
+        $task->update(BrainOperatorTask::withoutContent());
+        $call->update(BrainToolCall::withoutContent());
+        $this->assertContentGone($task, $call);
+
+        // A loop that was working meanwhile saves what it holds
+        $task->update(['instruction' => 'Check again', 'transcript' => [['role' => 'user', 'content' => 'Check again']]]);
+        $call->update(['arguments' => ['folder' => 'inbox'], 'result' => 'One message']);
+        $this->assertContentKept($task, $call);
+
+        $this->travel(31)->days();
+        $this->artisan('brain:operator-prune')->assertSuccessful();
+
+        $this->assertContentGone($task, $call);
+    }
+
     public function test_rows_go_after_twelve_months(): void
     {
         [$old, $oldCall] = $this->taskWithCall(['created_at' => now()->subMonths(13)]);

@@ -14,11 +14,16 @@ trait HoldsOperatorContent
     protected static function bootHoldsOperatorContent(): void
     {
         static::saving(function (self $record) {
-            if ($record->isDirty(static::CONTENT)) {
-                $record->person_hashes = PersonHashes::in(json_encode(
-                    $record->only(static::CONTENT),
-                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
-                )) ?: null;
+            if (! $record->isDirty(static::CONTENT)) {
+                return;
+            }
+
+            $content = array_filter($record->only(static::CONTENT), fn (mixed $value) => $value !== null);
+            $record->person_hashes = PersonHashes::in($content) ?: null;
+
+            // Written again after it was emptied, so it has to go again
+            if ($content) {
+                $record->content_pruned_at = null;
             }
         });
     }

@@ -9,9 +9,11 @@ use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\OperatorMode;
 use App\Services\Brain\Operator\Enums\TaskStatus;
 use App\Services\Brain\Operator\PersonHashes;
+use App\Services\Erasure\AddressMatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Feature\Brain\Operator\Concerns\MakesOperatorRecords;
 use Tests\TestCase;
 
@@ -125,6 +127,87 @@ class OperatorDataTest extends TestCase
         if ($text === 'joanna@example.com' || str_starts_with($text, "o'") || ! $addresses) {
             $this->assertCount(count($addresses), $found);
         }
+    }
+
+    /** @return array<string, array{string}> */
+    public static function longTexts(): array
+    {
+        $run = 'x@'.str_repeat('a.', 9000).'b';
+        $longRun = 'x@'.str_repeat('a.', 300000).'b';
+
+        return [
+            'a long dotted run before the address' => ["{$run} anna@example.com"],
+            'a long dotted run after the address' => ["anna@example.com {$run}"],
+            'a very long run before the address' => ["{$longRun} anna@example.com"],
+            'a run without an at sign' => [str_repeat('a.', 300000).' anna@example.com '.str_repeat('/a', 300000)],
+            'many at signs' => [str_repeat('@', 500000).' anna@example.com '.str_repeat('a@', 200000)],
+            'two megabytes of letters outside ASCII' => [str_repeat('zażółć ', 100000).'anna@example.com'.str_repeat(' gęślą', 100000)],
+        ];
+    }
+
+    #[DataProvider('longTexts')]
+    public function test_a_long_text_does_not_hide_an_address(string $text): void
+    {
+        $this->assertTrue((new AddressMatcher('anna@example.com'))->mentionedIn($text));
+
+        $jit = ini_get('pcre.jit');
+
+        try {
+            foreach (['1', '0'] as $setting) {
+                ini_set('pcre.jit', $setting);
+                $this->assertContains(PersonHashes::of('anna@example.com'), PersonHashes::in($text), "pcre.jit={$setting}");
+            }
+        } finally {
+            ini_set('pcre.jit', $jit);
+        }
+    }
+
+    /** @return array<string, array{string, string}> an address, and a text that holds it */
+    public static function unusualPlaces(): array
+    {
+        $long = str_repeat('a', 200).'@example.com';
+
+        return [
+            'a long name' => [$long, "To: {$long}"],
+            'a slash in the name' => ['jan/anna@example.com', 'To: jan/anna@example.com'],
+            'after a slash' => ['anna@example.com', 'jan/anna@example.com'],
+            'a host without a dot' => ['anna@localhost', 'To: anna@localhost'],
+            'a dot and a dash behind' => ['anna@example.com', 'anna@example.com.-- Regards'],
+            'a loose accent behind' => ['anna@example.com', "anna@example.com\u{301}"],
+            'a name in quotation marks' => ['"anna nowak"@example.com', 'To: "Anna Nowak"@example.com'],
+            'a numeric host' => ['anna@[192.0.2.1]', 'To: anna@[192.0.2.1]'],
+            'escaped three times' => ['anna@example.com', 'anna%252540example.com'],
+        ];
+    }
+
+    #[DataProvider('unusualPlaces')]
+    public function test_the_hashes_hold_what_the_address_matcher_finds(string $email, string $text): void
+    {
+        $this->assertTrue((new AddressMatcher($email))->mentionedIn($text));
+        $this->assertContains(PersonHashes::of($email), PersonHashes::in($text));
+        $this->assertContains(PersonHashes::of($email), PersonHashes::in(['message' => [['text' => $text]]]));
+        $this->assertContains(PersonHashes::of($email), PersonHashes::in([$text => true]));
+    }
+
+    public function test_a_failed_search_stops_the_save(): void
+    {
+        $task = $this->operatorTask($this->owner);
+        $limit = ini_get('pcre.backtrack_limit');
+        $jit = ini_get('pcre.jit');
+
+        try {
+            ini_set('pcre.jit', '0');
+            ini_set('pcre.backtrack_limit', '1');
+            $task->update(['instruction' => 'Write to anna@example.com']);
+            $this->fail('The content was stored without its hashes.');
+        } catch (RuntimeException $e) {
+            $this->assertStringNotContainsString('anna', $e->getMessage());
+        } finally {
+            ini_set('pcre.backtrack_limit', $limit);
+            ini_set('pcre.jit', $jit);
+        }
+
+        $this->assertSame('Check the mailbox', $task->fresh()->instruction);
     }
 
     public function test_the_hashes_follow_the_stored_content(): void
