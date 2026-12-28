@@ -2766,6 +2766,7 @@
                     "missing_phone": "sin número de teléfono",
                     "invalid_email": "dirección de email no válida",
                     "duplicate_in_file": "duplicado en el archivo",
+                    "suppressed": "dirección en la lista de supresión",
                     "exception": "error al guardar"
                 }
             }

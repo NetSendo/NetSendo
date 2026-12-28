@@ -2292,6 +2292,7 @@
                     "missing_phone": "brak numeru telefonu",
                     "invalid_email": "niepoprawny adres email",
                     "duplicate_in_file": "duplikat w pliku",
+                    "suppressed": "adres na liście blokad",
                     "exception": "błąd zapisu"
                 }
             }

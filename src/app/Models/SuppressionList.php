@@ -55,6 +55,31 @@ class SuppressionList extends Model
     }
 
     /**
+     * Which of the addresses are on the user's suppression list, whatever the reason. For
+     * imports: a query per thousand addresses, not per row.
+     *
+     * Look an address up in the result by its lowercase form. MySQL ignores accents, so the
+     * query can also find an address that was not asked about.
+     *
+     * @param array<int, string> $emails
+     * @return array<string, true>
+     */
+    public static function suppressedAmong(int $userId, array $emails): array
+    {
+        $suppressed = [];
+
+        foreach (array_chunk(array_unique(array_map('mb_strtolower', $emails)), 1000) as $chunk) {
+            $found = static::where('user_id', $userId)->whereIn('email', $chunk)->pluck('email');
+
+            foreach ($found as $email) {
+                $suppressed[mb_strtolower($email)] = true;
+            }
+        }
+
+        return $suppressed;
+    }
+
+    /**
      * Add an email to the suppression list.
      */
     public static function suppress(int $userId, string $email, string $reason = 'gdpr_erasure'): static

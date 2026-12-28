@@ -2292,6 +2292,7 @@
                     "missing_phone": "no phone number",
                     "invalid_email": "invalid email address",
                     "duplicate_in_file": "duplicate in the file",
+                    "suppressed": "address on the suppression list",
                     "exception": "write error"
                 }
             }

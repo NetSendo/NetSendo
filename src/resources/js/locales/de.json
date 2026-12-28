@@ -2820,6 +2820,7 @@
                     "missing_phone": "keine Telefonnummer",
                     "invalid_email": "ungültige E-Mail-Adresse",
                     "duplicate_in_file": "Dublette in der Datei",
+                    "suppressed": "Adresse auf der Sperrliste",
                     "exception": "Schreibfehler"
                 }
             }

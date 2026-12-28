@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CrmContact;
 use App\Models\CrmCompany;
 use App\Models\Subscriber;
+use App\Models\SuppressionList;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
@@ -138,6 +139,11 @@ class CrmImportController extends Controller
 
         $companyCache = [];
 
+        $suppressed = SuppressionList::suppressedAmong(
+            $userId,
+            array_map(fn ($row) => trim($row[$fieldToHeader['email']] ?? ''), array_values($records)),
+        );
+
         DB::beginTransaction();
         // Imported contacts are not enrolled in follow-up sequences
         CrmContact::$creatingInBulk = true;
@@ -147,6 +153,12 @@ class CrmImportController extends Controller
                 $email = trim($row[$fieldToHeader['email']] ?? '');
 
                 if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $stats['skipped']++;
+                    continue;
+                }
+
+                // A file must not bring back a person who asked to be erased
+                if (isset($suppressed[mb_strtolower($email)])) {
                     $stats['skipped']++;
                     continue;
                 }
