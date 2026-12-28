@@ -5,9 +5,11 @@ namespace App\Services\Brain\Tools;
 use App\Services\Brain\Tools\Exceptions\LoginFailed;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Session;
 use Laravel\Mcp\Client\Exceptions\OAuthException;
 use Laravel\Mcp\Client\OAuth\AuthServerMetadata;
 use Laravel\Mcp\Client\OAuth\ClientRegistration;
+use Laravel\Mcp\Client\OAuth\DiscoveryResult;
 use Laravel\Mcp\Client\OAuth\Enums\TokenEndpointAuthMethod;
 use Laravel\Mcp\Client\OAuth\OAuthClient;
 use Laravel\Mcp\Client\OAuth\OAuthConfig;
@@ -25,6 +27,8 @@ class BrainOAuthClient extends OAuthClient
     private const MAX_SECRET_CHARS = 16384;
 
     private const MAX_CLIENT_ID_CHARS = 255;
+
+    private const SESSION_KEY = 'brain_tools.oauth_login';
 
     private ?int $lastStatus = null;
 
@@ -50,19 +54,26 @@ class BrainOAuthClient extends OAuthClient
             });
     }
 
-    /** @throws ServerUnreachable when the login server cannot be used right now, which is no reason for a new login */
-    public function refreshCredentials(
-        #[\SensitiveParameter] string $refreshToken,
-        ?string $clientId = null,
-        #[\SensitiveParameter] ?string $clientSecret = null,
-    ): TokenSet {
-        try {
-            $this->discover(); // kept by the package for the refresh itself
-        } catch (OAuthException $e) {
-            throw $this->discovery->sawOutage() ? $this->outage() : $e;
-        }
+    /** Under a key of our own, so that forgetLogins() can find it. */
+    protected function sessionKey(): string
+    {
+        return self::SESSION_KEY.'.'.sha1($this->resourceUrl);
+    }
 
-        return parent::refreshCredentials($refreshToken, $clientId, $clientSecret);
+    /** Drops what the package keeps of a login under way: the client secret is in it. */
+    public static function forgetLogins(): void
+    {
+        Session::forget(self::SESSION_KEY);
+    }
+
+    /** @throws ServerUnreachable when the login server cannot be used right now, which is no refusal */
+    protected function discover(): DiscoveryResult
+    {
+        try {
+            return parent::discover();
+        } catch (OAuthException $e) {
+            throw $this->discovery->sawOutage() ? GuardedAuthServerDiscovery::outage() : $e;
+        }
     }
 
     /** The package's own registration has a fixed name and grant types, and always wants a secret. */
@@ -85,6 +96,10 @@ class BrainOAuthClient extends OAuthClient
             ...(filled($scope) ? ['scope' => $scope] : []),
         ]);
 
+        if (GuardedAuthServerDiscovery::isOutage($response->status())) {
+            throw GuardedAuthServerDiscovery::outage();
+        }
+
         $id = $response->successful() ? $response->json('client_id') : null;
         $secret = $response->successful() ? $response->json('client_secret') : null;
 
@@ -103,10 +118,9 @@ class BrainOAuthClient extends OAuthClient
         #[\SensitiveParameter] ?string $clientSecret,
         TokenEndpointAuthMethod $authMethod,
     ): TokenSet {
-        // On a refresh the package sends an empty scope along.
-        if (($params['scope'] ?? null) === '') {
-            unset($params['scope']);
-        }
+        // Only a refresh has it. Left out it means "as granted" (RFC 6749, section 6); the scopes
+        // the owner ticked may be more than the server granted, and it would refuse them.
+        unset($params['scope']);
 
         $this->lastStatus = null;
 
@@ -114,7 +128,7 @@ class BrainOAuthClient extends OAuthClient
             $token = parent::requestToken($tokenEndpoint, $params, $clientId, $clientSecret, $authMethod);
         } catch (OAuthException $e) {
             // The package tells the status only in the text of its exception.
-            throw GuardedAuthServerDiscovery::isOutage((int) $this->lastStatus) ? $this->outage() : $e;
+            throw GuardedAuthServerDiscovery::isOutage((int) $this->lastStatus) ? GuardedAuthServerDiscovery::outage() : $e;
         }
 
         // The access token goes into a header, and both have to fit in their columns.
@@ -123,12 +137,9 @@ class BrainOAuthClient extends OAuthClient
             throw new OAuthException('The token cannot be used.');
         }
 
-        return $token;
-    }
+        $token->refreshToken = filled($token->refreshToken) ? $token->refreshToken : null;
 
-    private function outage(): ServerUnreachable
-    {
-        return new ServerUnreachable('The login server cannot be used right now.');
+        return $token;
     }
 
     private function registeredAuthMethod(AuthServerMetadata $metadata): TokenEndpointAuthMethod

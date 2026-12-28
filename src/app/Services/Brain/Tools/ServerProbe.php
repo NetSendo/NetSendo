@@ -33,6 +33,7 @@ final class ServerProbe
         return new ProbeResult($url, ConnectionAuth::None->value, serverName: $server->title ?: $server->name);
     }
 
+    /** @throws ServerUnreachable */
     private function probeLogin(string $url, LoginRequired $challenge): ProbeResult
     {
         $discovery = new GuardedAuthServerDiscovery;
@@ -41,7 +42,7 @@ final class ServerProbe
             return $discovery->attempt(function () use ($discovery, $url, $challenge): ProbeResult {
                 $discovered = $discovery->discover($url, $challenge->resourceMetadataUrl);
                 $issuer = $discovered->server->issuer;
-                $document = $discovery->serverDocument($issuer, $url);
+                $document = $discovery->serverDocument();
                 $revocation = $document['revocation_endpoint'] ?? null;
                 $grantTypes = $document['grant_types_supported'] ?? null;
 
@@ -57,10 +58,16 @@ final class ServerProbe
                         'issuer' => $issuer,
                         'revocation_endpoint' => is_string($revocation) ? $revocation : null,
                         'grant_types_supported' => is_array($grantTypes) ? array_values(array_filter($grantTypes, is_string(...))) : [],
+                        'resource_metadata_url' => $challenge->resourceMetadataUrl,
                     ],
                 );
             });
         } catch (OAuthException) {
+            // A server that only takes tokens may answer a guessed address with any error.
+            if ($discovery->sawOutage() && ($challenge->resourceMetadataUrl !== null || $discovery->loginServerNamed())) {
+                throw GuardedAuthServerDiscovery::outage();
+            }
+
             return new ProbeResult($url, ConnectionAuth::Token->value);
         }
     }

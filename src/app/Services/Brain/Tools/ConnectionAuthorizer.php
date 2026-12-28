@@ -15,6 +15,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Laravel\Mcp\Client\Exceptions\OAuthException;
 use Laravel\Mcp\Client\OAuth\OAuthConfig;
@@ -65,8 +66,16 @@ final class ConnectionAuthorizer
      */
     public function finish(User $owner): BrainConnection
     {
-        $id = session()->pull(self::PENDING);
+        try {
+            return $this->finishPending($owner, session()->pull(self::PENDING));
+        } finally {
+            BrainOAuthClient::forgetLogins();
+        }
+    }
 
+    /** @throws LoginFailed */
+    private function finishPending(User $owner, ?int $id): BrainConnection
+    {
         $connection = $id === null ? null : BrainConnection::forOwner($owner->id)
             ->whereIn('status', [ConnectionStatus::Pending, ConnectionStatus::NeedsReauth])
             ->find($id);
@@ -81,7 +90,8 @@ final class ConnectionAuthorizer
             'access_token' => $token->accessToken,
             'refresh_token' => $token->refreshToken,
             'token_expires_at' => $this->expiry($token),
-            'scopes' => GuardedAuthServerDiscovery::scopes($token->scope) ?: $connection->scopes,
+            // What the owner ticked stays in scopes: it is all that a later login may ask for.
+            'granted_scopes' => GuardedAuthServerDiscovery::scopes($token->scope) ?: null,
             'oauth_client_source' => $this->hasManualClient($connection) ? 'manual' : 'registered',
             'oauth_client_id' => $token->clientId,
             'oauth_client_secret' => $token->clientSecret,
@@ -103,7 +113,12 @@ final class ConnectionAuthorizer
 
         $this->gateway->hello($connection->url, $token);
 
-        $connection->fill(['access_token' => $token, 'refresh_token' => null, 'token_expires_at' => null]);
+        $connection->fill([
+            'access_token' => $token,
+            'refresh_token' => null,
+            'token_expires_at' => null,
+            'granted_scopes' => null,
+        ]);
         $this->markConnected($connection);
     }
 
@@ -165,7 +180,9 @@ final class ConnectionAuthorizer
     /** @throws LoginRequired|ServerUnreachable */
     private function refreshToken(BrainConnection $connection): string
     {
-        if (blank($connection->refresh_token)) {
+        $refreshToken = $connection->refresh_token;
+
+        if (blank($refreshToken) || ! $this->isInUse($connection)) {
             throw new LoginRequired;
         }
 
@@ -173,29 +190,66 @@ final class ConnectionAuthorizer
 
         try {
             $token = $discovery->attempt(
-                fn () => $this->client($connection, $discovery)->refreshCredentials($connection->refresh_token),
+                fn () => $this->client($connection, $discovery)->refreshCredentials($refreshToken),
             );
         } catch (OAuthException) {
             throw new LoginRequired;
         }
 
-        $connection->update([
-            'access_token' => $token->accessToken,
-            // A server that sends no new one lets the old one be used again.
-            'refresh_token' => $token->refreshToken ?? $connection->refresh_token,
-            'token_expires_at' => $this->expiry($token),
-        ]);
+        if (! $this->storeRefreshed($connection, $refreshToken, $token)) {
+            throw new LoginRequired;
+        }
+
+        $connection->refresh();
 
         return $token->accessToken;
     }
 
-    /** Tells the server that the token is no longer used. Never throws: a failure is only logged. */
+    /**
+     * Saves refreshed tokens unless the connection was disconnected or signed in anew while
+     * the server was answering; those do not wait for the refresh.
+     */
+    private function storeRefreshed(BrainConnection $connection, #[\SensitiveParameter] string $usedRefreshToken, TokenSet $token): bool
+    {
+        return DB::transaction(function () use ($connection, $usedRefreshToken, $token): bool {
+            $stored = BrainConnection::whereKey($connection->id)->lockForUpdate()->first();
+
+            if ($stored === null || $stored->refresh_token !== $usedRefreshToken || ! $this->isInUse($stored)) {
+                return false;
+            }
+
+            return $stored->update([
+                'access_token' => $token->accessToken,
+                // A server that sends no new one lets the old one be used again.
+                'refresh_token' => $token->refreshToken ?? $usedRefreshToken,
+                'token_expires_at' => $this->expiry($token),
+                'granted_scopes' => GuardedAuthServerDiscovery::scopes($token->scope) ?: $stored->granted_scopes,
+            ]);
+        });
+    }
+
+    private function isInUse(BrainConnection $connection): bool
+    {
+        return in_array($connection->status, [ConnectionStatus::Connected, ConnectionStatus::Error], true);
+    }
+
+    /** Tells the server that the tokens are no longer used. Never throws: a failure is only logged. */
     public function revoke(BrainConnection $connection): void
+    {
+        // The refresh token first: with it the server could be asked for new access tokens.
+        $this->revokeToken($connection, 'refresh_token');
+        $this->revokeToken($connection, 'access_token');
+    }
+
+    /** @param  'refresh_token'|'access_token'  $kind */
+    private function revokeToken(BrainConnection $connection, string $kind): void
     {
         try {
             $endpoint = $connection->auth_server['revocation_endpoint'] ?? null;
 
-            if (blank($endpoint) || blank($connection->access_token)) {
+            $token = $connection->getAttribute($kind);
+
+            if (blank($endpoint) || blank($token)) {
                 return;
             }
 
@@ -203,8 +257,8 @@ final class ConnectionAuthorizer
             $discovery->requireFetchable($endpoint, $connection->url);
 
             $response = $discovery->guardedRequest()->asForm()->post($endpoint, array_filter([
-                'token' => $connection->access_token,
-                'token_type_hint' => 'access_token',
+                'token' => $token,
+                'token_type_hint' => $kind,
                 'client_id' => $connection->oauth_client_id,
                 'client_secret' => $connection->oauth_client_secret,
             ], filled(...)));
@@ -216,8 +270,9 @@ final class ConnectionAuthorizer
         }
 
         if ($problem !== null) {
-            Log::warning('Brain tools: the token of a connection could not be revoked.', [
+            Log::warning('Brain tools: a token of a connection could not be revoked.', [
                 'connection_id' => $connection->id,
+                'kind' => $kind,
                 'problem' => $problem,
             ]);
         }

@@ -59,6 +59,7 @@ class ServerProbeTest extends TestCase
         $this->assertSame(self::LOGIN, $result->authServer['issuer']);
         $this->assertSame(self::LOGIN.'/revoke', $result->authServer['revocation_endpoint']);
         $this->assertSame(['authorization_code'], $result->authServer['grant_types_supported']);
+        $this->assertSame(self::RESOURCE_METADATA, $result->authServer['resource_metadata_url']);
         $this->assertNull($this->gateway->calls[0]['token']);
     }
 
@@ -265,22 +266,82 @@ class ServerProbeTest extends TestCase
         $this->assertUnreachable();
     }
 
-    public function test_the_extra_read_of_the_server_document_is_capped_too(): void
+    public function test_the_server_document_is_read_once(): void
     {
-        $document = Http::response([
-            'issuer' => self::LOGIN,
-            'authorization_endpoint' => self::LOGIN.'/authorize',
-            'token_endpoint' => self::LOGIN.'/token',
-        ]);
-        $reads = 0;
-        $this->fakeLoginServer(answers: [
-            self::SERVER_METADATA => function (Request $request, array $options) use (&$reads, $document) {
-                return ++$reads === 1 ? $document : ($this->oversizedTransfer())($request, $options);
-            },
-        ]);
+        // A second read could fail and lose the revocation address.
+        $this->probe();
+
+        $this->assertSame([self::RESOURCE_METADATA, self::SERVER_METADATA], $this->requestedUrls());
+    }
+
+    #[DataProvider('metadataUrls')]
+    public function test_an_outage_of_an_advertised_login_is_not_a_token_server(string $url): void
+    {
+        foreach ([500, 503, 429] as $status) {
+            $this->fakeLoginServer(answers: [$url => Http::response('', $status)]);
+
+            $this->assertUnreachable();
+        }
+    }
+
+    public function test_a_guessed_address_that_answers_with_an_error_means_a_token_server(): void
+    {
+        $this->gateway->allowAccess()->fail(new LoginRequired);
+
+        foreach ([500, 503, 429] as $status) {
+            $this->fakeLoginServer(answers: array_fill_keys([
+                self::RESOURCE_METADATA,
+                'https://tools.example.com/.well-known/oauth-authorization-server',
+                'https://tools.example.com/.well-known/openid-configuration',
+            ], Http::response('', $status)));
+
+            $this->assertSame('token', $this->probe()->auth);
+        }
+    }
+
+    public function test_an_outage_of_a_login_server_named_by_a_found_document_is_an_outage(): void
+    {
+        // Only the first address is a guess here; the login server is named in what was found there.
+        $this->gateway->allowAccess()->fail(new LoginRequired);
+        $this->fakeLoginServer(answers: [self::SERVER_METADATA => Http::response('', 503)]);
 
         $this->assertUnreachable();
-        $this->assertSame(2, $reads);
+    }
+
+    public function test_fields_come_from_the_document_that_was_used(): void
+    {
+        $this->fakeLoginServer(answers: [
+            self::SERVER_METADATA => Http::response(['error' => 'x'], 503),
+            self::LOGIN.'/.well-known/openid-configuration' => Http::response([
+                'issuer' => self::LOGIN,
+                'authorization_endpoint' => self::LOGIN.'/authorize',
+                'token_endpoint' => self::LOGIN.'/token',
+                'revocation_endpoint' => self::LOGIN.'/revoke-here',
+            ]),
+        ]);
+
+        $this->assertSame(self::LOGIN.'/revoke-here', $this->probe()->authServer['revocation_endpoint']);
+    }
+
+    public function test_a_login_server_with_other_letters_in_its_name_is_refused_but_punycode_works(): void
+    {
+        foreach (['https://lögin.example.com', 'https://xn--lgin-5qa.example.com'] as $issuer) {
+            $metadata = $issuer.'/.well-known/oauth-authorization-server';
+            $this->fakeLoginServer(['authorization_servers' => [$issuer]], answers: [$metadata => Http::response([
+                'issuer' => $issuer,
+                'authorization_endpoint' => $issuer.'/authorize',
+                'token_endpoint' => $issuer.'/token',
+            ])]);
+
+            $plain = str_contains($issuer, 'xn--');
+            $this->assertSame($plain ? 'oauth' : 'token', $this->probe()->auth);
+            $this->assertSame($plain ? [self::RESOURCE_METADATA, $metadata] : [self::RESOURCE_METADATA], $this->requestedUrls());
+        }
+
+        $this->gateway->allowAccess()->fail(new LoginRequired('https://töols.example.com/login.json'));
+        $this->fakeLoginServer();
+        $this->assertSame('token', $this->probe()->auth);
+        Http::assertNothingSent();
     }
 
     public function test_login_side_requests_are_pinned_uncompressed_and_do_not_follow_redirects(): void

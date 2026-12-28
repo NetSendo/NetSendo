@@ -15,7 +15,8 @@ return new class extends Migration
             $table->string('url', 500);
             $table->string('auth', 16);
             $table->string('status', 24)->default('pending');
-            $table->json('scopes')->nullable();
+            $table->json('scopes')->nullable(); // what the owner ticked
+            $table->json('granted_scopes')->nullable(); // what the server reported, null when it did not
             $table->text('access_token')->nullable();
             $table->text('refresh_token')->nullable();
             $table->text('oauth_client_secret')->nullable();

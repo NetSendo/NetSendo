@@ -284,6 +284,49 @@ class ConnectionAuthorizerTest extends TestCase
         $this->assertNotContains('https://register.example.com/register', $this->requestedUrls());
     }
 
+    /** @return array<string, array{string, string}> */
+    public static function loginEndpoints(): array
+    {
+        return [
+            'authorization' => ['authorization_endpoint', '/authorize'],
+            'token' => ['token_endpoint', '/token'],
+            'registration' => ['registration_endpoint', '/register'],
+        ];
+    }
+
+    #[DataProvider('loginEndpoints')]
+    public function test_start_refuses_an_endpoint_whose_host_curl_would_read_differently(string $field, string $path): void
+    {
+        foreach (['https://lögin.example.com', 'https://127.1', 'https://login%2eexample.com'] as $origin) {
+            $this->fakeLoginServer(server: [$field => $origin.$path]);
+
+            $this->assertLoginFails('server_refused', fn () => $this->start($this->connection()));
+            $this->assertSame([self::RESOURCE_METADATA, self::SERVER_METADATA], $this->requestedUrls());
+        }
+    }
+
+    public function test_a_token_or_a_code_is_not_sent_to_a_host_with_other_letters(): void
+    {
+        $this->fakeLoginServer(server: ['token_endpoint' => 'https://lögin.example.com/token']);
+
+        try {
+            $this->authorizer()->validToken($this->expiredConnection());
+            $this->fail('A token was returned.');
+        } catch (LoginRequired) {
+            $this->assertSame([self::RESOURCE_METADATA, self::SERVER_METADATA], $this->requestedUrls());
+        }
+    }
+
+    public function test_the_check_for_an_advertised_metadata_address_refuses_a_redirect_to_other_letters(): void
+    {
+        $this->fakeLoginServer(answers: [self::URL => Http::response('', 307, ['Location' => 'https://töols.example.com/'])]);
+
+        $this->assertLoginFails('server_refused', fn () => $this->start(
+            $this->connection(['auth_server' => ['resource_metadata_url' => 'https://tools.example.com/login.json']]),
+        ));
+        $this->assertSame([self::URL], $this->requestedUrls());
+    }
+
     public function test_the_check_for_an_advertised_metadata_address_does_not_follow_a_redirect_inside(): void
     {
         $metadata = 'https://tools.example.com/login.json';
@@ -315,6 +358,22 @@ class ConnectionAuthorizerTest extends TestCase
         ));
     }
 
+    public function test_start_reports_a_login_side_that_is_down(): void
+    {
+        foreach ([self::RESOURCE_METADATA, self::SERVER_METADATA, self::LOGIN.'/register'] as $url) {
+            foreach ([500, 503, 429] as $status) {
+                $this->fakeLoginServer(answers: [$url => Http::response('', $status)]);
+
+                $this->assertLoginFails('server_unreachable', fn () => $this->start($this->connection()));
+            }
+        }
+
+        $this->fakeLoginServer(answers: [self::URL => Http::response('', 503)]);
+        $this->assertLoginFails('server_unreachable', fn () => $this->start(
+            $this->connection(['auth_server' => ['resource_metadata_url' => 'https://tools.example.com/login.json']]),
+        ));
+    }
+
     // Finish
 
     public function test_finish_saves_the_token_and_marks_the_connection_connected(): void
@@ -330,6 +389,7 @@ class ConnectionAuthorizerTest extends TestCase
         $this->assertSame('new-refresh', $connection->refresh_token);
         $this->assertEqualsWithDelta(now()->addHour()->timestamp, $connection->token_expires_at->timestamp, 5);
         $this->assertSame(['mail_read'], $connection->scopes);
+        $this->assertNull($connection->granted_scopes);
         $this->assertSame('registered-client', $connection->oauth_client_id);
         $this->assertSame('registered', $connection->oauth_client_source);
         $this->assertSame(ConnectionStatus::Connected, $connection->status);
@@ -339,7 +399,7 @@ class ConnectionAuthorizerTest extends TestCase
         $this->assertNull(session('brain_tools.oauth_pending'));
     }
 
-    public function test_finish_keeps_manual_credentials_and_the_granted_scopes(): void
+    public function test_finish_keeps_manual_credentials_and_the_chosen_scopes(): void
     {
         $this->fakeLoginServer(answers: [self::LOGIN.'/token' => Http::response(['access_token' => 'a', 'scope' => 'mail contacts'])]);
         $connection = $this->connection([
@@ -354,11 +414,46 @@ class ConnectionAuthorizerTest extends TestCase
         $this->assertSame('my-client', $connection->oauth_client_id);
         $this->assertSame('my-secret', $connection->oauth_client_secret);
         $this->assertSame('manual', $connection->oauth_client_source);
-        $this->assertSame(['mail', 'contacts'], $connection->scopes);
+        $this->assertSame(['mail_read'], $connection->scopes);
+        $this->assertSame(['mail', 'contacts'], $connection->granted_scopes);
         // No expires_in: the token does not run out as far as anyone knows.
         $this->assertNull($connection->token_expires_at);
         $this->assertNull($connection->refresh_token);
         $this->assertSame('a', $this->authorizer()->validToken($connection));
+    }
+
+    public function test_a_grant_does_not_change_what_the_next_login_asks_for(): void
+    {
+        foreach (['mail_read mail contacts admin', 'mail_read'] as $granted) {
+            $this->fakeLoginServer(answers: [self::LOGIN.'/token' => Http::response(['access_token' => 'a', 'scope' => $granted])]);
+            $connection = $this->connection(['scopes' => ['mail', 'mail_read']]);
+            $this->comeBack(['code' => 'c', 'state' => $this->start($connection)['state']]);
+            $connection = $this->finish()->fresh();
+
+            $this->assertSame(['mail', 'mail_read'], $connection->scopes);
+            $this->assertSame(explode(' ', $granted), $connection->granted_scopes);
+            $this->assertSame('mail mail_read', $this->start($connection)['scope']);
+        }
+    }
+
+    public function test_a_failed_return_forgets_the_client_secret(): void
+    {
+        $this->fakeLoginServer(answers: [self::LOGIN.'/register' => Http::response(['client_id' => 'c', 'client_secret' => 'the-secret'], 201)]);
+        $returns = [
+            ['server_refused', ['error' => 'access_denied'], null],
+            ['server_refused', ['code' => 'c', 'state' => 'other'], null],
+            ['no_pending_login', ['code' => 'c'], User::factory()->create()],
+        ];
+
+        foreach ($returns as [$reason, $query, $owner]) {
+            $this->start($this->connection());
+            $this->assertStringContainsString('the-secret', json_encode(session()->all()));
+            $this->comeBack($query);
+
+            $this->assertLoginFails($reason, fn () => $this->finish($owner));
+
+            $this->assertStringNotContainsString('the-secret', json_encode(session()->all()));
+        }
     }
 
     public function test_finish_rejects_a_wrong_state(): void
@@ -568,7 +663,8 @@ class ConnectionAuthorizerTest extends TestCase
         $this->assertSame('refresh_token', $sent['grant_type']);
         $this->assertSame('old-refresh', $sent['refresh_token']);
         $this->assertSame('my-client', $sent['client_id']);
-        $this->assertSame('mail_read', $sent['scope']);
+        // Left out it means "as granted"; the ticked ones may be more than that.
+        $this->assertArrayNotHasKey('scope', $sent);
         $connection = $connection->fresh();
         $this->assertSame('new-access', $connection->access_token);
         $this->assertSame('new-refresh', $connection->refresh_token);
@@ -585,6 +681,88 @@ class ConnectionAuthorizerTest extends TestCase
         $this->assertArrayNotHasKey('scope', $this->sentTo(self::LOGIN.'/token'));
         $this->assertSame('old-refresh', $connection->fresh()->refresh_token);
         $this->assertNull($connection->fresh()->token_expires_at);
+    }
+
+    public function test_a_refresh_updates_the_granted_scopes_only_when_they_are_reported(): void
+    {
+        $connection = $this->expiredConnection(['granted_scopes' => ['mail_read']]);
+        $this->fakeLoginServer(answers: [self::LOGIN.'/token' => Http::response(['access_token' => 'b', 'expires_in' => 1])]);
+        $this->authorizer()->validToken($connection);
+        $this->assertSame(['mail_read'], $connection->fresh()->granted_scopes);
+
+        $this->fakeLoginServer(answers: [self::LOGIN.'/token' => Http::response(['access_token' => 'b', 'scope' => 'mail'])]);
+        $this->authorizer()->validToken($connection);
+        $this->assertSame(['mail'], $connection->fresh()->granted_scopes);
+        $this->assertSame(['mail_read'], $connection->fresh()->scopes);
+    }
+
+    public function test_an_empty_refresh_token_does_not_replace_a_working_one(): void
+    {
+        $this->fakeLoginServer(answers: [self::LOGIN.'/token' => Http::response(['access_token' => 'b', 'refresh_token' => ''])]);
+        $connection = $this->expiredConnection();
+
+        $this->assertSame('b', $this->authorizer()->validToken($connection));
+        $this->assertSame('old-refresh', $connection->fresh()->refresh_token);
+    }
+
+    /** Changes the row while the refresh waits for the server; the refresh must then need a login. */
+    private function changeDuringRefresh(BrainConnection $connection, array $change): BrainConnection
+    {
+        $this->fakeLoginServer(answers: [self::LOGIN.'/token' => function () use ($connection, $change) {
+            BrainConnection::find($connection->id)->update($change);
+
+            return Http::response(['access_token' => 'late-access', 'refresh_token' => 'late-refresh', 'expires_in' => 3600]);
+        }]);
+
+        try {
+            $this->authorizer()->validToken($connection);
+            $this->fail('A token was returned.');
+        } catch (LoginRequired) {
+            $this->assertRefreshLockIsFree($connection);
+
+            return $connection->fresh();
+        }
+    }
+
+    public function test_a_disconnect_during_a_refresh_leaves_no_tokens(): void
+    {
+        $connection = $this->changeDuringRefresh($this->expiredConnection(), [
+            'status' => 'disconnected', 'access_token' => null, 'refresh_token' => null, 'token_expires_at' => null,
+        ]);
+
+        $this->assertNull($connection->access_token);
+        $this->assertNull($connection->refresh_token);
+        $this->assertSame(ConnectionStatus::Disconnected, $connection->status);
+
+        // Also when only the status says so.
+        $connection = $this->changeDuringRefresh($this->expiredConnection(), ['status' => 'disconnected']);
+        $this->assertSame('old-refresh', $connection->refresh_token);
+    }
+
+    public function test_a_new_login_during_a_refresh_keeps_its_tokens(): void
+    {
+        $connection = $this->changeDuringRefresh($this->expiredConnection(), [
+            'access_token' => 'login-access', 'refresh_token' => 'login-refresh', 'token_expires_at' => now()->addHour(),
+        ]);
+
+        $this->assertSame('login-access', $connection->access_token);
+        $this->assertSame('login-refresh', $connection->refresh_token);
+    }
+
+    public function test_only_a_connection_in_use_is_refreshed(): void
+    {
+        $this->assertSame('new-access', $this->authorizer()->validToken($this->expiredConnection(['status' => 'error'])));
+
+        $this->fakeLoginServer();
+
+        foreach (['pending', 'needs_reauth', 'disconnected'] as $status) {
+            try {
+                $this->authorizer()->validToken($this->expiredConnection(['status' => $status]));
+                $this->fail('A token was returned.');
+            } catch (LoginRequired) {
+                Http::assertNothingSent();
+            }
+        }
     }
 
     public function test_an_expired_token_without_a_refresh_token_needs_login(): void
@@ -757,10 +935,18 @@ class ConnectionAuthorizerTest extends TestCase
 
     // Revocation
 
-    public function test_revoke_posts_the_token_and_survives_a_failing_server(): void
+    /** @return list<array<string, mixed>> the bodies sent to the revocation address, in order */
+    private function revocations(): array
+    {
+        return Http::recorded(fn (Request $request) => $request->url() === self::LOGIN.'/revoke')
+            ->map(fn (array $pair) => $pair[0]->data())->values()->all();
+    }
+
+    public function test_revoke_posts_both_tokens_and_survives_a_failing_server(): void
     {
         Log::spy();
         $connection = $this->expiredConnection(['oauth_client_secret' => 'my-secret']);
+        $client = ['client_id' => 'my-client', 'client_secret' => 'my-secret'];
         $failures = [
             Http::response('old-access', 500),
             Http::failedConnection('old-access'),
@@ -772,17 +958,30 @@ class ConnectionAuthorizerTest extends TestCase
 
             $this->authorizer()->revoke($connection);
 
+            // The second goes out although the first failed.
             $this->assertEquals([
-                'token' => 'old-access',
-                'token_type_hint' => 'access_token',
-                'client_id' => 'my-client',
-                'client_secret' => 'my-secret',
-            ], $this->sentTo(self::LOGIN.'/revoke'));
+                ['token' => 'old-refresh', 'token_type_hint' => 'refresh_token', ...$client],
+                ['token' => 'old-access', 'token_type_hint' => 'access_token', ...$client],
+            ], $this->revocations());
         }
 
-        Log::shouldHaveReceived('warning')->times(3)->withArgs(
+        Log::shouldHaveReceived('warning')->times(6)->withArgs(
             fn (string $message, array $context) => ! preg_match('/old-|my-secret/', $message.json_encode($context)),
         );
+    }
+
+    public function test_revoke_without_a_refresh_token_sends_one_request(): void
+    {
+        $this->authorizer()->revoke($this->expiredConnection(['refresh_token' => null]));
+
+        $this->assertSame(['old-access'], array_column($this->revocations(), 'token'));
+    }
+
+    public function test_a_revocation_address_with_other_letters_gets_nothing(): void
+    {
+        $this->authorizer()->revoke($this->expiredConnection(['auth_server' => ['revocation_endpoint' => 'https://lögin.example.com/revoke']]));
+
+        Http::assertNothingSent();
     }
 
     public function test_a_public_client_revokes_without_a_secret(): void
@@ -801,12 +1000,12 @@ class ConnectionAuthorizerTest extends TestCase
         $this->authorizer()->revoke($this->expiredConnection(['auth_server' => ['revocation_endpoint' => 'http://login.example.com/revoke']]));
 
         Http::assertNothingSent();
-        Log::shouldHaveReceived('warning')->twice();
+        Log::shouldHaveReceived('warning')->times(4);
 
         config(['netsendo.brain_tools.allow_private_hosts' => true]);
         $this->authorizer()->revoke($this->expiredConnection());
 
-        $this->assertSame([self::LOGIN.'/revoke'], $this->requestedUrls());
+        $this->assertSame([self::LOGIN.'/revoke', self::LOGIN.'/revoke'], $this->requestedUrls());
     }
 
     public function test_revoke_without_an_address_or_a_token_does_nothing(): void

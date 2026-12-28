@@ -84,7 +84,7 @@ final class ServerAddressGuard
             $valid = filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
         } else {
             $valid = filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false
-                || (preg_match(self::HOST_NAME, $host) && ! preg_match(self::ENDS_IN_A_NUMBER, $host));
+                || self::isHostName($host);
         }
 
         if (! $valid) {
@@ -92,6 +92,12 @@ final class ServerAddressGuard
         }
 
         return [strtolower($parts['scheme']), $host];
+    }
+
+    /** Whether this lower-case text is a host name that curl looks up exactly as it is written. */
+    public static function isHostName(string $host): bool
+    {
+        return preg_match(self::HOST_NAME, $host) === 1 && ! preg_match(self::ENDS_IN_A_NUMBER, $host);
     }
 
     private function isPublic(string $address): bool

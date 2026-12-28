@@ -11,6 +11,7 @@ use Illuminate\Http\Client\PendingRequest;
 use InvalidArgumentException;
 use Laravel\Mcp\Client\Exceptions\OAuthException;
 use Laravel\Mcp\Client\OAuth\AuthServerDiscovery;
+use Laravel\Mcp\Client\OAuth\AuthServerMetadata;
 use Psr\Http\Message\ResponseInterface;
 use TypeError;
 
@@ -30,6 +31,13 @@ class GuardedAuthServerDiscovery extends AuthServerDiscovery
     private const SCOPE = '/^[\x21\x23-\x5B\x5D-\x7E]+$/D';
 
     private bool $sawOutage = false;
+
+    private bool $loginServerNamed = false;
+
+    private ?ResponseInterface $lastResponse = null;
+
+    /** @var array<string, mixed> */
+    private array $serverDocument = [];
 
     /**
      * Runs an exchange with the login side and sorts its failures in two. The original
@@ -69,25 +77,30 @@ class GuardedAuthServerDiscovery extends AuthServerDiscovery
     }
 
     /**
-     * The metadata of an authorization server as it sent them, for the fields the package
-     * does not keep.
+     * The metadata of the authorization server that discover() found, as the server sent
+     * them, for the fields the package does not keep.
      *
      * @return array<string, mixed>
      */
-    public function serverDocument(string $issuer, string $resourceUrl): array
+    public function serverDocument(): array
     {
-        foreach ($this->metadataUrls($issuer) as $url) {
-            $this->requireFetchable($url, $resourceUrl);
+        return $this->serverDocument;
+    }
 
-            $response = $this->guardedRequest()->get($url);
-            $document = $response->successful() ? $response->json() : null;
+    /** Whether the resource metadata named the login server; without that its address is a guess. */
+    public function loginServerNamed(): bool
+    {
+        return $this->loginServerNamed;
+    }
 
-            if (is_array($document)) {
-                return ($document['issuer'] ?? null) === $issuer ? $document : [];
-            }
+    /** @throws ServerUnreachable when the tool server cannot confirm the address right now */
+    public function requireAdvertised(string $resourceUrl, string $resourceMetadataUrl, array $headers = []): void
+    {
+        try {
+            parent::requireAdvertised($resourceUrl, $resourceMetadataUrl, $headers);
+        } catch (OAuthException $e) {
+            throw $this->sawOutage ? self::outage() : $e;
         }
-
-        return [];
     }
 
     /**
@@ -129,7 +142,12 @@ class GuardedAuthServerDiscovery extends AuthServerDiscovery
         return $status === 429 || $status >= 500;
     }
 
-    /** Whether the login side answered one of the requests for its metadata that way. */
+    public static function outage(): ServerUnreachable
+    {
+        return new ServerUnreachable('The login server cannot be used right now.');
+    }
+
+    /** Whether the login side answered one of the requests of this instance that way. */
     public function sawOutage(): bool
     {
         return $this->sawOutage;
@@ -139,6 +157,7 @@ class GuardedAuthServerDiscovery extends AuthServerDiscovery
     {
         return self::limitSize(parent::oAuthRequest())
             ->withResponseMiddleware(function (ResponseInterface $response): ResponseInterface {
+                $this->lastResponse = $response;
                 $this->sawOutage = $this->sawOutage || self::isOutage($response->getStatusCode());
 
                 return $response;
@@ -150,6 +169,40 @@ class GuardedAuthServerDiscovery extends AuthServerDiscovery
         $metadata = parent::fetchResourceMetadata($metadataUrl, $explicit);
 
         return ['scopes_supported' => self::scopes($metadata['scopes_supported'] ?? null)] + $metadata;
+    }
+
+    protected function issuerFrom(array $resourceMetadata): ?string
+    {
+        $issuer = parent::issuerFrom($resourceMetadata);
+        $this->loginServerNamed = $issuer !== null;
+
+        return $issuer;
+    }
+
+    protected function fetchMetadata(string $issuer): AuthServerMetadata
+    {
+        $metadata = parent::fetchMetadata($issuer);
+
+        // The package stops at the document it uses. Reading it again could fail, or give another one.
+        $this->serverDocument = (array) json_decode((string) $this->lastResponse?->getBody(), true);
+
+        return $metadata;
+    }
+
+    /**
+     * Every address of the login side passes here, the login page's too. The package looks
+     * up and pins a host as it is written, but curl turns other letters into punycode and
+     * odd numbers into addresses first, and would then connect to what nobody checked.
+     */
+    protected function requireNotInternal(string $url, string $resourceUrl, bool $resolve = true): void
+    {
+        $host = $this->normalizedHost($this->parse($url)['host']);
+
+        if (! $this->isIpAddress($host) && ! ServerAddressGuard::isHostName($host)) {
+            throw new OAuthException('The host of a login address is not a plain host name.');
+        }
+
+        parent::requireNotInternal($url, $resourceUrl, $resolve);
     }
 
     /** The package lets a private tool server send NetSendo to any private address. */
