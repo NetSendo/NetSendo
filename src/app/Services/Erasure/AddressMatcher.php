@@ -24,13 +24,13 @@ final class AddressMatcher
      */
     public function likePatterns(): array
     {
-        // A letter outside ASCII has too many spellings (é, \u00e9, \u00c9, %C3%89): any run of them is `%`
-        $ascii = preg_split('/[^\x00-\x7F]+/', $this->email);
+        // A letter outside ASCII (é, \u00e9, \u00c9, %C3%89) and `/` (`\/` in JSON) have many spellings: a run of them is `%`
+        $literal = preg_split('#(?:[^\x00-\x7F]|/)+#', $this->email);
 
         $spellings = [
-            $ascii,
-            str_replace('@', '%40', $ascii),
-            array_map(fn (string $part) => mb_strtolower(rawurlencode($part)), $ascii),
+            $literal,
+            str_replace('@', '%40', $literal),
+            array_map(fn (string $part) => mb_strtolower(rawurlencode($part)), $literal),
         ];
 
         return array_values(array_unique(array_map(fn (array $parts) => '%'.implode('%', $parts).'%', $spellings)));

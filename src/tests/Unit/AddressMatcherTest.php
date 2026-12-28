@@ -79,6 +79,22 @@ class AddressMatcherTest extends TestCase
         $this->assertFalse((new AddressMatcher('jose@example.com'))->mentionedIn($json));
     }
 
+    public static function encodedSlashes(): array
+    {
+        return [
+            'JSON' => [json_encode(['e' => 'a/b@example.com'])],
+            'JSON inside a JSON string' => [json_encode(['raw' => json_encode(['e' => 'a/b@example.com'])])],
+            'URL encoded' => ['?email=a%2Fb%40example.com'],
+            'plain' => ['a/b@example.com'],
+        ];
+    }
+
+    #[DataProvider('encodedSlashes')]
+    public function test_an_encoded_slash_is_a_candidate_and_is_confirmed(string $text): void
+    {
+        $this->assertCandidateAndConfirmed('a/b@example.com', $text);
+    }
+
     public static function encodedAccents(): array
     {
         return [
@@ -92,7 +108,13 @@ class AddressMatcherTest extends TestCase
     #[DataProvider('encodedAccents')]
     public function test_an_encoded_accent_is_a_candidate_and_is_confirmed(string $text): void
     {
-        $matcher = new AddressMatcher('josé@example.com');
+        $this->assertCandidateAndConfirmed('josé@example.com', $text);
+    }
+
+    /** A LIKE pattern finds the text, then mentionedIn() agrees. */
+    private function assertCandidateAndConfirmed(string $email, string $text): void
+    {
+        $matcher = new AddressMatcher($email);
         $query = (new PDO('sqlite::memory:'))->prepare('select lower(?) like ?');
 
         $hits = array_filter($matcher->likePatterns(), function (string $pattern) use ($query, $text) {
@@ -118,7 +140,7 @@ class AddressMatcherTest extends TestCase
         $this->assertTrue((new AddressMatcher(self::EMAIL))->mentionedIn('?n=%E9&email=anna%40example.com'));
     }
 
-    public function test_the_like_patterns_cover_every_stored_spelling(): void
+    public function test_the_like_patterns_are_plain_and_url_encoded_with_wildcards_for_non_ascii_and_slashes(): void
     {
         $this->assertSame(
             ['%anna@example.com%', '%anna%40example.com%'],
