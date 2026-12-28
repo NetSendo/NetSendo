@@ -14,7 +14,8 @@ use Illuminate\Console\Command;
  * of the two does nothing.
  *
  * The entries of erasures from before the register (those with a cutoff_at) can be thousands,
- * so they have a line of their own: neither kind holds the other up.
+ * so they have a line of their own: neither kind holds the other up. Only one of them a run:
+ * on a large database each is most of a minute of the only worker's time.
  */
 class ResumeErasureSweeps extends Command
 {
@@ -27,11 +28,10 @@ class ResumeErasureSweeps extends Command
         $stalled = fn () => ErasureRequest::where('status', ErasureRequest::STATUS_COMPLETED)
             ->whereNull('logs_cleaned_at')
             ->where('updated_at', '<', now()->subMinutes(5))
-            ->orderBy('updated_at')
-            ->limit(5);
+            ->orderBy('updated_at');
 
-        $entries = $stalled()->whereNull('cutoff_at')->get(['id', 'sweep_run'])
-            ->concat($stalled()->whereNotNull('cutoff_at')->get(['id', 'sweep_run']));
+        $entries = $stalled()->whereNull('cutoff_at')->limit(5)->get(['id', 'sweep_run'])
+            ->concat($stalled()->whereNotNull('cutoff_at')->limit(1)->get(['id', 'sweep_run']));
 
         $entries->each(fn (ErasureRequest $entry) => SweepErasedPerson::dispatch($entry->id, $entry->sweep_run));
 

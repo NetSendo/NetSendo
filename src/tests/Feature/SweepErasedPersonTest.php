@@ -616,7 +616,8 @@ class SweepErasedPersonTest extends TestCase
         $this->resume();
 
         $this->assertNotNull($ordinary->fresh()->logs_cleaned_at);
-        $this->assertSame(5, ErasureRequest::whereNotNull('cutoff_at')->whereNotNull('logs_cleaned_at')->count());
+        // One a run: the database of a large account takes most of a minute for each
+        $this->assertSame(1, ErasureRequest::whereNotNull('cutoff_at')->whereNotNull('logs_cleaned_at')->count());
     }
 
     public function test_ordinary_entries_that_stay_stuck_do_not_hold_up_one_from_before_the_register(): void
