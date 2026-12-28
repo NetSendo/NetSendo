@@ -1,0 +1,631 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Events\CrmContactReplied;
+use App\Jobs\DispatchWebhookJob;
+use App\Jobs\SendFunnelSmsJob;
+use App\Jobs\SweepErasedPerson;
+use App\Listeners\LeadScoringListener;
+use App\Models\ContactList;
+use App\Models\CrmContact;
+use App\Models\CrmTask;
+use App\Models\ErasureRequest;
+use App\Models\Message;
+use App\Models\Subscriber;
+use App\Models\User;
+use App\Models\WebinarRegistration;
+use App\Services\Erasure\ContentSweep;
+use App\Services\ErasureRequestService;
+use Illuminate\Events\CallQueuedListener;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+/**
+ * Logs, notifications and the like that mention an erased person are removed in the
+ * background. Another account holds the same person, and somebody with a longer address
+ * that ends the same way lives in the erased account.
+ */
+class ErasureContentSweepTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const EMAIL = 'anna@example.com';
+
+    private const NEIGHBOUR = 'joanna@example.com';
+
+    private const PHONE = '600100200';
+
+    private User $other;
+
+    private User $owner;
+
+    private User $member;
+
+    private Subscriber $theirs;
+
+    private Subscriber $person;
+
+    private Subscriber $members;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('local');
+        Storage::fake('public');
+        Http::fake();
+        // The clean-up the erasure queues waits, so that the rows can be made before it runs
+        config(['queue.default' => 'database']);
+
+        $this->other = User::factory()->create();
+        $this->theirs = $this->subscriber($this->other);
+
+        $this->owner = User::factory()->create();
+        $this->member = User::factory()->create(['admin_user_id' => $this->owner->id]);
+        $this->person = $this->subscriber($this->owner);
+        $this->members = $this->subscriber($this->member);
+        DB::table('activity_logs')->delete();
+    }
+
+    private function subscriber(User $user, string $email = self::EMAIL, string $phone = self::PHONE): Subscriber
+    {
+        return Subscriber::factory()->create(['user_id' => $user->id, 'email' => $email, 'phone' => $phone]);
+    }
+
+    private function erase(): ErasureRequest
+    {
+        return app(ErasureRequestService::class)->completeFromPanel($this->person, $this->owner);
+    }
+
+    private function sweep(ErasureRequest $request): ErasureRequest
+    {
+        SweepErasedPerson::dispatchSync($request->id, $request->fresh()->sweep_run);
+
+        return $request->fresh();
+    }
+
+    private function insert(string $table, array $row): int
+    {
+        return DB::table($table)->insertGetId($row);
+    }
+
+    private function exists(string $table, int $id): bool
+    {
+        return DB::table($table)->where('id', $id)->exists();
+    }
+
+    private function notification(User $user, array $row = []): int
+    {
+        return $this->insert('notifications', $row + [
+            'user_id' => $user->id,
+            'title' => 'Note',
+            'created_at' => now(),
+        ]);
+    }
+
+    private function webhookLog(User $user, array $payload, array $row = []): int
+    {
+        return $this->insert('webhook_logs', $row + [
+            'user_id' => $user->id,
+            'event' => 'sms.sent',
+            'url' => 'https://example.org/hook',
+            'payload' => json_encode($payload),
+            'created_at' => now(),
+        ]);
+    }
+
+    private function apiLog(User $user, array $row): int
+    {
+        return $this->insert('api_request_logs', $row + [
+            'user_id' => $user->id,
+            'method' => 'GET',
+            'endpoint' => 'api/v1/subscribers',
+            'response_status' => 200,
+            'created_at' => now(),
+        ]);
+    }
+
+    private function task(User $user, array $attributes): CrmTask
+    {
+        return CrmTask::create($attributes + ['user_id' => $user->id, 'owner_id' => $user->id, 'title' => 'Meeting']);
+    }
+
+    private function formSubmission(User $user, string $email): int
+    {
+        $list = ContactList::factory()->create(['user_id' => $user->id]);
+        $form = $this->insert('subscription_forms', [
+            'user_id' => $user->id,
+            'contact_list_id' => $list->id,
+            'name' => 'Form',
+            'slug' => Str::random(12),
+        ]);
+
+        return $this->insert('form_submissions', [
+            'subscription_form_id' => $form,
+            'status' => 'rejected',
+            'submission_data' => json_encode(['email' => $email]),
+            'created_at' => now(),
+        ]);
+    }
+
+    private function ruleLog(User $user, string $email): int
+    {
+        $rule = $this->insert('automation_rules', [
+            'user_id' => $user->id,
+            'name' => 'Rule',
+            'trigger_event' => 'subscriber_signup',
+            'actions' => '[]',
+        ]);
+
+        return $this->insert('automation_rule_logs', [
+            'automation_rule_id' => $rule,
+            'trigger_event' => 'subscriber_signup',
+            'trigger_data' => json_encode(['email' => $email]),
+            'actions_executed' => '[]',
+            'status' => 'success',
+            'executed_at' => now(),
+        ]);
+    }
+
+    private function webhook(User $user): int
+    {
+        return $this->insert('webhooks', [
+            'user_id' => $user->id,
+            'name' => 'Hook',
+            'url' => 'https://example.org/hook',
+            'secret' => 'secret',
+            'events' => '[]',
+        ]);
+    }
+
+    /** The job as the queue really serialises it, moved to the failed ones */
+    private function failedJob(object $job): int
+    {
+        Queue::connection('database')->push($job);
+        $queued = DB::table('jobs')->orderByDesc('id')->first();
+        DB::table('jobs')->where('id', $queued->id)->delete();
+
+        return $this->insert('failed_jobs', [
+            'uuid' => Str::uuid()->toString(),
+            'connection' => 'database',
+            'queue' => 'default',
+            'payload' => $queued->payload,
+            'exception' => 'Failed',
+            'failed_at' => now(),
+        ]);
+    }
+
+    private function export(User $user, string $email, string $stamp = '2026_01_01_120000'): string
+    {
+        $list = ContactList::factory()->create(['user_id' => $user->id]);
+        $path = "exports/export_subscribers_{$list->id}_{$stamp}.csv";
+        Storage::disk('local')->put($path, "Email,First Name\n{$email},Jan\n");
+
+        return $path;
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function logs(): array
+    {
+        return collect([
+            'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
+            'ai_brain_activity_logs', 'form_submissions', 'automation_rule_logs', 'crm_tasks', 'failed_jobs',
+            'exports',
+        ])->mapWithKeys(fn (string $table) => [$table => [$table]])->all();
+    }
+
+    /**
+     * A row of the user's about the address.
+     *
+     * @return \Closure(): bool whether the address is still there
+     */
+    private function row(string $table, User $user, string $email): \Closure
+    {
+        $text = "Write to {$email}.";
+
+        $id = match ($table) {
+            'notifications' => $this->notification($user, ['message' => $text]),
+            'webhook_logs' => $this->webhookLog($user, ['data' => ['email' => $email]]),
+            'api_request_logs' => $this->apiLog($user, ['endpoint' => 'api/v1/subscribers/by-email/'.rawurlencode($email)]),
+            'activity_logs' => $this->insert($table, [
+                'user_id' => $user->id, 'action' => 'list.updated',
+                'properties' => json_encode(['name' => $text]), 'created_at' => now(),
+            ]),
+            'ai_execution_logs' => $this->insert($table, [
+                'user_id' => $user->id, 'agent_type' => 'crm', 'action' => 'execute_step', 'status' => 'success',
+                'input_data' => json_encode(['prompt' => $text]), 'tokens_input' => 7, 'created_at' => now(),
+            ]),
+            'ai_brain_activity_logs' => $this->insert($table, [
+                'user_id' => $user->id, 'event_type' => 'agent_complete', 'status' => 'completed',
+                'metadata' => json_encode(['note' => $text]), 'created_at' => now(),
+            ]),
+            'form_submissions' => $this->formSubmission($user, $email),
+            'automation_rule_logs' => $this->ruleLog($user, $email),
+            'crm_tasks' => $this->task($user, ['title' => $text])->id,
+            'failed_jobs' => $this->failedJob(new DispatchWebhookJob($this->webhook($user), 'subscriber.created', ['email' => $email])),
+            'exports' => $this->export($user, $email),
+        };
+
+        return match ($table) {
+            'exports' => fn () => Storage::disk('local')->exists($id),
+            'ai_execution_logs' => fn () => DB::table($table)->where('id', $id)->whereNotNull('input_data')->exists(),
+            'ai_brain_activity_logs' => fn () => DB::table($table)->where('id', $id)->whereNotNull('metadata')->exists(),
+            default => fn () => $this->exists($table, $id),
+        };
+    }
+
+    #[DataProvider('logs')]
+    public function test_each_log_of_the_account_loses_the_rows_about_the_person(string $table): void
+    {
+        $others = $this->row($table, $this->other, self::EMAIL);
+        $owners = $this->row($table, $this->owner, self::EMAIL);
+        $members = $this->row($table, $this->member, 'ANNA@Example.com');
+        $neighbours = $this->row($table, $this->owner, self::NEIGHBOUR);
+        $request = $this->erase();
+        // The erasure writes activity rows of its own
+        $before = $request->removed_counts;
+
+        $request = $this->sweep($request);
+
+        $this->assertFalse($owners(), 'owner');
+        $this->assertFalse($members(), 'member');
+        $this->assertTrue($others(), 'other account');
+        $this->assertTrue($neighbours(), 'longer address');
+        $this->assertNotNull($request->logs_cleaned_at);
+        $this->assertNull($request->sweep_state);
+
+        $area = ['form_submissions' => 'forms', 'exports' => 'files'][$table] ?? 'logs';
+        $added = ($request->removed_counts[$area] ?? 0) - ($before[$area] ?? 0);
+        // The two subscriber rows of the person left an activity row each
+        $this->assertSame($area === 'logs' ? 4 : 2, $added);
+    }
+
+    public function test_the_public_links_activity_without_a_user_goes(): void
+    {
+        $activity = fn (string $type, int $id) => $this->insert('activity_logs', [
+            'user_id' => null, 'action' => 'subscriber.updated', 'model_type' => $type, 'model_id' => $id,
+            'created_at' => now()->addDay(),
+        ]);
+        $message = Message::factory()->create(['user_id' => $this->owner->id, 'is_individual' => true]);
+        $others = $activity(Subscriber::class, $this->theirs->id);
+        $owners = $activity(Subscriber::class, $this->person->id);
+        $members = $activity(Subscriber::class, $this->members->id);
+        $mail = $activity(Message::class, $message->id);
+        $list = $activity(ContactList::class, $this->person->id);
+        $request = $this->eraseWithMessage($message->id);
+
+        $this->sweep($request);
+
+        $this->assertFalse($this->exists('activity_logs', $owners));
+        $this->assertFalse($this->exists('activity_logs', $members));
+        $this->assertFalse($this->exists('activity_logs', $mail));
+        $this->assertTrue($this->exists('activity_logs', $others));
+        $this->assertTrue($this->exists('activity_logs', $list));
+    }
+
+    /** As if the message had been one of the person's one-to-one mails */
+    private function eraseWithMessage(int $messageId): ErasureRequest
+    {
+        $request = $this->erase();
+        $state = $request->sweep_state;
+        $state['message_ids'] = [$messageId];
+        $request->update(['sweep_state' => $state]);
+
+        return $request;
+    }
+
+    public function test_an_sms_webhook_log_is_found_by_the_persons_number(): void
+    {
+        $sms = fn (User $user, array $data) => $this->webhookLog($user, ['event' => 'sms.sent', 'data' => $data]);
+        $others = $sms($this->other, ['subscriber_id' => $this->theirs->id, 'phone' => '+48 600 100 200']);
+        $byId = $sms($this->owner, ['subscriber_id' => $this->person->id]);
+        $byNestedId = $sms($this->member, ['subscriber' => ['id' => $this->members->id]]);
+        $byPhone = $sms($this->owner, ['phone' => '+48 (600) 100-200']);
+        $inUrl = $this->apiLog($this->owner, ['endpoint' => 'api/v1/sms/by-phone/%2B48600100200']);
+        $longer = $sms($this->owner, ['phone' => '1600100200345']);
+        $bare = $sms($this->owner, ['message_id' => $this->person->id]);
+        $request = $this->erase();
+
+        $this->sweep($request);
+
+        foreach ([$byId, $byNestedId, $byPhone] as $gone) {
+            $this->assertFalse($this->exists('webhook_logs', $gone));
+        }
+        $this->assertFalse($this->exists('api_request_logs', $inUrl));
+        foreach ([$others, $longer, $bare] as $kept) {
+            $this->assertTrue($this->exists('webhook_logs', $kept));
+        }
+    }
+
+    public function test_a_phone_shared_with_another_person_is_not_searched_for(): void
+    {
+        $this->subscriber($this->member, self::NEIGHBOUR, '+48 600-100-200');
+        $webinar = $this->insert('webinars', [
+            'user_id' => $this->owner->id, 'name' => 'W', 'slug' => 'w', 'type' => 'auto',
+        ]);
+        $this->person->update(['phone' => '600100200']);
+        $this->members->update(['phone' => '700100200']);
+        WebinarRegistration::create([
+            'webinar_id' => $webinar, 'email' => 'somebody@example.com', 'phone' => '700 100 200',
+        ]);
+        $shared = $this->webhookLog($this->owner, ['data' => ['phone' => '600100200']]);
+        $registered = $this->webhookLog($this->owner, ['data' => ['phone' => '700100200']]);
+        $request = $this->erase();
+
+        $this->sweep($request);
+
+        $this->assertTrue($this->exists('webhook_logs', $shared));
+        $this->assertTrue($this->exists('webhook_logs', $registered));
+    }
+
+    public function test_the_note_about_a_task_of_the_person_goes(): void
+    {
+        $contact = CrmContact::createFromSubscriber($this->person);
+        $task = $this->task($this->owner, ['crm_contact_id' => $contact->id, 'title' => 'Call']);
+        $note = fn (User $user, array $data) => $this->notification($user, [
+            'message' => 'Call Anna', 'data' => json_encode($data),
+        ]);
+        $others = $note($this->other, ['contact_id' => $contact->id]);
+        $byContact = $note($this->owner, ['contact_id' => $contact->id]);
+        $byTask = $note($this->member, ['task_id' => $task->id]);
+        $bySubscriber = $note($this->owner, ['subscriber_id' => $this->members->id]);
+        $unrelated = $note($this->owner, ['deal_id' => $contact->id]);
+        $request = $this->erase();
+
+        $this->sweep($request);
+
+        foreach ([$byContact, $byTask, $bySubscriber] as $gone) {
+            $this->assertFalse($this->exists('notifications', $gone));
+        }
+        $this->assertTrue($this->exists('notifications', $others));
+        $this->assertTrue($this->exists('notifications', $unrelated));
+    }
+
+    public function test_a_guest_is_cut_from_somebody_elses_meeting_and_the_meeting_stays(): void
+    {
+        $meeting = fn (User $user) => $this->task($user, [
+            'crm_contact_id' => CrmContact::createFromSubscriber($this->subscriber($user, self::NEIGHBOUR, '700700700'))->id,
+            'title' => 'Demo with '.self::EMAIL,
+            'attendee_emails' => [self::EMAIL, self::NEIGHBOUR],
+            'attendees_data' => [['email' => 'Anna@Example.com', 'status' => 'accepted'], ['email' => self::NEIGHBOUR]],
+            'conflict_data' => ['remote' => ['attendees' => [['email' => self::EMAIL]]]],
+        ]);
+        $others = $meeting($this->other);
+        $owners = $meeting($this->owner);
+        $request = $this->erase();
+
+        $this->sweep($request);
+
+        $owners->refresh();
+        $this->assertSame([self::NEIGHBOUR], $owners->attendee_emails);
+        $this->assertEquals([['email' => self::NEIGHBOUR]], $owners->attendees_data);
+        $this->assertSame(['remote' => ['attendees' => []]], $owners->conflict_data);
+        $this->assertSame('Demo with '.self::EMAIL, $owners->title);
+        $this->assertSame([self::EMAIL, self::NEIGHBOUR], $others->refresh()->attendee_emails);
+    }
+
+    public function test_a_task_about_the_person_that_is_nobodys_goes_with_its_event(): void
+    {
+        $contact = CrmContact::createFromSubscriber($this->subscriber($this->owner, self::NEIGHBOUR, '700700700'));
+        $deal = $this->insert('crm_deals', [
+            'user_id' => $this->owner->id,
+            'crm_pipeline_id' => $pipeline = $this->insert('crm_pipelines', ['user_id' => $this->owner->id, 'name' => 'P']),
+            'crm_stage_id' => $this->insert('crm_stages', ['crm_pipeline_id' => $pipeline, 'name' => 'S']),
+            'name' => 'Deal',
+        ]);
+        $others = $this->task($this->other, ['title' => 'Write to '.self::EMAIL]);
+        $inTitle = $this->task($this->owner, ['title' => 'Write to '.self::EMAIL]);
+        $inNotes = $this->task($this->member, [
+            'notes' => self::EMAIL, 'google_calendar_event_id' => 'event-9', 'google_calendar_id' => 'work',
+        ]);
+        $onContact = $this->task($this->owner, ['crm_contact_id' => $contact->id, 'description' => self::EMAIL]);
+        $onDeal = $this->task($this->owner, ['crm_deal_id' => $deal, 'description' => self::EMAIL]);
+        $request = $this->erase();
+        $state = $request->sweep_state;
+        $state['attempts'] = 2;
+        $request->update(['sweep_state' => $state]);
+
+        app(ContentSweep::class)->run($request->fresh(), $request->sweep_state, INF);
+
+        $this->assertNull($inTitle->fresh());
+        $this->assertNull($inNotes->fresh());
+        foreach ([$others, $onContact, $onDeal] as $kept) {
+            $this->assertNotNull($kept->fresh());
+        }
+        $state = $request->fresh()->sweep_state;
+        $this->assertSame(['event-9'], array_column($state['outside'], 'calendar_event_id'));
+        $this->assertSame(0, $state['attempts']);
+        $this->assertSame(0, $state['retry_at']);
+    }
+
+    public function test_brain_logs_lose_their_text_and_keep_their_token_counts(): void
+    {
+        $log = $this->insert('ai_execution_logs', [
+            'user_id' => $this->owner->id, 'agent_type' => 'crm', 'action' => 'execute_step', 'status' => 'error',
+            'input_data' => json_encode(['prompt' => 'Mail '.self::EMAIL]), 'output_data' => json_encode(['ok' => true]),
+            'error_message' => 'No mailbox', 'tokens_input' => 7, 'tokens_output' => 9, 'created_at' => now(),
+        ]);
+        $request = $this->erase();
+
+        $this->sweep($request);
+
+        $row = DB::table('ai_execution_logs')->find($log);
+        $this->assertNull($row->input_data);
+        $this->assertNull($row->output_data);
+        $this->assertNull($row->error_message);
+        $this->assertEquals(7, $row->tokens_input);
+        $this->assertEquals(9, $row->tokens_output);
+    }
+
+    public function test_a_rejected_form_submission_is_found_by_its_content(): void
+    {
+        $others = $this->formSubmission($this->other, self::EMAIL);
+        $rejected = $this->formSubmission($this->member, 'Anna@Example.com');
+        $request = $this->erase();
+
+        $request = $this->sweep($request);
+
+        $this->assertFalse($this->exists('form_submissions', $rejected));
+        $this->assertTrue($this->exists('form_submissions', $others));
+        $this->assertSame(1, $request->removed_counts['forms']);
+    }
+
+    public function test_failed_jobs_of_the_person_go_and_the_same_text_of_account_x_stays(): void
+    {
+        $sms = fn (Subscriber $subscriber) => $this->failedJob(new SendFunnelSmsJob($subscriber, 'Hi', $subscriber->user_id));
+        $reply = fn (CrmContact $contact) => $this->failedJob(new CallQueuedListener(
+            LeadScoringListener::class,
+            'handleContactReplied',
+            [new CrmContactReplied($contact, subject: 'Re: offer', excerpt: 'Yes')],
+        ));
+        $theirContact = CrmContact::createFromSubscriber($this->theirs);
+        $contact = CrmContact::createFromSubscriber($this->person);
+        $hook = fn (User $user, string $email) => $this->failedJob(
+            new DispatchWebhookJob($this->webhook($user), 'subscriber.created', ['email' => $email]),
+        );
+
+        $kept = [$sms($this->theirs), $reply($theirContact), $hook($this->other, self::EMAIL), $hook($this->owner, self::NEIGHBOUR)];
+        // These go
+        $sms($this->person);
+        $sms($this->members);
+        $reply($contact);
+        $hook($this->owner, self::EMAIL);
+        $request = $this->erase();
+
+        $this->sweep($request);
+
+        $this->assertSame($kept, DB::table('failed_jobs')->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    public function test_an_export_with_the_person_goes_and_an_export_without_stays(): void
+    {
+        $others = $this->export($this->other, self::EMAIL);
+        $with = $this->export($this->member, self::EMAIL);
+        $without = $this->export($this->owner, self::NEIGHBOUR);
+        $request = $this->erase();
+
+        $request = $this->sweep($request);
+
+        Storage::disk('local')->assertMissing($with);
+        Storage::disk('local')->assertExists([$others, $without]);
+        $this->assertSame(1, $request->removed_counts['files']);
+        $this->assertNotNull($request->logs_cleaned_at);
+    }
+
+    public function test_an_export_that_cannot_be_deleted_is_counted_only_once_it_is_gone(): void
+    {
+        $path = $this->export($this->owner, self::EMAIL);
+        $log = $this->notification($this->owner, ['message' => self::EMAIL]);
+        $request = $this->erase();
+        $disk = Storage::disk('local');
+        Storage::set('local', \Mockery::mock($disk)->makePartial()->shouldReceive('delete')->andReturn(false)->getMock());
+
+        $request = $this->sweep($request);
+
+        $this->assertFalse($this->exists('notifications', $log), 'the tables are cleaned anyway');
+        $this->assertArrayNotHasKey('files', $request->removed_counts);
+        $this->assertNull($request->logs_cleaned_at);
+
+        Storage::set('local', $disk);
+        $request = $this->sweep($request);
+
+        Storage::disk('local')->assertMissing($path);
+        $this->assertSame(1, $request->removed_counts['files']);
+        $this->assertNotNull($request->logs_cleaned_at);
+    }
+
+    public function test_rows_written_after_the_erasure_stay(): void
+    {
+        $request = $this->erase();
+        $this->travel(1)->minutes();
+        $note = $this->notification($this->owner, ['message' => self::EMAIL.' signed up', 'data' => json_encode(['email' => self::EMAIL])]);
+        $log = $this->webhookLog($this->owner, ['data' => ['email' => self::EMAIL, 'phone' => self::PHONE]]);
+        $task = $this->task($this->owner, ['title' => self::EMAIL, 'attendee_emails' => [self::EMAIL]]);
+        $export = $this->export($this->owner, self::EMAIL, now()->format('Y_m_d_His'));
+        $submission = $this->formSubmission($this->owner, self::EMAIL);
+
+        $this->sweep($request);
+
+        $this->assertTrue($this->exists('notifications', $note));
+        $this->assertTrue($this->exists('webhook_logs', $log));
+        $this->assertSame([self::EMAIL], $task->fresh()->attendee_emails);
+        Storage::disk('local')->assertExists($export);
+        $this->assertTrue($this->exists('form_submissions', $submission));
+    }
+
+    public function test_the_cutoff_of_an_earlier_erasure_is_the_limit(): void
+    {
+        $old = $this->notification($this->owner, ['message' => self::EMAIL, 'created_at' => now()->subYear()]);
+        $newer = $this->notification($this->owner, ['message' => self::EMAIL, 'created_at' => now()->subDay()]);
+        $request = $this->erase();
+        $request->update(['cutoff_at' => now()->subWeek()]);
+
+        $this->sweep($request);
+
+        $this->assertFalse($this->exists('notifications', $old));
+        $this->assertTrue($this->exists('notifications', $newer));
+    }
+
+    public function test_the_sweep_continues_from_the_saved_place_and_counts_once(): void
+    {
+        // Two windows of notifications, with rows about the person in both
+        $first = $this->notification($this->owner, ['message' => self::EMAIL]);
+        $second = $this->notification($this->owner, ['id' => $first + 12000, 'message' => self::EMAIL]);
+        $kept = $this->notification($this->owner, ['id' => $first + 12001, 'message' => self::NEIGHBOUR]);
+        $this->webhookLog($this->owner, ['data' => ['email' => self::EMAIL]]);
+        $this->export($this->owner, self::EMAIL);
+        $this->export($this->member, self::EMAIL);
+        $request = $this->erase();
+
+        $state = $request->sweep_state;
+        $runs = 0;
+
+        while (! ($state['cursor']['done'] ?? false)) {
+            $state = app(ContentSweep::class)->run($request->fresh(), $state, 0);
+            $this->assertLessThan(60, ++$runs);
+        }
+
+        $request->refresh();
+        $this->assertGreaterThan(10, $runs);
+        $this->assertFalse($this->exists('notifications', $second));
+        $this->assertTrue($this->exists('notifications', $kept));
+        // Two notifications, one webhook log, and the two activity rows of the erasure
+        $this->assertSame(5, $request->removed_counts['logs']);
+        $this->assertCount(2, $request->sweep_state['files']);
+
+        $request = $this->sweep($request);
+
+        $this->assertSame(5, $request->removed_counts['logs']);
+        $this->assertSame(2, $request->removed_counts['files']);
+        $this->assertNotNull($request->logs_cleaned_at);
+    }
+
+    public function test_conversations_with_brain_are_counted_and_not_deleted(): void
+    {
+        $conversation = fn (User $user, array $row = []) => $this->insert('ai_conversations', $row + ['user_id' => $user->id]);
+        $message = fn (int $id, string $text) => $this->insert('ai_conversation_messages', [
+            'ai_conversation_id' => $id, 'role' => 'user', 'content' => $text,
+        ]);
+        $message($conversation($this->other), 'About '.self::EMAIL);
+        $titled = $conversation($this->owner, ['title' => 'Reply to '.self::EMAIL]);
+        $message($titled, self::EMAIL);
+        $message($conversation($this->member), 'Write to '.self::EMAIL);
+        $message($conversation($this->owner), 'Write to '.self::NEIGHBOUR);
+        $request = app(ErasureRequestService::class)->addManual($this->owner, self::EMAIL);
+
+        $this->assertSame(2, app(ErasureRequestService::class)->preview($request)['brain_conversations']);
+
+        $request = $this->sweep($this->erase());
+
+        $this->assertSame(2, $request->brain_mentions);
+        $this->assertSame(4, DB::table('ai_conversations')->count());
+        $this->assertSame(4, DB::table('ai_conversation_messages')->count());
+    }
+}

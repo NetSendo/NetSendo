@@ -36,6 +36,20 @@ class CrmTaskExternalCleanup
     }
 
     /**
+     * @param  array<int, int>  $taskIds
+     * @return array<int, array<string, int|string|null>> the tasks that have an event or a meeting
+     */
+    public static function linksAmong(array $taskIds): array
+    {
+        return CrmTask::whereKey($taskIds)
+            ->get()
+            ->map(fn (CrmTask $task) => self::linksOf($task))
+            ->filter(fn (array $links) => filled($links['calendar_event_id']) || filled($links['zoom_meeting_id']))
+            ->values()
+            ->all();
+    }
+
+    /**
      * @param  array<string, int|string|null>  $links  as given by linksOf()
      * @return bool true when nothing is left outside
      */

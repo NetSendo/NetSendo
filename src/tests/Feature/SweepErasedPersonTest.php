@@ -494,8 +494,9 @@ class SweepErasedPersonTest extends TestCase
             }
         });
         $request = $this->eraseWithoutSweeping();
-        $removed = $request->removed_counts;
         $this->work();
+        // The first run swept the logs too
+        $removed = $request->fresh()->removed_counts;
         $this->travel(61)->seconds();
         $this->work();
         $this->travel(61)->seconds();

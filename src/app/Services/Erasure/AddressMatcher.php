@@ -10,7 +10,7 @@ use App\Services\SubscriberErasureService;
  */
 final class AddressMatcher
 {
-    private readonly string $email;
+    public readonly string $email;
 
     public function __construct(string $email)
     {
@@ -45,7 +45,7 @@ final class AddressMatcher
         // Neither side may run on into a longer address: joanna@, x+anna@, o'anna@, .com.pl, .community
         $pattern = '/(?<![\p{L}\p{N}._+\-])(?<![\p{L}\p{N}]\')'.preg_quote($this->email, '/').'(?![\p{L}\p{N}\-]|\.[\p{L}\p{N}])/u';
 
-        return preg_match($pattern, mb_strtolower($this->decode($text))) === 1;
+        return preg_match($pattern, mb_strtolower(self::decode($text))) === 1;
     }
 
     /** Removes the person from a list of guests, at any depth. */
@@ -77,7 +77,7 @@ final class AddressMatcher
     }
 
     /** Undoes JSON and URL escaping, also of text encoded more than once. */
-    private function decode(string $text): string
+    public static function decode(string $text): string
     {
         for ($pass = 0; $pass < 3; $pass++) {
             $unescaped = preg_replace_callback(

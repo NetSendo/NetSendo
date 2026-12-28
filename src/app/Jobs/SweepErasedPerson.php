@@ -4,14 +4,17 @@ namespace App\Jobs;
 
 use App\Models\ErasureRequest;
 use App\Services\Crm\CrmTaskExternalCleanup;
+use App\Services\Erasure\ContentSweep;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
- * Removes what an erasure leaves outside the database: calendar events, meetings and files.
+ * Removes what an erasure leaves behind: calendar events, meetings and files, and then what
+ * logs, notifications and the like say about the person (ContentSweep).
  *
  * What is left to do is in the entry's sweep_state, saved after every step, so a run that is
  * killed loses nothing. A run works for a few seconds only and queues the next one, so it
@@ -41,7 +44,7 @@ class SweepErasedPerson implements ShouldQueue
 
     public function __construct(public int $erasureRequestId, public int $run = 0) {}
 
-    public function handle(CrmTaskExternalCleanup $outside): void
+    public function handle(CrmTaskExternalCleanup $outside, ContentSweep $content): void
     {
         // One UPDATE, so two copies cannot both pass. It comes before anything that can fail:
         // it also moves updated_at, which puts the entry at the back of the command's line
@@ -64,9 +67,21 @@ class SweepErasedPerson implements ShouldQueue
         $this->removeOutsideLinks($request, $state, $deadline, $outside);
         $this->removeFiles($request, $state, $deadline);
 
-        if (! $state['outside'] && ! $state['refused'] && ! $state['files']) {
+        $files = count($state['files']);
+        $state = $content->run($request, $state, $deadline);
+        // The sweep has written the entry itself
+        $request->refresh();
+
+        // Exports the sweep has just found
+        if (count($state['files']) > $files) {
+            $this->removeFiles($request, $state, $deadline);
+        }
+
+        $swept = $state['cursor']['done'] ?? false;
+
+        if ($swept && ! $state['outside'] && ! $state['refused'] && ! $state['files']) {
             $request->update(['logs_cleaned_at' => now(), 'sweep_state' => null]);
-        } elseif ($this->now() >= $deadline) {
+        } elseif (! $swept || $this->now() >= $deadline) {
             $this->queueNextRun(self::PAUSE_SECONDS);
         } elseif ($state['outside']) {
             $this->queueNextRun(max(1, $state['retry_at'] - now()->getTimestamp()));
@@ -149,7 +164,7 @@ class SweepErasedPerson implements ShouldQueue
             }
 
             unset($state['files'][$key]);
-            $request->update(['sweep_state' => $state]);
+            $this->forgetFile($request, $file);
         }
 
         if ($failed) {
@@ -158,6 +173,36 @@ class SweepErasedPerson implements ShouldQueue
                 'files' => $failed,
             ]);
         }
+    }
+
+    /**
+     * Takes a deleted file off the entry. An export found by the sweep is counted here, in
+     * the same write: only once it is gone, and only once.
+     *
+     * @param  array{disk: string, path: string, counted?: bool}  $file
+     */
+    private function forgetFile(ErasureRequest $request, array $file): void
+    {
+        DB::transaction(function () use ($request, $file) {
+            $entry = ErasureRequest::whereKey($request->id)->lockForUpdate()->firstOrFail();
+            $state = $entry->sweep_state;
+            $left = array_values(array_filter($state['files'] ?? [], fn (array $other) => $other != $file));
+
+            if (count($left) === count($state['files'] ?? [])) {
+                return;
+            }
+
+            if ($file['counted'] ?? false) {
+                $removed = $entry->removed_counts ?? [];
+                $removed['files'] = ($removed['files'] ?? 0) + 1;
+                $entry->removed_counts = $removed;
+            }
+
+            $entry->sweep_state = ['files' => $left] + $state;
+            $entry->save();
+        }, 3);
+
+        $request->refresh();
     }
 
     /** Seconds since the epoch, from the clock that tests can move */

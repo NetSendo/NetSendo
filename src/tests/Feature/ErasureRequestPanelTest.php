@@ -535,7 +535,10 @@ class ErasureRequestPanelTest extends TestCase
 
         $this->getJson(route('erasure-requests.preview', $this->request()))
             ->assertOk()
-            ->assertExactJson(['counts' => array_replace(array_fill_keys(ErasureScope::AREAS, 0), ['subscribers' => 2])]);
+            ->assertExactJson([
+                'counts' => array_replace(array_fill_keys(ErasureScope::AREAS, 0), ['subscribers' => 2]),
+                'brain_conversations' => 0,
+            ]);
 
         $this->getJson(route('erasure-requests.preview', $this->theirRequest))->assertNotFound();
     }

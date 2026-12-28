@@ -7,6 +7,7 @@ use App\Models\ErasureRequest;
 use App\Models\Notification;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Erasure\ContentSweep;
 use App\Services\Erasure\ErasureScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -227,11 +228,14 @@ class ErasureRequestService
     /**
      * What erasing would remove, for the confirmation window.
      *
-     * @return array{counts: array<string, int>}
+     * @return array{counts: array<string, int>, brain_conversations: int}
      */
     public function preview(ErasureRequest $request): array
     {
-        return ['counts' => ErasureScope::forPerson($request->user_id, $request->email)->counts()];
+        return [
+            'counts' => ErasureScope::forPerson($request->user_id, $request->email)->counts(),
+            'brain_conversations' => ContentSweep::brainMentions($request->user_id, $request->email),
+        ];
     }
 
     public function unfinishedCount(int $ownerId): int

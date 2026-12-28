@@ -86,6 +86,12 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertNotNull(Subscriber::find($subscriber->id));
     }
 
+    /** What the erasure itself removed, without what the background job adds from the logs */
+    private function atErasure(ErasureRequest $request): array
+    {
+        return array_diff_key($request->removed_counts, ['logs' => 0]);
+    }
+
     public function test_confirmation_by_the_person_erases_and_closes_the_waiting_request(): void
     {
         $this->freezeSecond();
@@ -103,7 +109,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertEquals(now(), $request->confirmed_at);
         $this->assertEquals(now(), $request->completed_at);
         $this->assertNull($request->completed_by);
-        $this->assertEquals($this->removed(1), $request->removed_counts);
+        $this->assertEquals($this->removed(1), $this->atErasure($request));
     }
 
     public function test_a_confirmation_erases_the_address_of_the_request_in_any_letter_case(): void
@@ -222,7 +228,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertEquals(now(), $request->requested_at);
         $this->assertEquals(now(), $request->completed_at);
         $this->assertNull($request->confirmed_at);
-        $this->assertEquals($this->removed(2), $request->removed_counts);
+        $this->assertEquals($this->removed(2), $this->atErasure($request));
         $this->assertSame(0, Notification::count());
     }
 
@@ -269,7 +275,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertEquals(now(), $request->completed_at);
         $this->assertSame($this->owner->id, $request->completed_by);
         $this->assertNull($request->confirmed_at);
-        $this->assertEquals($this->removed(1), $request->removed_counts);
+        $this->assertEquals($this->removed(1), $this->atErasure($request));
         $this->assertSame(0, Notification::count());
     }
 
@@ -280,7 +286,7 @@ class ErasureRequestCompletionTest extends TestCase
         $request = $this->service()->erase($open, $this->owner)->fresh();
 
         $this->assertSame(ErasureRequest::STATUS_COMPLETED, $request->status);
-        $this->assertEquals($this->removed(0), $request->removed_counts);
+        $this->assertEquals($this->removed(0), $this->atErasure($request));
         $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, 'nobody@example.com'));
         $this->assertFalse(SuppressionList::isSuppressed($this->other->id, 'nobody@example.com'));
         $this->assertKept($this->members);
@@ -396,7 +402,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertNotSame($their->id, $request->id);
         $this->assertSame($this->owner->id, $request->user_id);
         $this->assertSame(ErasureRequest::STATUS_COMPLETED, $request->status);
-        $this->assertEquals($this->removed(0), $request->removed_counts);
+        $this->assertEquals($this->removed(0), $this->atErasure($request));
         $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, self::EMAIL));
     }
 
@@ -476,7 +482,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->members->delete();
         $request = $this->service()->addManual($this->owner, self::EMAIL);
 
-        $this->assertSame(['counts' => $this->removed(2)], $this->service()->preview($request));
+        $this->assertSame(['counts' => $this->removed(2), 'brain_conversations' => 0], $this->service()->preview($request));
         $this->assertSame(3, Subscriber::withTrashed()->count(), 'the preview erases nothing');
     }
 }

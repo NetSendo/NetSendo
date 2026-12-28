@@ -138,7 +138,7 @@ class ErasureScope
             'task_ids' => $taskIds,
             'message_ids' => $messageIds,
             'phones' => $this->findPhones(),
-            'outside' => $this->findOutsideLinks($taskIds),
+            'outside' => CrmTaskExternalCleanup::linksAmong($taskIds),
             'files' => $this->findFiles($this->findCards($contactIds)['scans'], $messageIds),
         ];
     }
@@ -439,20 +439,6 @@ class ErasureScope
             ->map(fn (?string $phone) => preg_replace('/\D/', '', (string) $phone))
             ->filter(fn (string $digits) => strlen($digits) >= 9)
             ->unique()
-            ->values()
-            ->all();
-    }
-
-    /**
-     * @param  array<int, int>  $taskIds
-     * @return array<int, array<string, int|string|null>> the tasks that have an event or a meeting
-     */
-    private function findOutsideLinks(array $taskIds): array
-    {
-        return CrmTask::whereKey($taskIds)
-            ->get()
-            ->map(fn (CrmTask $task) => CrmTaskExternalCleanup::linksOf($task))
-            ->filter(fn (array $links) => filled($links['calendar_event_id']) || filled($links['zoom_meeting_id']))
             ->values()
             ->all();
     }
