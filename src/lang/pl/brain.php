@@ -577,6 +577,7 @@ return [
             'unknown_scope' => 'Serwer nie udostępnia jednego z zaznaczonych uprawnień. Sprawdź serwer jeszcze raz i zaznacz je od nowa.',
             'not_reconnectable' => 'To połączenie nie wymaga ponownego logowania.',
             'tool_not_read' => 'Wypróbować można tylko narzędzia ustawione na odczyt.',
+            'tool_not_permitted' => 'Serwer nie pozwala użyć tego narzędzia z uprawnieniami, które ma to połączenie. Aby dać ich więcej, rozłącz serwer i dodaj go od nowa.',
             'arguments_not_object' => 'Dane dla narzędzia muszą być obiektem JSON, na przykład {"query": "faktura"}.',
         ],
         'login_failed' => [

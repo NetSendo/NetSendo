@@ -8,6 +8,7 @@ use App\Services\Brain\Tools\Data\ToolDefinition;
 use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use App\Services\Brain\Tools\Exceptions\ToolNotPermitted;
 
 /** Talks to one tool server. Each call stands alone: no connection is kept between calls. */
 interface McpGateway
@@ -27,7 +28,7 @@ interface McpGateway
      *
      * @param  array<string, mixed>  $arguments
      *
-     * @throws LoginRequired|ServerRefused|ServerUnreachable
+     * @throws LoginRequired|ServerRefused|ServerUnreachable|ToolNotPermitted
      */
     public function callTool(string $url, #[\SensitiveParameter] ?string $token, string $name, array $arguments): ToolCallResult;
 }

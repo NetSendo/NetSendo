@@ -572,6 +572,7 @@ return [
             'unknown_scope' => 'Der Server bietet eine der ausgewählten Berechtigungen nicht an. Prüfen Sie den Server erneut und wählen Sie sie neu aus.',
             'not_reconnectable' => 'Diese Verbindung braucht keine neue Anmeldung.',
             'tool_not_read' => 'Ausprobieren lassen sich nur Werkzeuge, die auf Lesen eingestellt sind.',
+            'tool_not_permitted' => 'Der Server erlaubt dieses Werkzeug mit den Berechtigungen dieser Verbindung nicht. Um mehr zu erteilen, trennen Sie den Server und fügen Sie ihn neu hinzu.',
             'arguments_not_object' => 'Die Angaben für das Werkzeug müssen ein JSON-Objekt sein, zum Beispiel {"query": "Rechnung"}.',
         ],
         'login_failed' => [

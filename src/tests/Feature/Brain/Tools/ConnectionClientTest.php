@@ -17,6 +17,7 @@ use App\Services\Brain\Tools\Exceptions\ConnectionUnavailable;
 use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use App\Services\Brain\Tools\Exceptions\ToolNotPermitted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -574,6 +575,80 @@ class ConnectionClientTest extends TestCase
         $this->assertSame(0, $connection->fresh()->consecutive_failures);
         $this->assertNull($connection->fresh()->last_error);
         $this->assertSame('error', AiBrainActivityLog::sole()->status);
+    }
+
+    /** Over HTTP the server allows `mail_list` and answers `mail_send` with this refusal. */
+    private function serverRefusingToSend(int $status, ?string $challenge): void
+    {
+        $this->fakeHosts(['tools.example.com' => ['93.184.216.34']]);
+        $this->realGateway();
+        $this->fakeServer(['tools/call' => fn (array $message) => $message['params']['name'] === 'mail_send'
+            ? $this->refusal($status, $challenge)
+            : $this->content([['type' => 'text', 'text' => 'Two messages.']])]);
+    }
+
+    #[DataProvider('missingPermissions')]
+    public function test_a_tool_the_server_does_not_permit_leaves_the_connection_working(?string $challenge): void
+    {
+        $this->serverRefusingToSend(403, $challenge);
+        $connection = $this->connection(['consecutive_failures' => 2, 'last_error' => 'No answer.']);
+        $refused = $this->tool($connection);
+        $allowed = $this->tool($connection, ['name' => 'mail_list']);
+
+        foreach (range(1, 3) as $i) {
+            $this->assertFails(ToolNotPermitted::class, fn () => $this->useTool($connection, $refused));
+        }
+
+        $stored = $connection->fresh();
+        $this->assertSame(ConnectionStatus::Connected, $stored->status);
+        // The server answered, as it does when a tool reports an error.
+        $this->assertSame(0, $stored->consecutive_failures);
+        $this->assertNull($stored->last_error);
+        $this->assertNotNull($stored->last_used_at);
+        $this->assertSame(0, Notification::count());
+
+        $this->assertSame('Two messages.', $this->useTool($connection, $allowed)->text);
+        $this->assertSame(['error', 'error', 'error', 'success'], AiBrainActivityLog::orderBy('id')->pluck('status')->all());
+    }
+
+    public static function missingPermissions(): array
+    {
+        return ['named' => ['Bearer error="insufficient_scope", scope="admin"'], 'without a reason' => [null]];
+    }
+
+    #[DataProvider('deadLogins')]
+    public function test_a_login_the_server_no_longer_takes_still_stops_the_connection(int $status, string $challenge): void
+    {
+        $this->serverRefusingToSend($status, $challenge);
+        $connection = $this->connection();
+        $tool = $this->tool($connection);
+
+        $this->assertFails(LoginRequired::class, fn () => $this->useTool($connection, $tool));
+
+        $this->assertSame(ConnectionStatus::NeedsReauth, $connection->fresh()->status);
+        $this->assertSame(1, Notification::count());
+    }
+
+    public static function deadLogins(): array
+    {
+        return ['401' => [401, 'Bearer'], '403 for a bad token' => [403, 'Bearer error="invalid_token"']];
+    }
+
+    public function test_a_disconnect_while_a_tool_is_refused_stays(): void
+    {
+        $connection = $this->connection(['consecutive_failures' => 2]);
+        $tool = $this->tool($connection);
+        $this->gateway->during(function () use ($connection): void {
+            BrainConnection::find($connection->id)->update(['status' => 'disconnected', 'access_token' => null]);
+
+            throw new ToolNotPermitted;
+        });
+
+        $this->assertFails(ToolNotPermitted::class, fn () => $this->useTool($connection, $tool));
+
+        $this->assertSame(ConnectionStatus::Disconnected, $connection->fresh()->status);
+        $this->assertSame(2, $connection->fresh()->consecutive_failures);
+        $this->assertNull($connection->fresh()->last_used_at);
     }
 
     public function test_an_unexpected_exception_is_logged_but_not_counted(): void

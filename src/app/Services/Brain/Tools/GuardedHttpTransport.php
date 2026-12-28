@@ -33,6 +33,8 @@ class GuardedHttpTransport extends HttpTransport
 
     private bool $tooLarge = false;
 
+    private ?int $lastStatus = null;
+
     public function __construct(string $url, private readonly int $budgetSeconds = 30)
     {
         parent::__construct($url);
@@ -86,9 +88,16 @@ class GuardedHttpTransport extends HttpTransport
                 $size = (int) $response->getBody()->getSize();
                 $this->limitSize($size);
                 $this->receivedBytes += $size;
+                $this->lastStatus = $response->getStatusCode();
 
                 return $response;
             });
+    }
+
+    /** The HTTP status of the last answer that came whole; the package's exceptions do not carry it. */
+    public function lastStatus(): ?int
+    {
+        return $this->lastStatus;
     }
 
     /**

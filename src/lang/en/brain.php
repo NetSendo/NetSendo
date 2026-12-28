@@ -572,6 +572,7 @@ return [
             'unknown_scope' => 'The server does not offer one of the ticked permissions. Check the server again and tick them anew.',
             'not_reconnectable' => 'This connection does not need a new sign-in.',
             'tool_not_read' => 'Only tools set to reading can be tried out.',
+            'tool_not_permitted' => 'The server does not allow this tool with the permissions this connection has. To grant more, disconnect the server and add it again.',
             'arguments_not_object' => 'The tool arguments have to be a JSON object, for example {"query": "invoice"}.',
         ],
         'login_failed' => [

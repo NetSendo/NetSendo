@@ -9,6 +9,7 @@ use App\Services\Brain\Tools\Data\ToolDefinition;
 use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use App\Services\Brain\Tools\Exceptions\ToolNotPermitted;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -55,7 +56,7 @@ class LaravelMcpGateway implements McpGateway
 
     public function callTool(string $url, #[\SensitiveParameter] ?string $token, string $name, array $arguments): ToolCallResult
     {
-        return $this->withClient($url, $token, function (WebClient $client) use ($name, $arguments): ToolCallResult {
+        return $this->withClient($url, $token, function (WebClient $client, GuardedHttpTransport $transport) use ($name, $arguments): ToolCallResult {
             // First the greeting: an error in it is about the server, not about this call.
             $client->connect();
 
@@ -63,6 +64,14 @@ class LaravelMcpGateway implements McpGateway
                 $result = $client->callTool($name, $arguments);
             } catch (JsonRpcException $e) {
                 return $this->result($e->getMessage(), isError: true);
+            } catch (AuthorizationRequiredException $e) {
+                // The package takes a 403 for a missing login. The greeting went through with
+                // this login, so it is about this tool, unless the server says otherwise.
+                if ($transport->lastStatus() === 403 && $e->challenge?->error !== 'invalid_token') {
+                    throw new ToolNotPermitted;
+                }
+
+                throw $e;
             }
 
             $texts = array_filter(
@@ -86,19 +95,20 @@ class LaravelMcpGateway implements McpGateway
      *
      * @template T
      *
-     * @param  callable(WebClient): T  $use
+     * @param  callable(WebClient, GuardedHttpTransport): T  $use
      * @return T
      */
     private function withClient(string $url, #[\SensitiveParameter] ?string $token, callable $use): mixed
     {
-        $client = $this->client(new GuardedHttpTransport($url, self::TIMEOUT_SECONDS))->withTimeout(self::TIMEOUT_SECONDS);
+        $transport = new GuardedHttpTransport($url, self::TIMEOUT_SECONDS);
+        $client = $this->client($transport)->withTimeout(self::TIMEOUT_SECONDS);
 
         if ($token !== null && $token !== '') {
             $client->withToken($token);
         }
 
         try {
-            return $use($client);
+            return $use($client, $transport);
         } catch (AuthorizationRequiredException $e) {
             throw new LoginRequired($e->resourceMetadataUrl(), $e->scope());
         } catch (ClientException|JsonRpcException $e) {

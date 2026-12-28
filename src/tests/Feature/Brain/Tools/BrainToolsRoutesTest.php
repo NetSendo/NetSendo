@@ -12,6 +12,7 @@ use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
 use App\Services\Brain\Tools\ToolCatalogue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
@@ -468,7 +469,7 @@ class BrainToolsRoutesTest extends TestCase
             ...array_map(fn (string $reason) => "errors.{$reason}", [
                 'invalid_url', 'not_https', 'credentials', 'fragment', 'private_address', 'unresolvable',
                 'unreachable', 'login_required', 'token_rejected', 'unavailable', 'unknown_scope',
-                'not_reconnectable', 'tool_not_read', 'arguments_not_object',
+                'not_reconnectable', 'tool_not_read', 'tool_not_permitted', 'arguments_not_object',
             ]),
             ...array_map(fn (string $reason) => "login_failed.{$reason}", [
                 'manual_registration_required', 'no_pending_login', 'server_refused', 'bad_token', 'server_unreachable',
@@ -1228,6 +1229,26 @@ class BrainToolsRoutesTest extends TestCase
         $this->raw($url, '{}')
             ->assertUnprocessable()
             ->assertExactJson(['message' => __('brain.tools.errors.private_address')]);
+    }
+
+    public function test_a_tool_the_server_does_not_permit_is_explained_and_the_others_still_work(): void
+    {
+        $this->realGateway();
+        Http::swap(new Factory);
+        $this->fakeServer(['tools/call' => fn (array $message) => $message['params']['name'] === 'send_mail'
+            ? $this->refusal()
+            : $this->content([['type' => 'text', 'text' => 'Two messages.']])]);
+        $connection = $this->connection();
+        $refused = $this->setLevel($connection, 'send_mail', 'read');
+
+        $this->postJson("/brain/tools/connections/{$connection->id}/tools/{$refused->id}/try", ['arguments' => ['query' => 'x']])
+            ->assertUnprocessable()
+            ->assertExactJson(['message' => __('brain.tools.errors.tool_not_permitted')]);
+
+        $this->assertSame('connected', $connection->fresh()->status->value);
+        $this->postJson($this->tryUrl($connection), ['arguments' => ['query' => 'x']])
+            ->assertOk()
+            ->assertJsonPath('text', 'Two messages.');
     }
 
     // Disconnecting

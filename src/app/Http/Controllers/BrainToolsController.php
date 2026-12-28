@@ -16,6 +16,7 @@ use App\Services\Brain\Tools\Exceptions\LoginFailed;
 use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use App\Services\Brain\Tools\Exceptions\ToolNotPermitted;
 use App\Services\Brain\Tools\ServerProbe;
 use App\Services\Brain\Tools\ToolCatalogue;
 use App\Services\LicenseService;
@@ -351,18 +352,19 @@ class BrainToolsController extends Controller
         } catch (LoginFailed $e) {
             // The page asks for what is missing: client data of one's own, or a token.
             return $this->refusal($this->explain($e), ['reason' => $e->reason]);
-        } catch (ConnectionUnavailable|ServerRefused|ServerUnreachable $e) {
+        } catch (ConnectionUnavailable|ServerRefused|ServerUnreachable|ToolNotPermitted $e) {
             return $this->refusal($this->explain($e));
         }
     }
 
     /** Our own text for a failure: the exception's may repeat what a server answered. */
-    private function explain(ConnectionUnavailable|LoginFailed|ServerRefused|ServerUnreachable $e): string
+    private function explain(ConnectionUnavailable|LoginFailed|ServerRefused|ServerUnreachable|ToolNotPermitted $e): string
     {
         return __('brain.tools.'.match (true) {
             $e instanceof LoginFailed => "login_failed.{$e->reason}",
             $e instanceof ServerRefused => "errors.{$e->reason}",
             $e instanceof ServerUnreachable => 'errors.unreachable',
+            $e instanceof ToolNotPermitted => 'errors.tool_not_permitted',
             default => 'errors.unavailable',
         });
     }

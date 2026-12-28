@@ -14,6 +14,7 @@ use App\Services\Brain\Tools\Exceptions\ConnectionUnavailable;
 use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use App\Services\Brain\Tools\Exceptions\ToolNotPermitted;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -101,7 +102,7 @@ final class ConnectionClient
      * @param  array<string, mixed>  $arguments
      * @param  string  $origin  who asked for the call, for the activity log
      *
-     * @throws ConnectionUnavailable|LoginRequired|ServerRefused|ServerUnreachable
+     * @throws ConnectionUnavailable|LoginRequired|ServerRefused|ServerUnreachable|ToolNotPermitted
      */
     public function call(BrainConnection $connection, BrainConnectionTool $tool, array $arguments, string $origin): ToolCallResult
     {
@@ -131,6 +132,11 @@ final class ConnectionClient
             $this->changeState($connection, $this->markWorking(...));
 
             return $result;
+        } catch (ToolNotPermitted $e) {
+            // A refusal of this one tool is an answer too; the other tools still work.
+            $this->changeState($connection, $this->markWorking(...));
+
+            throw $e;
         } finally {
             AiBrainActivityLog::logEvent(
                 $connection->user_id,

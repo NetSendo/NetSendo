@@ -572,6 +572,7 @@ return [
             'unknown_scope' => 'El servidor no ofrece uno de los permisos marcados. Comprueba el servidor de nuevo y vuelve a marcarlos.',
             'not_reconnectable' => 'Esta conexión no necesita un nuevo inicio de sesión.',
             'tool_not_read' => 'Solo se pueden probar las herramientas configuradas para lectura.',
+            'tool_not_permitted' => 'El servidor no permite usar esta herramienta con los permisos de esta conexión. Para conceder más, desconecta el servidor y añádelo de nuevo.',
             'arguments_not_object' => 'Los datos para la herramienta deben ser un objeto JSON, por ejemplo {"query": "factura"}.',
         ],
         'login_failed' => [

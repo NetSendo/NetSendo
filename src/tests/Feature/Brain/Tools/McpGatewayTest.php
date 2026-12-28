@@ -6,6 +6,7 @@ use App\Services\Brain\Tools\Contracts\McpGateway;
 use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use App\Services\Brain\Tools\Exceptions\ToolNotPermitted;
 use App\Services\Brain\Tools\GuardedHttpTransport;
 use App\Services\Brain\Tools\LaravelMcpGateway;
 use App\Services\Net\HostResolver;
@@ -14,6 +15,7 @@ use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Brain\Tools\Concerns\FakesToolServer;
 use Tests\TestCase;
 
@@ -35,57 +37,6 @@ class McpGatewayTest extends TestCase
     private function gateway(): McpGateway
     {
         return $this->app->make(McpGateway::class);
-    }
-
-    /**
-     * Answers by JSON-RPC method: ['result' => …] or ['error' => …], or a closure that is
-     * given the message and returns one. A method that is not
-     * listed is unknown to the server, which sends the client from server/discover to initialize.
-     *
-     * @param  array<string, array<string, mixed>|\Closure>  $answers
-     */
-    private function fakeServer(array $answers = []): void
-    {
-        $answers += [
-            'initialize' => ['result' => [
-                'protocolVersion' => '2025-11-25',
-                'capabilities' => ['tools' => []],
-                'serverInfo' => ['name' => 'mail', 'title' => 'Mail server', 'version' => '2.1'],
-            ]],
-            'tools/list' => ['result' => ['tools' => [[
-                'name' => 'mail_list',
-                'title' => 'List mail',
-                'description' => 'Lists messages',
-                'inputSchema' => ['type' => 'object', 'properties' => ['mailbox' => ['type' => 'string']]],
-                'annotations' => ['readOnlyHint' => true],
-            ]]]],
-            'tools/call' => $this->content([['type' => 'text', 'text' => 'hello']]),
-        ];
-
-        Http::fake(function (Request $request) use ($answers) {
-            $message = json_decode($request->body(), true);
-
-            if ($message['method'] === 'notifications/initialized') {
-                return Http::response('', 202);
-            }
-
-            $answer = $answers[$message['method']] ?? ['error' => ['code' => -32601, 'message' => 'Method not found']];
-
-            return Http::response([
-                'jsonrpc' => '2.0',
-                'id' => $message['id'],
-                ...($answer instanceof \Closure ? $answer($message) : $answer),
-            ]);
-        });
-    }
-
-    /**
-     * @param  list<array<string, mixed>>  $items
-     * @return array<string, mixed>
-     */
-    private function content(array $items): array
-    {
-        return ['result' => ['content' => $items]];
     }
 
     private function unreachable(callable $call): ServerUnreachable
@@ -168,6 +119,57 @@ class McpGatewayTest extends TestCase
             } catch (LoginRequired $e) {
                 $this->assertSame($metadata, $e->resourceMetadataUrl);
                 $this->assertSame('mail.read mail.write', $e->scope);
+            }
+        }
+    }
+
+    /** @return array<string, array{int, ?string, class-string<\Throwable>}> */
+    public static function refusedCalls(): array
+    {
+        return [
+            'a missing permission' => [403, 'Bearer error="insufficient_scope", scope="admin"', ToolNotPermitted::class],
+            'no reason given' => [403, null, ToolNotPermitted::class],
+            'a token that is no longer good' => [403, 'Bearer error="invalid_token"', LoginRequired::class],
+            'no login' => [401, null, LoginRequired::class],
+            'no login, whatever the reason says' => [401, 'Bearer error="insufficient_scope"', LoginRequired::class],
+        ];
+    }
+
+    /** @param  class-string<\Throwable>  $expected */
+    #[DataProvider('refusedCalls')]
+    public function test_a_refused_call_is_about_the_tool_unless_the_login_is_no_longer_good(int $status, ?string $challenge, string $expected): void
+    {
+        $this->fakeServer(['tools/call' => $this->refusal($status, $challenge)]);
+
+        try {
+            $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', []);
+            $this->fail('The call was not refused');
+        } catch (LoginRequired|ToolNotPermitted $e) {
+            $this->assertInstanceOf($expected, $e);
+            $this->assertStringNotContainsString('server-text', $e->getMessage());
+            $this->assertStringNotContainsString('admin', $e->getMessage());
+            $this->assertNull($e->getPrevious());
+        }
+    }
+
+    public function test_a_403_to_anything_but_a_call_asks_for_a_login(): void
+    {
+        $everything = ['initialize' => $this->refusal(), 'server/discover' => $this->refusal()];
+
+        foreach ([
+            [$everything, fn () => $this->gateway()->hello(self::URL, 't0ken')],
+            [['tools/list' => $this->refusal()], fn () => $this->gateway()->listTools(self::URL, 't0ken')],
+            // The greeting before the call: the server lets nobody in.
+            [$everything, fn () => $this->gateway()->callTool(self::URL, 't0ken', 'mail_list', [])],
+        ] as [$answers, $request]) {
+            Http::swap(new Factory);
+            $this->fakeServer($answers);
+
+            try {
+                $request();
+                $this->fail('No login was asked for');
+            } catch (LoginRequired $e) {
+                $this->assertSame('admin', $e->scope);
             }
         }
     }
