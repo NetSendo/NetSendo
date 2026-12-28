@@ -88,13 +88,13 @@ Only the account owner can do this, and only in the chat in the panel (typed or 
 
 Write what you want, for example "Look in the mailbox for a message from Anna and draft a reply". Brain decides from your message whether it needs the tools; naming the program helps. Some phrases that ask for an analysis of your situation still start that analysis. Brain's own agents (campaigns, lists, CRM and so on) cannot use the connected tools.
 
-Under the answer you see which tools were used. A task that takes longer than about 45 seconds goes on in the background, and the answer appears in the same conversation. *Stop this task* ends one task; calls already made are not undone.
+Under the answer you see which tools were used. A task that takes longer than about 45 seconds goes on in the background, and the answer appears in the same conversation. *Stop this task* ends one task; calls already made are not undone. A message that is only a stop word ("stop", "cancel" or "abort", or the same in Polish, German or Spanish), sent as a reply to such an answer, does the same.
 
 Brain also has five built-in look-ups: find a person, read a person's card, read the one-to-one mail threads with a person, search the knowledge base and list your offers. They only read, they see your account's contacts, and they run without asking.
 
 ### With approval or full automatic
 
-Choose it on **Brain → Tools**, under *How Brain uses the tools*. The work mode of Brain (advisory, semi-automatic, autonomous) does not change this setting. A change applies to tasks started after it. The header of the chat shows *Tools: asks first* or *Tools: full automatic*.
+Choose it on **Brain → Tools**, under *How Brain uses the tools*. The work mode of Brain (advisory, semi-automatic, autonomous) does not change this setting. Switching to *With approval* applies at once, also to a task that is already running. Full automatic applies to tasks started after you switch it on. The header of the chat shows *Tools: asks first* or *Tools: full automatic*.
 
 | Level of the tool | *With approval* (default) | *Full automatic* |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ Choose it on **Brain → Tools**, under *How Brain uses the tools*. The work mod
 
 **With approval:** a card in the chat shows the tool, the connection and everything Brain would pass on. Press *Approve*, *Reject* or *Reject with a note*. Only these buttons decide: a "yes" typed in the chat approves nothing. A request waits 24 hours, then it expires and the call is not made. Requests waiting in other conversations are shown above the messages, and all of them in the Monitor. An approved call is checked against the rules and limits again before it is made.
 
-**Full automatic** asks about nothing: Brain sends, changes and deletes within the limits. You switch it on only in the window *Switch on full automatic?*. To stop a task that is already running this way, use *Stop this task* or *Stop all tools*; switching back to *With approval* does not change it. **Simulation mode (dry-run)** in the Brain settings works the same way: it applies to tasks started after you switch it on. A task that is already running needs *Stop this task* or *Stop all tools*, and a request that is already waiting is carried out for real when you approve it.
+**Full automatic** asks about nothing: Brain sends, changes and deletes within the limits. You switch it on only in the window *Switch on full automatic?*. When you switch back to *With approval*, a running task asks you before its next call that is not *Reads*. **Simulation mode (dry-run)** in the Brain settings also applies at once: from then on a running task only reads, and a request that is already waiting is not carried out when you approve it, only marked as a simulation. A task started in simulation mode stays a simulation when you switch the mode off.
 
 In both modes a **Reads** tool runs without asking, so what Brain passes to it reaches that server without your approval. Text from outside, for example an e-mail or a web page, can steer what Brain does. Set levels with care and connect only servers you trust.
 
@@ -129,13 +129,13 @@ Change them with the *Limits* button. Zero means that Brain never does that thin
 
 The daily limits are for the whole account and start again at midnight, server time. A send is counted per use of the tool: one message to five people counts once.
 
-The **token limit** is what bounds the cost of one task at your AI provider. Brain looks at it before each question to the model. Once it is reached, it asks only for a short summary, so the real total can be somewhat higher. The short request that decides whether your message needs the tools is not counted. `BRAIN_OPERATOR_TASK_TOKENS` changes the default of the installation. With Ollama, `BRAIN_OPERATOR_OLLAMA_NUM_CTX` (default 16384) sets how long a conversation the model is asked to hold; long tasks may need more memory on the Ollama server.
+The **token limit** is what bounds the cost of one task at your AI provider. Brain looks at it before each question to the model. Once it is reached, it asks only for a short summary, so the real total can be somewhat higher. A provider that does not report token use never reaches this limit; the limits of steps and uses of tools still bound the task. The short request that decides whether your message needs the tools is not counted. `BRAIN_OPERATOR_TASK_TOKENS` changes the default of the installation. With Ollama, `BRAIN_OPERATOR_OLLAMA_NUM_CTX` (default 16384) sets how long a conversation the model is asked to hold; long tasks may need more memory on the Ollama server.
 
 ### Stopping and trying out
 
 - **Stop all tools** works with one click: Brain starts no new call to a connected tool, and a running task is ended at its next step. A request that is waiting cannot be carried out while the tools are stopped; after *Allow again* it can be approved until it expires. To end it for good, reject it or stop its task. A call already on its way is not recalled.
 - **Pause** at a connection stops Brain from using that one connection, until you press *Resume*. The levels stay as they are.
-- **Simulation mode (dry-run)** in the Brain settings: in tasks started after you switch it on, tools that read still run and nothing else is done. The journal shows *Simulation, not done*. A task that was already running is not changed (see [above](#with-approval-or-full-automatic)).
+- **Simulation mode (dry-run)** in the Brain settings: tools that read still run and nothing else is done, also in a task that is already running. The journal shows *Simulation, not done* (see [above](#with-approval-or-full-automatic)).
 
 ### What is checked before a send
 
@@ -158,7 +158,7 @@ NetSendo repeats only a *Reads* call by itself, once, when a server does not ans
 
 ### What goes to the AI provider and what is kept
 
-Your request, the last few messages of the conversation, the names and descriptions of the switched-on tools, what Brain passes to the tools and what they answer (contact data and mail text included) go to the AI provider chosen for this work in the Brain settings. The request that decides whether your message needs the tools goes to the provider of the model chosen for *Orchestration*, with the recent messages and the names of the connections. Connection tokens are not sent; NetSendo removes them from an answer that repeats them.
+Your request, the last few messages of the conversation, the names and descriptions of the switched-on tools, what Brain passes to the tools and what they answer (contact data and mail text included) go to the AI provider chosen for this work in the Brain settings. The request that decides whether your message needs the tools goes to the provider of the model chosen for *Orchestration*, with the recent messages and the names of the connections. Brain's final answer also goes to the provider of the conversation model, which writes the title of a new conversation, and later messages in that conversation carry it to whichever model handles them. Connection tokens are not sent; NetSendo removes them from an answer that repeats them.
 
 NetSendo keeps the content of a task for **30 days** and the record of what was called, when and who decided for **12 months**. The request, what was passed on, the tool answers and the exchange with the model are stored encrypted. Brain's final answer and your rejection notes are not encrypted, but are removed after the same 30 days. Erasing a person empties the stored task content in which their e-mail address appears, and stops such a task. Your messages and Brain's answers stay in the conversation: the 30 days do not remove them, and erasing a person does not remove conversations with Brain (as for every Brain conversation).
 
