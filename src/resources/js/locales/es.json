@@ -1005,7 +1005,7 @@
             },
             "server_url_label": "Dirección del servidor de herramientas de {name}",
             "today_title": "Qué funciona en esta versión",
-            "today_text": "Conectas la cuenta, ves las herramientas, les das niveles y pruebas a mano las que solo leen. NetSendo ejecuta una herramienta solo cuando pulsas «Probar». Brain todavía no las usa por su cuenta.",
+            "today_text": "Conectas la cuenta y das niveles a las herramientas. Brain usa las que están activadas cuando le pides algo en el chat del panel. De forma predeterminada pide tu aprobación antes de cambiar, enviar o borrar algo. Las herramientas que llaman o envían SMS todavía no se comprueban con las marcas de «no escribir».",
             "connect_button": "Conectar {name}",
             "connect_hint": "Abre NetSendo Brain → Herramientas con la dirección del servidor ya escrita.",
             "off_title": "Las conexiones con herramientas están desactivadas",
@@ -9547,7 +9547,9 @@
                 "needs_reauth_text": "El servidor ya no acepta el inicio de sesión guardado. Hay que volver a conectarlo.",
                 "error_text": "El servidor no responde, o no responde como debería hacerlo un servidor de herramientas. Comprueba si funciona y refresca la conexión.",
                 "details": "Detalles:",
-                "permissions": "Permisos concedidos: {count}"
+                "permissions": "Permisos concedidos: {count}",
+                "paused": "en pausa",
+                "paused_text": "Brain no usa esta conexión hasta que la reanudes."
             },
             "actions": {
                 "tools": "Herramientas",
@@ -9557,7 +9559,9 @@
                 "connect_again": "Volver a conectar",
                 "finish_login": "Terminar el inicio de sesión",
                 "disconnect": "Desconectar",
-                "remove": "Eliminar"
+                "remove": "Eliminar",
+                "pause": "Pausar",
+                "resume": "Reanudar"
             },
             "add": {
                 "button": "Añadir conexión",
@@ -9599,7 +9603,9 @@
                 "connected": "El servidor «{name}» está conectado. Elige ahora qué herramientas se pueden usar.",
                 "login_again": "Para iniciar sesión en «{name}», pulsa otra vez «{action}».",
                 "disconnected": "El servidor «{name}» se ha desconectado.",
-                "removed": "La conexión «{name}» se ha eliminado."
+                "removed": "La conexión «{name}» se ha eliminado.",
+                "paused": "La conexión «{name}» está en pausa.",
+                "resumed": "Brain puede volver a usar la conexión «{name}»."
             },
             "report": {
                 "added": "Herramientas nuevas: {count}",
@@ -9624,7 +9630,9 @@
                 "send": "Envía",
                 "send_text": "Envía algo a otras personas, por ejemplo un correo o un mensaje.",
                 "destructive": "Irreversible",
-                "destructive_text": "Hace algo que no se puede deshacer, por ejemplo borra datos o compra algo."
+                "destructive_text": "Hace algo que no se puede deshacer, por ejemplo borra datos o compra algo.",
+                "asking": "Brain usa las herramientas activadas cuando le pides algo en el chat del panel. De forma predeterminada pide tu aprobación antes de cada uso que no sea solo leer.",
+                "phone_unchecked": "En los correos, Brain comprueba si se puede escribir a una persona. Las herramientas que llaman o envían SMS todavía no se comprueban con las marcas de «no escribir»."
             },
             "review": {
                 "title": "Herramientas: {name}",
@@ -9691,6 +9699,145 @@
                 "tool_error": "La herramienta ha respondido con un error.",
                 "empty": "El servidor ha respondido, pero no ha enviado ningún contenido.",
                 "truncated": "La respuesta era demasiado larga y se ha acortado."
+            }
+        },
+        "operator": {
+            "bar": {
+                "title": "Cómo usa Brain las herramientas",
+                "available": "activo en el chat",
+                "stopped": "detenido",
+                "no_tools": "sin herramientas disponibles",
+                "unavailable": "no disponible",
+                "stop": "Detener todas las herramientas",
+                "pending": "Pendiente de aprobación: {count}",
+                "to_chat": "Ir al chat",
+                "dry_run": "simulación",
+                "dry_run_text": "Brain solo lee. Lo que cambiaría o enviaría algo queda anotado, pero no se hace.",
+                "to_settings": "Ajustes de Brain"
+            },
+            "mode": {
+                "label": "Si Brain pregunta antes",
+                "approval": "Con aprobación",
+                "approval_text": "Brain lee por su cuenta, pero te pregunta antes de cambiar, enviar o borrar algo.",
+                "auto": "Automático total",
+                "auto_text": "Brain cambia, envía y borra sin preguntar, dentro de los límites.",
+                "new_tasks": "El cambio de este ajuste se aplica a las tareas que empiecen después."
+            },
+            "stopped": {
+                "title": "Las herramientas están detenidas",
+                "text": "Brain no usa ninguna herramienta conectada hasta que lo permitas de nuevo.",
+                "allow": "Permitir de nuevo"
+            },
+            "auto": {
+                "title": "¿Activar el automático total?",
+                "acts": "Brain enviará, cambiará y borrará sin preguntarte, dentro de los límites.",
+                "steered": "El contenido que llega de fuera, como un correo o una página web, puede influir en lo que hace Brain.",
+                "responsible": "Tú, como propietario de la cuenta, respondes de los resultados.",
+                "limits": "Límites vigentes ahora",
+                "confirm": "Activar el automático total"
+            },
+            "limits": {
+                "button": "Límites",
+                "title": "Límites del trabajo de Brain con las herramientas",
+                "intro": "Cuando se agota un límite, Brain deja de hacer esa acción. Cero significa que no la hace nunca.",
+                "daily": "Al día, en toda la cuenta",
+                "daily_tasks": "Tareas",
+                "daily_sends": "Mensajes enviados al día",
+                "daily_changes": "Cambios al día",
+                "daily_irreversible": "Acciones irreversibles al día",
+                "message": "En un mensaje",
+                "recipients_per_message": "Destinatarios en un mensaje",
+                "task": "En una tarea",
+                "task_rounds": "Pasos (preguntas al modelo de IA)",
+                "task_calls": "Usos de herramientas",
+                "task_minutes": "Minutos de trabajo",
+                "task_tokens": "Tokens",
+                "used": "usado hoy: {count}",
+                "restore": "Restaurar los límites predeterminados",
+                "restored": "Se han rellenado los límites predeterminados. Se aplicarán cuando guardes."
+            },
+            "notes": {
+                "approval_on": "Brain preguntará antes de cambiar o enviar algo.",
+                "auto_on": "El automático total está activado.",
+                "limits_saved": "Los límites se han guardado.",
+                "stopped": "Todas las herramientas están detenidas.",
+                "allowed": "Brain puede volver a usar las herramientas."
+            },
+            "call": {
+                "waits": "Pendiente de aprobación: {tool}",
+                "connection": "Conexión: {name}",
+                "level": "Tipo: {level}",
+                "outside_base": "dirección fuera de tus contactos",
+                "expires": "Si no decides antes del {when}, Brain no lo hará.",
+                "approve": "Aprobar",
+                "reject": "Rechazar",
+                "reject_with_note": "Rechazar con una nota",
+                "reject_with_this": "Rechazar y pasar la nota",
+                "note_label": "¿Qué debería saber Brain?",
+                "arguments": "Lo que se ha pasado",
+                "no_arguments": "No se ha pasado nada.",
+                "arguments_gone": "El contenido ya no está guardado.",
+                "empty_value": "(vacío)",
+                "show_all": "Mostrar todo ({count} caracteres)",
+                "show_less": "Mostrar menos",
+                "note": "Nota",
+                "result": "Respuesta de la herramienta",
+                "no_result": "Todavía no hay respuesta o ya no está guardada.",
+                "result_part": "Esto es solo el principio de la respuesta.",
+                "result_cut": "La respuesta era demasiado larga y su final no se ha guardado.",
+                "error": "La herramienta informó de un error"
+            },
+            "outcomes": {
+                "pending": "Pendiente de aprobación",
+                "auto": "Hecho sin preguntar",
+                "approved": "Aprobado por ti",
+                "rejected": "Rechazado",
+                "refused": "Bloqueado por una regla",
+                "expired": "Sin decisión a tiempo",
+                "dry_run": "Simulación, no hecho"
+            },
+            "refusals": {
+                "unknown_tool": "Brain pidió una herramienta que no existe.",
+                "bad_arguments": "Brain rellenó mal los datos para la herramienta.",
+                "stopped": "Las herramientas estaban detenidas.",
+                "tool_off": "La herramienta estaba desactivada, o su conexión estaba en pausa o no funcionaba.",
+                "tool_changed": "El nivel de esta herramienta se cambió durante la tarea.",
+                "task_limit": "La tarea agotó su límite de usos de herramientas.",
+                "daily_limit": "El límite de hoy estaba agotado.",
+                "too_many_recipients": "El mensaje tenía más destinatarios de los que permite el límite.",
+                "recipient_blocked": "A uno de los destinatarios no se le puede escribir.",
+                "task_ended": "La tarea ya había terminado.",
+                "arguments_gone": "El contenido ya no estaba guardado.",
+                "other": "NetSendo no lo ha permitido."
+            },
+            "task": {
+                "calls": "Herramientas usadas",
+                "running": "Brain está trabajando en ello…",
+                "waiting": "Brain espera tu decisión.",
+                "overdue": "Esto lleva ya un rato, así que la página ha dejado de comprobarlo sola.",
+                "stop": "Detener esta tarea",
+                "stopping": "Deteniendo…"
+            },
+            "chat": {
+                "waiting": "Pendiente de tu aprobación: {count}",
+                "waiting_elsewhere": "Pendiente de aprobación en otras conversaciones: {count}"
+            },
+            "log": {
+                "title": "Uso de herramientas",
+                "intro": "Lo que Brain ha hecho con las herramientas, lo más reciente primero. El contenido se guarda 30 días.",
+                "connection": "Conexión",
+                "all_connections": "Todas las conexiones",
+                "outcome": "Decisión",
+                "all_outcomes": "Todas las decisiones",
+                "empty": "Brain todavía no ha usado ninguna herramienta",
+                "empty_text": "Pídele a Brain en el chat algo que pueda hacer una de las herramientas conectadas.",
+                "none_found": "Nada coincide con los filtros"
+            },
+            "failures": {
+                "gone": "Esto ya no existe. Recarga la página.",
+                "switched_off": "El trabajo con herramientas conectadas está desactivado en este servidor.",
+                "not_owner": "Solo puede hacerlo el propietario de la cuenta.",
+                "no_licence": "Para esto hace falta una licencia GOLD activa."
             }
         }
     },

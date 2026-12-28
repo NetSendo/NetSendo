@@ -1,11 +1,13 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted } from "vue";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
-import { Head, Link } from "@inertiajs/vue3";
+import { Head, Link, usePage } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import axios from "axios";
 import GoldNotice from "@/Components/License/GoldNotice.vue";
 import { useLicense } from "@/Composables/useLicense";
+import CallLog from "@/Components/Brain/Operator/CallLog.vue";
+import { useOperatorState } from "@/Components/Brain/Operator/useOperatorState";
 
 const { t } = useI18n();
 // Brain working on its own is GOLD; the chat in manual mode is SILVER
@@ -41,7 +43,18 @@ const logFilters = reactive({
 const currentPage = ref(1);
 
 // Active tab
-const activeTab = ref("overview"); // 'overview', 'tasks', 'logs', 'goals'
+const activeTab = ref("overview"); // 'overview', 'tasks', 'logs', 'tools', 'goals', 'approvals'
+
+// Brain's own use of the connected tools: only the account owner has it, and only while it is on
+const { state: operatorState, load: loadOperatorState } = useOperatorState();
+const callLog = ref(null);
+const brainTools = usePage().props.brainTools;
+
+async function fetchOperatorState() {
+    if (!brainTools?.enabled) return;
+    await loadOperatorState();
+    if (!operatorState.value?.available && activeTab.value === "tools") activeTab.value = "overview";
+}
 
 // Goals
 const goalsData = ref(null);
@@ -339,10 +352,13 @@ onMounted(() => {
     fetchLogs();
     fetchKpiData();
     fetchApprovals();
+    fetchOperatorState();
     refreshInterval = setInterval(() => {
         if (autoRefresh.value) {
             fetchMonitorData();
             fetchApprovals();
+            fetchOperatorState();
+            callLog.value?.load();
             if (activeTab.value === "logs") fetchLogs();
         }
     }, 10000);
@@ -759,7 +775,7 @@ function trendClass(trend, higherIsBetter = true) {
 
                 <!-- ============ TAB NAVIGATION ============ -->
                 <div
-                    class="mb-6 flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
+                    class="mb-6 flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
                 >
                     <button
                         v-for="tab in [
@@ -781,6 +797,18 @@ function trendClass(trend, higherIsBetter = true) {
                                     'Logi Wykonania',
                                 ),
                             },
+                            ...(operatorState?.available
+                                ? [
+                                      {
+                                          key: 'tools',
+                                          label:
+                                              t('brain.operator.log.title') +
+                                              (operatorState.pending.length
+                                                  ? ` (${operatorState.pending.length})`
+                                                  : ''),
+                                      },
+                                  ]
+                                : []),
                             {
                                 key: 'goals',
                                 label: '🎯 ' + t('brain.goals.title', 'Cele'),
@@ -800,7 +828,7 @@ function trendClass(trend, higherIsBetter = true) {
                         ]"
                         :key="tab.key"
                         @click="onTabChange(tab.key)"
-                        class="flex-1 rounded-lg px-4 py-2 text-sm font-medium transition-all"
+                        class="flex-1 rounded-lg px-4 py-2 text-sm font-medium transition-all max-sm:whitespace-nowrap"
                         :class="
                             activeTab === tab.key
                                 ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-700 dark:text-white'
@@ -2169,6 +2197,14 @@ function trendClass(trend, higherIsBetter = true) {
                         </div>
                     </div>
                 </div>
+
+                <!-- ============ TOOL CALLS TAB ============ -->
+                <CallLog
+                    v-if="activeTab === 'tools' && operatorState?.available"
+                    ref="callLog"
+                    :pending="operatorState.pending"
+                    @changed="fetchOperatorState"
+                />
 
                 <!-- ============ GOALS TAB ============ -->
                 <!-- ============ APPROVALS TAB — Approval Center ============ -->

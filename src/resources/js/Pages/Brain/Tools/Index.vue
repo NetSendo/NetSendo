@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { Head, router } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
+import OperatorBar from "@/Components/Brain/Operator/OperatorBar.vue";
 import AddConnectionDialog from "@/Components/Brain/Tools/AddConnectionDialog.vue";
 import ToolReview from "@/Components/Brain/Tools/ToolReview.vue";
 import { ASKS_FOR, ask, openLoginPage } from "@/Components/Brain/Tools/requests";
@@ -71,6 +72,7 @@ const ago = (iso) => {
 
 // --- Keeping up with the server -------------------------------------------------------
 let mounted = true;
+const bar = ref(null);
 
 const sync = () =>
     new Promise((resolve) => {
@@ -82,7 +84,11 @@ const sync = () =>
             only: ["connections", "limits", "licensed", "license", "flash"],
             // The action before it has already said that there is no connection
             onNetworkError: () => false,
-            onFinish: resolve,
+            onFinish: () => {
+                // Whether Brain has a tool to use depends on the connections
+                bar.value?.load();
+                resolve();
+            },
         });
     });
 
@@ -91,6 +97,23 @@ const warning = ref(null);
 // Connection id => the action in progress; one at a time for each connection
 const busy = reactive({});
 const expanded = reactive({});
+
+const togglePause = async (connection) => {
+    if (busy[connection.id]) return;
+
+    busy[connection.id] = "pause";
+    const paused = !connection.paused;
+    const { failure } = await ask(
+        window.axios.put(`/brain/tools/connections/${connection.id}/pause`, { paused }),
+        t,
+    );
+    await sync();
+    delete busy[connection.id];
+
+    if (failure) tellFailure(connection, failure.message);
+    else if (paused) showToast(t("brain.tools.notes.paused", { name: connection.name }));
+    else showToast(t("brain.tools.notes.resumed", { name: connection.name }));
+};
 
 const refresh = async (connection) => {
     if (busy[connection.id]) return;
@@ -157,7 +180,7 @@ const addFromLink = () => {
 
 /** Whether a dialog is open: one opened while a request was running is not replaced or left by its answer. */
 const inDialog = () =>
-    login.show || disconnecting.value.show || afterDropping.value !== null || !!review.value?.trying;
+    login.show || disconnecting.value.show || afterDropping.value !== null || !!review.value?.trying || !!bar.value?.inDialog;
 
 // By now the owner may be busy with another connection, so these name the one they are about
 const tellConnected = ({ id, name }, note) => {
@@ -369,6 +392,8 @@ watch(
                 :message="t('license.gating.brain_external_tools_locked')"
             />
 
+            <OperatorBar v-if="licensed || connections.length" ref="bar" :licensed="licensed" @notify="showToast" />
+
             <Notice v-if="warning" tone="warning" :title="warning.name">{{ warning.text }}</Notice>
 
             <div ref="list" tabindex="-1" class="focus:outline-none">
@@ -399,6 +424,7 @@ watch(
                                         <StatusPill :tone="statuses[connection.status].tone">
                                             {{ statuses[connection.status].label }}
                                         </StatusPill>
+                                        <StatusPill v-if="connection.paused" tone="warning">{{ t("brain.tools.list.paused") }}</StatusPill>
                                         <StatusPill v-if="connection.counts.changed" tone="warning">
                                             {{ t("brain.tools.list.changed", { count: connection.counts.changed }) }}
                                         </StatusPill>
@@ -424,6 +450,9 @@ watch(
 
                                     <p v-if="statuses[connection.status].text" class="mt-1 text-slate-900 dark:text-white">
                                         {{ statuses[connection.status].text }}
+                                    </p>
+                                    <p v-if="connection.paused" class="mt-1 text-slate-900 dark:text-white">
+                                        {{ t("brain.tools.list.paused_text") }}
                                     </p>
                                     <!-- As it was recorded, in English: for whoever looks after the server -->
                                     <p
@@ -459,6 +488,13 @@ watch(
                                             {{ busy[connection.id] === "refresh" ? t("brain.tools.actions.refreshing") : t("common.refresh") }}
                                         </SecondaryButton>
                                     </template>
+                                    <SecondaryButton
+                                        v-if="connection.status !== 'pending'"
+                                        :disabled="!!busy[connection.id]"
+                                        @click="togglePause(connection)"
+                                    >
+                                        {{ connection.paused ? t("brain.tools.actions.resume") : t("brain.tools.actions.pause") }}
+                                    </SecondaryButton>
                                     <SecondaryButton :disabled="!!busy[connection.id]" @click="askToDisconnect(connection)">
                                         {{ connection.status === "pending" ? t("brain.tools.actions.remove") : t("brain.tools.actions.disconnect") }}
                                     </SecondaryButton>

@@ -22,13 +22,13 @@ final class FindPerson extends ReadTool
 
     protected function description(): string
     {
-        return 'Finds people in the NetSendo contact base by e-mail address or name, or a part of one, or by a whole phone number. '
+        return 'Finds people in the NetSendo contact base by e-mail address or name, or a part of one, or by a phone number, with or without its country code; the ending of a number may match too. '
             .'Gives up to '.self::LIMIT.' people with their person_id.';
     }
 
     protected function arguments(): array
     {
-        return ['query' => ['type' => 'string', 'description' => 'An e-mail address, a name or a whole phone number']];
+        return ['query' => ['type' => 'string', 'description' => 'An e-mail address, a name or a phone number']];
     }
 
     protected function required(): array

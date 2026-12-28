@@ -325,6 +325,9 @@ defineExpose({ unsaved, load, trying });
                         <dd class="text-slate-600 dark:text-slate-400">{{ levels[level].text }}</dd>
                     </div>
                 </dl>
+
+                <p class="text-sm text-slate-600 dark:text-slate-400">{{ t("brain.tools.levels.asking") }}</p>
+                <p class="text-sm text-slate-900 dark:text-white">{{ t("brain.tools.levels.phone_unchecked") }}</p>
             </div>
 
             <div v-if="loadFailure" class="flex flex-wrap items-center gap-3 border-t border-slate-200 px-5 py-6 dark:border-slate-700/60">
