@@ -4,15 +4,15 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
-        <meta name="description" content="NetSendo - Professional Email Marketing Platform">
+        <meta name="description" content="NetSendo - AI sales bots for email and SMS">
         <meta name="author" content="NetSendo">
-        <meta name="keywords" content="email marketing, automation, newsletter, campaign, netsendo">
+        <meta name="keywords" content="ai sales bots, ai agents, email marketing, sms marketing, automation, netsendo">
 
         <!-- Open Graph / Facebook -->
         <meta property="og:type" content="website">
         <meta property="og:url" content="{{ url()->current() }}">
         <meta property="og:title" content="NetSendo">
-        <meta property="og:description" content="NetSendo - Professional Email Marketing Platform">
+        <meta property="og:description" content="NetSendo - AI sales bots for email and SMS">
         <meta property="og:image" content="{{ asset('images/brand/netsendo-og.png') }}">
         <meta property="og:site_name" content="NetSendo">
 
@@ -20,7 +20,7 @@
         <meta property="twitter:card" content="summary_large_image">
         <meta property="twitter:url" content="{{ url()->current() }}">
         <meta property="twitter:title" content="NetSendo">
-        <meta property="twitter:description" content="NetSendo - Professional Email Marketing Platform">
+        <meta property="twitter:description" content="NetSendo - AI sales bots for email and SMS">
         <meta property="twitter:image" content="{{ asset('images/brand/netsendo-og.png') }}">
 
         <title data-inertia>NetSendo</title>

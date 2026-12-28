@@ -1,7 +1,7 @@
 {
   "name": "@netsendo/mcp-client",
   "version": "1.7.0",
-  "description": "Model Context Protocol client for NetSendo email marketing platform - connect AI assistants to your NetSendo instance",
+  "description": "Model Context Protocol client for NetSendo, the self-hosted AI sales bots for email and SMS - connect your own AI agents to your NetSendo instance",
   "main": "dist/index.js",
   "bin": {
     "netsendo-mcp": "./dist/index.js"
