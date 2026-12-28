@@ -9,6 +9,9 @@ use App\Models\AiIntegration;
 use App\Models\ApiKey;
 use App\Models\BrainOperatorTask;
 use App\Models\User;
+use App\Services\AI\AiProviderInterface;
+use App\Services\AI\AiService;
+use App\Services\AI\Providers\AnthropicProvider;
 use App\Services\AI\Tools\ToolCallingUnsupported;
 use App\Services\AI\Tools\ToolRequestTimedOut;
 use App\Services\Brain\AgentOrchestrator;
@@ -16,6 +19,7 @@ use App\Services\Brain\Operator\Enums\TaskStatus;
 use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Tools\Enums\ToolLevel;
 use Closure;
+use Generator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -55,6 +59,21 @@ class OperatorChatTest extends TestCase
         $this->setUpOperator();
         $this->giveModel($this->owner);
         $this->actingAs($this->owner);
+
+        // A stream goes past Http, straight to cURL: without this a test would call the real provider
+        $this->app->instance(AiService::class, new class extends AiService
+        {
+            public function getProvider(AiIntegration $integration): AiProviderInterface
+            {
+                return (new class extends AnthropicProvider
+                {
+                    protected function makeStreamingRequest(string $url, array $data, array $headers = []): Generator
+                    {
+                        yield 'data: {"type": "content_block_delta", "delta": {"text": "Brain answer"}}';
+                    }
+                })->setIntegration($integration);
+            }
+        });
 
         Http::preventStrayRequests();
         Http::fake(['api.anthropic.com/*' => function (Request $request) {
@@ -403,28 +422,57 @@ class OperatorChatTest extends TestCase
         $this->assertSame([], $this->made());
     }
 
-    /** The task counts, not whose message is the last one; of several the newest is shown. */
+    /** A call waits, and an agent of Brain has asked something since. */
+    private function agentAsksWhileACallWaits(): BrainOperatorTask
+    {
+        $this->model->then($this->calls($this->mail()));
+        $task = $this->advance($this->start());
+        $this->conversation->addMessage('assistant', 'Shall I create the campaign?', ['agent' => 'campaign']);
+        $this->prompts = [];
+
+        return $task;
+    }
+
+    #[DataProvider('routes')]
+    public function test_a_yes_answers_the_agent_that_asked_while_a_call_waits(string $route): void
+    {
+        $this->agentAsksWhileACallWaits();
+
+        $this->assertArrayNotHasKey('operator_task', $this->send($route, 'yes'));
+
+        $said = $this->said();
+        $this->assertSame('Brain answer', end($said)->content);
+        $this->assertSame([], array_filter($this->prompts, fn (string $prompt) => str_contains($prompt, "Classify the user's intent")));
+        $this->assertDatabaseCount('brain_operator_tasks', 1);
+        $this->assertDatabaseHas('brain_tool_calls', ['outcome' => 'pending']);
+        $this->assertSame([], $this->made());
+    }
+
+    #[DataProvider('routes')]
+    public function test_the_plain_chat_answers_after_an_agent_while_a_call_waits(string $route): void
+    {
+        $this->agentAsksWhileACallWaits();
+        $this->classification = self::PLAIN;
+
+        $this->assertArrayNotHasKey('operator_task', $this->send($route, 'What is a good open rate?'));
+
+        $said = $this->said();
+        $this->assertSame('Brain answer', end($said)->content);
+        $this->assertDatabaseCount('brain_operator_tasks', 1);
+    }
+
+    /** Of several unfinished tasks the newest is shown. */
     #[DataProvider('routes')]
     public function test_no_second_task_starts_after_an_agent_of_brain_answered_in_between(string $route): void
     {
         $older = $this->start();
-        $this->model->then($this->calls($this->mail()));
-        $task = $this->advance($this->start());
-        $this->conversation->addMessage('assistant', 'Shall I create the campaign?', ['agent' => 'campaign']);
-        $this->conversation->update(['context' => ['awaiting_continuation' => true]]);
+        $task = $this->agentAsksWhileACallWaits();
 
-        foreach (['yes' => self::OPERATOR, 'Check the mailbox' => self::OPERATOR, 'Anna Nowak' => self::PLAIN] as $message => $this->classification) {
-            $answer = $this->send($route, $message);
-            $this->assertSame([$task->id, 'waiting_approval'], [$answer['operator_task']['id'], $answer['operator_task']['status']]);
-            $this->conversation->addMessage('assistant', 'Shall I create the campaign?', ['agent' => 'campaign']);
-        }
+        $answer = $this->send($route, 'Check the mailbox');
 
-        $this->classification = self::CAMPAIGN;
-        $this->conversation->update(['context' => ['awaiting_continuation' => true]]);
-        $this->assertArrayNotHasKey('operator_task', $this->send($route, self::CAMPAIGN_REQUEST));
+        $this->assertSame([$task->id, 'waiting_approval'], [$answer['operator_task']['id'], $answer['operator_task']['status']]);
         $said = $this->said();
-        $this->assertSame('create a campaign', end($said)->metadata['intent']);
-
+        $this->assertSame(__('brain.operator.progress.waiting_approval', [], 'en'), end($said)->content);
         $this->assertSame([$older->id, $task->id], BrainOperatorTask::orderBy('id')->pluck('id')->all());
         $this->assertSame([], $this->made());
     }
@@ -457,7 +505,7 @@ class OperatorChatTest extends TestCase
     /** @return array<string, mixed> the answer of the route, or the last event of the stream */
     private function send(string $route, string $message): array
     {
-        return $route === 'chat' ? $this->chat($message)->assertOk()->json() : $this->stream($message)[1];
+        return $route === 'chat' ? $this->chat($message)->assertOk()->json() : array_slice($this->stream($message), -1)[0];
     }
 
     public function test_an_answer_written_in_the_background_counts_as_well(): void

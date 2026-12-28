@@ -148,7 +148,7 @@ class AgentOrchestrator
             // Step 0: Check if there's a pending agent awaiting user details
             $context = $conversation->context ?? [];
             $pendingAgent = $context['pending_agent'] ?? null;
-            $withOperator = $this->operatorTakesPart($conversation, $user, $channel);
+            $repliesToOperator = $this->operatorSpokeLast($conversation, $user, $channel);
 
             if ($pendingAgent && isset($this->agents[$pendingAgent])) {
                 // User is replying to an info request — route directly to the agent
@@ -166,7 +166,7 @@ class AgentOrchestrator
                 $intent['requires_agent'] = true;
                 $intent['has_user_details'] = true;
                 $result = $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext);
-            } elseif ($withOperator && $this->isBoundForOperator($message, $conversation, $user, $channel)) {
+            } elseif ($repliesToOperator && $this->isBoundForOperator($message, $conversation, $user, $channel)) {
                 $intent = ['intent' => 'operator_reply', 'agent' => self::OPERATOR];
                 $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
             } else {
@@ -174,7 +174,7 @@ class AgentOrchestrator
                 // Short messages that look like replies to bot questions/proposals
                 // should ALWAYS go to handleConversation with full history.
                 // This prevents the AI classifier from misrouting them as new requests.
-                $isFollowUp = !$withOperator && $this->isFollowUpMessage($message, $conversation);
+                $isFollowUp = !$repliesToOperator && $this->isFollowUpMessage($message, $conversation);
 
                 if ($isFollowUp) {
                     Log::debug('Deterministic follow-up detected, routing to conversation handler', [
@@ -681,17 +681,16 @@ PROMPT;
         return __("brain.operator.{$key}", [], $language);
     }
 
-    /** Whether the operator has spoken last in this conversation or still has work in it. */
-    protected function operatorTakesPart(AiConversation $conversation, User $user, string $channel): bool
+    /** Whether the operator has spoken last in this conversation, so that a reply is one to it. */
+    protected function operatorSpokeLast(AiConversation $conversation, User $user, string $channel): bool
     {
         return $this->operatorAvailability->available($user, $channel)
-            && ($this->lastOperatorTaskId($conversation) !== null
-                || $this->unfinishedOperatorTasks($conversation, $user)->exists());
+            && $this->lastOperatorTaskId($conversation) !== null;
     }
 
     /**
-     * Whether a message belongs to the operator in a conversation it takes part in. A fixed reply
-     * is not classified; what the plain chat would answer stays here, because that has no tools.
+     * Whether a message after one of the operator belongs to it as well. A fixed reply is not
+     * classified; what the plain chat would answer stays here, because that has no tools.
      */
     protected function isBoundForOperator(string $message, AiConversation $conversation, User $user, string $channel): bool
     {
@@ -1452,7 +1451,7 @@ PROMPT;
             return null; // Agent flow — not streamable, processMessage will handle
         }
 
-        if ($this->operatorTakesPart($conversation, $user, $channel)) {
+        if ($this->operatorSpokeLast($conversation, $user, $channel)) {
             return null; // Never plain chat, so not streamable — processMessage will choose who answers
         }
 
