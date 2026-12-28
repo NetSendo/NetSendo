@@ -84,8 +84,7 @@ class SubscriberPreferencesController extends Controller
     {
         $this->useSubscriberLocale($subscriber);
 
-        $originalUrl = $request->input('signed_url');
-        if (!$originalUrl || !URL::hasValidSignature(request()->create($originalUrl))) {
+        if (!$this->cameFromOwnPage($request, $subscriber)) {
             return back()->withErrors(['error' => __('preferences.invalid_link')]);
         }
 
@@ -205,6 +204,20 @@ class SubscriberPreferencesController extends Controller
         ]);
 
         return $this->renderSystemPage('preference_update_success', $subscriber, null);
+    }
+
+    /**
+     * Whether signed_url is the signed link of this subscriber's preferences page. A valid
+     * signature alone proves nothing: everybody who gets mail has a signed link of their own.
+     * The path of the whole address is compared, so an installation in a subdirectory works too.
+     */
+    private function cameFromOwnPage(Request $request, Subscriber $subscriber): bool
+    {
+        $link = $request->input('signed_url');
+
+        return is_string($link)
+            && URL::hasValidSignature(request()->create($link))
+            && parse_url($link, PHP_URL_PATH) === parse_url(route('subscriber.preferences', $subscriber), PHP_URL_PATH);
     }
 
     /**
@@ -392,9 +405,7 @@ class SubscriberPreferencesController extends Controller
      */
     public function requestDeletion(Request $request, Subscriber $subscriber)
     {
-        // Validate the original signature
-        $originalUrl = $request->input('signed_url');
-        if (!$originalUrl || !URL::hasValidSignature(request()->create($originalUrl))) {
+        if (!$this->cameFromOwnPage($request, $subscriber)) {
             return back()->withErrors(['error' => 'Invalid or expired link.']);
         }
 

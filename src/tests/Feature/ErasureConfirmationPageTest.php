@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Models\ContactList;
 use App\Models\ErasureRequest;
 use App\Models\Mailbox;
+use App\Models\Notification;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\SystemPage;
 use App\Models\User;
+use App\Services\PlaceholderService;
 use App\Services\SubscriberErasureService;
 use App\Services\SystemEmailService;
 use Illuminate\Database\QueryException;
@@ -190,6 +192,29 @@ class ErasureConfirmationPageTest extends TestCase
 
         $this->assertSame(0, ErasureRequest::count());
         $this->assertSame([], $this->sentMail);
+    }
+
+    public function test_only_the_persons_own_page_link_asks_for_deletion(): void
+    {
+        $links = [
+            'of a person on another account' => URL::signedRoute('subscriber.preferences', ['subscriber' => $this->theirs->id]),
+            'of another kind' => app(PlaceholderService::class)->generateGlobalUnsubscribeLink($this->members),
+        ];
+
+        foreach ($links as $name => $link) {
+            $this->assertTrue(URL::hasValidSignature(request()->create($link)), $name);
+
+            $this->post(route('subscriber.data.delete', $this->members), ['signed_url' => $link])
+                ->assertRedirect()
+                ->assertSessionHasErrors('error');
+
+            $this->assertSame(0, ErasureRequest::count(), $name);
+            $this->assertSame(0, Notification::count(), $name);
+            $this->assertSame([], $this->sentMail, $name);
+        }
+
+        $this->askForDeletion()->assertOk();
+        $this->assertSame($this->owner->id, ErasureRequest::sole()->user_id);
     }
 
     // ---- The link and the button -------------------------------------------------

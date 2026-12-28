@@ -10,6 +10,7 @@ use App\Models\Message;
 use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\PlaceholderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -115,6 +116,21 @@ class SubscriberPreferencesTest extends TestCase
         return html_entity_decode($m[1]);
     }
 
+    /** A person of another account, added later than the subscriber of these tests, with a list of their own */
+    private function someoneElse(): Subscriber
+    {
+        $user = User::factory()->create();
+        $person = Subscriber::create([
+            'user_id' => $user->id,
+            'email' => 'someone@example.com',
+            'status' => 'active',
+            'is_active_global' => true,
+        ]);
+        $person->contactLists()->attach($this->list('Their list', user: $user)->id, ['status' => 'active', 'subscribed_at' => now()]);
+
+        return $person;
+    }
+
     private function legacyLink(array $selected): string
     {
         return URL::signedRoute('subscriber.preferences.confirm', [
@@ -166,6 +182,47 @@ class SubscriberPreferencesTest extends TestCase
     public function test_an_unsigned_page_is_refused(): void
     {
         $this->get(route('subscriber.preferences', $this->subscriber))->assertOk()->assertDontSee('preferencesForm');
+    }
+
+    public function test_the_link_of_another_person_changes_nothing(): void
+    {
+        $theirLink = URL::signedRoute('subscriber.preferences', ['subscriber' => $this->someoneElse()->id]);
+        $this->get($theirLink)->assertOk()->assertSee('preferencesForm');
+
+        $this->save([$this->offers->id], ['signed_url' => $theirLink, 'language' => 'de'])
+            ->assertRedirect()
+            ->assertSessionHasErrors('error');
+
+        $this->assertSame('active', $this->membership($this->news));
+        $this->assertSame('unsubscribed', $this->membership($this->offers));
+        $this->assertNull($this->subscriber->fresh()->language);
+        $this->assertSame([], $this->sentMail);
+    }
+
+    public function test_another_signed_link_of_the_same_person_does_not_save_the_page(): void
+    {
+        $unsubscribeLink = app(PlaceholderService::class)->generateGlobalUnsubscribeLink($this->subscriber);
+        $this->assertTrue(URL::hasValidSignature(request()->create($unsubscribeLink)));
+
+        $this->save([], ['signed_url' => $unsubscribeLink, 'language' => 'de'])
+            ->assertRedirect()
+            ->assertSessionHasErrors('error');
+
+        $this->assertSame('active', $this->membership($this->news));
+        $this->assertNull($this->subscriber->fresh()->language);
+    }
+
+    public function test_the_own_link_works_in_an_installation_in_a_subdirectory(): void
+    {
+        URL::forceRootUrl('http://localhost/newsletter');
+        $this->assertStringStartsWith('http://localhost/newsletter/preferences/', $this->pageUrl());
+
+        // The web server takes the subdirectory off before the application sees the path
+        $this->post("http://localhost/preferences/{$this->subscriber->id}", ['signed_url' => $this->pageUrl(), 'lists' => [], 'language' => 'de'])
+            ->assertOk();
+
+        $this->assertSame('unsubscribed', $this->membership($this->news));
+        $this->assertSame('de', $this->subscriber->fresh()->language);
     }
 
     // ---- Saving ----------------------------------------------------------------
