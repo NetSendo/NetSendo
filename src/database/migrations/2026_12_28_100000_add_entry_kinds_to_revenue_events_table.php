@@ -11,19 +11,46 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
+    // Every step is checked first: MySQL applies each column, key and index on
+    // its own, so an interrupted run has to be able to start over.
     public function up(): void
     {
-        Schema::table('revenue_events', function (Blueprint $table) {
-            $table->string('kind', 12)->default('sale'); // sale|refund|declared
-            $table->foreignId('refund_of_id')->nullable()->constrained('revenue_events')->cascadeOnDelete();
-            $table->string('product_name', 191)->nullable();
-            $table->string('customer_name', 191)->nullable();
-            $table->string('payment_kind', 24)->nullable(); // one_time|subscription_first|subscription_renewal
-            $table->string('provider_url', 500)->nullable();
-            $table->timestamp('buyer_checked_at')->nullable();
+        $missing = fn (string $column) => !Schema::hasColumn('revenue_events', $column);
 
-            $table->index(['user_id', 'kind', 'occurred_at']);
+        Schema::table('revenue_events', function (Blueprint $table) use ($missing) {
+            if ($missing('kind')) {
+                $table->string('kind', 12)->default('sale'); // sale|refund|declared
+            }
+            if ($missing('refund_of_id')) {
+                $table->foreignId('refund_of_id')->nullable();
+            }
+            if ($missing('product_name')) {
+                $table->string('product_name', 191)->nullable();
+            }
+            if ($missing('customer_name')) {
+                $table->string('customer_name', 191)->nullable();
+            }
+            if ($missing('payment_kind')) {
+                $table->string('payment_kind', 24)->nullable(); // one_time|subscription_first|subscription_renewal
+            }
+            if ($missing('provider_url')) {
+                $table->string('provider_url', 500)->nullable();
+            }
+            if ($missing('buyer_checked_at')) {
+                $table->timestamp('buyer_checked_at')->nullable();
+            }
         });
+
+        if (!$this->hasRefundForeignKey()) {
+            Schema::table('revenue_events', function (Blueprint $table) {
+                $table->foreign('refund_of_id')->references('id')->on('revenue_events')->cascadeOnDelete();
+            });
+        }
+        if (!Schema::hasIndex('revenue_events', ['user_id', 'kind', 'occurred_at'])) {
+            Schema::table('revenue_events', function (Blueprint $table) {
+                $table->index(['user_id', 'kind', 'occurred_at']);
+            });
+        }
 
         // A funnel goal carries a value someone typed in, not a payment.
         DB::table('revenue_events')->where('source', 'funnel_goal')->update(['kind' => 'declared']);
@@ -44,5 +71,10 @@ return new class extends Migration
                 'buyer_checked_at',
             ]);
         });
+    }
+
+    private function hasRefundForeignKey(): bool
+    {
+        return collect(Schema::getForeignKeys('revenue_events'))->contains('columns', ['refund_of_id']);
     }
 };
