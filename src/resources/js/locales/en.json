@@ -2399,8 +2399,8 @@
             "description": "Select lists to remove subscriber {email} from",
             "select_lists": "Lists to remove from",
             "gdpr_section": "Complete Deletion (GDPR)",
-            "gdpr_description": "Permanently delete all subscriber data in accordance with the right to be forgotten.",
-            "gdpr_warning": "This operation is irreversible. All data will be permanently deleted.",
+            "gdpr_description": "Permanently erases this person's data from the whole account, including the lists of team members (right to be forgotten). Payments, deals and the address on the suppression list are kept.",
+            "gdpr_warning": "This operation cannot be undone.",
             "remove_from_lists": "Remove from lists",
             "delete_completely": "Delete completely",
             "no_lists": "Subscriber does not belong to any list"

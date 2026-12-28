@@ -2402,8 +2402,8 @@
             "description": "Wybierz z których list usunąć subskrybenta {email}",
             "select_lists": "Listy do usunięcia",
             "gdpr_section": "Całkowite usunięcie (RODO)",
-            "gdpr_description": "Trwale usuń wszystkie dane subskrybenta zgodnie z prawem do bycia zapomnianym.",
-            "gdpr_warning": "Ta operacja jest nieodwracalna. Wszystkie dane zostaną trwale usunięte.",
+            "gdpr_description": "Trwale usuwa dane tej osoby z całego konta, także z list członków zespołu (prawo do bycia zapomnianym). Zostają płatności, szanse sprzedaży i adres na liście blokad.",
+            "gdpr_warning": "Tej operacji nie da się cofnąć.",
             "remove_from_lists": "Usuń z list",
             "delete_completely": "Usuń całkowicie",
             "no_lists": "Subskrybent nie należy do żadnej listy"

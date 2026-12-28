@@ -12,6 +12,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\File;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -655,6 +656,39 @@ class ErasureRequestPanelTest extends TestCase
 
         $this->actingAs($this->owner);
         $this->assertSame(0, $this->sharedCount(route('profile.edit')));
+    }
+
+    public function test_the_delete_dialog_of_the_subscriber_list_says_what_is_kept(): void
+    {
+        // What the erase dialog of this tab calls deals and the suppression list
+        $kept = [
+            'pl' => ['szanse sprzedaży', 'liście blokad'],
+            'en' => ['deals', 'suppression list'],
+            'de' => ['Verkaufschancen', 'Sperrliste'],
+            'es' => ['tratos', 'lista de supresión'],
+        ];
+        $texts = [];
+
+        foreach ($kept as $locale => $names) {
+            $messages = json_decode(File::get(resource_path("js/locales/{$locale}.json")), true);
+            $texts[$locale] = $messages['subscribers']['delete_modal'];
+
+            foreach ($names as $name) {
+                $this->assertStringContainsString($name, $messages['erasure_requests']['erase_dialog']['kept']);
+                $this->assertStringContainsString($name, $texts[$locale]['gdpr_description']);
+            }
+        }
+
+        $this->assertSame(
+            'Trwale usuwa dane tej osoby z całego konta, także z list członków zespołu (prawo do bycia zapomnianym). Zostają płatności, szanse sprzedaży i adres na liście blokad.',
+            $texts['pl']['gdpr_description'],
+        );
+        $this->assertSame([
+            'Tej operacji nie da się cofnąć.',
+            'This operation cannot be undone.',
+            'Dieser Vorgang kann nicht rückgängig gemacht werden.',
+            'Esta operación no se puede deshacer.',
+        ], array_column($texts, 'gdpr_warning'));
     }
 
     public function test_the_flash_texts_and_field_names_exist_in_every_language(): void

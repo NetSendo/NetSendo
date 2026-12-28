@@ -8,6 +8,7 @@ use App\Models\Mailbox;
 use App\Models\Notification;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
+use App\Models\SystemEmail;
 use App\Models\SystemPage;
 use App\Models\User;
 use App\Services\ErasureRequestService;
@@ -22,6 +23,7 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\RecordsSentMail;
 use Tests\TestCase;
 
@@ -190,7 +192,7 @@ class ErasureConfirmationPageTest extends TestCase
         $answer->assertOk()
             ->assertSee(__('preferences.delete_page.registered_title'))
             ->assertSee(__('preferences.delete_page.registered_text'))
-            ->assertDontSee('Check Your Email')
+            ->assertDontSee(__('preferences.delete_page.sent_title'))
             ->assertDontSee('Look in your inbox');
 
         $request = ErasureRequest::sole();
@@ -322,7 +324,7 @@ class ErasureConfirmationPageTest extends TestCase
         $page = $this->get($this->emailedLink())->getContent();
         $this->assertSame(1, preg_match('#<form method="POST" action="([^"]+)"#', $page, $m), 'the page has a form');
 
-        $this->post(html_entity_decode($m[1]))->assertOk()->assertSee('Data Deleted');
+        $this->post(html_entity_decode($m[1]))->assertOk()->assertSee(__('preferences.delete_page.done_title'));
 
         $this->assertErased($this->members);
         $this->assertSame(ErasureRequest::STATUS_COMPLETED, ErasureRequest::sole()->status);
@@ -330,22 +332,117 @@ class ErasureConfirmationPageTest extends TestCase
         $this->assertTrue(SuppressionList::isSuppressed($this->member->id, self::EMAIL));
     }
 
-    public function test_the_page_speaks_the_persons_language(): void
+    /** @return array<string, array{string, array<string, string>}> */
+    public static function languages(): array
+    {
+        return [
+            'Polish' => ['pl', [
+                'title' => 'Usunięcie Twoich danych',
+                'text' => 'Po kliknięciu przycisku trwale usuniemy Twoje dane z naszej bazy. Tego nie da się cofnąć.',
+                'kept' => 'Zostaną tylko dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres: w rejestrze próśb i na liście blokad, żebyśmy więcej do Ciebie nie pisali.',
+                'button' => 'Tak, usuń moje dane',
+                'note' => 'Nic nie zostanie usunięte, dopóki nie klikniesz przycisku.',
+                'done_title' => 'Twoje dane zostały usunięte',
+                'done_text' => 'Trwale usunęliśmy Twoje dane z naszej bazy. Nie będziemy już do Ciebie pisać.',
+                'sent_title' => 'Sprawdź skrzynkę',
+                'sent_text' => 'Wysłaliśmy Ci e-mail z linkiem. Link otwiera stronę, na której potwierdzisz usunięcie danych. Do tego czasu niczego nie usuwamy.',
+            ]],
+            'German' => ['de', [
+                'title' => 'Löschung Ihrer Daten',
+                'text' => 'Wenn Sie auf die Schaltfläche klicken, löschen wir Ihre Daten endgültig aus unserer Datenbank. Das kann nicht rückgängig gemacht werden.',
+                'kept' => 'Erhalten bleiben nur Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse: im Register der Anfragen und auf der Sperrliste, damit wir Ihnen nicht mehr schreiben.',
+                'button' => 'Ja, meine Daten löschen',
+                'note' => 'Nichts wird gelöscht, bevor Sie auf die Schaltfläche klicken.',
+                'done_title' => 'Ihre Daten wurden gelöscht',
+                'done_text' => 'Wir haben Ihre Daten endgültig aus unserer Datenbank gelöscht. Wir werden Ihnen nicht mehr schreiben.',
+                'sent_title' => 'Prüfen Sie Ihr Postfach',
+                'sent_text' => 'Wir haben Ihnen eine E-Mail mit einem Link gesendet. Der Link öffnet eine Seite, auf der Sie die Löschung Ihrer Daten bestätigen. Bis dahin löschen wir nichts.',
+            ]],
+        ];
+    }
+
+    #[DataProvider('languages')]
+    public function test_the_pages_speak_the_persons_language_and_say_what_is_kept(string $locale, array $texts): void
+    {
+        $this->members->update(['language' => $locale]);
+
+        $asked = $this->askForDeletion();
+        $link = $this->emailedLink();
+
+        $pages = [
+            [$asked, ['sent_title', 'sent_text']],
+            [$this->get($link), ['title', 'text', 'kept', 'button', 'note']],
+            [$this->post($link), ['done_title', 'done_text', 'kept']],
+        ];
+        foreach ($pages as [$page, $names]) {
+            $page->assertOk()->assertSee("<html lang=\"{$locale}\">", false);
+            foreach ($names as $name) {
+                $page->assertSee($texts[$name]);
+            }
+        }
+        $this->assertErased($this->members);
+    }
+
+    public function test_the_email_speaks_the_persons_language(): void
     {
         $this->members->update(['language' => 'pl']);
 
-        $this->get($this->link())
-            ->assertSee('<html lang="pl">', false)
-            ->assertSee('Usunięcie Twoich danych')
-            ->assertSee('Po kliknięciu przycisku trwale usuniemy wszystkie Twoje dane. Tego nie da się cofnąć.')
-            ->assertSee('Tak, usuń moje dane')
-            ->assertSee('Nic nie zostanie usunięte, dopóki nie klikniesz przycisku.');
+        $this->askForDeletion();
+
+        $this->assertSame('Potwierdź usunięcie swoich danych', $this->sentMail[0]['subject']);
+        foreach ([
+            'Dostaliśmy prośbę o usunięcie Twoich danych z naszej bazy.',
+            'Link poniżej otwiera stronę, na której potwierdzisz usunięcie. Dopóki tego nie zrobisz, niczego nie usuwamy. Usunięcia nie da się cofnąć.',
+            '>Otwórz stronę potwierdzenia</a>',
+            'Jeśli to nie Ty, zignoruj tę wiadomość.',
+        ] as $text) {
+            $this->assertStringContainsString($text, $this->sentMail[0]['html']);
+        }
+    }
+
+    public function test_a_customised_page_and_email_come_first(): void
+    {
+        $this->members->update(['language' => 'pl']);
+        SystemPage::create(['slug' => 'deletion_confirm_sent', 'name' => 'Sent', 'title' => 'Sent', 'content' => '<p>Our own page.</p>']);
+        SystemPage::create(['slug' => 'deletion_success', 'name' => 'Deleted', 'title' => 'Deleted', 'content' => '<p>Our own goodbye.</p>']);
+        SystemEmail::create([
+            'slug' => 'deletion_confirm',
+            'name' => 'Confirm',
+            'subject' => 'Our own subject',
+            'content' => '<p>Our own email.</p><a href="[[confirm-link]]">Go</a>',
+            'is_active' => true,
+        ]);
+
+        $this->askForDeletion()->assertSee('Our own page.')->assertDontSee('Sprawdź skrzynkę');
+        $this->assertSame('Our own subject', $this->sentMail[0]['subject']);
+        $this->assertStringContainsString('Our own email.', $this->sentMail[0]['html']);
+        $this->assertStringNotContainsString('Dostaliśmy prośbę', $this->sentMail[0]['html']);
+
+        $this->post($this->emailedLink())
+            ->assertSee('Our own goodbye.')
+            ->assertDontSee('Twoje dane zostały usunięte');
+    }
+
+    public function test_the_refusal_of_a_foreign_link_speaks_the_persons_language(): void
+    {
+        $this->members->update(['language' => 'pl']);
+
+        $this->post(route('subscriber.data.delete', $this->members), ['signed_url' => 'x'])
+            ->assertSessionHasErrors(['error' => 'Ten link jest nieprawidłowy albo wygasł.']);
     }
 
     public function test_the_page_texts_exist_in_every_language(): void
     {
-        foreach (['title', 'text', 'button', 'note', 'registered_title', 'registered_text'] as $name) {
-            $key = "preferences.delete_page.{$name}";
+        $keys = [
+            ...array_map(fn (string $name) => "delete_page.{$name}", [
+                'title', 'text', 'kept', 'button', 'note', 'done_title', 'done_text',
+                'sent_title', 'sent_text', 'registered_title', 'registered_text',
+            ]),
+            ...array_map(fn (string $name) => "delete_mail.{$name}", ['subject', 'intro', 'how', 'button', 'ignore']),
+        ];
+
+        foreach ($keys as $name) {
+            $key = "preferences.{$name}";
             $texts = array_map(fn (string $locale) => trans()->get($key, [], $locale, false), ['pl', 'en', 'de', 'es']);
 
             $this->assertNotContains($key, $texts);
@@ -362,7 +459,7 @@ class ErasureConfirmationPageTest extends TestCase
         $this->get($link)->assertOk()->assertSee(__('preferences.delete_page.button'));
         $this->assertNotNull(Subscriber::withTrashed()->find($this->members->id), 'opening the link erases nothing');
 
-        $this->post($link)->assertOk()->assertSee('Data Deleted');
+        $this->post($link)->assertOk()->assertSee(__('preferences.delete_page.done_title'));
 
         $this->assertErased($this->members);
         $this->assertSame(ErasureRequest::STATUS_COMPLETED, ErasureRequest::sole()->status);
@@ -392,7 +489,7 @@ class ErasureConfirmationPageTest extends TestCase
         $this->get($link)->assertOk()->assertSee(self::EMAIL)->assertSee(__('preferences.delete_page.button'));
         $this->assertKept($owners);
 
-        $this->post($link)->assertOk()->assertSee('Data Deleted');
+        $this->post($link)->assertOk()->assertSee(__('preferences.delete_page.done_title'));
 
         $this->assertErased($owners);
         $this->assertSame(ErasureRequest::STATUS_COMPLETED, $this->requestOf($this->owner)->status);
@@ -407,7 +504,7 @@ class ErasureConfirmationPageTest extends TestCase
         $this->members->update(['email' => 'ewa@example.com']);
 
         $this->get($link)->assertOk()->assertSee(self::EMAIL)->assertDontSee('ewa@example.com');
-        $this->post($link)->assertOk()->assertSee('Data Deleted');
+        $this->post($link)->assertOk()->assertSee(__('preferences.delete_page.done_title'));
 
         $this->assertKept($this->members);
         $this->assertSame('ewa@example.com', $this->members->fresh()->email);
@@ -428,7 +525,7 @@ class ErasureConfirmationPageTest extends TestCase
 
         // The second time is a double click
         foreach (range(1, 2) as $press) {
-            $this->post($link)->assertOk()->assertSee('Data Deleted');
+            $this->post($link)->assertOk()->assertSee(__('preferences.delete_page.done_title'));
         }
 
         $this->assertErased($this->members);
@@ -465,7 +562,7 @@ class ErasureConfirmationPageTest extends TestCase
         ErasureRequest::query()->delete();
 
         foreach ($this->openAndPress($link) as $answer) {
-            $answer->assertOk()->assertSee('An error occurred')->assertDontSee('Data Deleted');
+            $answer->assertOk()->assertSee('An error occurred')->assertDontSee(__('preferences.delete_page.done_title'));
         }
 
         $this->assertKept($this->members);
@@ -480,7 +577,7 @@ class ErasureConfirmationPageTest extends TestCase
         $this->assertKept($this->members);
         $this->assertSame(0, ErasureRequest::count());
 
-        $this->post($link)->assertOk()->assertSee('Data Deleted');
+        $this->post($link)->assertOk()->assertSee(__('preferences.delete_page.done_title'));
 
         $this->assertErased($this->members);
         $this->assertKept($this->theirs);
@@ -497,7 +594,7 @@ class ErasureConfirmationPageTest extends TestCase
         $this->members->forceDelete();
 
         foreach ($this->openAndPress($link) as $answer) {
-            $answer->assertOk()->assertSee('An error occurred')->assertDontSee('Data Deleted');
+            $answer->assertOk()->assertSee('An error occurred')->assertDontSee(__('preferences.delete_page.done_title'));
         }
 
         $this->assertKept($owners);
@@ -575,7 +672,7 @@ class ErasureConfirmationPageTest extends TestCase
         $this->post($link);
 
         foreach ($this->openAndPress($link) as $answer) {
-            $answer->assertOk()->assertSee('Data Deleted')->assertDontSee(__('preferences.delete_page.button'));
+            $answer->assertOk()->assertSee(__('preferences.delete_page.done_title'))->assertDontSee(__('preferences.delete_page.button'));
         }
 
         $this->assertSame(1, ErasureRequest::count());
@@ -596,6 +693,23 @@ class ErasureConfirmationPageTest extends TestCase
         foreach ($this->openAndPress($link) as $answer) {
             $answer->assertSee('Removed: .')->assertDontSee('[[email]]')->assertDontSee(self::EMAIL);
         }
+    }
+
+    public function test_the_address_is_escaped_on_a_customised_done_page(): void
+    {
+        $email = "o'neil&sons@example.com";
+        $this->members->update(['email' => $email]);
+        SystemPage::create([
+            'slug' => 'deletion_success',
+            'name' => 'Deleted',
+            'title' => 'Deleted [[email]]',
+            'content' => '<p>Removed: [[email]].</p>',
+        ]);
+
+        // Once, in the text and in the title alike
+        $this->post($this->link())
+            ->assertSee('<p>Removed: '.e($email).'.</p>', false)
+            ->assertSee('<title>Deleted '.e($email).'</title>', false);
     }
 
     // ---- The log -----------------------------------------------------------------

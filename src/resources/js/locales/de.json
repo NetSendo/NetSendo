@@ -2995,9 +2995,9 @@
         "delete_modal": {
             "delete_completely": "Vollständig löschen",
             "description": "Wählen Sie, aus welchen Listen der Abonnent {email} entfernt werden soll",
-            "gdpr_description": "Alle Daten des Abonnenten gemäß dem Recht auf Vergessenwerden dauerhaft löschen.",
+            "gdpr_description": "Löscht die Daten dieser Person endgültig aus dem gesamten Konto, auch aus den Listen der Teammitglieder (Recht auf Vergessenwerden). Zahlungen, Verkaufschancen und die Adresse auf der Sperrliste bleiben erhalten.",
             "gdpr_section": "Vollständige Löschung (DSGVO)",
-            "gdpr_warning": "Diese Aktion ist unwiderruflich. Alle Daten werden dauerhaft gelöscht.",
+            "gdpr_warning": "Dieser Vorgang kann nicht rückgängig gemacht werden.",
             "no_lists": "Der Abonnent gehört zu keiner Liste",
             "remove_from_lists": "Aus Listen entfernen",
             "select_lists": "Zu entfernende Listen",

@@ -349,15 +349,15 @@ class SubscriberPreferencesController extends Controller
             $fallbackContent = match($slug) {
                 'preference_confirm_sent' => '<h1>Check Your Email</h1><p>We have sent you a confirmation email. Please click the link in the email to apply your changes.</p>',
                 'preference_update_success' => '<h1>Preferences Updated</h1><p>Your subscription preferences have been successfully updated.</p>',
-                'deletion_confirm_sent' => '<h1>Check Your Email</h1><p>We have sent you a confirmation email. The link in it opens a page where you confirm the deletion. Nothing is deleted until you confirm there.</p><p><strong>Once confirmed, the deletion cannot be undone.</strong></p>',
-                'deletion_success' => '<h1>Data Deleted</h1><p>All your personal data has been permanently deleted from our system.</p><p>You will no longer receive any communications from us.</p>',
+                'deletion_confirm_sent' => $this->deletionPageHtml('sent_title', 'sent_text'),
+                'deletion_success' => $this->deletionPageHtml('done_title', 'done_text', 'kept'),
                 default => '<h1>Page not found</h1>',
             };
             $title = match($slug) {
                 'preference_confirm_sent' => 'Confirmation Email Sent',
                 'preference_update_success' => 'Preferences Updated',
-                'deletion_confirm_sent' => 'Deletion Confirmation',
-                'deletion_success' => 'Data Deleted',
+                'deletion_confirm_sent' => __('preferences.delete_page.sent_title'),
+                'deletion_success' => __('preferences.delete_page.done_title'),
                 default => 'NetSendo',
             };
         } else {
@@ -378,9 +378,9 @@ class SubscriberPreferencesController extends Controller
             $title = str_replace('[[list-name]]', $list->name, $title);
         }
 
-        // Extra placeholders
+        // Extra placeholders. The content is HTML; the view escapes the title itself
         foreach ($extraPlaceholders as $key => $value) {
-            $content = str_replace("[[{$key}]]", $value, $content);
+            $content = str_replace("[[{$key}]]", e($value), $content);
             $title = str_replace("[[{$key}]]", $value, $title);
         }
 
@@ -400,17 +400,29 @@ class SubscriberPreferencesController extends Controller
         ]);
     }
 
+    /** A built-in page about the deletion: a heading and paragraphs, by the names of their texts */
+    private function deletionPageHtml(string $heading, string ...$paragraphs): string
+    {
+        $html = '<h1>' . e(__("preferences.delete_page.{$heading}")) . '</h1>';
+
+        foreach ($paragraphs as $paragraph) {
+            $html .= '<p>' . e(__("preferences.delete_page.{$paragraph}")) . '</p>';
+        }
+
+        return $html;
+    }
+
     /**
      * Request data deletion (GDPR Right to be Forgotten).
      * Registers the request and sends the confirmation email; nothing is deleted yet.
      */
     public function requestDeletion(Request $request, Subscriber $subscriber)
     {
-        if (!$this->cameFromOwnPage($request, $subscriber)) {
-            return back()->withErrors(['error' => 'Invalid or expired link.']);
-        }
-
         $this->useSubscriberLocale($subscriber);
+
+        if (!$this->cameFromOwnPage($request, $subscriber)) {
+            return back()->withErrors(['error' => __('preferences.invalid_link')]);
+        }
 
         // Before the email: the account owner has to see the request even when sending fails
         $erasureRequest = $this->erasureRequests->recordRequest($subscriber);
@@ -444,11 +456,9 @@ class SubscriberPreferencesController extends Controller
      */
     private function renderDeletionRegistered()
     {
-        $title = __('preferences.delete_page.registered_title');
-
         return view('forms.system-page', [
-            'title' => $title,
-            'content' => '<h1>' . e($title) . '</h1><p>' . e(__('preferences.delete_page.registered_text')) . '</p>',
+            'title' => __('preferences.delete_page.registered_title'),
+            'content' => $this->deletionPageHtml('registered_title', 'registered_text'),
             'icon' => 'info',
         ]);
     }
@@ -587,13 +597,12 @@ class SubscriberPreferencesController extends Controller
         $systemEmail = SystemEmail::getBySlug('deletion_confirm', $list?->id);
 
         if (!$systemEmail || !$systemEmail->is_active) {
-            $subject = 'Confirm Data Deletion Request';
-            $content = '<h2>Confirm Data Deletion</h2>
-                <p>We received a request to permanently delete all your data from our system.</p>
-                <p><strong>This action cannot be undone.</strong> All your subscription data, preferences, and history will be permanently removed.</p>
-                <p>The link below opens a page where you confirm the deletion. Nothing is deleted until you confirm there.</p>
-                <p><a href="[[confirm-link]]">Open the confirmation page</a></p>
-                <p>If you did not request this, you can ignore this email.</p>';
+            $subject = __('preferences.delete_mail.subject');
+            $content = '<h2>' . e($subject) . '</h2>'
+                . '<p>' . e(__('preferences.delete_mail.intro')) . '</p>'
+                . '<p>' . e(__('preferences.delete_mail.how')) . '</p>'
+                . '<p><a href="[[confirm-link]]">' . e(__('preferences.delete_mail.button')) . '</a></p>'
+                . '<p>' . e(__('preferences.delete_mail.ignore')) . '</p>';
         } else {
             $subject = $systemEmail->subject;
             $content = $systemEmail->content;

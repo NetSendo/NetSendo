@@ -2829,9 +2829,9 @@
         "delete_modal": {
             "delete_completely": "Eliminar por completo",
             "description": "Elige de qué listas eliminar al suscriptor {email}",
-            "gdpr_description": "Elimina permanentemente todos los datos del suscriptor conforme al derecho al olvido.",
+            "gdpr_description": "Elimina definitivamente los datos de esta persona de toda la cuenta, también de las listas de los miembros del equipo (derecho al olvido). Se conservan los pagos, los tratos y la dirección en la lista de supresión.",
             "gdpr_section": "Eliminación completa (GDPR)",
-            "gdpr_warning": "Esta operación es irreversible. Todos los datos se eliminarán permanentemente.",
+            "gdpr_warning": "Esta operación no se puede deshacer.",
             "no_lists": "El suscriptor no pertenece a ninguna lista",
             "remove_from_lists": "Eliminar de las listas",
             "select_lists": "Listas a eliminar",
