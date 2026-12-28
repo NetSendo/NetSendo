@@ -24,11 +24,13 @@ use App\Services\Erasure\ContentSweep;
 use App\Services\ErasureRequestService;
 use App\Services\Webinar\WebinarService;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -738,5 +740,17 @@ class EarlierErasuresTest extends TestCase
 
         $this->assertSame(1201, ErasureRequest::count());
         $this->assertSame(['person1100@example.com'], ErasureRequest::where('status', 'open')->pluck('email')->all());
+    }
+    public function test_the_migration_of_the_clean_up_columns_can_start_over(): void
+    {
+        $columns = ['cutoff_at', 'logs_cleaned_at', 'sweep_state', 'sweep_run', 'brain_mentions', 'external_failed'];
+        $migration = require database_path('migrations/2026_12_28_120000_add_cleanup_columns_to_erasure_requests_table.php');
+        // As MySQL leaves it when it stops after the first two columns
+        Schema::table('erasure_requests', fn (Blueprint $table) => $table->dropColumn(array_slice($columns, 2)));
+
+        $migration->up();
+        $migration->up();
+
+        $this->assertTrue(Schema::hasColumns('erasure_requests', $columns));
     }
 }
