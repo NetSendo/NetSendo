@@ -140,6 +140,23 @@ class ErasureContentSweepTest extends TestCase
         return CrmTask::create($attributes + ['user_id' => $user->id, 'owner_id' => $user->id, 'title' => 'Meeting']);
     }
 
+    private function audit(User $user, array $row = []): int
+    {
+        return $this->insert('campaign_audits', $row + ['user_id' => $user->id, 'created_at' => now()]);
+    }
+
+    private function auditIssue(User $user, array $row): int
+    {
+        return $this->insert('campaign_audit_issues', $row + [
+            'campaign_audit_id' => $this->audit($user),
+            'severity' => 'info',
+            'category' => 'content',
+            'issue_key' => 'long_subject',
+            'message' => 'Long subject',
+            'created_at' => now(),
+        ]);
+    }
+
     private function form(User $user): int
     {
         return $this->insert('subscription_forms', [
@@ -233,7 +250,7 @@ class ErasureContentSweepTest extends TestCase
         return collect([
             'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
             'ai_brain_activity_logs', 'form_submissions', 'automation_rule_logs', 'crm_tasks', 'failed_jobs',
-            'exports', 'form_integrations',
+            'exports', 'form_integrations', 'campaign_audits', 'campaign_audit_issues',
         ])->mapWithKeys(fn (string $table) => [$table => [$table]])->all();
     }
 
@@ -268,6 +285,8 @@ class ErasureContentSweepTest extends TestCase
             'failed_jobs' => $this->failedJob(new DispatchWebhookJob($this->webhook($user), 'subscriber.created', ['email' => $email])),
             'exports' => $this->export($user, $email),
             'form_integrations' => $this->formIntegration($user, $email),
+            'campaign_audits' => $this->audit($user, ['ai_summary' => $text]),
+            'campaign_audit_issues' => $this->auditIssue($user, ['message' => $text]),
         };
 
         return match ($table) {
@@ -275,6 +294,7 @@ class ErasureContentSweepTest extends TestCase
             'ai_execution_logs' => fn () => DB::table($table)->where('id', $id)->whereNotNull('input_data')->exists(),
             'ai_brain_activity_logs' => fn () => DB::table($table)->where('id', $id)->whereNotNull('metadata')->exists(),
             'form_integrations' => fn () => DB::table($table)->where('id', $id)->whereNotNull('last_error')->exists(),
+            'campaign_audits' => fn () => DB::table($table)->where('id', $id)->whereNotNull('ai_summary')->exists(),
             default => fn () => $this->exists($table, $id),
         };
     }
@@ -326,6 +346,24 @@ class ErasureContentSweepTest extends TestCase
         $this->assertFalse($this->exists('activity_logs', $mail));
         $this->assertTrue($this->exists('activity_logs', $others));
         $this->assertTrue($this->exists('activity_logs', $list));
+    }
+
+    public function test_audit_findings_about_a_one_to_one_mail_of_the_person_go(): void
+    {
+        $mail = Message::factory()->create(['user_id' => $this->owner->id, 'is_individual' => true]);
+        $about = fn (User $user, string $type, int $id) => $this->auditIssue($user, [
+            'message' => "Message 'For Anna' has no preheader", 'affected_type' => $type, 'affected_id' => $id,
+        ]);
+        $owners = $about($this->owner, 'message', $mail->id);
+        $others = $about($this->other, 'message', $mail->id);
+        $list = $about($this->owner, 'contact_list', $mail->id);
+        $request = $this->eraseWithMessage($mail->id);
+
+        $this->sweep($request);
+
+        $this->assertFalse($this->exists('campaign_audit_issues', $owners));
+        $this->assertTrue($this->exists('campaign_audit_issues', $others));
+        $this->assertTrue($this->exists('campaign_audit_issues', $list));
     }
 
     /** As if the message had been one of the person's one-to-one mails */

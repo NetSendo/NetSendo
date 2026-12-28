@@ -44,7 +44,7 @@ class ContentSweep
     private const STEPS = [
         'rows', 'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
         'ai_brain_activity_logs', 'form_submissions', 'form_integrations', 'automation_rule_logs', 'crm_tasks',
-        'exports', 'brain', 'failed_jobs',
+        'campaign_audits', 'campaign_audit_issues', 'exports', 'brain', 'failed_jobs',
     ];
 
     private int $requestId;
@@ -223,7 +223,7 @@ class ContentSweep
         // Read before the delete: afterwards the rows that say it are gone
         $left = $scope->leftovers();
 
-        foreach (['task_ids', 'phones'] as $key) {
+        foreach (['task_ids', 'message_ids', 'phones'] as $key) {
             if ($left[$key]) {
                 $this->state[$key] = array_values(array_unique([...$this->state[$key] ?? [], ...$left[$key]]));
             }
@@ -371,6 +371,8 @@ class ContentSweep
                 fn (Builder $rows) => $rows->whereIn('subscription_form_id', $this->accountIds('subscription_forms')),
                 'last_triggered_at',
             ),
+            'campaign_audits' => $this->blankedRows($table, ['ai_summary']),
+            'campaign_audit_issues' => $this->auditIssueRows(),
             // A subscriber's own rows went with the erasure, these name nobody
             'form_submissions' => $this->logRows(
                 $table,
@@ -465,6 +467,28 @@ class ContentSweep
                 || in_array($row->user_id, $this->userIds)
                     && $this->writtenBefore($row->created_at) && $this->mentions($row, $columns),
             fn (Collection $matched) => ['logs' => $this->delete('activity_logs', $matched)],
+        ];
+    }
+
+    /** Findings about a one-to-one mail of the person, and those that name their address */
+    private function auditIssueRows(): array
+    {
+        $columns = ['message', 'recommendation', 'context'];
+        $audits = $this->accountIds('campaign_audits');
+        $mails = $this->state['message_ids'] ?? [];
+
+        return [
+            [...$columns, 'affected_type', 'affected_id', 'created_at'],
+            function (Builder $rows) use ($columns, $audits, $mails) {
+                $rows->whereIn('campaign_audit_id', $audits)->where(function (Builder $any) use ($columns, $mails) {
+                    self::whereLike($any, $columns, $this->address->likePatterns());
+                    $any->orWhere(fn (Builder $mail) => $mail->where('affected_type', 'message')
+                        ->whereIn('affected_id', $mails));
+                });
+            },
+            fn (object $row) => $row->affected_type === 'message' && in_array((int) $row->affected_id, $mails)
+                || $this->writtenBefore($row->created_at) && $this->mentions($row, $columns),
+            fn (Collection $matched) => ['logs' => $this->delete('campaign_audit_issues', $matched)],
         ];
     }
 
