@@ -2,6 +2,7 @@
 
 namespace App\Services\Erasure;
 
+use App\Jobs\DispatchListWebhookJob;
 use App\Jobs\DispatchWebhookJob;
 use App\Models\ErasureRequest;
 use App\Models\Message;
@@ -30,12 +31,17 @@ class ContentSweep
     /** Ids of one batch */
     private const WINDOW = 5000;
 
+    /** Rows of a batch read at once: a log row can hold hundreds of kilobytes */
+    private const PIECE = 100;
+
     /** In this order. Failed jobs are last, to catch those that fail because of the erasure. */
     private const STEPS = [
         'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
         'ai_brain_activity_logs', 'form_submissions', 'automation_rule_logs', 'crm_tasks', 'exports',
         'brain', 'failed_jobs',
     ];
+
+    private int $requestId;
 
     private int $ownerId;
 
@@ -46,6 +52,8 @@ class ContentSweep
 
     /** What matches by address or phone must have been written by then */
     private string $limit;
+
+    private float $deadline;
 
     private ?PhoneMatcher $phones = null;
 
@@ -61,6 +69,8 @@ class ContentSweep
      */
     public function run(ErasureRequest $request, array $state, float $deadline): array
     {
+        $this->requestId = $request->id;
+        $this->deadline = $deadline;
         $this->ownerId = $request->user_id;
         $this->userIds = app(SubscriberErasureService::class)->accountUserIds($request->user_id);
         $this->address = new AddressMatcher($request->email);
@@ -70,12 +80,17 @@ class ContentSweep
         while (! ($state['cursor']['done'] ?? false)) {
             $state = $this->batch($request->id, $state);
 
-            if (now()->getPreciseTimestamp(3) / 1000 >= $deadline) {
+            if ($this->timeIsUp()) {
                 break;
             }
         }
 
         return $state;
+    }
+
+    private function timeIsUp(): bool
+    {
+        return now()->getPreciseTimestamp(3) / 1000 >= $this->deadline;
     }
 
     /** How many conversations with Brain hold the address. Nothing in them is removed. */
@@ -204,29 +219,60 @@ class ContentSweep
         $from = $cursor['after'] ?? DB::table($table)->min('id') - 1;
         $to = min($from + self::WINDOW, $max);
 
-        [$candidates, $matches, $remove] = $this->rule($table);
+        [$columns, $candidates, $matches, $remove] = $this->rule($table);
+        [$ids, $read] = $this->findRows($table, $from, $to, $columns, $candidates, $matches);
 
-        $rows = DB::table($table)
-            ->where('id', '>', $from)
-            ->where('id', '<=', $to)
-            ->where($candidates);
+        $removed = $remove($ids);
 
-        // MySQL could take the index of user_id and read all of an account's rows for every window
-        if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
-            $rows->forceIndex('PRIMARY');
-        }
-
-        $removed = $remove($rows->get()->filter($matches));
-
-        $this->state['cursor'] = $to >= $max ? $this->after($table) : ['step' => $table, 'after' => $to, 'max' => $max];
+        $this->state['cursor'] = $read >= $max ? $this->after($table) : ['step' => $table, 'after' => $read, 'max' => $max];
 
         return $removed;
     }
 
     /**
+     * Reads the candidates of a window piece by piece and keeps only the ids, until the
+     * window ends or the time is up.
+     *
+     * @param  array<int, string>  $columns  what $matches needs besides the id
+     * @return array{Collection<int, int>, int} the matching ids, and the id the window was read up to
+     */
+    private function findRows(
+        string $table,
+        int $from,
+        int $to,
+        array $columns,
+        Closure $candidates,
+        Closure $matches,
+    ): array {
+        $ids = collect();
+
+        do {
+            $rows = DB::table($table)
+                ->select(['id', ...$columns])
+                ->where('id', '>', $from)
+                ->where('id', '<=', $to)
+                ->where($candidates)
+                ->orderBy('id')
+                ->limit(self::PIECE);
+
+            // MySQL could take the index of user_id and read all of an account's rows for every window
+            if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+                $rows->forceIndex('PRIMARY');
+            }
+
+            $rows = $rows->get();
+            $ids = $ids->concat($rows->filter($matches)->pluck('id'));
+            // A piece that is not full is the last one of the window
+            $from = $rows->count() < self::PIECE ? $to : (int) $rows->last()->id;
+        } while ($from < $to && ! $this->timeIsUp());
+
+        return [$ids, $from];
+    }
+
+    /**
      * How one table is swept.
      *
-     * @return array<int, Closure> what finds the candidates, what decides, what removes and counts
+     * @return array<int, mixed> the columns to read, and closures: what finds the candidates, what decides, what removes
      */
     private function rule(string $table): array
     {
@@ -283,7 +329,7 @@ class ContentSweep
     /** Rows of a child table whose parent belongs to the account and that name no subscriber */
     private function ownedBy(string $key, string $parents): Closure
     {
-        $ids = DB::table($parents)->whereIn('user_id', $this->userIds)->pluck('id')->all();
+        $ids = $this->accountIds($parents);
 
         return fn (Builder $rows) => $rows->whereIn($key, $ids)->whereNull('subscriber_id');
     }
@@ -307,6 +353,7 @@ class ContentSweep
         $ids = array_map(fn (array $keys) => array_filter($keys), $ids);
 
         return [
+            [...$columns, $date],
             function (Builder $rows) use ($account, $columns, $ids, $phones) {
                 $account($rows);
                 $rows->where(function (Builder $any) use ($columns, $ids, $phones) {
@@ -328,11 +375,11 @@ class ContentSweep
             },
             fn (object $row) => $this->namesById($row, $ids)
                 || $this->writtenBefore($row->$date) && $this->mentions($row, $columns, $phones),
-            fn (Collection $rows) => [$area => $this->delete($table, $rows)],
+            fn (Collection $matched) => [$area => $this->delete($table, $matched)],
         ];
     }
 
-    /** By the person's old ids whoever's row it is, by address among the account's own. */
+    /** By the person's old ids whosever row it is, by address among the account's own. */
     private function activityRows(): array
     {
         $columns = ['properties'];
@@ -342,6 +389,7 @@ class ContentSweep
         ]);
 
         return [
+            [...$columns, 'user_id', 'model_type', 'model_id', 'created_at'],
             fn (Builder $rows) => $rows->where(function (Builder $any) use ($columns, $models) {
                 $any->where(fn (Builder $mine) => $mine->whereIn('user_id', $this->userIds)
                     ->where(fn (Builder $text) => self::whereLike($text, $columns, $this->address->likePatterns())));
@@ -350,10 +398,10 @@ class ContentSweep
                     $any->orWhere(fn (Builder $one) => $one->where('model_type', $type)->whereIn('model_id', $ids));
                 }
             }),
-            fn (object $row) => in_array((int) $row->model_id, $models[$row->model_type] ?? [], true)
+            fn (object $row) => in_array((int) $row->model_id, $models[$row->model_type ?? ''] ?? [], true)
                 || in_array($row->user_id, $this->userIds)
                     && $this->writtenBefore($row->created_at) && $this->mentions($row, $columns),
-            fn (Collection $rows) => ['logs' => $this->delete('activity_logs', $rows)],
+            fn (Collection $matched) => ['logs' => $this->delete('activity_logs', $matched)],
         ];
     }
 
@@ -365,11 +413,12 @@ class ContentSweep
     private function blankedRows(string $table, array $columns): array
     {
         return [
+            [...$columns, 'created_at'],
             fn (Builder $rows) => $rows->whereIn('user_id', $this->userIds)
                 ->where(fn (Builder $any) => self::whereLike($any, $columns, $this->address->likePatterns())),
             fn (object $row) => $this->writtenBefore($row->created_at) && $this->mentions($row, $columns),
-            fn (Collection $rows) => ['logs' => DB::table($table)
-                ->whereIn('id', $rows->pluck('id'))
+            fn (Collection $matched) => ['logs' => DB::table($table)
+                ->whereIn('id', $matched)
                 ->update(array_fill_keys($columns, null))],
         ];
     }
@@ -384,12 +433,13 @@ class ContentSweep
         $texts = ['title', 'description', 'notes'];
 
         return [
+            ['created_at'],
             fn (Builder $rows) => $rows->whereIn('user_id', $this->userIds)
                 ->where(fn (Builder $any) => self::whereLike($any, [...$guests, ...$texts], $this->address->likePatterns())),
             fn (object $row) => $this->writtenBefore($row->created_at),
-            function (Collection $rows) use ($guests, $texts) {
+            function (Collection $matched) use ($guests, $texts) {
                 // Read again with a lock: the guest lists are written back
-                $tasks = DB::table('crm_tasks')->whereIn('id', $rows->pluck('id'))->lockForUpdate()->get();
+                $tasks = DB::table('crm_tasks')->whereIn('id', $matched)->lockForUpdate()->get();
 
                 [$aboutThem, $others] = $tasks->partition(fn (object $task) => $task->crm_contact_id === null
                     && $task->crm_deal_id === null && $this->mentions($task, $texts));
@@ -401,7 +451,7 @@ class ContentSweep
                     $this->state['retry_at'] = 0;
                 }
 
-                return ['logs' => $this->delete('crm_tasks', $aboutThem)
+                return ['logs' => $this->delete('crm_tasks', $aboutThem->pluck('id'))
                     + $others->filter(fn (object $task) => $this->cutGuest($task, $guests))->count()];
             },
         ];
@@ -429,7 +479,7 @@ class ContentSweep
 
     /**
      * A failed job carries the person as a model, by id, or is a webhook of the account
-     * with their address in its data.
+     * with them in its data.
      */
     private function failedJobRows(): array
     {
@@ -437,15 +487,21 @@ class ContentSweep
             'Subscriber' => $this->state['subscriber_ids'] ?? [],
             'CrmContact' => $this->state['contact_ids'] ?? [],
         ];
-        $webhookIds = DB::table('webhooks')->whereIn('user_id', $this->userIds)->pluck('id')->all();
+        // The webhook jobs: the property that names the webhook or list, and the account's own
+        $webhooks = [
+            DispatchWebhookJob::class => ['webhookId', $this->accountIds('webhooks')],
+            DispatchListWebhookJob::class => ['listId', $this->accountIds('contact_lists')],
+        ];
+        $phones = $this->phones();
 
         return [
+            ['payload', 'failed_at'],
             fn (Builder $rows) => $rows->where(fn (Builder $any) => self::whereLike(
                 $any,
                 ['payload'],
-                ['%subscriber%', '%crmcontact%', '%dispatchwebhookjob%'],
+                ['%subscriber%', '%crmcontact%', '%webhookjob%'],
             )),
-            function (object $row) use ($models, $webhookIds) {
+            function (object $row) use ($models, $webhooks, $phones) {
                 $payload = json_decode($row->payload, true);
                 $command = (string) ($payload['data']['command'] ?? '');
 
@@ -455,14 +511,52 @@ class ContentSweep
                     }
                 }
 
-                return ($payload['displayName'] ?? null) === DispatchWebhookJob::class
-                    && preg_match('/s:9:"webhookId";i:(\d+);/', $command, $webhook) === 1
-                    && in_array((int) $webhook[1], $webhookIds)
-                    && $this->writtenBefore($row->failed_at)
-                    && $this->address->mentionedIn($command);
+                [$property, $own] = $webhooks[$payload['displayName'] ?? ''] ?? [null, []];
+
+                // An encrypted command cannot be read
+                if (! $property || ! str_starts_with($command, 'O:')) {
+                    return false;
+                }
+
+                // No classes are built from what is stored
+                $job = (array) unserialize($command, ['allowed_classes' => false]);
+
+                if (! in_array($job[$property] ?? null, $own)) {
+                    return false;
+                }
+
+                if ($this->namesSubscriber($job['data'] ?? [])) {
+                    return true;
+                }
+
+                return $this->queuedBefore($payload['createdAt'] ?? null, $row->failed_at)
+                    && ($this->address->mentionedIn($command) || $phones->mentionedIn($command));
             },
-            fn (Collection $rows) => ['logs' => $this->delete('failed_jobs', $rows)],
+            fn (Collection $matched) => ['logs' => $this->delete('failed_jobs', $matched)],
         ];
+    }
+
+    /** @return array<int, int> ids of the account's rows of a table with a user_id */
+    private function accountIds(string $table): array
+    {
+        return DB::table($table)->whereIn('user_id', $this->userIds)->pluck('id')->all();
+    }
+
+    /** @param  array<string, mixed>  $data  of a webhook */
+    private function namesSubscriber(array $data): bool
+    {
+        $subscriber = $data['subscriber'] ?? null;
+
+        return collect([$data['subscriber_id'] ?? null, is_array($subscriber) ? $subscriber['id'] ?? null : null])
+            ->contains(fn (mixed $id) => is_numeric($id) && in_array((int) $id, $this->state['subscriber_ids'] ?? []));
+    }
+
+    /** A job that does not say when it was queued is as old as its failure */
+    private function queuedBefore(?int $queuedAt, string $failedAt): bool
+    {
+        return $queuedAt === null
+            ? $this->writtenBefore($failedAt)
+            : $queuedAt <= date_create($this->limit)->getTimestamp();
     }
 
     /**
@@ -528,13 +622,14 @@ class ContentSweep
         return $date !== null && $date <= $this->limit;
     }
 
-    private function delete(string $table, Collection $rows): int
+    /** @param  Collection<int, int>  $ids */
+    private function delete(string $table, Collection $ids): int
     {
-        return $rows->isEmpty() ? 0 : DB::table($table)->whereIn('id', $rows->pluck('id'))->delete();
+        return $ids->isEmpty() ? 0 : DB::table($table)->whereIn('id', $ids)->delete();
     }
 
     /**
-     * The person's numbers that nobody left in the account has: a shared number is
+     * The person's numbers that nobody else left in the account has: a shared number is
      * somebody else's too. Looked up once a run.
      */
     private function phones(): PhoneMatcher
@@ -556,8 +651,10 @@ class ContentSweep
                 DB::table('webinars')->whereIn('user_id', $this->userIds)->select('id'),
             ),
         ])->contains(fn (Builder $rows) => $rows->where('phone', 'like', $pattern)
-            ->pluck('phone')
-            ->contains(fn (string $other) => PhoneMatcher::tail($other) === PhoneMatcher::tail($number)));
+            ->get(['phone', 'email'])
+            // The person may have signed up again with the same number
+            ->contains(fn (object $row) => PhoneMatcher::tail($row->phone) === PhoneMatcher::tail($number)
+                && SubscriberErasureService::normaliseAddress((string) $row->email) !== $this->address->email));
     }
 
     /** The account's next export file written before the erasure, by name */
@@ -578,7 +675,9 @@ class ContentSweep
     private function fileMentions(string $path): bool
     {
         if (! $stream = Storage::readStream($path)) {
-            Log::warning('An export could not be read while erasing a person', ['path' => $path]);
+            Log::warning('An export could not be read while erasing a person', [
+                'erasure_request_id' => $this->requestId, 'path' => $path,
+            ]);
 
             return false;
         }

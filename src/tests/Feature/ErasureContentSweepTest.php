@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Events\CrmContactReplied;
+use App\Jobs\DispatchListWebhookJob;
 use App\Jobs\DispatchWebhookJob;
 use App\Jobs\SendFunnelSmsJob;
 use App\Jobs\SweepErasedPerson;
@@ -19,7 +20,9 @@ use App\Services\Erasure\ContentSweep;
 use App\Services\ErasureRequestService;
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -344,6 +347,24 @@ class ErasureContentSweepTest extends TestCase
         }
     }
 
+    public function test_the_persons_own_rows_after_signing_up_again_do_not_keep_their_phone(): void
+    {
+        $byPhone = $this->webhookLog($this->owner, ['data' => ['phone' => self::PHONE]]);
+        $request = $this->erase();
+        $this->travel(5)->seconds();
+        $this->subscriber($this->owner, 'Anna@Example.com');
+        WebinarRegistration::create([
+            'webinar_id' => $this->insert('webinars', [
+                'user_id' => $this->owner->id, 'name' => 'W', 'slug' => 'w', 'type' => 'auto',
+            ]),
+            'email' => self::EMAIL, 'phone' => self::PHONE,
+        ]);
+
+        $this->sweep($request);
+
+        $this->assertFalse($this->exists('webhook_logs', $byPhone));
+    }
+
     public function test_a_phone_shared_with_another_person_is_not_searched_for(): void
     {
         $this->subscriber($this->member, self::NEIGHBOUR, '+48 600-100-200');
@@ -502,6 +523,157 @@ class ErasureContentSweepTest extends TestCase
         $this->sweep($request);
 
         $this->assertSame($kept, DB::table('failed_jobs')->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    /** @return array<string, mixed> webhook data as the listeners build it */
+    private function webhookData(Subscriber $subscriber): array
+    {
+        return [
+            'subscriber' => ['id' => $subscriber->id, 'email' => $subscriber->email, 'phone' => $subscriber->phone],
+            'subscribed_at' => now(),
+        ];
+    }
+
+    private function listOf(User $user): int
+    {
+        return ContactList::factory()->create(['user_id' => $user->id])->id;
+    }
+
+    public function test_failed_list_webhooks_of_the_person_go(): void
+    {
+        $job = fn (User $user, array $data) => $this->failedJob(
+            new DispatchListWebhookJob($this->listOf($user), 'subscriber.unsubscribed', $data),
+        );
+        $theirs = $job($this->other, $this->webhookData($this->theirs));
+        $neighbours = $job($this->owner, ['email' => self::NEIGHBOUR]);
+        $job($this->member, $this->webhookData($this->members));
+        $job($this->owner, ['email' => self::EMAIL]);
+        $request = $this->erase();
+
+        $this->sweep($request);
+
+        $this->assertSame([$theirs, $neighbours], $this->failedJobIds());
+    }
+
+    public function test_a_failed_webhook_with_the_old_id_of_the_person_goes_whenever_it_was_queued(): void
+    {
+        $hook = $this->webhook($this->owner);
+        $theirs = $this->failedJob(new DispatchWebhookJob($this->webhook($this->other), 'sms.sent', ['subscriber_id' => $this->person->id]));
+        $somebody = $this->failedJob(new DispatchWebhookJob($hook, 'sms.sent', ['subscriber_id' => $this->theirs->id]));
+        $request = $this->erase();
+        $this->travel(1)->minutes();
+        $this->failedJob(new DispatchWebhookJob($hook, 'sms.sent', ['subscriber_id' => $this->person->id, 'content' => 'Hi']));
+        $this->failedJob(new DispatchWebhookJob($hook, 'subscriber.deleted', ['subscriber' => ['id' => $this->members->id]]));
+
+        $this->sweep($request);
+
+        $this->assertSame([$theirs, $somebody], $this->failedJobIds());
+    }
+
+    public function test_a_failed_webhook_is_found_by_the_persons_phone(): void
+    {
+        $job = fn (User $user) => $this->failedJob(
+            new DispatchWebhookJob($this->webhook($user), 'sms.queued', ['phone' => '+48 600-100-200']),
+        );
+        $theirs = $job($this->other);
+        $job($this->owner);
+        $request = $this->erase();
+        $this->travel(1)->minutes();
+        $later = $job($this->owner);
+
+        $this->sweep($request);
+
+        $this->assertSame([$theirs, $later], $this->failedJobIds());
+    }
+
+    public function test_the_age_of_a_failed_webhook_is_when_it_was_queued(): void
+    {
+        $job = fn () => new DispatchWebhookJob($this->webhook($this->owner), 'subscriber.created', ['email' => self::EMAIL]);
+        $queuedBefore = $this->failedJob($job());
+        DB::table('failed_jobs')->where('id', $queuedBefore)->update(['failed_at' => now()->addSeconds(30)]);
+        $request = $this->erase();
+        $this->travel(1)->minutes();
+        $queuedAfter = $this->failedJob($job());
+        DB::table('failed_jobs')->where('id', $queuedAfter)->update(['failed_at' => now()->subHour()]);
+
+        $this->sweep($request);
+
+        $this->assertSame([$queuedAfter], $this->failedJobIds());
+    }
+
+    public function test_a_failed_webhook_without_a_queuing_time_is_as_old_as_its_failure(): void
+    {
+        $job = function (string $failedAt) {
+            $id = $this->failedJob(new DispatchWebhookJob($this->webhook($this->owner), 'email.queued', ['email' => self::EMAIL]));
+            $payload = json_decode(DB::table('failed_jobs')->where('id', $id)->value('payload'), true);
+            unset($payload['createdAt']);
+            DB::table('failed_jobs')->where('id', $id)->update(['payload' => json_encode($payload), 'failed_at' => $failedAt]);
+
+            return $id;
+        };
+        $job(now()->subMinute()->toDateTimeString());
+        $later = $job(now()->addHour()->toDateTimeString());
+        $request = $this->erase();
+
+        $this->sweep($request);
+
+        $this->assertSame([$later], $this->failedJobIds());
+    }
+
+    /** @return array<int, int> */
+    private function failedJobIds(): array
+    {
+        return DB::table('failed_jobs')->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    public function test_a_window_is_read_in_pieces_and_a_run_out_of_time_continues_inside_it(): void
+    {
+        foreach (range(1, 250) as $number) {
+            $this->notification($this->owner, ['message' => self::EMAIL]);
+        }
+        $request = $this->erase();
+        $state = $request->sweep_state;
+
+        foreach ([100, 200, 250] as $removed) {
+            $state = app(ContentSweep::class)->run($request->fresh(), $state, 0);
+
+            $this->assertSame($removed, $request->fresh()->removed_counts['logs']);
+            $this->assertSame(250 - $removed, DB::table('notifications')->where('message', self::EMAIL)->count());
+        }
+
+        $this->assertSame('webhook_logs', $state['cursor']['step']);
+    }
+
+    public function test_a_run_with_an_outdated_cursor_removes_and_counts_nothing(): void
+    {
+        $note = $this->notification($this->owner, ['message' => self::EMAIL]);
+        $request = $this->erase();
+        $outdated = $request->sweep_state;
+        // Another run has moved on meanwhile
+        $request->update(['sweep_state' => ['cursor' => ['step' => 'webhook_logs']] + $outdated]);
+        $counts = $request->fresh()->removed_counts;
+
+        $state = app(ContentSweep::class)->run($request->fresh(), $outdated, 0);
+
+        $this->assertSame(['step' => 'webhook_logs'], $state['cursor']);
+        $this->assertTrue($this->exists('notifications', $note));
+        $this->assertEquals($counts, $request->fresh()->removed_counts);
+    }
+
+    public function test_an_export_that_cannot_be_read_is_logged_with_the_request_number(): void
+    {
+        $path = $this->export($this->owner, self::EMAIL);
+        $request = $this->erase();
+        $disk = Storage::disk('local');
+        Storage::set('local', \Mockery::mock($disk)->makePartial()->shouldReceive('readStream')->andReturn(null)->getMock());
+        $warnings = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $line) use (&$warnings) {
+            $warnings[] = $line->context;
+        });
+
+        $this->sweep($request);
+
+        $this->assertSame([['erasure_request_id' => $request->id, 'path' => $path]], $warnings);
     }
 
     public function test_an_export_with_the_person_goes_and_an_export_without_stays(): void
