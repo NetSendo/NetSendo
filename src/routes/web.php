@@ -87,6 +87,13 @@ Route::middleware(['auth', '2fa'])->group(function () {
     // Advanced single subscriber delete (with list selection and GDPR)
     Route::post('subscribers/{subscriber}/advanced-delete', [\App\Http\Controllers\SubscriberController::class, 'advancedDelete'])->name('subscribers.advanced-delete');
 
+    // Erasure requests (GDPR), for the account owner
+    Route::get('erasure-requests', [\App\Http\Controllers\ErasureRequestController::class, 'index'])->name('erasure-requests.index');
+    Route::post('erasure-requests', [\App\Http\Controllers\ErasureRequestController::class, 'store'])->name('erasure-requests.store');
+    Route::get('erasure-requests/{erasureRequest}/preview', [\App\Http\Controllers\ErasureRequestController::class, 'preview'])->name('erasure-requests.preview');
+    Route::post('erasure-requests/{erasureRequest}/erase', [\App\Http\Controllers\ErasureRequestController::class, 'erase'])->name('erasure-requests.erase');
+    Route::post('erasure-requests/{erasureRequest}/dismiss', [\App\Http\Controllers\ErasureRequestController::class, 'dismiss'])->name('erasure-requests.dismiss');
+
     // Quick add subscriber to CRM as lead
     Route::post('subscribers/{subscriber}/add-to-crm', [\App\Http\Controllers\SubscriberController::class, 'addToCrm'])->name('subscribers.add-to-crm');
 
@@ -1055,7 +1062,8 @@ Route::post('/preferences/{subscriber}/confirm', [\App\Http\Controllers\Subscrib
 
 // GDPR Data Deletion (Right to be Forgotten)
 Route::post('/preferences/{subscriber}/delete', [\App\Http\Controllers\SubscriberPreferencesController::class, 'requestDeletion'])->name('subscriber.data.delete');
-Route::get('/data/delete/{subscriber}/confirm', [\App\Http\Controllers\SubscriberPreferencesController::class, 'confirmDeletion'])->name('subscriber.data.delete.confirm');
+Route::get('/data/delete/{subscriber}/confirm', [\App\Http\Controllers\SubscriberPreferencesController::class, 'confirmDeletion'])->where('subscriber', '[0-9]{1,18}')->name('subscriber.data.delete.confirm');
+Route::post('/data/delete/{subscriber}/confirm', [\App\Http\Controllers\SubscriberPreferencesController::class, 'applyDeletion'])->where('subscriber', '[0-9]{1,18}')->name('subscriber.data.delete.apply');
 
 // Subscriber Activation Routes (signed URLs from system emails)
 Route::get('/activate/{subscriber}/{list}', [\App\Http\Controllers\ActivationController::class, 'activate'])->name('subscriber.activate');

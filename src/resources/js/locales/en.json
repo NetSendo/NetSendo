@@ -2292,6 +2292,7 @@
                     "missing_phone": "no phone number",
                     "invalid_email": "invalid email address",
                     "duplicate_in_file": "duplicate in the file",
+                    "suppressed": "address on the suppression list",
                     "exception": "write error"
                 }
             }
@@ -2398,8 +2399,8 @@
             "description": "Select lists to remove subscriber {email} from",
             "select_lists": "Lists to remove from",
             "gdpr_section": "Complete Deletion (GDPR)",
-            "gdpr_description": "Permanently delete all subscriber data in accordance with the right to be forgotten.",
-            "gdpr_warning": "This operation is irreversible. All data will be permanently deleted.",
+            "gdpr_description": "Permanently erases this person's data from the whole account, including the lists of team members (right to be forgotten). Payments, deals and the address on the suppression list are kept.",
+            "gdpr_warning": "This operation cannot be undone.",
             "remove_from_lists": "Remove from lists",
             "delete_completely": "Delete completely",
             "no_lists": "Subscriber does not belong to any list"
@@ -10120,6 +10121,96 @@
             "permissions": "It can use only the permissions ticked on the sign-in screen. They are the same permissions API keys have. To change them, disconnect the app and connect it again.",
             "tokens": "Disconnecting an app here stops it immediately. An app that has not been used for 90 days has to sign in again. NetSendo keeps only fingerprints of the access tokens.",
             "sending": "With the sending permissions an app can send campaigns, emails and SMS to real recipients. Grant them only to apps you trust and check what the assistant is about to send."
+        }
+    },
+    "erasure_requests": {
+        "title": "Data erasure requests",
+        "menu": "Erasure requests",
+        "subtitle": "You have one month to handle each request (GDPR).",
+        "add": "Add request",
+        "tabs": {
+            "open": "To handle",
+            "done": "Closed",
+            "all": "All"
+        },
+        "search": "Search for an address",
+        "columns": {
+            "email": "Address",
+            "source": "Origin",
+            "status": "Status",
+            "requested": "Requested",
+            "deadline": "Deadline"
+        },
+        "source": {
+            "preferences_page": "preferences page",
+            "panel": "subscriber list",
+            "manual": "added by hand",
+            "earlier": "before the update"
+        },
+        "status": {
+            "awaiting": "waiting for confirmation",
+            "unconfirmed": "not confirmed",
+            "open": "to handle",
+            "completed": "erased",
+            "dismissed": "dismissed"
+        },
+        "unconfirmed_hint": "The person did not click the button from the email. The request may also have been triggered by an automated mail scanner.",
+        "deadline": {
+            "days_left": "Days to the deadline: {count}",
+            "today": "due today",
+            "overdue": "overdue"
+        },
+        "erase": "Erase data",
+        "dismiss": "Dismiss",
+        "completed_by": "Erased by: {name}",
+        "completed_by_person": "Confirmed by the person",
+        "completed_by_removed_user": "Erased by a user whose account no longer exists",
+        "connection_lost": "No connection to the server. Check the list and try again.",
+        "note_line": "Note: {note}",
+        "reason_line": "Reason for dismissal: {reason}",
+        "removed": {
+            "title": "What was erased",
+            "subscribers": "Subscriber entries: {count}",
+            "crm_history": "CRM history entries: {count}"
+        },
+        "erase_dialog": {
+            "title": "Erase this person's data?",
+            "loading": "Checking what will be erased…",
+            "preview_failed": "The number of entries in the account could not be read. Until it is known, the data cannot be erased.",
+            "retry": "Try again",
+            "found": "Subscriber entries found in the account: {count}. They will be deleted together with their lists, tags, fields and history.",
+            "not_found": "This address is not in the database. It will be added to the suppression list so that it does not come back with an import.",
+            "kept": "Payments (accounting) and deals are kept. The address stays on the suppression list and in this register.",
+            "still_kept": "In this version, form submissions, webinar registrations, Calendly bookings, visit data, CRM tasks and log entries are also kept.",
+            "external": "Erase the data in external services and backups separately.",
+            "confirm": "Erase permanently"
+        },
+        "dismiss_dialog": {
+            "title": "Dismiss the request?",
+            "reason": "Reason",
+            "confirm": "Dismiss request"
+        },
+        "add_dialog": {
+            "title": "New request",
+            "email": "Email address",
+            "note": "Note (e.g. where the request came from)",
+            "confirm": "Add"
+        },
+        "empty": {
+            "open": {
+                "title": "Nothing is waiting",
+                "description": "New requests will appear here."
+            },
+            "done": {
+                "title": "No closed requests"
+            },
+            "all": {
+                "title": "No requests"
+            },
+            "search": {
+                "title": "No requests with this address",
+                "clear": "Clear search"
+            }
         }
     },
     "segments": {

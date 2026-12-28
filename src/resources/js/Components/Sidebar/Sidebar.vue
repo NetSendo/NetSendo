@@ -36,11 +36,13 @@ const logo = computed(() =>
 const license = computed(() => page.props.license);
 const isAdmin = computed(() => page.props.auth?.isAdmin ?? false);
 
+const counts = computed(() => ({ erasureRequests: page.props.erasureRequests?.open ?? 0 }));
+
 const sections = computed(() => {
     // Recomputed on every visit: `route().current()` is not reactive by itself
     page.url;
 
-    return buildNavigation(t, { isAdmin: isAdmin.value }).map((section) => {
+    return buildNavigation(t, { isAdmin: isAdmin.value, counts: counts.value }).map((section) => {
         const items = section.items.map((item) => ({
             ...item,
             active: !item.heading && isCurrent(item),
@@ -268,6 +270,11 @@ const goToDashboard = () => router.visit(route("dashboard"), { preserveState: fa
                                     v-else-if="item.isNew"
                                     class="rounded-full bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-indigo-200"
                                     >{{ $t("navigation.new") }}</span
+                                >
+                                <span
+                                    v-if="item.count > 0"
+                                    class="shrink-0 rounded-full bg-indigo-500/20 px-2 py-0.5 text-xs font-semibold tabular-nums text-indigo-200"
+                                    >{{ item.count }}</span
                                 >
                             </Link>
                         </li>

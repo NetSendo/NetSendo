@@ -3,17 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Events\SubscriberSignedUp;
+use App\Http\Controllers\Concerns\RemovesAddressFromErrors;
 use App\Http\Controllers\Concerns\SpeaksSubscriberLanguage;
 use App\Models\ContactList;
+use App\Models\ErasureRequest;
 use App\Models\Subscriber;
-use App\Models\SuppressionList;
 use App\Models\SystemEmail;
 use App\Models\SystemPage;
+use App\Services\ErasureRequestService;
 use App\Services\PlaceholderService;
 use App\Services\SystemEmailService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 
@@ -31,14 +32,18 @@ use Illuminate\Support\Facades\URL;
  *   opening the link alone.
  * - "Unsubscribe me from everything" sends the RFC 8058 one-click request to
  *   the account-wide unsubscribe URL (UnsubscribeController::globalOneClick).
+ * - "Delete all my data" registers an erasure request and emails a link. The
+ *   link opens a page; the button on it erases, opening the link does not.
  */
 class SubscriberPreferencesController extends Controller
 {
+    use RemovesAddressFromErrors;
     use SpeaksSubscriberLanguage;
 
     public function __construct(
         protected PlaceholderService $placeholderService,
-        protected SystemEmailService $systemEmailService
+        protected SystemEmailService $systemEmailService,
+        protected ErasureRequestService $erasureRequests
     ) {}
 
     /**
@@ -80,8 +85,7 @@ class SubscriberPreferencesController extends Controller
     {
         $this->useSubscriberLocale($subscriber);
 
-        $originalUrl = $request->input('signed_url');
-        if (!$originalUrl || !URL::hasValidSignature(request()->create($originalUrl))) {
+        if (!$this->cameFromOwnPage($request, $subscriber)) {
             return back()->withErrors(['error' => __('preferences.invalid_link')]);
         }
 
@@ -201,6 +205,20 @@ class SubscriberPreferencesController extends Controller
         ]);
 
         return $this->renderSystemPage('preference_update_success', $subscriber, null);
+    }
+
+    /**
+     * Whether signed_url is the signed link of this subscriber's preferences page. A valid
+     * signature alone proves nothing: everybody who gets mail has a signed link of their own.
+     * The path of the whole address is compared, so an installation in a subdirectory works too.
+     */
+    private function cameFromOwnPage(Request $request, Subscriber $subscriber): bool
+    {
+        $link = $request->input('signed_url');
+
+        return is_string($link)
+            && URL::hasValidSignature(request()->create($link))
+            && parse_url($link, PHP_URL_PATH) === parse_url(route('subscriber.preferences', $subscriber), PHP_URL_PATH);
     }
 
     /**
@@ -331,15 +349,15 @@ class SubscriberPreferencesController extends Controller
             $fallbackContent = match($slug) {
                 'preference_confirm_sent' => '<h1>Check Your Email</h1><p>We have sent you a confirmation email. Please click the link in the email to apply your changes.</p>',
                 'preference_update_success' => '<h1>Preferences Updated</h1><p>Your subscription preferences have been successfully updated.</p>',
-                'deletion_confirm_sent' => '<h1>Check Your Email</h1><p>We have sent you a confirmation email. Please click the link in the email to permanently delete your data.</p><p><strong>This action cannot be undone.</strong></p>',
-                'deletion_success' => '<h1>Data Deleted</h1><p>All your personal data has been permanently deleted from our system.</p><p>You will no longer receive any communications from us.</p>',
+                'deletion_confirm_sent' => $this->deletionPageHtml('sent_title', 'sent_text'),
+                'deletion_success' => $this->deletionPageHtml('done_title', 'done_text', 'kept'),
                 default => '<h1>Page not found</h1>',
             };
             $title = match($slug) {
                 'preference_confirm_sent' => 'Confirmation Email Sent',
                 'preference_update_success' => 'Preferences Updated',
-                'deletion_confirm_sent' => 'Deletion Confirmation',
-                'deletion_success' => 'Data Deleted',
+                'deletion_confirm_sent' => __('preferences.delete_page.sent_title'),
+                'deletion_success' => __('preferences.delete_page.done_title'),
                 default => 'NetSendo',
             };
         } else {
@@ -360,9 +378,10 @@ class SubscriberPreferencesController extends Controller
             $title = str_replace('[[list-name]]', $list->name, $title);
         }
 
-        // Extra placeholders
+        // Extra placeholders. The content is HTML; the view escapes the title itself
         foreach ($extraPlaceholders as $key => $value) {
-            $content = str_replace("[[{$key}]]", $value, $content);
+            $content = str_replace("[[{$key}]]", e($value), $content);
+            $title = str_replace("[[{$key}]]", $value, $title);
         }
 
         // Determine icon based on slug
@@ -381,112 +400,219 @@ class SubscriberPreferencesController extends Controller
         ]);
     }
 
-    /**
-     * Request data deletion (GDPR Right to be Forgotten).
-     * Sends confirmation email before actual deletion.
-     */
-    public function requestDeletion(Request $request, Subscriber $subscriber)
+    /** A built-in page about the deletion: a heading and paragraphs, by the names of their texts */
+    private function deletionPageHtml(string $heading, string ...$paragraphs): string
     {
-        // Validate the original signature
-        $originalUrl = $request->input('signed_url');
-        if (!$originalUrl || !URL::hasValidSignature(request()->create($originalUrl))) {
-            return back()->withErrors(['error' => 'Invalid or expired link.']);
+        $html = '<h1>' . e(__("preferences.delete_page.{$heading}")) . '</h1>';
+
+        foreach ($paragraphs as $paragraph) {
+            $html .= '<p>' . e(__("preferences.delete_page.{$paragraph}")) . '</p>';
         }
 
-        // Generate deletion confirmation link (valid for 24 hours)
-        $confirmUrl = URL::signedRoute('subscriber.data.delete.confirm', [
-            'subscriber' => $subscriber->id,
-        ], now()->addHours(24));
-
-        // Send confirmation email
-        $this->sendDeletionConfirmationEmail($subscriber, $confirmUrl);
-
-        Log::info('GDPR deletion request initiated', [
-            'subscriber_id' => $subscriber->id,
-            'email' => $subscriber->email,
-        ]);
-
-        return $this->renderSystemPage('deletion_confirm_sent', $subscriber, null);
+        return $html;
     }
 
     /**
-     * Confirm and process data deletion (GDPR Right to be Forgotten).
-     * This permanently deletes the subscriber and adds email to suppression list.
+     * Request data deletion (GDPR Right to be Forgotten).
+     * Registers the request and sends the confirmation email; nothing is deleted yet.
      */
-    public function confirmDeletion(Request $request, Subscriber $subscriber)
+    public function requestDeletion(Request $request, Subscriber $subscriber)
     {
-        if (!$request->hasValidSignature()) {
-            return $this->renderSystemPage('unsubscribe_error', $subscriber, null);
-        }
+        $this->useSubscriberLocale($subscriber);
 
-        $userId = $subscriber->user_id;
-        $email = $subscriber->email;
+        if (!$this->cameFromOwnPage($request, $subscriber)) {
+            return back()->withErrors(['error' => __('preferences.invalid_link')]);
+        }
 
         try {
-            DB::transaction(function () use ($subscriber, $userId, $email) {
-                // 1. Add to suppression list (to prevent re-adding)
-                SuppressionList::suppress($userId, $email, 'gdpr_erasure');
+            // Before the email: the account owner has to see the request even when sending fails
+            $erasureRequest = $this->erasureRequests->recordRequest($subscriber);
 
-                // 2. Delete all related data
-                // - Field values (custom fields)
-                $subscriber->fieldValues()->delete();
+            // Generate deletion confirmation link (valid for 24 hours)
+            $confirmUrl = URL::signedRoute('subscriber.data.delete.confirm', [
+                'subscriber' => $subscriber->id,
+                'request' => $erasureRequest->id,
+            ], now()->addHours(24));
 
-                // - Tags
-                $subscriber->tags()->detach();
+            $sent = $this->sendDeletionConfirmationEmail($subscriber, $confirmUrl);
 
-                // - Contact list relationships
-                $subscriber->contactLists()->detach();
-
-                // - Email tracking data (if exists)
-                if (method_exists($subscriber, 'emailEvents')) {
-                    $subscriber->emailEvents()->delete();
-                }
-
-                // - Funnel subscriptions (if exists)
-                if (method_exists($subscriber, 'funnelSubscriptions')) {
-                    $subscriber->funnelSubscriptions()->delete();
-                }
-
-                // 3. Hard delete the subscriber (not soft delete)
-                $subscriber->forceDelete();
-            });
-
-            Log::info('GDPR deletion completed', [
-                'email' => $email,
-                'user_id' => $userId,
+            if (!$sent) {
+                $this->erasureRequests->confirmationNotSent($erasureRequest);
+            }
+        } catch (\Throwable $e) {
+            // Caught here because a database error names the address, and the exception log would keep it
+            Log::error('GDPR deletion request failed', [
+                'subscriber_id' => $subscriber->id,
+                'error' => $this->errorWithoutAddress($e, $subscriber->email),
             ]);
 
-            return $this->renderSystemPage('deletion_success', null, null, [
-                'email' => $email,
-            ]);
-
-        } catch (\Exception $e) {
-            Log::error('GDPR deletion failed', [
-                'subscriber_id' => $subscriber->id ?? 'deleted',
-                'error' => $e->getMessage(),
-            ]);
             return $this->renderSystemPage('unsubscribe_error', $subscriber, null);
         }
+
+        Log::info('GDPR deletion request initiated', [
+            'erasure_request_id' => $erasureRequest->id,
+            'confirmation_sent' => $sent,
+        ]);
+
+        return $sent
+            ? $this->renderSystemPage('deletion_confirm_sent', $subscriber, null)
+            : $this->renderDeletionRegistered();
+    }
+
+    /**
+     * The request is recorded, but there is no email to confirm it with. A page of
+     * its own: a customised "check your inbox" page would send the person looking
+     * for an email that never comes.
+     */
+    private function renderDeletionRegistered()
+    {
+        return view('forms.system-page', [
+            'title' => __('preferences.delete_page.registered_title'),
+            'content' => $this->deletionPageHtml('registered_title', 'registered_text'),
+            'icon' => 'info',
+        ]);
+    }
+
+    /**
+     * The link of the deletion email: a page with a button. Opening the link
+     * erases nothing — scanners that fetch every link of an email must not
+     * delete anybody.
+     */
+    public function confirmDeletion(Request $request, int $subscriber)
+    {
+        // Not bound to the model: the person can be in the trash or already erased
+        $person = Subscriber::withTrashed()->find($subscriber);
+
+        if (!$this->isDeletionLink($request, $person)) {
+            return $this->renderSystemPage('unsubscribe_error', $person, null);
+        }
+
+        if ($person) {
+            $this->useSubscriberLocale($person);
+        }
+
+        $erasureRequest = $this->requestOfLink($request);
+
+        if ($erasureRequest?->status === ErasureRequest::STATUS_COMPLETED) {
+            return $this->renderDeletionSuccess();
+        }
+
+        return view('public.data-delete-confirm', [
+            'email' => $erasureRequest?->email ?? $person->email,
+            // The raw query string: the signature covers the parameters in their original order
+            'action' => $request->url() . '?' . $request->server->get('QUERY_STRING'),
+        ]);
+    }
+
+    /**
+     * The button of the deletion page: erases the address the link was sent for
+     * in the whole account at once, puts it on the suppression list and closes
+     * the request.
+     */
+    public function applyDeletion(Request $request, int $subscriber)
+    {
+        $person = Subscriber::withTrashed()->find($subscriber);
+
+        if (!$this->isDeletionLink($request, $person)) {
+            return $this->renderSystemPage('unsubscribe_error', $person, null);
+        }
+
+        if ($person) {
+            $this->useSubscriberLocale($person);
+        }
+
+        $erasureRequest = $this->requestOfLink($request);
+
+        if ($erasureRequest?->status === ErasureRequest::STATUS_COMPLETED) {
+            return $this->renderDeletionSuccess();
+        }
+
+        $email = $erasureRequest?->email ?? $person->email;
+
+        try {
+            $erasureRequest = $this->erasureRequests->completeByPerson(
+                $erasureRequest ?? $this->erasureRequests->recordRequest($person)
+            );
+        } catch (\Throwable $e) {
+            Log::error('GDPR deletion failed', [
+                'error' => $this->errorWithoutAddress($e, $email),
+            ]);
+
+            return $this->renderSystemPage('unsubscribe_error', $person, null);
+        }
+
+        Log::info('GDPR deletion completed', [
+            'erasure_request_id' => $erasureRequest->id,
+        ]);
+
+        return $this->renderDeletionSuccess($email);
+    }
+
+    /**
+     * Whether the signed link leads anywhere: to the request it was sent for.
+     * Links mailed by a version without the register name no request. They work
+     * for 24 hours, as long as the subscriber they name is still there.
+     */
+    private function isDeletionLink(Request $request, ?Subscriber $person): bool
+    {
+        return $request->hasValidSignature()
+            && ($request->query->has('request') ? $this->requestOfLink($request) : $person) !== null;
+    }
+
+    /** The request named in the link. Read it only from a link with a valid signature. */
+    private function requestOfLink(Request $request): ?ErasureRequest
+    {
+        return ErasureRequest::find((int) $request->query('request'));
+    }
+
+    /**
+     * The address is given only right after the erasure. When the link is opened
+     * again it is empty, so that [[email]] on a customised page does not show as it is.
+     */
+    protected function renderDeletionSuccess(string $email = '')
+    {
+        return $this->renderSystemPage('deletion_success', null, null, ['email' => $email]);
     }
 
     /**
      * Send deletion confirmation email.
+     *
+     * @return bool false when it did not go out: the sending failed, or the account has no list to send from
      */
-    protected function sendDeletionConfirmationEmail(Subscriber $subscriber, string $confirmUrl): void
+    protected function sendDeletionConfirmationEmail(Subscriber $subscriber, string $confirmUrl): bool
+    {
+        try {
+            return $this->deliverDeletionConfirmationEmail($subscriber, $confirmUrl);
+        } catch (\Throwable $e) {
+            Log::error('GDPR deletion confirmation email failed', [
+                'subscriber_id' => $subscriber->id,
+                'error' => $this->errorWithoutAddress($e, $subscriber->email),
+            ]);
+
+            return false;
+        }
+    }
+
+    private function deliverDeletionConfirmationEmail(Subscriber $subscriber, string $confirmUrl): bool
     {
         $list = $subscriber->contactLists()->first();
+        // Without a list of their own, any list of the user: it leads to a mailbox
+        $sendingList = $list ?? ContactList::where('user_id', $subscriber->user_id)->first();
+
+        if (!$sendingList) {
+            return false;
+        }
 
         // Use system email template or fallback
         $systemEmail = SystemEmail::getBySlug('deletion_confirm', $list?->id);
 
         if (!$systemEmail || !$systemEmail->is_active) {
-            $subject = 'Confirm Data Deletion Request';
-            $content = '<h2>Confirm Data Deletion</h2>
-                <p>We received a request to permanently delete all your data from our system.</p>
-                <p><strong>This action cannot be undone.</strong> All your subscription data, preferences, and history will be permanently removed.</p>
-                <p>Click the link below to confirm deletion:</p>
-                <p><a href="[[confirm-link]]">Yes, delete all my data</a></p>
-                <p>If you did not request this, you can ignore this email.</p>';
+            $subject = __('preferences.delete_mail.subject');
+            $content = '<h2>' . e($subject) . '</h2>'
+                . '<p>' . e(__('preferences.delete_mail.intro')) . '</p>'
+                . '<p>' . e(__('preferences.delete_mail.how')) . '</p>'
+                . '<p><a href="[[confirm-link]]">' . e(__('preferences.delete_mail.button')) . '</a></p>'
+                . '<p>' . e(__('preferences.delete_mail.ignore')) . '</p>';
         } else {
             $subject = $systemEmail->subject;
             $content = $systemEmail->content;
@@ -497,16 +623,6 @@ class SubscriberPreferencesController extends Controller
         $content = $this->placeholderService->replacePlaceholders($content, $subscriber);
         $content = str_replace('[[confirm-link]]', $confirmUrl, $content);
 
-        // Send the email
-        if ($list) {
-            $this->systemEmailService->sendToSubscriber($subscriber, $list, $subject, $content);
-        } else {
-            // Fallback: find any mailbox from user
-            $userId = $subscriber->user_id;
-            $firstList = ContactList::where('user_id', $userId)->first();
-            if ($firstList) {
-                $this->systemEmailService->sendToSubscriber($subscriber, $firstList, $subject, $content);
-            }
-        }
+        return $this->systemEmailService->sendToSubscriber($subscriber, $sendingList, $subject, $content);
     }
 }

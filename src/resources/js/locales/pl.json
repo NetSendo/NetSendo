@@ -2292,6 +2292,7 @@
                     "missing_phone": "brak numeru telefonu",
                     "invalid_email": "niepoprawny adres email",
                     "duplicate_in_file": "duplikat w pliku",
+                    "suppressed": "adres na liście blokad",
                     "exception": "błąd zapisu"
                 }
             }
@@ -2401,8 +2402,8 @@
             "description": "Wybierz z których list usunąć subskrybenta {email}",
             "select_lists": "Listy do usunięcia",
             "gdpr_section": "Całkowite usunięcie (RODO)",
-            "gdpr_description": "Trwale usuń wszystkie dane subskrybenta zgodnie z prawem do bycia zapomnianym.",
-            "gdpr_warning": "Ta operacja jest nieodwracalna. Wszystkie dane zostaną trwale usunięte.",
+            "gdpr_description": "Trwale usuwa dane tej osoby z całego konta, także z list członków zespołu (prawo do bycia zapomnianym). Zostają płatności, szanse sprzedaży i adres na liście blokad.",
+            "gdpr_warning": "Tej operacji nie da się cofnąć.",
             "remove_from_lists": "Usuń z list",
             "delete_completely": "Usuń całkowicie",
             "no_lists": "Subskrybent nie należy do żadnej listy"
@@ -10120,6 +10121,96 @@
             "permissions": "Może używać tylko uprawnień zaznaczonych na ekranie logowania. To te same uprawnienia, które mają klucze API. Żeby je zmienić, odłącz aplikację i podłącz ją ponownie.",
             "tokens": "Odłączenie aplikacji tutaj zatrzymuje ją od razu. Aplikacja nieużywana przez 90 dni musi zalogować się ponownie. NetSendo przechowuje tylko skróty tokenów dostępu.",
             "sending": "Z uprawnieniami do wysyłki aplikacja może wysyłać kampanie, e-maile i SMS-y do prawdziwych odbiorców. Nadawaj je tylko aplikacjom, którym ufasz, i sprawdzaj, co asystent zamierza wysłać."
+        }
+    },
+    "erasure_requests": {
+        "title": "Prośby o usunięcie danych",
+        "menu": "Prośby o usunięcie",
+        "subtitle": "Na załatwienie każdej prośby masz miesiąc (RODO).",
+        "add": "Dodaj prośbę",
+        "tabs": {
+            "open": "Do załatwienia",
+            "done": "Zakończone",
+            "all": "Wszystkie"
+        },
+        "search": "Szukaj adresu",
+        "columns": {
+            "email": "Adres",
+            "source": "Skąd",
+            "status": "Stan",
+            "requested": "Prośba",
+            "deadline": "Termin"
+        },
+        "source": {
+            "preferences_page": "strona preferencji",
+            "panel": "lista subskrybentów",
+            "manual": "wpisana ręcznie",
+            "earlier": "sprzed aktualizacji"
+        },
+        "status": {
+            "awaiting": "czeka na potwierdzenie",
+            "unconfirmed": "niepotwierdzona",
+            "open": "do załatwienia",
+            "completed": "usunięto",
+            "dismissed": "odrzucono"
+        },
+        "unconfirmed_hint": "Osoba nie kliknęła przycisku z maila. Prośbę mógł też wywołać automat pocztowy.",
+        "deadline": {
+            "days_left": "Dni do terminu: {count}",
+            "today": "termin mija dziś",
+            "overdue": "po terminie"
+        },
+        "erase": "Usuń dane",
+        "dismiss": "Odrzuć",
+        "completed_by": "Usunął: {name}",
+        "completed_by_person": "Osoba potwierdziła sama",
+        "completed_by_removed_user": "Usunął użytkownik, którego konta już nie ma",
+        "connection_lost": "Brak połączenia z serwerem. Sprawdź listę i spróbuj ponownie.",
+        "note_line": "Notatka: {note}",
+        "reason_line": "Powód odrzucenia: {reason}",
+        "removed": {
+            "title": "Co usunięto",
+            "subscribers": "Wpisy subskrybenta: {count}",
+            "crm_history": "Wpisy historii CRM: {count}"
+        },
+        "erase_dialog": {
+            "title": "Usunąć dane tej osoby?",
+            "loading": "Sprawdzam, co zostanie usunięte…",
+            "preview_failed": "Nie udało się odczytać liczby wpisów w koncie. Dopóki nie jest znana, danych nie można usunąć.",
+            "retry": "Spróbuj ponownie",
+            "found": "Znalezione wpisy subskrybenta w koncie: {count}. Znikną razem z listami, tagami, polami i historią.",
+            "not_found": "Tego adresu nie ma w bazie. Trafi na listę blokad, żeby nie wrócił z importu.",
+            "kept": "Zostają płatności (rozliczenia) i szanse sprzedaży. Adres zostaje na liście blokad i w tym rejestrze.",
+            "still_kept": "W tej wersji zostają jeszcze zgłoszenia z formularzy, zapisy na webinary, rezerwacje Calendly, dane o wizytach, zadania CRM i wpisy w dziennikach.",
+            "external": "Dane w usługach zewnętrznych i w kopiach zapasowych usuń osobno.",
+            "confirm": "Usuń trwale"
+        },
+        "dismiss_dialog": {
+            "title": "Odrzucić prośbę?",
+            "reason": "Powód",
+            "confirm": "Odrzuć prośbę"
+        },
+        "add_dialog": {
+            "title": "Nowa prośba",
+            "email": "Adres e-mail",
+            "note": "Notatka (np. skąd przyszła prośba)",
+            "confirm": "Dodaj"
+        },
+        "empty": {
+            "open": {
+                "title": "Nic nie czeka",
+                "description": "Nowe prośby pojawią się tutaj."
+            },
+            "done": {
+                "title": "Brak zakończonych próśb"
+            },
+            "all": {
+                "title": "Brak próśb"
+            },
+            "search": {
+                "title": "Brak próśb z takim adresem",
+                "clear": "Wyczyść szukanie"
+            }
         }
     },
     "segments": {

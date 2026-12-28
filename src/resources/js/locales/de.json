@@ -2820,6 +2820,7 @@
                     "missing_phone": "keine Telefonnummer",
                     "invalid_email": "ungültige E-Mail-Adresse",
                     "duplicate_in_file": "Dublette in der Datei",
+                    "suppressed": "Adresse auf der Sperrliste",
                     "exception": "Schreibfehler"
                 }
             }
@@ -2994,9 +2995,9 @@
         "delete_modal": {
             "delete_completely": "Vollständig löschen",
             "description": "Wählen Sie, aus welchen Listen der Abonnent {email} entfernt werden soll",
-            "gdpr_description": "Alle Daten des Abonnenten gemäß dem Recht auf Vergessenwerden dauerhaft löschen.",
+            "gdpr_description": "Löscht die Daten dieser Person endgültig aus dem gesamten Konto, auch aus den Listen der Teammitglieder (Recht auf Vergessenwerden). Zahlungen, Verkaufschancen und die Adresse auf der Sperrliste bleiben erhalten.",
             "gdpr_section": "Vollständige Löschung (DSGVO)",
-            "gdpr_warning": "Diese Aktion ist unwiderruflich. Alle Daten werden dauerhaft gelöscht.",
+            "gdpr_warning": "Dieser Vorgang kann nicht rückgängig gemacht werden.",
             "no_lists": "Der Abonnent gehört zu keiner Liste",
             "remove_from_lists": "Aus Listen entfernen",
             "select_lists": "Zu entfernende Listen",
@@ -10120,6 +10121,96 @@
             "permissions": "Sie kann nur die Berechtigungen nutzen, die auf dem Anmeldebildschirm angehakt wurden. Es sind dieselben Berechtigungen wie bei API-Schlüsseln. Um sie zu ändern, trennen Sie die App und verbinden Sie sie erneut.",
             "tokens": "Das Trennen einer App hier stoppt sie sofort. Eine App, die 90 Tage nicht genutzt wurde, muss sich erneut anmelden. NetSendo speichert nur Fingerabdrücke der Zugriffstoken.",
             "sending": "Mit den Versandberechtigungen kann eine App Kampagnen, E-Mails und SMS an echte Empfänger senden. Vergeben Sie sie nur an Apps, denen Sie vertrauen, und prüfen Sie, was der Assistent senden will."
+        }
+    },
+    "erasure_requests": {
+        "title": "Anfragen zur Datenlöschung",
+        "menu": "Löschanfragen",
+        "subtitle": "Für jede Anfrage haben Sie einen Monat Zeit (DSGVO).",
+        "add": "Anfrage hinzufügen",
+        "tabs": {
+            "open": "Zu bearbeiten",
+            "done": "Abgeschlossen",
+            "all": "Alle"
+        },
+        "search": "Adresse suchen",
+        "columns": {
+            "email": "Adresse",
+            "source": "Herkunft",
+            "status": "Status",
+            "requested": "Anfrage",
+            "deadline": "Frist"
+        },
+        "source": {
+            "preferences_page": "Einstellungsseite",
+            "panel": "Abonnentenliste",
+            "manual": "manuell eingetragen",
+            "earlier": "vor dem Update"
+        },
+        "status": {
+            "awaiting": "wartet auf Bestätigung",
+            "unconfirmed": "nicht bestätigt",
+            "open": "zu bearbeiten",
+            "completed": "gelöscht",
+            "dismissed": "abgelehnt"
+        },
+        "unconfirmed_hint": "Die Person hat die Schaltfläche aus der E-Mail nicht angeklickt. Die Anfrage kann auch von einem automatischen E-Mail-Scanner ausgelöst worden sein.",
+        "deadline": {
+            "days_left": "Tage bis zur Frist: {count}",
+            "today": "Frist endet heute",
+            "overdue": "überfällig"
+        },
+        "erase": "Daten löschen",
+        "dismiss": "Ablehnen",
+        "completed_by": "Gelöscht von: {name}",
+        "completed_by_person": "Von der Person selbst bestätigt",
+        "completed_by_removed_user": "Gelöscht von einem Benutzer, dessen Konto nicht mehr existiert",
+        "connection_lost": "Keine Verbindung zum Server. Prüfen Sie die Liste und versuchen Sie es erneut.",
+        "note_line": "Notiz: {note}",
+        "reason_line": "Ablehnungsgrund: {reason}",
+        "removed": {
+            "title": "Was gelöscht wurde",
+            "subscribers": "Abonnenteneinträge: {count}",
+            "crm_history": "Einträge im CRM-Verlauf: {count}"
+        },
+        "erase_dialog": {
+            "title": "Daten dieser Person löschen?",
+            "loading": "Es wird geprüft, was gelöscht wird…",
+            "preview_failed": "Die Anzahl der Einträge im Konto konnte nicht ermittelt werden. Solange sie nicht bekannt ist, können die Daten nicht gelöscht werden.",
+            "retry": "Erneut versuchen",
+            "found": "Gefundene Abonnenteneinträge im Konto: {count}. Sie werden zusammen mit Listen, Tags, Feldern und Verlauf gelöscht.",
+            "not_found": "Diese Adresse ist nicht im Bestand. Sie kommt auf die Sperrliste, damit sie nicht durch einen Import zurückkehrt.",
+            "kept": "Zahlungen (Abrechnung) und Verkaufschancen bleiben erhalten. Die Adresse bleibt auf der Sperrliste und in diesem Register.",
+            "still_kept": "In dieser Version bleiben außerdem Formulareinsendungen, Webinar-Anmeldungen, Calendly-Buchungen, Besuchsdaten, CRM-Aufgaben und Protokolleinträge erhalten.",
+            "external": "Löschen Sie Daten in externen Diensten und in Backups separat.",
+            "confirm": "Endgültig löschen"
+        },
+        "dismiss_dialog": {
+            "title": "Anfrage ablehnen?",
+            "reason": "Grund",
+            "confirm": "Anfrage ablehnen"
+        },
+        "add_dialog": {
+            "title": "Neue Anfrage",
+            "email": "E-Mail-Adresse",
+            "note": "Notiz (z. B. woher die Anfrage kam)",
+            "confirm": "Hinzufügen"
+        },
+        "empty": {
+            "open": {
+                "title": "Nichts wartet",
+                "description": "Neue Anfragen erscheinen hier."
+            },
+            "done": {
+                "title": "Keine abgeschlossenen Anfragen"
+            },
+            "all": {
+                "title": "Keine Anfragen"
+            },
+            "search": {
+                "title": "Keine Anfragen mit dieser Adresse",
+                "clear": "Suche zurücksetzen"
+            }
         }
     },
     "segments": {

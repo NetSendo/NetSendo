@@ -90,6 +90,14 @@ class HandleInertiaRequests extends Middleware
                     report: false
                 ),
             ],
+            // Erasure requests (GDPR) that wait for the account owner: the number in the menu
+            'erasureRequests' => fn () => [
+                'open' => $request->user()?->isAdmin() ? rescue(
+                    fn () => app(\App\Services\ErasureRequestService::class)->unfinishedCount($request->user()->id),
+                    0,
+                    report: false
+                ) : 0,
+            ],
         ];
     }
 }
