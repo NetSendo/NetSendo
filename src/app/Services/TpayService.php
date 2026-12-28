@@ -3,9 +3,10 @@
 namespace App\Services;
 
 use App\Models\Setting;
-use App\Models\Subscriber;
 use App\Models\TpayProduct;
 use App\Models\TpayTransaction;
+use App\Services\Sales\BuyerMatcher;
+use App\Services\Sales\SalesLedger;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
@@ -480,13 +481,8 @@ class TpayService
             ]),
         ]);
 
-        // Link to subscriber if possible
-        if ($trEmail && !$transaction->subscriber_id) {
-            $subscriber = Subscriber::where('email', $trEmail)->first();
-            if ($subscriber) {
-                $transaction->update(['subscriber_id' => $subscriber->id]);
-            }
-        }
+        $this->linkBuyer($transaction);
+        $this->bookInLedger($transaction);
 
         Log::info('Tpay transaction updated via notification', [
             'transaction_id' => $transaction->id,
@@ -495,5 +491,44 @@ class TpayService
         ]);
 
         return $transaction->fresh();
+    }
+
+    /**
+     * Link the contact of the seller's account with the buyer's address. The
+     * payment is saved by now and a failure here must not undo that.
+     */
+    private function linkBuyer(TpayTransaction $transaction): void
+    {
+        if ($transaction->subscriber_id) {
+            return;
+        }
+
+        try {
+            $subscriberId = app(BuyerMatcher::class)->match($transaction->user_id, $transaction->customer_email);
+            if ($subscriberId) {
+                $transaction->update(['subscriber_id' => $subscriberId]);
+            }
+        } catch (\Throwable $e) {
+            // Not the message: a database error quotes the values, the address among them
+            Log::warning('Tpay notification: buyer not linked', [
+                'transaction_id' => $transaction->id,
+                'exception' => $e::class,
+            ]);
+        }
+    }
+
+    /**
+     * Book the payment at once. What fails here is booked by the periodic sync.
+     */
+    private function bookInLedger(TpayTransaction $transaction): void
+    {
+        try {
+            app(SalesLedger::class)->syncTransaction($transaction);
+        } catch (\Throwable $e) {
+            Log::warning('Tpay notification: sale not recorded', [
+                'transaction_id' => $transaction->id,
+                'exception' => $e::class,
+            ]);
+        }
     }
 }
