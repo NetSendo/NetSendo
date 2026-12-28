@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+## [2.14.0] – Sales results, one-to-one mail, Brain tools, erasure requests - 2026-12-28
+
+**Release date:** 2026-12-28
+
 ### Security
 
 - **The Tpay notification address takes only notifications signed by Tpay.** `POST /webhooks/tpay` checked the JWS signature and the md5 sum only when a request carried them, so a request with neither was taken for a payment notification and could mark a waiting transaction as paid. A notification is now processed only when its `X-JWS-Signature` verifies against Tpay's certificate and its `md5sum` matches the security code from *Settings → Tpay*. Anything else answers `FALSE` with HTTP 400, is written to the log and leaves the transaction as it was. Only the signed body is read, not the query string, and the signing certificate is taken only from Tpay's certificate folder (`https://secure.tpay.com/x509/…`).
@@ -48,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **NetSendo is described as AI sales bots for email and SMS.** The README, the installation guide, the descriptions of the packages and of the Docker image, and the page description of the panel use the new wording. Nothing in the behaviour changes with it.
 - **A single SMS sent through the API (`POST /api/v1/sms/send`) is recorded for the contact.** It appears in the contact's message history, and `GET /api/v1/sms/status/{id}` counts it as `pending` while it waits to be sent. It does not count as sent e-mail.
 - **The logs hold fewer personal data.** The lines NetSendo writes to its application log about contacts carry their ID instead of the address or phone number. The web server's access log no longer records query strings or referrers and hides addresses in the path; its error log still holds the whole request line. An installation that keeps its own copy of `docker/nginx/default.conf` has to replace it to get this.
 - **Export files are removed after 48 hours, and files of abandoned CRM imports after 24 hours**, by the daily maintenance. Download an export within that time.
