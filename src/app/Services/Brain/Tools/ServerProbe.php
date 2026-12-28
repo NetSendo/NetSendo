@@ -13,6 +13,9 @@ use Laravel\Mcp\Client\Exceptions\OAuthException;
 /** Finds out how a tool server wants NetSendo to sign in, before anything is saved. */
 final class ServerProbe
 {
+    /** The scope the laravel/mcp package asks for on its own; NetSendo never sends it. */
+    private const NEVER_ASKED_FOR = 'mcp:use';
+
     public function __construct(
         private readonly ServerAddressGuard $guard,
         private readonly McpGateway $gateway,
@@ -51,7 +54,10 @@ final class ServerProbe
                 return new ProbeResult(
                     url: $url,
                     auth: ConnectionAuth::OAuth->value,
-                    scopes: array_values(array_unique([...$announced, ...$discovery::scopes($challenge->scope)])),
+                    scopes: array_values(array_diff(
+                        array_unique([...$announced, ...$discovery::scopes($challenge->scope)]),
+                        [self::NEVER_ASKED_FOR],
+                    )),
                     canRegister: $discovered->server->registrationEndpoint !== null,
                     resourceMetadataUrl: $challenge->resourceMetadataUrl,
                     authServer: [

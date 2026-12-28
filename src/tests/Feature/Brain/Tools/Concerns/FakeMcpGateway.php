@@ -24,7 +24,12 @@ class FakeMcpGateway implements McpGateway
 
     private ?string $loginMetadataUrl = null;
 
+    /** The metadata address named to a caller without the expected token. */
+    private ?string $loginChallenge = null;
+
     private ?\Closure $during = null;
+
+    private ?string $expectedToken = null;
 
     private ?\Throwable $failure = null;
 
@@ -74,9 +79,19 @@ class FakeMcpGateway implements McpGateway
         return $this;
     }
 
+    /** Every call without this token throws LoginRequired, as a server that needs a login does. */
+    public function requireToken(string $token, ?string $metadataUrl = null): static
+    {
+        $this->expectedToken = $token;
+        $this->loginChallenge = $metadataUrl;
+
+        return $this;
+    }
+
     public function allowAccess(): static
     {
         $this->loginMetadataUrl = null;
+        $this->expectedToken = null;
 
         return $this;
     }
@@ -155,6 +170,10 @@ class FakeMcpGateway implements McpGateway
 
         if ($this->loginMetadataUrl !== null) {
             throw new LoginRequired($this->loginMetadataUrl);
+        }
+
+        if ($this->expectedToken !== null && $token !== $this->expectedToken) {
+            throw new LoginRequired($this->loginChallenge);
         }
     }
 }

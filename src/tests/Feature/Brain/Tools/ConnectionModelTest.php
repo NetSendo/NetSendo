@@ -139,4 +139,12 @@ class ConnectionModelTest extends TestCase
                 ->assertInertia(fn ($page) => $page->where('plans.GOLD.sections.ai', $expected));
         }
     }
+
+    public function test_the_host_is_read_from_the_address_without_port_path_or_query(): void
+    {
+        $connection = new BrainConnection(['url' => 'https://tools.example.com:8443/mcp?key=secret']);
+
+        $this->assertSame('tools.example.com', $connection->host());
+        $this->assertSame('', (new BrainConnection(['url' => 'nonsense']))->host());
+    }
 }

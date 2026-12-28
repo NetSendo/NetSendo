@@ -77,6 +77,12 @@ class BrainConnection extends Model
         return $q->where('user_id', $userId);
     }
 
+    /** The host of the server, safe to show: the rest of the address may hold a key. */
+    public function host(): string
+    {
+        return (string) parse_url((string) $this->url, PHP_URL_HOST);
+    }
+
     public function isUsable(): bool
     {
         return $this->status === ConnectionStatus::Connected;

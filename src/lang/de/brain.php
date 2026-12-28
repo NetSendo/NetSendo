@@ -558,11 +558,40 @@ return [
 
     // === Tools of connected servers ===
     'tools' => [
+        'errors' => [
+            'invalid_url' => 'Das ist keine gültige Serveradresse. Kopieren Sie die ganze Adresse, beginnend mit https://.',
+            'not_https' => 'Die Serveradresse muss mit https:// beginnen.',
+            'credentials' => 'Entfernen Sie Benutzername und Passwort aus der Adresse. Sie melden sich im nächsten Schritt an.',
+            'fragment' => 'Entfernen Sie den Teil der Adresse, der mit # beginnt.',
+            'private_address' => 'Diese Adresse führt in ein privates Netzwerk. Geben Sie eine Adresse an, die aus dem Internet erreichbar ist.',
+            'unresolvable' => 'Unter diesem Namen gibt es keinen Server. Prüfen Sie die Adresse auf Tippfehler.',
+            'unreachable' => 'Der Server hat nicht geantwortet. Prüfen Sie die Adresse und ob der Server läuft, und versuchen Sie es erneut.',
+            'login_required' => 'Der Server verlangt eine neue Anmeldung. Verbinden Sie diese Verbindung erneut.',
+            'token_rejected' => 'Der Server hat die Anmeldung nicht angenommen. Prüfen Sie das Token und versuchen Sie es erneut.',
+            'unavailable' => 'Diese Verbindung oder dieses Werkzeug kann gerade nicht verwendet werden. Laden Sie die Seite neu und prüfen Sie den Status.',
+            'unknown_scope' => 'Der Server bietet eine der ausgewählten Berechtigungen nicht an. Prüfen Sie den Server erneut und wählen Sie sie neu aus.',
+            'not_reconnectable' => 'Diese Verbindung braucht keine neue Anmeldung.',
+            'tool_not_read' => 'Ausprobieren lassen sich nur Werkzeuge, die auf Lesen eingestellt sind.',
+            'arguments_not_object' => 'Die Angaben für das Werkzeug müssen ein JSON-Objekt sein, zum Beispiel {"query": "Rechnung"}.',
+        ],
+        'login_failed' => [
+            'manual_registration_required' => 'Dieser Server registriert Anwendungen nicht selbst. Legen Sie auf dem Server einen Client mit der auf dieser Seite angezeigten Rückkehradresse an und geben Sie seine Client-ID ein.',
+            'no_pending_login' => 'Es wartet keine Anmeldung auf ihren Abschluss. Beginnen Sie die Verbindung neu.',
+            'server_refused' => 'Der Server hat die Anmeldung abgelehnt. Versuchen Sie es erneut und bestätigen Sie den Zugriff auf der Seite des Servers.',
+            'bad_token' => 'Fügen Sie das Token genau so ein, wie der Server es angezeigt hat, ohne Leerzeichen oder Zeilenumbrüche.',
+            'server_unreachable' => 'Der Anmeldeserver hat nicht geantwortet. Versuchen Sie es gleich noch einmal.',
+        ],
+        'messages' => [
+            'connected' => 'Der Server ist verbunden. Wählen Sie aus, welche seiner Werkzeuge verwendet werden dürfen.',
+        ],
+        'warnings' => [
+            'tool_list_unread' => 'Der Server ist verbunden, aber seine Werkzeugliste konnte nicht gelesen werden. Aktualisieren Sie die Verbindung gleich noch einmal.',
+        ],
         'review' => [
             'unknown_tool' => 'Dieses Werkzeug gehört nicht zu dieser Verbindung.',
-            'definition_changed' => 'Dieses Werkzeug hat sich geändert, seit du die Liste geöffnet hast. Lade die Seite neu und prüfe es noch einmal.',
-            'unknown_level' => 'Wähle für dieses Werkzeug eine der angegebenen Stufen.',
-            'send_profile_required' => 'Damit dieses Werkzeug senden darf, gib das Empfängerfeld an oder markiere, dass es nicht an eine E-Mail-Adresse schreibt.',
+            'definition_changed' => 'Dieses Werkzeug hat sich geändert, seit Sie die Liste geöffnet haben. Laden Sie die Seite neu und prüfen Sie es noch einmal.',
+            'unknown_level' => 'Wählen Sie für dieses Werkzeug eine der angegebenen Stufen.',
+            'send_profile_required' => 'Damit dieses Werkzeug senden darf, geben Sie das Empfängerfeld an oder markieren Sie, dass es nicht an eine E-Mail-Adresse schreibt.',
             'too_many_enabled' => 'Im gesamten Konto können höchstens :max Werkzeuge eingeschaltet werden.',
         ],
         'notifications' => [

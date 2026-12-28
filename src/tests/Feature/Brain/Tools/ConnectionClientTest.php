@@ -239,6 +239,16 @@ class ConnectionClientTest extends TestCase
         $this->assertSame(str_repeat('ń', 120), $connection->fresh()->name);
     }
 
+    public function test_a_connection_named_after_a_host_longer_than_the_column_is_renamed_too(): void
+    {
+        $host = str_repeat('a', 60).'.'.str_repeat('b', 60).'.example.com';
+        $connection = $this->connection(['url' => "https://{$host}/mcp", 'name' => mb_substr($host, 0, 120)]);
+
+        $this->client()->syncTools($connection);
+
+        $this->assertSame('Example Tools', $connection->fresh()->name);
+    }
+
     public function test_a_server_that_does_not_introduce_itself_does_not_fail_the_sync(): void
     {
         $connection = $this->connection(['name' => 'tools.example.com']);

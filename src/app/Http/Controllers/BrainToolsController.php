@@ -1,0 +1,390 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Licensing\Feature;
+use App\Models\BrainConnection;
+use App\Services\Brain\Tools\ConnectionAuthorizer;
+use App\Services\Brain\Tools\ConnectionClient;
+use App\Services\Brain\Tools\ConnectionPresenter;
+use App\Services\Brain\Tools\Data\ProbeResult;
+use App\Services\Brain\Tools\Enums\ConnectionAuth;
+use App\Services\Brain\Tools\Enums\ConnectionStatus;
+use App\Services\Brain\Tools\Enums\ToolLevel;
+use App\Services\Brain\Tools\Exceptions\ConnectionUnavailable;
+use App\Services\Brain\Tools\Exceptions\LoginFailed;
+use App\Services\Brain\Tools\Exceptions\LoginRequired;
+use App\Services\Brain\Tools\Exceptions\ServerRefused;
+use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
+use App\Services\Brain\Tools\ServerProbe;
+use App\Services\Brain\Tools\ToolCatalogue;
+use App\Services\LicenseService;
+use Closure;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+use Throwable;
+
+/**
+ * The account owner's connections to outside tool servers (GOLD). The page, reading a tool list
+ * and disconnecting are open on SILVER; `brain.tools` and `licensed:brain_external_tools` on the
+ * routes decide who gets in.
+ */
+class BrainToolsController extends Controller
+{
+    public function __construct(
+        private readonly ConnectionAuthorizer $authorizer,
+        private readonly ConnectionClient $client,
+        private readonly ToolCatalogue $catalogue,
+        private readonly ConnectionPresenter $presenter,
+    ) {}
+
+    /** GET /brain/tools */
+    public function index(Request $request, LicenseService $license): Response
+    {
+        $userId = $request->user()->id;
+
+        return Inertia::render('Brain/Tools/Index', [
+            'connections' => $this->presenter->connections($userId),
+            'limits' => [
+                'max_enabled_tools' => (int) config('netsendo.brain_tools.max_enabled_tools'),
+                'enabled_now' => $this->catalogue->enabledCount($userId),
+            ],
+            'callback_url' => $this->callbackUrl(),
+            'licensed' => $license->allows(Feature::BrainExternalTools),
+        ]);
+    }
+
+    /** POST /brain/tools/probe */
+    public function probe(Request $request, ServerProbe $probe): JsonResponse
+    {
+        $url = $request->validate(['url' => 'required|string|max:500'])['url'];
+
+        return $this->answering(function () use ($probe, $url): JsonResponse {
+            $found = $probe->probe($url);
+
+            return response()->json([
+                'auth' => $found->auth,
+                'server_name' => $found->serverName,
+                'host' => (new BrainConnection(['url' => $url]))->host(),
+                'scopes' => $found->scopes,
+                'can_register' => $found->canRegister,
+            ]);
+        });
+    }
+
+    /** POST /brain/tools/connections */
+    public function store(Request $request, ServerProbe $probe): JsonResponse
+    {
+        $input = $request->validate([
+            'url' => 'required|string|max:500',
+            'name' => 'nullable|string|max:120',
+            ...$this->loginRules(),
+        ]);
+
+        return $this->answering(function () use ($request, $probe, $input): JsonResponse {
+            $found = $probe->probe($input['url']);
+            $scopes = $this->announced($input['scopes'] ?? [], $found);
+
+            $connection = new BrainConnection([
+                'user_id' => $request->user()->id,
+                'url' => $input['url'],
+                'scopes' => $scopes,
+            ]);
+            $connection->fill($this->signInData($found, $input));
+            $name = $input['name'] ?? (trim((string) $found->serverName) ?: $connection->host());
+            $connection->fill(['name' => mb_substr($name, 0, 120)])->save();
+
+            try {
+                $loginAddress = $this->signIn($connection, $input['token'] ?? null);
+            } catch (Throwable $e) {
+                // Only a login that has started, or one that worked, leaves a row behind.
+                $connection->delete();
+
+                throw $e;
+            }
+
+            return $this->signedIn($connection, $loginAddress);
+        }, loginRequired: 'errors.token_rejected');
+    }
+
+    /** GET /brain/tools/oauth/callback: the return from the server's login page */
+    public function callback(Request $request): RedirectResponse
+    {
+        $back = redirect()->route('brain.tools.index');
+
+        try {
+            // Also with an `error` in the address: finish() refuses it and forgets the login.
+            $connection = $this->authorizer->finish($request->user());
+        } catch (LoginFailed $e) {
+            return $back->with('error', $this->explain($e));
+        }
+
+        $warning = $this->readTools($connection);
+
+        return $warning === null
+            ? $back->with('success', __('brain.tools.messages.connected'))
+            : $back->with('error', $warning);
+    }
+
+    /** POST /brain/tools/connections/{connection}/reconnect */
+    public function reconnect(Request $request, ServerProbe $probe, string $connection): JsonResponse
+    {
+        $connection = $this->connection($request, $connection);
+
+        if (! in_array($connection->status, [ConnectionStatus::Pending, ConnectionStatus::NeedsReauth], true)) {
+            return $this->refusal(__('brain.tools.errors.not_reconnectable'));
+        }
+
+        $input = $request->validate($this->loginRules());
+
+        return $this->answering(function () use ($request, $probe, $connection, $input): JsonResponse {
+            $found = $probe->probe($connection->url);
+            $scopes = $request->has('scopes')
+                ? $this->announced($input['scopes'] ?? [], $found)
+                : array_values(array_intersect($connection->scopes ?? [], $found->scopes));
+
+            // Not saved here: the authorizer stores it only when the sign-in gets somewhere.
+            $connection->fill(['scopes' => $scopes, ...$this->signInData($found, $input)]);
+
+            return $this->signedIn($connection, $this->signIn($connection, $input['token'] ?? null));
+        }, loginRequired: 'errors.token_rejected');
+    }
+
+    /** POST /brain/tools/connections/{connection}/refresh */
+    public function refresh(Request $request, string $connection): JsonResponse
+    {
+        $connection = $this->connection($request, $connection);
+
+        return $this->answering(function () use ($connection): JsonResponse {
+            $report = $this->client->syncTools($connection);
+
+            return response()->json([
+                'connection' => $this->presenter->connection($connection),
+                'report' => [
+                    'added' => $report->added,
+                    'changed' => $report->changed,
+                    'missing' => $report->missing,
+                    'switched_off' => $report->switchedOff,
+                    'skipped' => $report->skipped,
+                ],
+            ]);
+        });
+    }
+
+    /** GET /brain/tools/connections/{connection}/tools */
+    public function tools(Request $request, string $connection): JsonResponse
+    {
+        return response()->json(['tools' => $this->presenter->tools($this->connection($request, $connection))]);
+    }
+
+    /** PUT /brain/tools/connections/{connection}/tools */
+    public function updateTools(Request $request, string $connection): JsonResponse
+    {
+        $this->connection($request, $connection);
+        $request->validate(['tools' => 'present|array', 'tools.*' => 'array']);
+
+        $saved = DB::transaction(function () use ($request, $connection): BrainConnection {
+            // Locked, so that a disconnect cannot end between the check and the save.
+            $locked = $this->connection($request, $connection, lock: true);
+            // Not the validated copy: validation may reorder the rows.
+            $this->catalogue->saveReview($locked, $request->input('tools'));
+
+            return $locked;
+        });
+
+        return response()->json(['connection' => $this->presenter->connection($saved)]);
+    }
+
+    /** POST /brain/tools/connections/{connection}/tools/{tool}/try */
+    public function try(Request $request, string $connection, string $tool): JsonResponse
+    {
+        $connection = $this->connection($request, $connection);
+        $tool = $connection->tools()->findOrFail($tool);
+
+        if ($tool->level !== ToolLevel::Read) {
+            return $this->refusal(__('brain.tools.errors.tool_not_read'));
+        }
+
+        $arguments = $this->arguments($request);
+
+        if ($arguments === null) {
+            return $this->refusal(__('brain.tools.errors.arguments_not_object'));
+        }
+
+        return $this->answering(function () use ($connection, $tool, $arguments): JsonResponse {
+            $result = $this->client->call($connection, $tool, $arguments, 'manual_try');
+
+            return response()->json([
+                'text' => $result->text,
+                'truncated' => $result->truncated,
+                'is_error' => $result->isError,
+            ]);
+        });
+    }
+
+    /** DELETE /brain/tools/connections/{connection} */
+    public function destroy(Request $request, string $connection): JsonResponse
+    {
+        $this->authorizer->disconnect($this->connection($request, $connection));
+
+        return response()->json(['ok' => true]);
+    }
+
+    /** The owner's connection. Another account's, a disconnected and a missing one look the same. */
+    private function connection(Request $request, string $id, bool $lock = false): BrainConnection
+    {
+        return BrainConnection::forOwner($request->user()->id)
+            ->where('status', '!=', ConnectionStatus::Disconnected)
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->findOrFail($id);
+    }
+
+    private function loginRules(): array
+    {
+        return [
+            'scopes' => 'nullable|array',
+            'scopes.*' => 'string',
+            'token' => 'nullable|string',
+            'client_id' => 'nullable|string|max:255|required_with:client_secret',
+            'client_secret' => 'nullable|string|max:4096',
+        ];
+    }
+
+    /**
+     * The ticked scopes, all of which the server must announce.
+     *
+     * @return list<string>
+     */
+    private function announced(array $scopes, ProbeResult $found): array
+    {
+        if (array_diff($scopes, $found->scopes) !== []) {
+            throw ValidationException::withMessages(['scopes' => __('brain.tools.errors.unknown_scope')]);
+        }
+
+        return array_values(array_unique($scopes));
+    }
+
+    /** How to sign in is what the server said; the browser only brings a client of its own. */
+    private function signInData(ProbeResult $found, array $input): array
+    {
+        $data = ['auth' => $found->auth, 'auth_server' => $found->authServer ?: null];
+
+        if ($found->auth === ConnectionAuth::OAuth->value && isset($input['client_id'])) {
+            $data += [
+                'oauth_client_id' => $input['client_id'],
+                'oauth_client_secret' => $input['client_secret'] ?? null,
+                'oauth_client_source' => 'manual',
+            ];
+        }
+
+        return $data;
+    }
+
+    /** Starts the login and returns its address, or connects at once and returns null. */
+    private function signIn(BrainConnection $connection, #[\SensitiveParameter] ?string $token): ?string
+    {
+        if ($connection->auth === ConnectionAuth::OAuth) {
+            return $this->authorizer->start($connection, $this->callbackUrl());
+        }
+
+        $this->authorizer->connectWithToken($connection, $token);
+
+        return null;
+    }
+
+    private function signedIn(BrainConnection $connection, ?string $loginAddress): JsonResponse
+    {
+        if ($loginAddress !== null) {
+            return response()->json(['authorize_url' => $loginAddress]);
+        }
+
+        $warning = $this->readTools($connection);
+
+        return response()->json([
+            'connection' => $this->presenter->connection($connection),
+            'warning' => $warning,
+        ]);
+    }
+
+    /**
+     * The first tool list of a new login. Null, or why the owner should not expect tools yet:
+     * the login stays, whatever went wrong with the list.
+     */
+    private function readTools(BrainConnection $connection): ?string
+    {
+        try {
+            $this->client->syncTools($connection);
+
+            return null;
+        } catch (ConnectionUnavailable|LoginRequired|ServerRefused|ServerUnreachable) {
+            // Expected, and recorded on the connection.
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return __('brain.tools.warnings.tool_list_unread');
+    }
+
+    private function callbackUrl(): string
+    {
+        return route('brain.tools.callback');
+    }
+
+    /**
+     * @param  Closure(): JsonResponse  $action
+     * @param  string  $loginRequired  the text for a server that wants a (new) login
+     */
+    private function answering(Closure $action, string $loginRequired = 'errors.login_required'): JsonResponse
+    {
+        try {
+            return $action();
+        } catch (LoginRequired) {
+            return $this->refusal(__("brain.tools.{$loginRequired}"));
+        } catch (ConnectionUnavailable|LoginFailed|ServerRefused|ServerUnreachable $e) {
+            return $this->refusal($this->explain($e));
+        }
+    }
+
+    /** Our own text for a failure: the exception's may repeat what a server answered. */
+    private function explain(ConnectionUnavailable|LoginFailed|ServerRefused|ServerUnreachable $e): string
+    {
+        return __('brain.tools.'.match (true) {
+            $e instanceof LoginFailed => "login_failed.{$e->reason}",
+            $e instanceof ServerRefused => "errors.{$e->reason}",
+            $e instanceof ServerUnreachable => 'errors.unreachable',
+            default => 'errors.unavailable',
+        });
+    }
+
+    private function refusal(string $message): JsonResponse
+    {
+        return response()->json(['message' => $message], 422);
+    }
+
+    /**
+     * The arguments as typed, read from the body itself: the request's input is trimmed and its
+     * empty strings are nulls, and an empty object inside would turn into a list.
+     *
+     * @return ?array<string, mixed> null when the body does not give a JSON object
+     */
+    private function arguments(Request $request): ?array
+    {
+        $content = trim((string) $request->getContent());
+        $body = json_decode($content);
+
+        if ($content !== '' && json_last_error() !== JSON_ERROR_NONE) {
+            return null;
+        }
+
+        if (! is_object($body) || ! property_exists($body, 'arguments')) {
+            return [];
+        }
+
+        return is_object($body->arguments) ? (array) $body->arguments : null;
+    }
+}

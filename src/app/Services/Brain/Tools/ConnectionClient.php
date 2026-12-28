@@ -278,7 +278,7 @@ final class ConnectionClient
 
         $name = trim(filled($hello->title) ? $hello->title : $hello->name);
 
-        if ($name !== '' && $row->name === parse_url($row->url, PHP_URL_HOST)) {
+        if ($name !== '' && $row->name === mb_substr($row->host(), 0, self::MAX_NAME_LENGTH)) {
             $row->name = mb_substr($name, 0, self::MAX_NAME_LENGTH);
         }
     }

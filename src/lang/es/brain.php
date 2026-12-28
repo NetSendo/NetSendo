@@ -558,6 +558,35 @@ return [
 
     // === Tools of connected servers ===
     'tools' => [
+        'errors' => [
+            'invalid_url' => 'Esta no es una dirección de servidor válida. Copia la dirección completa, empezando por https://.',
+            'not_https' => 'La dirección del servidor debe empezar por https://.',
+            'credentials' => 'Quita de la dirección el nombre de usuario y la contraseña. Iniciarás sesión en el paso siguiente.',
+            'fragment' => 'Quita la parte de la dirección que empieza por #.',
+            'private_address' => 'Esta dirección lleva a una red privada. Usa una dirección accesible desde internet.',
+            'unresolvable' => 'No hay ningún servidor con este nombre. Comprueba que la dirección no tenga erratas.',
+            'unreachable' => 'El servidor no respondió. Comprueba la dirección y que el servidor esté en marcha, y vuelve a intentarlo.',
+            'login_required' => 'El servidor pide que vuelvas a iniciar sesión. Vuelve a conectar esta conexión.',
+            'token_rejected' => 'El servidor no aceptó el inicio de sesión. Comprueba el token y vuelve a intentarlo.',
+            'unavailable' => 'Esta conexión o herramienta no se puede usar ahora. Recarga la página y revisa su estado.',
+            'unknown_scope' => 'El servidor no ofrece uno de los permisos marcados. Comprueba el servidor de nuevo y vuelve a marcarlos.',
+            'not_reconnectable' => 'Esta conexión no necesita un nuevo inicio de sesión.',
+            'tool_not_read' => 'Solo se pueden probar las herramientas configuradas para lectura.',
+            'arguments_not_object' => 'Los datos para la herramienta deben ser un objeto JSON, por ejemplo {"query": "factura"}.',
+        ],
+        'login_failed' => [
+            'manual_registration_required' => 'Este servidor no registra aplicaciones por sí solo. Crea en el servidor un cliente con la dirección de retorno que aparece en esta página e introduce su identificador.',
+            'no_pending_login' => 'No hay ningún inicio de sesión pendiente. Empieza la conexión de nuevo.',
+            'server_refused' => 'El servidor rechazó el inicio de sesión. Inténtalo de nuevo y confirma el acceso en la página del servidor.',
+            'bad_token' => 'Pega el token exactamente como lo dio el servidor, sin espacios ni saltos de línea.',
+            'server_unreachable' => 'El servidor de inicio de sesión no respondió. Vuelve a intentarlo dentro de un momento.',
+        ],
+        'messages' => [
+            'connected' => 'El servidor está conectado. Elige cuáles de sus herramientas se pueden usar.',
+        ],
+        'warnings' => [
+            'tool_list_unread' => 'El servidor está conectado, pero no se pudo leer su lista de herramientas. Actualiza la conexión dentro de un momento.',
+        ],
         'review' => [
             'unknown_tool' => 'Esta herramienta no pertenece a esta conexión.',
             'definition_changed' => 'Esta herramienta ha cambiado desde que abriste la lista. Recarga la página y revísala de nuevo.',

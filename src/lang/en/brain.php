@@ -558,6 +558,35 @@ return [
 
     // === Tools of connected servers ===
     'tools' => [
+        'errors' => [
+            'invalid_url' => 'This is not a valid server address. Copy the whole address, starting with https://.',
+            'not_https' => 'The server address has to start with https://.',
+            'credentials' => 'Remove the user name and password from the address. You can sign in in the next step.',
+            'fragment' => 'Remove the part of the address that starts with #.',
+            'private_address' => 'This address points to a private network. Use an address that is reachable from the internet.',
+            'unresolvable' => 'There is no server under this name. Check the address for typing mistakes.',
+            'unreachable' => 'The server did not answer. Check the address and that the server is running, then try again.',
+            'login_required' => 'The server wants you to sign in again. Reconnect this connection.',
+            'token_rejected' => 'The server did not accept the sign-in. Check the token and try again.',
+            'unavailable' => 'This connection or tool cannot be used right now. Reload the page and check its state.',
+            'unknown_scope' => 'The server does not offer one of the ticked permissions. Check the server again and tick them anew.',
+            'not_reconnectable' => 'This connection does not need a new sign-in.',
+            'tool_not_read' => 'Only tools set to reading can be tried out.',
+            'arguments_not_object' => 'The tool arguments have to be a JSON object, for example {"query": "invoice"}.',
+        ],
+        'login_failed' => [
+            'manual_registration_required' => 'This server does not register applications by itself. Create a client on the server with the return address shown on this page, then enter its client ID.',
+            'no_pending_login' => 'There is no sign-in waiting to be finished. Start connecting again.',
+            'server_refused' => 'The server refused the sign-in. Try again and confirm the access on the server\'s page.',
+            'bad_token' => 'Paste the token exactly as the server gave it, without spaces or line breaks.',
+            'server_unreachable' => 'The sign-in server did not answer. Try again in a moment.',
+        ],
+        'messages' => [
+            'connected' => 'The server is connected. Choose which of its tools may be used.',
+        ],
+        'warnings' => [
+            'tool_list_unread' => 'The server is connected, but its tool list could not be read. Refresh the connection in a moment.',
+        ],
         'review' => [
             'unknown_tool' => 'This tool does not belong to this connection.',
             'definition_changed' => 'This tool has changed since you opened the list. Reload the page and check it again.',

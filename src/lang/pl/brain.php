@@ -563,6 +563,35 @@ return [
 
     // === Tools of connected servers ===
     'tools' => [
+        'errors' => [
+            'invalid_url' => 'To nie jest poprawny adres serwera. Skopiuj cały adres, zaczynający się od https://.',
+            'not_https' => 'Adres serwera musi zaczynać się od https://.',
+            'credentials' => 'Usuń z adresu nazwę użytkownika i hasło. Zalogujesz się w następnym kroku.',
+            'fragment' => 'Usuń z adresu część zaczynającą się od znaku #.',
+            'private_address' => 'Ten adres prowadzi do sieci prywatnej. Podaj adres dostępny z internetu.',
+            'unresolvable' => 'Pod tą nazwą nie ma serwera. Sprawdź, czy w adresie nie ma literówki.',
+            'unreachable' => 'Serwer nie odpowiedział. Sprawdź adres i to, czy serwer działa, a potem spróbuj ponownie.',
+            'login_required' => 'Serwer prosi o ponowne zalogowanie. Połącz to połączenie jeszcze raz.',
+            'token_rejected' => 'Serwer nie przyjął logowania. Sprawdź token i spróbuj ponownie.',
+            'unavailable' => 'Tego połączenia albo narzędzia nie można teraz użyć. Odśwież stronę i sprawdź jego stan.',
+            'unknown_scope' => 'Serwer nie udostępnia jednego z zaznaczonych uprawnień. Sprawdź serwer jeszcze raz i zaznacz je od nowa.',
+            'not_reconnectable' => 'To połączenie nie wymaga ponownego logowania.',
+            'tool_not_read' => 'Wypróbować można tylko narzędzia ustawione na odczyt.',
+            'arguments_not_object' => 'Dane dla narzędzia muszą być obiektem JSON, na przykład {"query": "faktura"}.',
+        ],
+        'login_failed' => [
+            'manual_registration_required' => 'Ten serwer nie rejestruje aplikacji samodzielnie. Utwórz na serwerze klienta z adresem powrotu pokazanym na tej stronie i wpisz jego identyfikator.',
+            'no_pending_login' => 'Nie ma logowania czekającego na dokończenie. Zacznij łączenie od nowa.',
+            'server_refused' => 'Serwer odmówił zalogowania. Spróbuj ponownie i potwierdź dostęp na stronie serwera.',
+            'bad_token' => 'Wklej token dokładnie tak, jak podał go serwer, bez spacji i nowych linii.',
+            'server_unreachable' => 'Serwer logowania nie odpowiedział. Spróbuj ponownie za chwilę.',
+        ],
+        'messages' => [
+            'connected' => 'Serwer jest połączony. Wybierz, których narzędzi można używać.',
+        ],
+        'warnings' => [
+            'tool_list_unread' => 'Serwer jest połączony, ale nie udało się odczytać listy narzędzi. Odśwież połączenie za chwilę.',
+        ],
         'review' => [
             'unknown_tool' => 'To narzędzie nie należy do tego połączenia.',
             'definition_changed' => 'To narzędzie zmieniło się od otwarcia listy. Odśwież stronę i sprawdź je jeszcze raz.',

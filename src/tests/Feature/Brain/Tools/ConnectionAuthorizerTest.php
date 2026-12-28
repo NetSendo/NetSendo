@@ -1015,4 +1015,69 @@ class ConnectionAuthorizerTest extends TestCase
 
         Http::assertNothingSent();
     }
+
+    // Storing the result of a login: the row may have changed while the server was answering
+
+    private function disconnect(BrainConnection $connection): void
+    {
+        BrainConnection::whereKey($connection->id)->update(['status' => ConnectionStatus::Disconnected->value]);
+    }
+
+    private function assertStaysDisconnected(BrainConnection $connection): void
+    {
+        $stored = $connection->fresh();
+
+        $this->assertSame(ConnectionStatus::Disconnected, $stored->status);
+        $this->assertNull($stored->access_token);
+        $this->assertNull($stored->refresh_token);
+    }
+
+    public function test_a_disconnect_during_the_code_exchange_is_not_undone(): void
+    {
+        $connection = $this->connection();
+        $query = $this->start($connection);
+
+        $this->fakeLoginServer(answers: [self::LOGIN.'/token' => function () use ($connection) {
+            $this->disconnect($connection);
+
+            return Http::response(['access_token' => 'late-access', 'refresh_token' => 'late-refresh']);
+        }]);
+        $this->comeBack(['code' => 'abc', 'state' => $query['state']]);
+
+        $this->assertLoginFails('no_pending_login', fn () => $this->finish());
+        $this->assertStaysDisconnected($connection);
+    }
+
+    public function test_a_disconnect_while_a_token_is_checked_is_not_undone(): void
+    {
+        $connection = $this->connection(['auth' => 'token']);
+        $this->gateway->during(fn () => $this->disconnect($connection));
+
+        $this->assertLoginFails('no_pending_login', fn () => $this->authorizer()->connectWithToken($connection, 'abc-token'));
+        $this->assertStaysDisconnected($connection);
+    }
+
+    public function test_a_connection_deleted_while_a_token_is_checked_stays_deleted(): void
+    {
+        $connection = $this->connection(['auth' => 'token']);
+        $this->gateway->during(fn () => BrainConnection::whereKey($connection->id)->delete());
+
+        $this->assertLoginFails('no_pending_login', fn () => $this->authorizer()->connectWithToken($connection, 'abc-token'));
+        $this->assertSame(0, BrainConnection::count());
+    }
+
+    public function test_a_new_token_wins_over_a_login_requirement_noted_in_the_meantime(): void
+    {
+        $connection = $this->connection(['auth' => 'token', 'status' => 'connected', 'access_token' => 'old-access']);
+        $this->gateway->during(fn () => BrainConnection::whereKey($connection->id)
+            ->update(['status' => ConnectionStatus::NeedsReauth->value, 'last_error' => 'Sign in again.']));
+
+        $this->authorizer()->connectWithToken($connection, 'abc-token');
+
+        $stored = $connection->fresh();
+        $this->assertSame(ConnectionStatus::Connected, $stored->status);
+        $this->assertNull($stored->last_error);
+        $this->assertSame('abc-token', $stored->access_token);
+        $this->assertSame(ConnectionStatus::Connected, $connection->status);
+    }
 }

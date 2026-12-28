@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Brain\Tools\Contracts\McpGateway;
 use App\Services\Brain\Tools\Enums\ConnectionAuth;
 use App\Services\Brain\Tools\Enums\ConnectionStatus;
+use App\Services\Brain\Tools\Enums\ToolLevel;
 use App\Services\Brain\Tools\Exceptions\LoginFailed;
 use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
@@ -46,13 +47,18 @@ final class ConnectionAuthorizer
     }
 
     /**
-     * The address of the server's login page.
+     * The address of the server's login page. Changes to $connection that are not saved yet are
+     * stored once that address is known, so a login that cannot start leaves the row as it was.
      *
      * @throws LoginFailed
      */
     public function start(BrainConnection $connection, string $redirectUri): string
     {
         $address = $this->login($connection, fn (BrainOAuthClient $client) => $client->redirect()->getTargetUrl(), $redirectUri);
+
+        if ($connection->isDirty()) {
+            $this->store($connection);
+        }
 
         session()->put(self::PENDING, $connection->id);
 
@@ -86,7 +92,7 @@ final class ConnectionAuthorizer
 
         $token = $this->login($connection, fn (BrainOAuthClient $client) => $client->exchangeCallback());
 
-        $connection->fill([
+        $this->storeConnected($connection, [
             'access_token' => $token->accessToken,
             'refresh_token' => $token->refreshToken,
             'token_expires_at' => $this->expiry($token),
@@ -96,7 +102,6 @@ final class ConnectionAuthorizer
             'oauth_client_id' => $token->clientId,
             'oauth_client_secret' => $token->clientSecret,
         ]);
-        $this->markConnected($connection);
 
         return $connection;
     }
@@ -113,13 +118,39 @@ final class ConnectionAuthorizer
 
         $this->gateway->hello($connection->url, $token);
 
-        $connection->fill([
+        $this->storeConnected($connection, [
             'access_token' => $token,
             'refresh_token' => null,
             'token_expires_at' => null,
             'granted_scopes' => null,
         ]);
-        $this->markConnected($connection);
+    }
+
+    /**
+     * Ends a connection: tells the server, then drops the tokens and the client data and switches
+     * every tool off. Works when the server cannot be told.
+     */
+    public function disconnect(BrainConnection $connection): void
+    {
+        $this->revoke($connection);
+
+        DB::transaction(function () use ($connection): void {
+            $row = BrainConnection::whereKey($connection->id)->lockForUpdate()->first();
+
+            if ($row === null) {
+                return;
+            }
+
+            $row->fill([
+                'status' => ConnectionStatus::Disconnected,
+                'access_token' => null,
+                'refresh_token' => null,
+                'oauth_client_secret' => null,
+                'oauth_client_id' => null,
+                'token_expires_at' => null,
+            ])->save();
+            $row->tools()->update(['level' => ToolLevel::Off]);
+        });
     }
 
     /**
@@ -347,12 +378,45 @@ final class ConnectionAuthorizer
             : Carbon::createFromTimestamp(max($token->expiresAt, now()->timestamp), config('app.timezone'));
     }
 
-    private function markConnected(BrainConnection $connection): void
+    /**
+     * @param  array<string, mixed>  $login  what the sign-in gave
+     *
+     * @throws LoginFailed
+     */
+    private function storeConnected(BrainConnection $connection, #[\SensitiveParameter] array $login): void
     {
-        $connection->fill([
+        $this->store($connection, $login + [
             'status' => ConnectionStatus::Connected,
             'consecutive_failures' => 0,
             'last_error' => null,
-        ])->save();
+        ]);
+    }
+
+    /**
+     * Saves $attributes, and what else was changed on $connection, to the row as it is now: the
+     * owner may have disconnected it while the server was answering.
+     *
+     * @param  array<string, mixed>  $attributes
+     *
+     * @throws LoginFailed when the connection is gone or disconnected
+     */
+    private function store(BrainConnection $connection, #[\SensitiveParameter] array $attributes = []): void
+    {
+        $attributes += $connection->only(array_keys($connection->getDirty()));
+
+        $row = DB::transaction(function () use ($connection, $attributes): BrainConnection {
+            $row = BrainConnection::whereKey($connection->id)->lockForUpdate()->first();
+
+            if ($row === null || $row->status === ConnectionStatus::Disconnected) {
+                throw new LoginFailed('no_pending_login');
+            }
+
+            // Compared with the stored row, so the status is written whatever it has become.
+            $row->fill($attributes)->save();
+
+            return $row;
+        });
+
+        $connection->setRawAttributes($row->getAttributes(), true);
     }
 }
