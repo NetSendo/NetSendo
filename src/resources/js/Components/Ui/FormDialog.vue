@@ -17,6 +17,8 @@ defineProps({
     maxWidth: { type: String, default: "xl" },
     processing: { type: Boolean, default: false },
     submitLabel: { type: String, default: "" },
+    // What the submit button says while it works, for a form that does not save anything
+    processingLabel: { type: String, default: "" },
     // Validation messages of the last save, each once
     errors: { type: Array, default: () => [] },
     errorsTitle: { type: String, default: "" },
@@ -104,7 +106,7 @@ defineEmits(["close", "submit"]);
                         {{ $t("common.cancel") }}
                     </SecondaryButton>
                     <PrimaryButton type="submit" :disabled="processing">
-                        {{ processing ? $t("common.saving") : submitLabel || $t("common.save") }}
+                        {{ processing ? processingLabel || $t("common.saving") : submitLabel || $t("common.save") }}
                     </PrimaryButton>
                 </div>
             </footer>

@@ -1,0 +1,494 @@
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { Head, router } from "@inertiajs/vue3";
+import { useI18n } from "vue-i18n";
+import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
+import AddConnectionDialog from "@/Components/Brain/Tools/AddConnectionDialog.vue";
+import ToolReview from "@/Components/Brain/Tools/ToolReview.vue";
+import { ask, openLoginPage } from "@/Components/Brain/Tools/requests";
+import ConfirmModal from "@/Components/ConfirmModal.vue";
+import GoldNotice from "@/Components/License/GoldNotice.vue";
+import SecondaryButton from "@/Components/SecondaryButton.vue";
+import CreateLink from "@/Components/Ui/CreateLink.vue";
+import EmptyState from "@/Components/Ui/EmptyState.vue";
+import FormDialog from "@/Components/Ui/FormDialog.vue";
+import Notice from "@/Components/Ui/Notice.vue";
+import PageHeader from "@/Components/Ui/PageHeader.vue";
+import Panel from "@/Components/Ui/Panel.vue";
+import StatusPill from "@/Components/Ui/StatusPill.vue";
+import Toast from "@/Components/Ui/Toast.vue";
+import { useToast } from "@/Composables/useToast";
+
+/**
+ * Brain → Tools. The outside tool servers the account owner has connected, their state, and
+ * the review of what each of their tools may do.
+ *
+ * The props are the only copy of the state: every action ends with asking the server for them
+ * again, also a failed one, because a refused call may have changed a connection's status.
+ *
+ * Names, hosts, permissions and errors come from the servers: they are only printed as text.
+ */
+const props = defineProps({
+    connections: { type: Array, required: true },
+    // { max_enabled_tools, enabled_now }, for the whole account
+    limits: { type: Object, required: true },
+    callback_url: { type: String, required: true },
+    licensed: { type: Boolean, required: true },
+});
+
+const { t, locale } = useI18n();
+const { toast, showToast, dismiss } = useToast({ flash: true });
+
+const linkClass =
+    "text-sm font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300";
+
+const statuses = computed(() => ({
+    connected: { tone: "success", label: t("brain.tools.status.connected") },
+    needs_reauth: { tone: "warning", label: t("brain.tools.status.needs_reauth") },
+    error: { tone: "danger", label: t("brain.tools.status.error") },
+    pending: { tone: "neutral", label: t("brain.tools.status.pending") },
+}));
+
+const DAY = 86400;
+
+const ago = (iso) => {
+    const date = new Date(iso);
+    const seconds = Math.max(0, (Date.now() - date) / 1000);
+
+    if (seconds >= 7 * DAY) return new Intl.DateTimeFormat(locale.value, { dateStyle: "medium" }).format(date);
+
+    const [unit, size] = seconds < 3600 ? ["minute", 60] : seconds < DAY ? ["hour", 3600] : ["day", DAY];
+
+    return new Intl.RelativeTimeFormat(locale.value, { style: "short", numeric: "auto" }).format(
+        -Math.floor(seconds / size),
+        unit,
+    );
+};
+
+// --- Keeping up with the server -------------------------------------------------------
+let mounted = true;
+
+const sync = () =>
+    new Promise((resolve) => {
+        // The user has moved on to another page, which has its own props
+        if (!mounted) return resolve();
+
+        router.reload({
+            // With `flash`, or the message of the last redirect would be shown again
+            only: ["connections", "limits", "licensed", "license", "flash"],
+            // The action before it has already said that there is no connection
+            onNetworkError: () => false,
+            onFinish: resolve,
+        });
+    });
+
+// Something to know that does not go away by itself, unlike a toast
+const warning = ref("");
+// Connection id => the action in progress; one at a time for each connection
+const busy = reactive({});
+const expanded = reactive({});
+
+const refresh = async (connection) => {
+    if (busy[connection.id]) return;
+
+    busy[connection.id] = "refresh";
+    warning.value = "";
+
+    const { answer, failure } = await ask(
+        window.axios.post(`/brain/tools/connections/${connection.id}/refresh`),
+        t,
+    );
+    await sync();
+    delete busy[connection.id];
+
+    if (failure) showToast(failure.message, false);
+    else showToast(summary(answer.report));
+
+    if (reviewing.value === connection.id) review.value?.load();
+};
+
+const summary = (report) => {
+    const parts = [
+        report.added.length && t("brain.tools.report.added", { count: report.added.length }),
+        report.changed.length && t("brain.tools.report.changed", { count: report.changed.length }),
+        report.missing.length && t("brain.tools.report.missing", { count: report.missing.length }),
+        report.switched_off.length && t("brain.tools.report.switched_off", { count: report.switched_off.length }),
+        report.skipped && t("brain.tools.report.skipped", { count: report.skipped }),
+    ].filter(Boolean);
+
+    return parts.length ? parts.join(" · ") : t("brain.tools.report.nothing_new");
+};
+
+// --- Signing in -----------------------------------------------------------------------
+const login = reactive({ show: false, connection: null, refusal: "" });
+
+const openLogin = (connection = null, refusal = "") => {
+    dismiss();
+    warning.value = "";
+    Object.assign(login, { show: true, connection, refusal });
+};
+
+const connected = (note) => {
+    login.show = false;
+    warning.value = note ?? "";
+    if (!note) showToast(t("brain.tools.notes.connected"));
+};
+
+const onConnected = (note) => {
+    connected(note);
+    sync();
+};
+
+const signInAgain = async (connection) => {
+    // A pasted token is never sent back to the page, so a new one has to be asked for
+    if (connection.auth === "token") return openLogin(connection);
+    if (busy[connection.id]) return;
+
+    busy[connection.id] = "login";
+    warning.value = "";
+
+    const { answer, failure } = await ask(
+        window.axios.post(`/brain/tools/connections/${connection.id}/reconnect`),
+        t,
+    );
+
+    // Stays busy while the browser is leaving
+    if (answer?.authorize_url && openLoginPage(answer.authorize_url)) return;
+
+    await sync();
+    delete busy[connection.id];
+
+    if (answer?.authorize_url) return showToast(t("brain.tools.failures.login_address"), false);
+    if (answer) return connected(answer.warning);
+
+    const current = props.connections.find(({ id }) => id === connection.id);
+    const stillWaits = ["pending", "needs_reauth"].includes(current?.status);
+
+    // The server's answer has to be acted on: client data of one's own, or a token
+    if (failure.refused && stillWaits) openLogin(current, failure.message);
+    else showToast(failure.message, false);
+};
+
+// --- Disconnecting --------------------------------------------------------------------
+const disconnecting = reactive({ show: false, connection: null, processing: false, failure: "" });
+const list = ref(null);
+
+const askToDisconnect = (connection) =>
+    Object.assign(disconnecting, { show: true, connection, processing: false, failure: "" });
+
+const disconnect = async () => {
+    if (disconnecting.processing) return;
+
+    const { id, status } = disconnecting.connection;
+    disconnecting.processing = true;
+    disconnecting.failure = "";
+    warning.value = "";
+
+    const { failure } = await ask(window.axios.delete(`/brain/tools/connections/${id}`), t);
+    await sync();
+    disconnecting.processing = false;
+
+    const gone = !props.connections.some((connection) => connection.id === id);
+
+    if (failure && !gone) {
+        disconnecting.failure = failure.message;
+        return;
+    }
+
+    disconnecting.show = false;
+    showToast(status === "pending" ? t("brain.tools.notes.removed") : t("brain.tools.notes.disconnected"));
+    // A closing dialog gives focus back to the button that opened it, which has gone with its row
+    setTimeout(() => list.value?.focus({ preventScroll: true }), 250);
+};
+
+// --- Reviewing the tools --------------------------------------------------------------
+const reviewing = ref(null);
+const review = ref(null);
+const reviewArea = ref(null);
+const reviewed = computed(() => props.connections.find(({ id }) => id === reviewing.value) ?? null);
+
+// What to do once the owner agrees to drop the unsaved choices, or null when nothing is asked
+const afterDropping = ref(null);
+
+/** Goes on at once, or after asking when that would lose unsaved choices. */
+const leaveReview = (next) => {
+    if (review.value?.unsaved) afterDropping.value = next;
+    else next();
+};
+
+const dropChoices = async () => {
+    const next = afterDropping.value;
+    afterDropping.value = null;
+    reviewing.value = null;
+    await nextTick();
+    next();
+};
+
+const openReview = (connection) => {
+    if (reviewing.value === connection.id) return reviewArea.value?.focus();
+
+    leaveReview(async () => {
+        reviewing.value = connection.id;
+        await nextTick();
+        reviewArea.value?.focus({ preventScroll: true });
+        reviewArea.value?.scrollIntoView({ block: "start" });
+    });
+};
+
+const closeReview = () => {
+    const button = `brain-tools-review-${reviewing.value}`;
+
+    leaveReview(async () => {
+        reviewing.value = null;
+        await nextTick();
+        document.getElementById(button)?.focus();
+    });
+};
+
+// --- Leaving the page -----------------------------------------------------------------
+const stopWatchingVisits = router.on("before", (event) => {
+    const { visit } = event.detail;
+
+    // Partial reloads keep the page and what was chosen on it
+    if (visit.prefetch || visit.only.length > 0 || !review.value?.unsaved) return;
+
+    event.preventDefault();
+    afterDropping.value = () => router.visit(visit.url, visit);
+});
+
+const warnBeforeUnload = (event) => {
+    if (review.value?.unsaved) event.preventDefault();
+};
+
+const closeDialogs = () => {
+    login.show = false;
+    disconnecting.show = false;
+};
+
+// The browser's Back button from a login page may bring this page back exactly as it was left
+const wakeUp = (event) => {
+    if (!event.persisted) return;
+
+    closeDialogs();
+    Object.keys(busy).forEach((id) => delete busy[id]);
+    sync();
+};
+
+onMounted(() => {
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    window.addEventListener("pageshow", wakeUp);
+});
+
+onBeforeUnmount(() => {
+    mounted = false;
+    stopWatchingVisits();
+    window.removeEventListener("beforeunload", warnBeforeUnload);
+    window.removeEventListener("pageshow", wakeUp);
+});
+
+// The licence may end while the page is open: only disconnecting still works then
+watch(
+    () => props.licensed,
+    (licensed) => {
+        if (licensed) return;
+
+        login.show = false;
+        reviewing.value = null;
+        afterDropping.value = null;
+    },
+);
+</script>
+
+<template>
+    <Head :title="t('brain.tools.title')" />
+
+    <AuthenticatedLayout>
+        <template #header>
+            <PageHeader :title="t('brain.tools.title')" :subtitle="t('brain.tools.subtitle')">
+                <CreateLink v-if="licensed" @click="leaveReview(() => openLogin())">
+                    {{ t("brain.tools.add.button") }}
+                </CreateLink>
+            </PageHeader>
+        </template>
+
+        <div class="mx-auto flex max-w-5xl flex-col gap-4">
+            <GoldNotice
+                v-if="!licensed"
+                feature="brain_external_tools"
+                :message="t('license.gating.brain_external_tools_locked')"
+            />
+
+            <Notice v-if="warning" tone="warning">{{ warning }}</Notice>
+
+            <div ref="list" tabindex="-1" class="focus:outline-none">
+                <Panel :title="t('brain.tools.list.title')" flush>
+                    <template v-if="connections.length" #actions>
+                        <span class="tabular-nums text-slate-600 dark:text-slate-400">
+                            {{ t("brain.tools.enabled_account", { count: limits.enabled_now, max: limits.max_enabled_tools }) }}
+                        </span>
+                    </template>
+
+                    <EmptyState
+                        v-if="connections.length === 0"
+                        :title="t('brain.tools.list.empty_title')"
+                        :description="t('brain.tools.list.empty_text')"
+                    >
+                        <CreateLink v-if="licensed" @click="openLogin()">{{ t("brain.tools.add.button") }}</CreateLink>
+                    </EmptyState>
+
+                    <ul
+                        v-else
+                        class="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700/60 dark:border-slate-700/60"
+                    >
+                        <li v-for="connection in connections" :key="connection.id" class="space-y-3 px-5 py-4">
+                            <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+                                <div class="min-w-0 flex-1 basis-72 text-sm text-slate-600 dark:text-slate-400">
+                                    <p class="flex flex-wrap items-center gap-2">
+                                        <span class="min-w-0 wrap-anywhere font-semibold text-slate-900 dark:text-white">{{ connection.name }}</span>
+                                        <StatusPill :tone="statuses[connection.status].tone">
+                                            {{ statuses[connection.status].label }}
+                                        </StatusPill>
+                                        <StatusPill v-if="connection.counts.changed" tone="warning">
+                                            {{ t("brain.tools.list.changed", { count: connection.counts.changed }) }}
+                                        </StatusPill>
+                                    </p>
+                                    <p class="mt-1 break-all">{{ connection.host }}</p>
+
+                                    <p v-if="connection.status === 'pending'" class="mt-1">{{ t("brain.tools.list.pending") }}</p>
+                                    <template v-else>
+                                        <p class="mt-1 tabular-nums">
+                                            <template v-if="connection.tools_synced_at">
+                                                {{ t("brain.tools.list.enabled", { count: connection.counts.enabled, total: connection.counts.total }) }}
+                                            </template>
+                                            <template v-else>{{ t("brain.tools.list.unread") }}</template>
+                                        </p>
+                                        <p class="mt-1">
+                                            {{
+                                                connection.last_used_at
+                                                    ? t("brain.tools.list.last_used", { when: ago(connection.last_used_at) })
+                                                    : t("brain.tools.list.never_used")
+                                            }}
+                                        </p>
+                                    </template>
+
+                                    <p
+                                        v-if="connection.last_error && connection.status !== 'connected'"
+                                        class="mt-1 wrap-anywhere text-slate-900 dark:text-white"
+                                    >
+                                        <span class="font-medium">{{ t("brain.tools.list.reason") }}</span>
+                                        {{ connection.last_error }}
+                                    </p>
+                                </div>
+
+                                <div class="flex flex-wrap gap-2">
+                                    <template v-if="licensed">
+                                        <SecondaryButton
+                                            v-if="connection.status === 'pending' || connection.status === 'needs_reauth'"
+                                            :disabled="!!busy[connection.id]"
+                                            @click="leaveReview(() => signInAgain(connection))"
+                                        >
+                                            <template v-if="busy[connection.id] === 'login'">{{ t("brain.tools.actions.connecting") }}</template>
+                                            <template v-else-if="connection.status === 'pending'">{{ t("brain.tools.actions.finish_login") }}</template>
+                                            <template v-else>{{ t("brain.tools.actions.connect_again") }}</template>
+                                        </SecondaryButton>
+                                        <SecondaryButton
+                                            v-if="connection.counts.total > 0 && connection.status !== 'pending'"
+                                            :id="`brain-tools-review-${connection.id}`"
+                                            @click="openReview(connection)"
+                                        >
+                                            {{ t("brain.tools.actions.tools") }}
+                                        </SecondaryButton>
+                                        <SecondaryButton
+                                            v-if="connection.status === 'connected' || connection.status === 'error'"
+                                            :disabled="!!busy[connection.id]"
+                                            @click="refresh(connection)"
+                                        >
+                                            {{ busy[connection.id] === "refresh" ? t("brain.tools.actions.refreshing") : t("common.refresh") }}
+                                        </SecondaryButton>
+                                    </template>
+                                    <SecondaryButton :disabled="!!busy[connection.id]" @click="askToDisconnect(connection)">
+                                        {{ connection.status === "pending" ? t("brain.tools.actions.remove") : t("brain.tools.actions.disconnect") }}
+                                    </SecondaryButton>
+                                </div>
+                            </div>
+
+                            <div v-if="connection.scopes.length && connection.status !== 'pending'">
+                                <button
+                                    type="button"
+                                    :aria-expanded="!!expanded[connection.id]"
+                                    :class="linkClass"
+                                    @click="expanded[connection.id] = !expanded[connection.id]"
+                                >
+                                    {{ t("brain.tools.list.permissions", { count: connection.scopes.length }) }}
+                                </button>
+                                <ul v-if="expanded[connection.id]" class="mt-2 flex flex-wrap gap-1.5">
+                                    <li
+                                        v-for="scope in connection.scopes"
+                                        :key="scope"
+                                        class="min-w-0 break-all rounded-lg bg-slate-100 px-2 py-1 font-mono text-xs text-slate-900 dark:bg-slate-700/60 dark:text-slate-100"
+                                    >
+                                        {{ scope }}
+                                    </li>
+                                </ul>
+                            </div>
+                        </li>
+                    </ul>
+                </Panel>
+            </div>
+
+            <div v-if="licensed && reviewed" ref="reviewArea" tabindex="-1" class="scroll-mt-24 focus:outline-none">
+                <ToolReview
+                    :key="reviewed.id"
+                    ref="review"
+                    :connection="reviewed"
+                    :limits="limits"
+                    @close="closeReview"
+                    @changed="sync"
+                />
+            </div>
+        </div>
+
+        <AddConnectionDialog
+            :show="login.show"
+            :connection="login.connection"
+            :refusal="login.refusal"
+            :callback-url="callback_url"
+            @close="login.show = false"
+            @connected="onConnected"
+            @changed="sync"
+        />
+
+        <FormDialog
+            :show="disconnecting.show"
+            max-width="md"
+            :title="disconnecting.connection?.status === 'pending' ? t('brain.tools.disconnect.remove_title') : t('brain.tools.disconnect.title')"
+            :processing="disconnecting.processing"
+            :submit-label="disconnecting.connection?.status === 'pending' ? t('brain.tools.actions.remove') : t('brain.tools.actions.disconnect')"
+            :processing-label="t('common.processing')"
+            :toast="disconnecting.failure ? { message: disconnecting.failure, success: false } : null"
+            @close="disconnecting.show = false"
+            @submit="disconnect"
+        >
+            <p class="wrap-anywhere text-sm font-medium text-slate-900 dark:text-white">{{ disconnecting.connection?.name }}</p>
+            <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">
+                {{
+                    disconnecting.connection?.status === "pending"
+                        ? t("brain.tools.disconnect.remove_text")
+                        : t("brain.tools.disconnect.text")
+                }}
+            </p>
+        </FormDialog>
+
+        <ConfirmModal
+            :show="afterDropping !== null"
+            :title="t('brain.tools.leave.title')"
+            :message="t('brain.tools.leave.text')"
+            :confirm-text="t('brain.tools.leave.drop')"
+            :cancel-text="t('brain.tools.leave.stay')"
+            @close="afterDropping = null"
+            @confirm="dropChoices"
+        />
+
+        <Toast :toast="toast" @close="dismiss" />
+    </AuthenticatedLayout>
+</template>

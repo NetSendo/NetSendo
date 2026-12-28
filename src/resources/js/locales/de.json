@@ -5398,7 +5398,7 @@
             "funnel_split_locked": "Split-A/B-Schritte in Funnels sind Teil von GOLD. Funnels selbst sind in SILVER.",
             "brain_locked": "Der NetSendo-Brain-Chat arbeitet in SILVER im manuellen Modus: Brain berät, Sie handeln. Automatische Modi, Cron, Ziele, Wochenbericht, Telegram, Webrecherche und Spracheingabe sind Teil von GOLD.",
             "semantic_knowledge_locked": "Die semantische Suche in der Wissensdatenbank ist im GOLD-Plan enthalten. In SILVER liest Brain die Wissensdatenbank nach Kategorien, und ein Eintrag darf bis zu 10.000 Zeichen haben.",
-            "brain_external_tools_locked": "Die Anbindung externer Werkzeuge an NetSendo Brain ist im GOLD-Plan enthalten. Die Seite bleibt geöffnet und du kannst Verbundenes weiterhin trennen."
+            "brain_external_tools_locked": "Die Anbindung externer Werkzeuge an NetSendo Brain ist im GOLD-Plan enthalten. Die Seite bleibt geöffnet und Sie können Verbundenes weiterhin trennen."
         },
         "plan_features": {
             "email_sms": "E-Mail- und SMS-Kampagnen, Autoresponder und Systemnachrichten",
@@ -9020,7 +9020,170 @@
         "delete_conversation": "Konversation löschen",
         "delete_conversation_title": "Diese Konversation löschen?",
         "delete_conversation_confirm": "Die Konversation und alle ihre Nachrichten werden gelöscht. Das lässt sich nicht rückgängig machen. Darin begonnene Pläne und Ziele bleiben erhalten.",
-        "delete_conversation_failed": "Die Konversation konnte nicht gelöscht werden. Bitte erneut versuchen."
+        "delete_conversation_failed": "Die Konversation konnte nicht gelöscht werden. Bitte erneut versuchen.",
+        "tools": {
+            "nav": "Werkzeuge",
+            "title": "Externe Werkzeuge",
+            "subtitle": "Verbindungen zu anderen Programmen und was Sie ihnen erlauben.",
+            "open": "Werkzeuge öffnen",
+            "enabled_account": "Im gesamten Konto eingeschaltet: {count} von {max}",
+            "status": {
+                "connected": "verbunden",
+                "needs_reauth": "muss neu verbunden werden",
+                "error": "funktioniert nicht",
+                "pending": "Anmeldung nicht abgeschlossen"
+            },
+            "list": {
+                "title": "Verbindungen",
+                "empty_title": "Sie haben noch keine Verbindungen",
+                "empty_text": "Verbinden Sie ein Programm, das einen Werkzeugserver anbietet, und wählen Sie dann aus, welche Werkzeuge verwendet werden dürfen.",
+                "changed": "geänderte Werkzeuge: {count}",
+                "pending": "Melden Sie sich auf der Seite des Servers an, um die Verbindung abzuschließen.",
+                "enabled": "Eingeschaltete Werkzeuge: {count} von {total}",
+                "unread": "Die Werkzeugliste wurde noch nicht gelesen.",
+                "last_used": "Zuletzt verwendet: {when}",
+                "never_used": "Noch nicht verwendet",
+                "reason": "Grund:",
+                "permissions": "Erteilte Berechtigungen: {count}"
+            },
+            "actions": {
+                "tools": "Werkzeuge",
+                "refreshing": "Wird aktualisiert…",
+                "connect": "Verbinden",
+                "connecting": "Wird verbunden…",
+                "connect_again": "Neu verbinden",
+                "finish_login": "Anmeldung abschließen",
+                "disconnect": "Trennen",
+                "remove": "Entfernen"
+            },
+            "add": {
+                "button": "Verbindung hinzufügen",
+                "title": "Verbindung hinzufügen",
+                "check": "Prüfen",
+                "url_label": "Adresse des Werkzeugservers",
+                "url_hint": "Sie finden sie in den Einstellungen oder in der Hilfe des Programms, das Sie verbinden möchten, meist als „MCP server URL“.",
+                "change_address": "Adresse ändern",
+                "manual_title": "Dieser Server verlangt eigene Client-Daten",
+                "manual_text": "Legen Sie in den Einstellungen des Servers eine Anwendung mit der unten angezeigten Rückkehradresse an. Der Server zeigt Ihnen dann ihre ID und manchmal ein Geheimnis. Geben Sie beides hier ein.",
+                "scopes_label": "Berechtigungen, um die der Server gebeten wird",
+                "scopes_hint": "Wählen Sie nur aus, was Sie brauchen. Wenn Sie nichts auswählen, entscheidet der Server über den Umfang des Zugriffs.",
+                "scopes_none": "Der Server hat keine Berechtigungen aufgelistet. Sie sehen sie auf seiner Anmeldeseite.",
+                "own_client": "Ich habe eigene Client-Daten",
+                "own_client_hint": "Nur nötig, wenn Sie beim Server zuerst eine Anwendung registrieren müssen.",
+                "callback_label": "Rückkehradresse",
+                "callback_hint": "Fügen Sie sie beim Server als „Redirect URI“ oder „Callback URL“ ein.",
+                "client_id": "Client-ID",
+                "client_secret": "Client-Geheimnis (Client secret)",
+                "client_secret_hint": "Lassen Sie das Feld leer, wenn der Server keines angezeigt hat.",
+                "token_label": "Zugriffstoken",
+                "token_hint": "Sie erstellen es in den Kontoeinstellungen des Programms, das Sie verbinden. Wir speichern es verschlüsselt und zeigen es nicht noch einmal an.",
+                "no_login": "Dieser Server verlangt keine Anmeldung. Sie können sofort verbinden.",
+                "leave_note": "Sie gelangen zur Anmeldeseite des Servers und kehren danach hierher zurück."
+            },
+            "disconnect": {
+                "title": "Diese Verbindung trennen?",
+                "text": "Wir löschen die gespeicherten Anmeldedaten und schalten alle Werkzeuge dieser Verbindung aus. Um sie wieder zu nutzen, müssen Sie sie neu hinzufügen.",
+                "remove_title": "Diese Verbindung entfernen?",
+                "remove_text": "Die Anmeldung wurde nie abgeschlossen, es hört also nichts auf zu funktionieren. Sie können die Verbindung später neu hinzufügen."
+            },
+            "leave": {
+                "title": "Sie haben nicht gespeicherte Änderungen",
+                "text": "Wenn Sie fortfahren, gehen Ihre Änderungen an der Werkzeugliste verloren.",
+                "drop": "Änderungen verwerfen",
+                "stay": "Zurück zur Liste"
+            },
+            "notes": {
+                "connected": "Der Server ist verbunden. Wählen Sie jetzt aus, welche Werkzeuge verwendet werden dürfen.",
+                "disconnected": "Der Server wurde getrennt.",
+                "removed": "Die Verbindung wurde entfernt."
+            },
+            "report": {
+                "added": "Neue Werkzeuge: {count}",
+                "changed": "Geändert: {count}",
+                "missing": "Vom Server entfernt: {count}",
+                "switched_off": "Zur Prüfung ausgeschaltet: {count}",
+                "skipped": "Übersprungen: {count}",
+                "nothing_new": "Die Werkzeugliste ist aktuell."
+            },
+            "failures": {
+                "network": "NetSendo ist nicht erreichbar. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+                "session": "Ihre Sitzung ist abgelaufen. Laden Sie die Seite neu und melden Sie sich erneut an.",
+                "gone": "Diese Verbindung oder dieses Werkzeug gibt es nicht mehr.",
+                "login_address": "Der Server hat eine ungültige Adresse für seine Anmeldeseite angegeben, deshalb öffnen wir sie nicht."
+            },
+            "levels": {
+                "off": "Ausgeschaltet",
+                "read": "Liest",
+                "read_text": "Ruft nur Daten ab und ändert nichts.",
+                "write": "Ändert",
+                "write_text": "Fügt Daten hinzu oder ändert sie, legt zum Beispiel eine Aufgabe an oder korrigiert einen Eintrag.",
+                "send": "Sendet",
+                "send_text": "Sendet etwas an andere Personen, zum Beispiel eine E-Mail oder eine Nachricht.",
+                "destructive": "Unwiderruflich",
+                "destructive_text": "Tut etwas, das sich nicht rückgängig machen lässt, löscht zum Beispiel Daten oder kauft etwas."
+            },
+            "review": {
+                "title": "Werkzeuge: {name}",
+                "intro": "Jedes neue Werkzeug ist ausgeschaltet. Um es einzuschalten, wählen Sie aus, was es tut. Der Hinweis ist nur ein Vorschlag, vergleichen Sie ihn deshalb mit der Beschreibung des Werkzeugs.",
+                "empty": "Dieser Server bietet zurzeit keine Werkzeuge an.",
+                "search": "Werkzeug suchen",
+                "not_found": "Kein Werkzeug passt zu Ihrer Suche.",
+                "bulk": "Alle lesenden einschalten",
+                "bulk_done": "Auf „Liest“ gestellt: {on}. Die Änderungen müssen noch gespeichert werden.",
+                "bulk_limit": "Auf „Liest“ gestellt: {on}. Im Konto dürfen {max} Werkzeuge eingeschaltet sein, deshalb blieben ausgeschaltet: {left}.",
+                "level": "Was das Werkzeug tut",
+                "hint": "Hinweis: {level}",
+                "changed": "geändert",
+                "missing": "nicht verfügbar",
+                "unsaved": "nicht gespeichert",
+                "no_description": "Der Server hat keine Beschreibung angegeben.",
+                "more": "Ganze Beschreibung anzeigen",
+                "less": "Weniger anzeigen",
+                "missing_text": "Der Server bietet dieses Werkzeug nicht mehr an. Es zählt zum Limit des Kontos, bis Sie es ausschalten.",
+                "show_change": "Änderungen ansehen",
+                "hide_change": "Änderungen ausblenden",
+                "switch_off": "Ausschalten",
+                "keep": "So lassen",
+                "description_before": "Bisherige Beschreibung",
+                "description_now": "Aktuelle Beschreibung",
+                "fields_added": "Hinzugefügte Felder",
+                "fields_removed": "Entfernte Felder",
+                "details_changed": "Einzelheiten haben sich geändert",
+                "details_changed_text": "Die Beschreibung und die Feldnamen sind gleich geblieben. Der Server hat etwas anderes geändert, zum Beispiel die Art der Daten in einem Feld.",
+                "try": "Ausprobieren",
+                "reload": "Liste neu laden",
+                "over_limit": "Das sind {count} zu viel. Schalten Sie einige Werkzeuge aus, bevor Sie speichern.",
+                "unsaved_count": "Nicht gespeicherte Änderungen: {count}. Vor dem Speichern wirkt nichts davon.",
+                "save_note": "Vor dem Speichern wirkt keine Änderung.",
+                "saved": "Gespeichert.",
+                "not_saved": "Es wurde nichts gespeichert. Korrigieren Sie die markierten Werkzeuge und speichern Sie erneut."
+            },
+            "send": {
+                "intro": "Geben Sie an, welche Felder des Werkzeugs den Empfänger und den Inhalt der Nachricht aufnehmen.",
+                "recipients": "Felder mit der Adresse des Empfängers",
+                "no_email": "Kein E-Mail-Empfänger",
+                "no_email_hint": "Wählen Sie das aus, wenn das Werkzeug nicht an eine E-Mail-Adresse schreibt, sondern zum Beispiel in einen Chat-Kanal.",
+                "subject": "Betreff",
+                "text": "Inhalt als reiner Text",
+                "html": "Formatierter Inhalt (HTML)",
+                "reply_to": "Nachricht, auf die geantwortet wird",
+                "no_field": "Kein solches Feld"
+            },
+            "try": {
+                "title": "Werkzeug ausprobieren",
+                "intro": "Das Werkzeug wird einmal ausgeführt, mit echten Daten vom Server.",
+                "arguments": "Angaben für das Werkzeug (JSON)",
+                "arguments_hint": "Die Pflichtfelder stehen schon da, ergänzen Sie ihre Werte. Text gehört in Anführungszeichen, Zahlen nicht.",
+                "fields": "Alle Felder:",
+                "invalid": "Das ist kein gültiges JSON. Prüfen Sie Kommas, Anführungszeichen und die geschweiften Klammern am Anfang und am Ende.",
+                "run": "Ausführen",
+                "running": "Wird ausgeführt…",
+                "result": "Antwort des Servers",
+                "tool_error": "Das Werkzeug hat mit einem Fehler geantwortet.",
+                "empty": "Der Server hat geantwortet, aber keinen Inhalt gesendet.",
+                "truncated": "Die Antwort war zu lang und wurde gekürzt."
+            }
+        }
     },
     "mailboxes": {
         "add_first": "Erstes Postfach hinzufügen",

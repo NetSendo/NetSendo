@@ -43,6 +43,10 @@ class PanelTranslationsTest extends TestCase
         'js/Pages/Deliverability/InboxPassport.vue',
         'js/Components/Deliverability/DnsRecordGenerator.vue',
         'js/Pages/MailingList/Create.vue',
+        'js/Pages/Brain/Tools/Index.vue',
+        'js/Components/Brain/Tools/AddConnectionDialog.vue',
+        'js/Components/Brain/Tools/ToolReview.vue',
+        'js/Components/Brain/Tools/TryToolDialog.vue',
     ];
 
     public function test_the_listed_php_files_have_no_polish_texts_in_string_literals(): void
@@ -139,6 +143,23 @@ class PanelTranslationsTest extends TestCase
             'sms_providers.notifications.created', 'sms_providers.notifications.test_failed',
             'sms_providers.fields.from_number', 'sms_providers.providers.plivo',
             'mail.errors.no_mailbox', 'mail.errors.no_mailbox_for_type', 'common.copy.prefix',
+            // Tool connections: what the page shows as the server worded it, and the notifications
+            'brain.tools.errors.invalid_url', 'brain.tools.errors.not_https', 'brain.tools.errors.credentials',
+            'brain.tools.errors.fragment', 'brain.tools.errors.private_address', 'brain.tools.errors.unresolvable',
+            'brain.tools.errors.unreachable', 'brain.tools.errors.login_required', 'brain.tools.errors.token_rejected',
+            'brain.tools.errors.unavailable', 'brain.tools.errors.unknown_scope', 'brain.tools.errors.not_reconnectable',
+            'brain.tools.errors.tool_not_read', 'brain.tools.errors.arguments_not_object',
+            'brain.tools.review.unknown_tool', 'brain.tools.review.definition_changed', 'brain.tools.review.unknown_level',
+            'brain.tools.review.send_profile_required', 'brain.tools.review.too_many_enabled',
+            'brain.tools.login_failed.manual_registration_required', 'brain.tools.login_failed.no_pending_login',
+            'brain.tools.login_failed.server_refused', 'brain.tools.login_failed.bad_token',
+            'brain.tools.login_failed.server_unreachable',
+            'brain.tools.messages.connected', 'brain.tools.warnings.tool_list_unread', 'brain.tools.warnings.login_refused',
+            'brain.tools.notifications.needs_login_title', 'brain.tools.notifications.needs_login_message',
+            'brain.tools.notifications.unreachable_title', 'brain.tools.notifications.unreachable_message',
+            'brain.tools.notifications.tools_changed_title', 'brain.tools.notifications.tools_changed_message',
+            'brain.tools.notifications.changed_tools', 'brain.tools.notifications.switched_off_tools',
+            'brain.tools.notifications.and_more',
         ];
 
         foreach (self::LOCALES as $locale) {
