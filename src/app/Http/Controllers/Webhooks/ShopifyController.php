@@ -176,7 +176,7 @@ class ShopifyController extends Controller implements HasMiddleware
 
         if ($subscriber) {
             if ($subscriber->trashed()) {
-                $subscriber->restore();
+                $subscriber->restoreWithoutOldMail();
             }
 
             $subscriber->update([

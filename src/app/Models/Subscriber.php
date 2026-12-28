@@ -390,6 +390,34 @@ class Subscriber extends Model
         return true;
     }
 
+    /**
+     * Restore a deleted person who comes back without signing up: by a booking, an order or an
+     * entry in the CRM. The mail from before stays behind: they leave the lists they were active
+     * on, what was planned for them is dropped and unfinished funnels end. The lists they
+     * unsubscribed from, bounced on or never confirmed keep their record, and so do the global
+     * status and the inactive flag.
+     */
+    public function restoreWithoutOldMail(): void
+    {
+        DB::transaction(function () {
+            // Two notifications about one order can both have read the person as deleted: the
+            // later one must not drop what the first has started since
+            if (!static::onlyTrashed()->whereKey($this->id)->lockForUpdate()->exists()) {
+                $this->refresh();
+
+                return;
+            }
+
+            $this->restore();
+
+            $this->contactLists()->wherePivot('status', self::STATUS_ACTIVE)->detach();
+            MessageQueueEntry::where('subscriber_id', $this->id)->delete();
+            FunnelSubscriber::where('subscriber_id', $this->id)
+                ->whereNotIn('status', [FunnelSubscriber::STATUS_COMPLETED, FunnelSubscriber::STATUS_EXITED])
+                ->get()
+                ->each->markExited('subscriber_deleted');
+        });
+    }
 
     /**
      * Get all custom field values for this subscriber

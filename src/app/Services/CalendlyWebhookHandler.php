@@ -11,8 +11,6 @@ use App\Models\ContactList;
 use App\Models\CrmActivity;
 use App\Models\CrmContact;
 use App\Models\CrmTask;
-use App\Models\FunnelSubscriber;
-use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\Tag;
@@ -246,7 +244,11 @@ class CalendlyWebhookHandler
             ->first();
 
         if ($subscriber?->trashed()) {
-            $this->bringBack($subscriber);
+            $subscriber->restoreWithoutOldMail();
+
+            Log::info('Restored a deleted subscriber from Calendly booking', [
+                'subscriber_id' => $subscriber->id,
+            ]);
         }
 
         $this->liftBlock($email, $invitee, $integration);
@@ -282,27 +284,6 @@ class CalendlyWebhookHandler
         }
 
         return $subscriber;
-    }
-
-    /**
-     * Restore a deleted person who booked a meeting, without the mail they got before. They leave
-     * the lists they were active on, as with a form or an import; the lists they unsubscribed from,
-     * bounced on or never confirmed keep their record, so that the booking's lists do not undo it.
-     */
-    private function bringBack(Subscriber $subscriber): void
-    {
-        $subscriber->restore();
-
-        $subscriber->contactLists()->wherePivot('status', Subscriber::STATUS_ACTIVE)->detach();
-        MessageQueueEntry::where('subscriber_id', $subscriber->id)->delete();
-        FunnelSubscriber::where('subscriber_id', $subscriber->id)
-            ->whereNotIn('status', [FunnelSubscriber::STATUS_COMPLETED, FunnelSubscriber::STATUS_EXITED])
-            ->get()
-            ->each->markExited('subscriber_deleted');
-
-        Log::info('Restored a deleted subscriber from Calendly booking', [
-            'subscriber_id' => $subscriber->id,
-        ]);
     }
 
     /**
