@@ -32,67 +32,93 @@ final class CallExecutor
     public function __construct(
         private ConnectionClient $client,
         private InternalTools $internalTools,
+        private CallGate $gate,
     ) {}
 
-    /** The record must be saved already: it is read again before the result goes in. */
+    /** The record must be saved already: it is read again before the call and before the result goes in. */
     public function run(BrainToolCall $record, ResolvedTool $tool): ToolCallResult
     {
-        // Emptied by an erasure or by its age, so nobody can say any more what was to be done
-        if ($record->arguments === null) {
-            return new ToolCallResult('The arguments of this call are no longer stored. The call was not made.', isError: true);
-        }
-
         $executedAt = now();
         $started = hrtime(true);
+        $attempts = 0;
+        $refusal = null;
 
         try {
-            $result = $tool->kind === ResolvedTool::INTERNAL
-                ? $this->runInternal($record, $tool)
-                : $this->runExternal($record, $tool);
+            do {
+                $refusal = $this->refusal($record, $tool);
+                $result = $refusal === null
+                    ? $this->attempt($record, $tool, ++$attempts)
+                    : new ToolCallResult($refusal->message, isError: true);
+            } while ($result === null);
         } catch (Throwable $e) {
             $result = new ToolCallResult($this->explain($e, $record), isError: true);
         }
 
-        return $this->store($record, $this->fitted($result), [
+        // Without executed_at the call counts nowhere as made
+        return $this->store($record, $this->fitted($result), $attempts === 0 ? [] : [
             'executed_at' => $executedAt,
             'duration_ms' => intdiv(hrtime(true) - $started, 1_000_000),
-        ]);
+        ], $attempts === 0 ? $refusal : null);
     }
 
-    private function runInternal(BrainToolCall $record, ResolvedTool $tool): ToolCallResult
+    /**
+     * Why the call may not be made, or made again, at this moment: time has passed since the
+     * decision. Leaves the record as it is stored now, so that only stored arguments are used.
+     */
+    private function refusal(BrainToolCall $record, ResolvedTool $tool): ?Decision
     {
-        $internal = $this->internalTools->find((string) $tool->internalKey)
-            ?? throw new ConnectionUnavailable('There is no such built-in tool.');
+        $row = BrainToolCall::find($record->id);
+        $record->setRawAttributes($row?->getAttributes() ?? $record->getAttributes(), true);
 
-        return new ToolCallResult($internal->run($record->user, $record->arguments));
-    }
-
-    private function runExternal(BrainToolCall $record, ResolvedTool $tool): ToolCallResult
-    {
-        $stored = BrainConnectionTool::with('brainConnection')->find($tool->connectionToolId);
-        $connection = $stored?->brainConnection;
-
-        if ($connection === null || $connection->user_id !== $record->user_id) {
-            throw new ConnectionUnavailable('The tool does not belong to this account.');
+        if ($row === null || ! $this->goesOn(BrainOperatorTask::find($record->brain_operator_task_id), $record)) {
+            return new Decision(Decision::REFUSE, 'task_ended', self::STOPPED);
         }
 
-        // The daily limits count by this level, and the owner may have changed it since the task started
-        $record->update(['level' => $stored->level]);
+        // Emptied by an erasure or by its age, so nobody can say any more what was to be done
+        if ($record->arguments === null) {
+            return new Decision(Decision::REFUSE, 'arguments_gone', 'The arguments of this call are no longer stored.');
+        }
 
+        return $this->gate->toolRefusal($record->user_id, $tool);
+    }
+
+    /** @return ?ToolCallResult null when the call is to be made again */
+    private function attempt(BrainToolCall $record, ResolvedTool $tool, int $attempt): ?ToolCallResult
+    {
+        if ($tool->kind === ResolvedTool::INTERNAL) {
+            return new ToolCallResult($this->internalTools->find($tool->internalKey)->run($record->user, $record->arguments));
+        }
+
+        try {
+            return $this->callServer($record, $tool);
+        } catch (ServerUnreachable $e) {
+            // Only a read is repeated: anything else may have taken effect without an answer
+            if ($tool->level === ToolLevel::Read && $attempt === 1) {
+                return null;
+            }
+
+            throw $e;
+        }
+    }
+
+    private function callServer(BrainToolCall $record, ResolvedTool $tool): ToolCallResult
+    {
+        $stored = BrainConnectionTool::with('brainConnection')->find($tool->connectionToolId);
+        $connection = $stored->brainConnection ?? throw new ConnectionUnavailable('The tool has just been removed.');
         $secrets = $this->secrets($connection);
-
-        // Only a read is repeated: anything else may have taken effect without an answer
-        $result = retry(
-            $stored->level === ToolLevel::Read ? 2 : 1,
-            fn () => $this->client->call($connection, $stored, $record->arguments, 'operator'),
-            0,
-            fn (Throwable $e) => $e instanceof ServerUnreachable,
-        );
+        $result = $this->client->call($connection, $stored, $record->arguments, 'operator');
 
         // A server can repeat the login it was given, and the call may have renewed it
         $text = str_replace([...$secrets, ...$this->secrets($connection)], '[token]', $result->text);
 
         return new ToolCallResult($text, $result->truncated, $result->isError);
+    }
+
+    /** A call the owner approved is made while its task still waits. */
+    private function goesOn(?BrainOperatorTask $task, BrainToolCall $record): bool
+    {
+        return $task?->status === TaskStatus::Running
+            || ($task?->status === TaskStatus::Waiting && $record->outcome === CallOutcome::Approved);
     }
 
     /** @return string[] */
@@ -142,15 +168,16 @@ final class CallExecutor
     }
 
     /**
-     * Stores the result if the task still goes on. When it was stopped meanwhile, only the fact that
-     * the call was made is stored: an erasure may have emptied the record, and the result must not
+     * Stores the result if the task still goes on. When it was stopped meanwhile, only what $trace
+     * says about the call is stored: an erasure may have emptied the record, and the result must not
      * bring back what was erased.
      *
-     * @param  array<string, mixed>  $trace
+     * @param  array<string, mixed>  $trace  when the call was made, empty when it was not
+     * @param  ?Decision  $refusal  why it was not made
      */
-    private function store(BrainToolCall $record, ToolCallResult $result, array $trace): ToolCallResult
+    private function store(BrainToolCall $record, ToolCallResult $result, array $trace, ?Decision $refusal): ToolCallResult
     {
-        return DB::transaction(function () use ($record, $result, $trace) {
+        return DB::transaction(function () use ($record, $result, $trace, $refusal) {
             $task = BrainOperatorTask::whereKey($record->brain_operator_task_id)->lockForUpdate()->first();
             $row = BrainToolCall::find($record->id);
 
@@ -161,11 +188,7 @@ final class CallExecutor
             // The hashes are made of the whole record, so it has to be as it is stored now
             $record->setRawAttributes($row->getAttributes(), true);
 
-            // A call the owner approved is made while its task still waits
-            $goesOn = $task?->status === TaskStatus::Running
-                || ($task?->status === TaskStatus::Waiting && $record->outcome === CallOutcome::Approved);
-
-            if (! $goesOn) {
+            if (! $this->goesOn($task, $record)) {
                 $record->fill($trace + ['is_error' => true, 'result' => null, 'note' => self::STOPPED])->save();
 
                 return new ToolCallResult(self::STOPPED, isError: true);
@@ -175,6 +198,7 @@ final class CallExecutor
                 'is_error' => $result->isError,
                 'result' => $result->text,
                 'result_truncated' => $result->truncated,
+                ...$refusal ? ['outcome' => CallOutcome::Refused, 'refusal_reason' => $refusal->reason] : [],
             ])->save();
 
             return $result;

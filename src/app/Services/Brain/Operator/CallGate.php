@@ -47,24 +47,26 @@ final class CallGate
 
     public function decide(BrainOperatorTask $task, ?ResolvedTool $tool, ToolCall $call): Decision
     {
-        $settings = BrainOperatorSettings::forOwner($task->user_id);
-
-        if ($tool?->kind === ResolvedTool::EXTERNAL && $settings->isStopped()) {
-            return $this->refuse('stopped', 'The account owner has stopped the use of connected tools.');
-        }
-
         if ($tool === null) {
             return $this->refuse('unknown_tool', 'There is no tool with this name.');
         }
 
-        $current = $this->current($task, $tool);
+        $refusal = $this->toolRefusal($task->user_id, $tool);
 
-        if ($current === null) {
-            return $this->refuse('tool_off', 'This tool is not available now.');
+        if ($refusal !== null) {
+            return $refusal;
         }
 
-        [$level, $schema, $recipientFields] = $current;
-        $errors = $this->argumentErrors($schema, $call);
+        $level = $tool->level;
+        $stored = $tool->kind === ResolvedTool::EXTERNAL ? BrainConnectionTool::find($tool->connectionToolId) : null;
+        $schema = $tool->kind === ResolvedTool::EXTERNAL
+            ? $stored?->input_schema
+            : $this->internalTools->find((string) $tool->internalKey)?->spec()->schema;
+
+        $errors = $this->argumentErrors($schema ?? [], $call);
+        $recipientFields = $level === ToolLevel::Send
+            ? SendProfile::recipientFields(SendProfile::normalise($stored?->send_profile), $call->arguments)
+            : [];
         $addresses = [];
 
         foreach ($errors === [] ? $recipientFields : [] as $field) {
@@ -86,39 +88,39 @@ final class CallGate
 
         $addresses = array_values(array_unique($addresses));
 
-        return $this->overLimit($task, $settings, $level, count($addresses))
+        return $this->overLimit($task, BrainOperatorSettings::forOwner($task->user_id), $level, count($addresses))
             ?? $this->byRecipientsAndMode($task, $level, $addresses);
     }
 
     /**
-     * The tool as it is now, or null when it may not be used.
-     *
-     * @return array{ToolLevel, array<string, mixed>, list<string>}|null the level, the schema of the
-     *                                                                   arguments and the arguments that hold e-mail addresses of recipients
+     * Whether the tool may be used now at all, whatever the arguments. The executor asks again just
+     * before the call. A tool whose level has changed is out for the rest of the task: what was
+     * decided about its calls was decided for another level.
      */
-    private function current(BrainOperatorTask $task, ResolvedTool $tool): ?array
+    public function toolRefusal(int $ownerId, ResolvedTool $tool): ?Decision
     {
         if ($tool->kind === ResolvedTool::INTERNAL) {
-            $internal = $this->internalTools->find((string) $tool->internalKey);
+            $level = $this->internalTools->find((string) $tool->internalKey)?->level();
+        } else {
+            if (BrainOperatorSettings::forOwner($ownerId)->isStopped()) {
+                return $this->refuse('stopped', 'The account owner has stopped the use of connected tools.');
+            }
 
-            return $internal ? [$internal->level(), $internal->spec()->schema, []] : null;
+            $stored = BrainConnectionTool::with('brainConnection')->find($tool->connectionToolId);
+            $connection = $stored?->brainConnection;
+            $isUsable = $connection !== null
+                && $connection->user_id === $ownerId
+                && $stored->isEnabled()
+                && $connection->isUsable()
+                && ! $connection->isPaused();
+            $level = $isUsable ? $stored->level : null;
         }
 
-        $stored = BrainConnectionTool::with('brainConnection')->find($tool->connectionToolId);
-        $connection = $stored?->brainConnection;
-
-        if ($connection === null
-            || $connection->user_id !== $task->user_id
-            || ! $stored->isEnabled()
-            || ! $connection->isUsable()
-            || $connection->isPaused()) {
-            return null;
-        }
-
-        $profile = $stored->level === ToolLevel::Send ? SendProfile::normalise($stored->send_profile) : null;
-        $recipientFields = $profile === null || $profile['no_email_recipient'] ? [] : $profile['recipients'];
-
-        return [$stored->level, $stored->input_schema ?? [], $recipientFields];
+        return match ($level) {
+            $tool->level => null,
+            null => $this->refuse('tool_off', 'This tool is not available now.'),
+            default => $this->refuse('tool_changed', 'The account owner has changed what this tool may do. It cannot be used any more in this task.'),
+        };
     }
 
     /** @return string[] */
@@ -192,16 +194,21 @@ final class CallGate
     /** @return array{bool, ?string} whether the address is in the contact base, and why it is blocked */
     private function recipient(int $ownerId, string $address): array
     {
+        $spellings = SendProfile::spellings($address);
+
         // Stored addresses keep their letter case, and MySQL ignores accents: PHP has the last word
         $people = Subscriber::withTrashed()
             ->where('user_id', $ownerId)
-            ->whereRaw('LOWER(TRIM(email)) = ?', [$address])
+            ->whereRaw('LOWER(TRIM(email)) IN (?, ?)', $spellings)
             ->get()
-            ->filter(fn (Subscriber $person) => SubscriberErasureService::normaliseAddress($person->email) === $address);
+            ->filter(fn (Subscriber $person) => in_array(SubscriberErasureService::normaliseAddress($person->email), $spellings, true));
 
-        // An erased person has no row any more, only an entry on the suppression list
-        if ($people->isEmpty()) {
-            return [false, SuppressionList::isSuppressed($ownerId, $address) ? RecipientCheck::SUPPRESSED : null];
+        // The list first: an erased person has no row any more, and the policy knows the spelling
+        // of the row only
+        foreach ($spellings as $spelling) {
+            if (SuppressionList::isSuppressed($ownerId, $spelling)) {
+                return [$people->isNotEmpty(), RecipientCheck::SUPPRESSED];
+            }
         }
 
         // Someone deleted and added again counts as they are now
@@ -215,7 +222,7 @@ final class CallGate
             }
         }
 
-        return [true, null];
+        return [$people->isNotEmpty(), null];
     }
 
     private function refuse(string $reason, string $message): Decision

@@ -5,6 +5,7 @@ namespace Tests\Feature\Brain\Operator;
 use App\Models\AiBrainActivityLog;
 use App\Models\BrainConnection;
 use App\Models\BrainConnectionTool;
+use App\Models\BrainOperatorSettings;
 use App\Models\BrainOperatorTask;
 use App\Models\BrainToolCall;
 use App\Models\Subscriber;
@@ -151,17 +152,90 @@ class CallExecutorTest extends TestCase
         return [[ToolLevel::Write], [ToolLevel::Send], [ToolLevel::Destructive]];
     }
 
-    public function test_a_level_raised_during_the_task_counts_for_the_repeat_and_the_daily_limit(): void
+    #[DataProvider('obstacles')]
+    public function test_what_changed_since_the_decision_stops_the_call(\Closure $change, string $text, ?string $reason): void
     {
-        $this->gateway->fail(new ServerUnreachable('timeout'), 1);
         $tool = $this->tool();
         $record = $this->stored();
-        BrainConnectionTool::whereKey($tool->id)->update(['level' => ToolLevel::Send]);
+        $change($this, $tool);
 
-        $this->runCall($record, $tool);
+        $result = $this->runCall($record, $tool);
+
+        $this->assertSame([], $this->gateway->calls);
+        $this->assertEquals(new ToolCallResult($text, isError: true), $result);
+        $row = $record->fresh();
+        $this->assertTrue($row->is_error);
+        $this->assertNull($row->executed_at);
+
+        // Nothing but a note once the task is over
+        $this->assertSame($reason === null ? null : $text, $row->result);
+        $this->assertSame($reason, $row->refusal_reason);
+        $this->assertSame($reason === null ? CallOutcome::Auto : CallOutcome::Refused, $row->outcome);
+    }
+
+    #[DataProvider('obstacles')]
+    public function test_what_changed_during_a_read_stops_its_repeat(\Closure $change, string $text): void
+    {
+        $tool = $this->tool();
+        $record = $this->stored();
+        $snapshot = clone $tool;
+        $this->gateway->fail(new ServerUnreachable('timeout'), 1)->during(fn () => $change($this, $tool));
+
+        $result = $this->runCall($record, $snapshot);
 
         $this->assertCount(1, $this->gateway->calls);
-        $this->assertSame(ToolLevel::Send, $record->fresh()->level);
+        $this->assertEquals(new ToolCallResult($text, isError: true), $result);
+        $this->assertTrue($record->fresh()->is_error);
+        $this->assertNotNull($record->fresh()->executed_at);
+        $this->assertSame(CallOutcome::Auto, $record->fresh()->outcome);
+    }
+
+    public static function obstacles(): array
+    {
+        $changed = 'The account owner has changed what this tool may do. It cannot be used any more in this task.';
+        $level = fn (ToolLevel $level) => fn (self $t, BrainConnectionTool $tool) => BrainConnectionTool::whereKey($tool->id)->update(['level' => $level]);
+
+        return [
+            'level raised' => [$level(ToolLevel::Destructive), $changed, 'tool_changed'],
+            'switched off' => [$level(ToolLevel::Off), 'This tool is not available now.', 'tool_off'],
+            'kill switch' => [
+                fn (self $t) => BrainOperatorSettings::updateOrCreate(['user_id' => $t->owner->id], ['stopped' => true]),
+                'The account owner has stopped the use of connected tools.', 'stopped',
+            ],
+            'connection paused' => [
+                fn (self $t) => BrainConnection::whereKey($t->connection->id)->update(['paused_at' => now()]),
+                'This tool is not available now.', 'tool_off',
+            ],
+            'arguments removed' => [
+                fn () => BrainToolCall::query()->update(BrainToolCall::withoutContent()),
+                'The arguments of this call are no longer stored.', 'arguments_gone',
+            ],
+            'task stopped' => [
+                fn (self $t) => BrainOperatorTask::whereKey($t->task->id)->update(['status' => TaskStatus::Stopped]),
+                self::STOPPED, null,
+            ],
+        ];
+    }
+
+    public function test_a_lowered_level_stops_the_call_too(): void
+    {
+        $tool = $this->tool(ToolLevel::Send);
+        BrainConnectionTool::whereKey($tool->id)->update(['level' => ToolLevel::Read]);
+        $record = $this->stored(['level' => ToolLevel::Send]);
+
+        $this->assertTrue($this->runCall($record, $tool)->isError);
+        $this->assertSame('tool_changed', $record->fresh()->refusal_reason);
+        $this->assertSame([], $this->gateway->calls);
+    }
+
+    public function test_the_arguments_sent_are_those_in_the_database(): void
+    {
+        $record = $this->stored(['arguments' => ['folder' => 'sent']]);
+        $record->arguments = ['folder' => 'trash'];
+
+        $this->runCall($record);
+
+        $this->assertSame(['folder' => 'sent'], $this->gateway->calls[0]['arguments']);
     }
 
     public function test_other_failures_are_not_repeated(): void
@@ -202,10 +276,10 @@ class CallExecutorTest extends TestCase
     {
         $tool = $this->tool();
         $this->connection->update(['status' => ConnectionStatus::Disconnected]);
-        $this->assertSame('This tool cannot be used now.', $this->runCall($this->stored(), $tool)->text);
+        $this->assertSame('This tool is not available now.', $this->runCall($this->stored(), $tool)->text);
 
         $this->connection->update(['status' => ConnectionStatus::Connected, 'user_id' => User::factory()->create()->id]);
-        $this->assertSame('This tool cannot be used now.', $this->runCall($this->stored(), $tool)->text);
+        $this->assertSame('This tool is not available now.', $this->runCall($this->stored(), $tool)->text);
 
         $this->assertSame([], $this->gateway->calls);
     }
@@ -299,7 +373,7 @@ class CallExecutorTest extends TestCase
 
         $this->assertEquals(new ToolCallResult('The tool failed because of an internal error.', isError: true), $result);
         $this->assertSame($result->text, $record->fresh()->result);
-        $this->assertSame('This tool cannot be used now.', $this->runBuiltIn($this->stored(), 'gone')->text);
+        $this->assertSame('This tool is not available now.', $this->runBuiltIn($this->stored(), 'gone')->text);
     }
 
     #[DataProvider('ended')]

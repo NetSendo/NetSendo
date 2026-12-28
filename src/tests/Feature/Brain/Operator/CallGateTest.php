@@ -140,13 +140,26 @@ class CallGateTest extends TestCase
         $this->assertRefused('tool_off', $this->decide($this->builtIn('gone')));
     }
 
-    public function test_the_level_of_today_counts(): void
+    #[DataProvider('changedLevels')]
+    public function test_a_tool_whose_level_has_changed_is_refused_for_the_rest_of_the_task(ToolLevel $before, ToolLevel $now): void
     {
-        $tool = $this->tool(ToolLevel::Read);
+        $tool = $this->tool($before, ['input_schema' => ['type' => 'object', 'required' => ['a']]]);
         $resolved = $this->resolved($tool);
-        $tool->update(['level' => ToolLevel::Destructive]);
+        $tool->update(['level' => $now]);
 
-        $this->assertSame(Decision::ASK, $this->decide($resolved, task: $this->running(['mode' => OperatorMode::Approval]))->kind);
+        // Named before the bad arguments
+        $this->assertRefused('tool_changed', $this->decide($resolved));
+
+        $tool->update(['level' => ToolLevel::Off]);
+        $this->assertRefused('tool_off', $this->decide($resolved));
+    }
+
+    public static function changedLevels(): array
+    {
+        return [
+            'raised' => [ToolLevel::Read, ToolLevel::Destructive],
+            'lowered' => [ToolLevel::Send, ToolLevel::Read],
+        ];
     }
 
     public function test_bad_arguments_are_refused_with_the_first_three_errors(): void
@@ -321,6 +334,70 @@ class CallGateTest extends TestCase
         $this->assertSame([Decision::ASK, true], [$asked->kind, $asked->outsideBase]);
     }
 
+    #[DataProvider('domainSpellings')]
+    public function test_the_spellings_of_an_international_domain_are_one_address(string $stored, string $to): void
+    {
+        $tool = $this->tool(ToolLevel::Send);
+        $person = $this->person(['email' => $stored, 'status' => 'bounced']);
+        $this->assertRefused('recipient_blocked', $this->decide($tool, ['to' => $to]));
+
+        $person->update(['status' => 'active']);
+        $known = $this->decide($tool, ['to' => $to]);
+        $this->assertSame([Decision::EXECUTE, false], [$known->kind, $known->outsideBase]);
+
+        SuppressionList::suppress($this->owner->id, $stored);
+        $this->assertRefused('recipient_blocked', $this->decide($tool, ['to' => $to]));
+
+        $person->forceDelete();
+        $this->assertRefused('recipient_blocked', $this->decide($tool, ['to' => $to]));
+    }
+
+    public static function domainSpellings(): array
+    {
+        $ascii = 'ola@'.idn_to_ascii('żółw.pl');
+
+        return [
+            'stored in Unicode, sent in ASCII' => ['ola@żółw.pl', $ascii],
+            'stored in ASCII, sent in Unicode' => [$ascii, 'ola@żółw.pl'],
+            'sent with a full-width letter' => ['anna@example.com', 'anna@ｅxample.com'],
+            'sharp s' => ['ola@straße.de', 'ola@straße.de'],
+        ];
+    }
+
+    public function test_the_spellings_of_a_domain_count_as_one_recipient(): void
+    {
+        $this->limits(['recipients_per_message' => 1]);
+
+        $decision = $this->decide($this->tool(ToolLevel::Send), ['to' => ['ola@żółw.pl', 'ola@'.idn_to_ascii('żółw.pl')]]);
+
+        $this->assertSame(Decision::EXECUTE, $decision->kind);
+    }
+
+    #[DataProvider('commonFields')]
+    public function test_common_recipient_fields_outside_the_profile_are_read(string $field, array $schema): void
+    {
+        $this->person(['status' => 'bounced']);
+        $tool = $this->tool(ToolLevel::Send, [
+            'send_profile' => ['recipients' => ['to']] + self::PROFILE, 'input_schema' => $schema,
+        ]);
+        $arguments = ['to' => 'bob@example.com'];
+
+        $this->assertRefused('recipient_blocked', $this->decide($tool, [$field => 'anna@example.com'] + $arguments));
+        $this->assertRefused('bad_arguments', $this->decide($tool, [$field => 'Anna'] + $arguments));
+
+        $five = array_map(fn (int $i) => "p{$i}@example.com", range(1, 5));
+        $this->assertRefused('too_many_recipients', $this->decide($tool, [$field => $five] + $arguments));
+    }
+
+    public static function commonFields(): array
+    {
+        return [
+            'declared' => ['bcc', ['type' => 'object', 'properties' => ['bcc' => ['type' => ['string', 'array']]]]],
+            'not declared' => ['cc', []],
+            'with a capital letter' => ['To', []],
+        ];
+    }
+
     #[DataProvider('spellings')]
     public function test_a_blocked_recipient_is_found_however_it_is_written(mixed $to): void
     {
@@ -363,6 +440,15 @@ class CallGateTest extends TestCase
             'a number' => [[7]],
             'an object without an address' => [[['id' => 7]]],
             'an address as a key' => [['anna@example.com' => 'Anna', 'email' => 'bob@example.com']],
+            'escaped quotes around a recipient' => ['"\\"", anna@example.com, "\\"" <bob@example.org>'],
+            'escaped quotes around twenty' => ['"\\"", '.implode(', ', array_map(fn (int $i) => "p{$i}@example.com", range(1, 20))).', "\\"" <bob@example.org>'],
+            'an address as a name' => ['anna@example.com <bob@example.org>'],
+            'an address in a quoted name' => ['"x, anna@example.com" <bob@example.org>'],
+            'a full-width at sign' => ['anna＠example.com'],
+            'a small at sign' => ['anna﹫example.com'],
+            'a full-width at sign next to an address' => [['email' => 'bob@example.com', 'copy' => 'anna＠example.com']],
+            'a full-width at sign in a key' => [['email' => 'bob@example.com', 'anna＠example.com' => 1]],
+            'a domain that cannot be converted' => ['anna@-example-.com'],
             'one good and one not' => ['bob@example.com, Anna'],
         ];
     }
