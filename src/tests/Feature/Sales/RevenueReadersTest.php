@@ -3,7 +3,10 @@
 namespace Tests\Feature\Sales;
 
 use App\Models\AiActionPlanStep;
+use App\Models\Message;
+use App\Models\MessageQueueEntry;
 use App\Models\RevenueEvent;
+use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Brain\Agents\RevenueAgent;
 use App\Services\Brain\GoalOutcomeService;
@@ -93,6 +96,58 @@ class RevenueReadersTest extends TestCase
         $this->assertCount(1, $result['data']['by_source']);
         $this->assertEquals(70000, $result['data']['by_source'][0]['total']);
         $this->assertEquals(1, $result['data']['by_source'][0]['cnt']);
+    }
+
+    public function test_revenue_summary_reports_a_period_with_only_a_refund(): void
+    {
+        $this->entry($this->owner, -30000, RevenueEvent::KIND_REFUND);
+
+        $result = (new ReflectionMethod(RevenueAgent::class, 'revenueSummary'))->invoke(
+            app(RevenueAgent::class),
+            new AiActionPlanStep(['config' => ['days' => 30]]),
+            $this->owner,
+        );
+
+        $this->assertSame(0, $result['data']['count']);
+        $this->assertEquals(-30000, $result['data']['by_currency'][0]['total']);
+        $this->assertStringNotContainsString(__('brain.revenue.no_events', ['days' => 30]), $result['message']);
+    }
+
+    public function test_revenue_per_thousand_covers_the_sends_behind_the_revenue(): void
+    {
+        $member = User::factory()->create(['admin_user_id' => $this->owner->id]);
+        $ownerMessage = $this->sent($this->owner, 1);
+        $memberMessage = $this->sent($member, 3);
+        $this->entry($member, 20000)->update(['attributed_message_id' => $memberMessage->id]);
+        $this->entry($this->owner, 10000)->update(['attributed_message_id' => $ownerMessage->id]);
+
+        // 300.00 over all four e-mails of the account; the member's 200.00 over their three
+        $this->assertEquals(75000, $this->rpm30d($this->owner));
+        $this->assertEquals(66666.67, $this->rpm30d($member));
+    }
+
+    private function sent(User $user, int $count): Message
+    {
+        $message = Message::factory()->create(['user_id' => $user->id]);
+
+        for ($i = 0; $i < $count; $i++) {
+            MessageQueueEntry::create([
+                'message_id' => $message->id,
+                'subscriber_id' => Subscriber::factory()->create(['user_id' => $user->id])->id,
+                'status' => MessageQueueEntry::STATUS_SENT,
+                'sent_at' => now()->subDay(),
+            ]);
+        }
+
+        return $message;
+    }
+
+    private function rpm30d(User $user): int|float|null
+    {
+        return $this->actingAs($user)
+            ->getJson(route('brain.api.kpi'))
+            ->assertOk()
+            ->json('data.revenue.rpm_30d');
     }
 
     private function revenue30d(User $user): ?float

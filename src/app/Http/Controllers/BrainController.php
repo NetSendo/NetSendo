@@ -1426,7 +1426,9 @@ class BrainController extends Controller
                 $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->attributed()->sum('amount');
                 $attributedShare = $revenue30d > 0 ? round(($attributed30d / $revenue30d) * 100, 1) : null;
 
-                $delivered30d = \App\Models\MessageQueueEntry::whereHas('message', fn ($q) => $q->where('user_id', $user->id))
+                // Sends of the same people whose revenue is divided by them
+                $senderIds = $user->isAdmin() ? $user->accountUserIds() : [$user->id];
+                $delivered30d = \App\Models\MessageQueueEntry::whereHas('message', fn ($q) => $q->whereIn('user_id', $senderIds))
                     ->where('status', \App\Models\MessageQueueEntry::STATUS_SENT)
                     ->where('sent_at', '>=', $monthAgo)
                     ->count();
