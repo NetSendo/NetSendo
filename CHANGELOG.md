@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **The Tpay notification address takes only notifications signed by Tpay.** `POST /webhooks/tpay` checked the JWS signature and the md5 sum only when a request carried them, so a request with neither was taken for a payment notification and could mark a waiting transaction as paid. A notification is now processed only when its `X-JWS-Signature` verifies against Tpay's certificate and its `md5sum` matches the security code from *Settings → Tpay*. Anything else answers `FALSE` with HTTP 400, is written to the log and leaves the transaction as it was. Only the signed body is read, not the query string, and the signing certificate is taken only from Tpay's certificate folder (`https://secure.tpay.com/x509/…`).
   - Tpay signs every notification and puts the md5 sum in it, so payments are confirmed as before. The security code must be set in *Settings → Tpay*, as it already had to be for the notifications Tpay sends.
   - Covered by `tests/Feature/TpayWebhookSignatureTest.php`.
+- **The Calendly webhook takes only deliveries signed by Calendly, each for its own connection.** Every connection now has a signing key of its own, kept encrypted, and a delivery is processed only when it is signed with that key and not older than 5 minutes. Anything else answers 401, is written to the log and changes nothing.
+  - **Connections made before this version have to be renewed**, because their key was not kept and Calendly does not return it. *Settings → Calendly* marks them as *Needs renewing* and has a *Renew the connection* button: it sets up a new webhook in Calendly, then removes the old one. Settings and bookings stay as they are.
+  - Connecting a Calendly account that is already connected renews that connection, with its settings and bookings, instead of adding a second one. Use it when the access to Calendly was revoked.
+  - *Check the webhook* also replaces a webhook that Calendly has switched off, which it reported as active. A connection switched off by a failed token refresh works again after the next successful one.
+  - The column that holds the key is widened by a migration.
+  - Covered by `tests/Feature/CalendlyWebhookSignatureTest.php`.
 
 ### Fixed
 

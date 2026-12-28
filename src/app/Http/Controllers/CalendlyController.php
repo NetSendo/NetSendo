@@ -47,6 +47,7 @@ class CalendlyController extends Controller
                     'settings' => $integration->settings ?? CalendlyIntegration::getDefaultSettings(),
                     'event_types' => $integration->event_types ?? [],
                     'webhook_id' => $integration->webhook_id,
+                    'webhook_ready' => $integration->isWebhookReady(),
                     'created_at' => $integration->created_at,
                     'recent_events' => $integration->events->map(fn($e) => [
                         'id' => $e->id,
@@ -200,6 +201,7 @@ class CalendlyController extends Controller
 
             // Fetch and store user info
             $user = $this->calendlyService->getCurrentUser($integration);
+            $integration = $this->continueEarlierConnection($integration, $user['uri']);
 
             $integration->update([
                 'calendly_user_uri' => $user['uri'],
@@ -214,15 +216,10 @@ class CalendlyController extends Controller
 
             // Create webhook subscription
             try {
-                $webhookUrl = route('api.webhooks.calendly');
-                $webhook = $this->calendlyService->createWebhookSubscription($integration, $webhookUrl);
-
-                $integration->update([
-                    'webhook_id' => $webhook['uri'],
-                    'webhook_signing_key' => $webhook['signing_key'] ?? null,
-                ]);
+                $this->calendlyService->renewWebhookSubscription($integration);
             } catch (\Exception $e) {
-                // Webhook creation failed, but integration is still valid
+                // Webhook creation failed, but integration is still valid: the page says that no
+                // bookings come in and offers to try again
                 \Log::warning('Failed to create Calendly webhook', [
                     'integration_id' => $integration->id,
                     'error' => $e->getMessage(),
@@ -240,6 +237,36 @@ class CalendlyController extends Controller
             return redirect()->route('settings.calendly.index')
                 ->with('error', __('Failed to connect to Calendly: ') . $e->getMessage());
         }
+    }
+
+    /**
+     * When this user already had the same Calendly account connected, that connection takes over
+     * the new consent and keeps its settings and bookings. With two connections every booking
+     * would come in twice.
+     */
+    private function continueEarlierConnection(CalendlyIntegration $integration, string $calendlyUserUri): CalendlyIntegration
+    {
+        $earlier = CalendlyIntegration::forUser($integration->user_id)
+            ->where('calendly_user_uri', $calendlyUserUri)
+            ->whereKeyNot($integration->id)
+            ->oldest('id')
+            ->first();
+
+        if (!$earlier) {
+            return $integration;
+        }
+
+        $earlier->update([
+            'client_id' => $integration->client_id,
+            'client_secret' => $integration->client_secret,
+            'access_token' => $integration->access_token,
+            'refresh_token' => $integration->refresh_token,
+            'token_expires_at' => $integration->token_expires_at,
+            'is_active' => true,
+        ]);
+        $integration->delete();
+
+        return $earlier;
     }
 
     /**
@@ -363,15 +390,10 @@ class CalendlyController extends Controller
         try {
             $webhook = $this->calendlyService->getWebhookSubscription($integration);
 
-            if (!$webhook) {
-                // Try to recreate webhook
-                $webhookUrl = route('api.webhooks.calendly');
-                $webhook = $this->calendlyService->createWebhookSubscription($integration, $webhookUrl);
-
-                $integration->update([
-                    'webhook_id' => $webhook['uri'],
-                    'webhook_signing_key' => $webhook['signing_key'] ?? null,
-                ]);
+            // Gone, switched off by Calendly after a day of failed deliveries, or without a key to
+            // check its deliveries with: Calendly can only give a new one
+            if (!$integration->isWebhookReady() || ($webhook['state'] ?? null) !== 'active') {
+                $this->calendlyService->renewWebhookSubscription($integration);
 
                 return redirect()->back()->with('success', __('Webhook subscription recreated successfully.'));
             }

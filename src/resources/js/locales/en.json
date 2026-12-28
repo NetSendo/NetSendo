@@ -9858,11 +9858,19 @@
         "status": {
             "active": "Connected",
             "inactive": "Inactive",
-            "pending": "Awaiting authorisation"
+            "pending": "Awaiting authorisation",
+            "renew": "Needs renewing"
         },
         "pending": {
             "title": "The authorisation was not finished",
             "text": "The app details are saved, but consent was never given on Calendly's side. Connect the account again with the same details, or delete this entry."
+        },
+        "renew": {
+            "title": "Bookings from this account are not coming in",
+            "text": "The connection with Calendly has to be renewed. NetSendo sets up a new webhook in Calendly; your settings and bookings stay as they are.",
+            "fallback": "If this does not work, connect the account again with “{button}”. Settings and bookings stay then too.",
+            "button": "Renew the connection",
+            "busy": "Renewing…"
         },
         "actions": {
             "configure": "Settings",

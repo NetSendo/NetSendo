@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CalendlyIntegration;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class CalendlyService
 {
@@ -43,6 +44,8 @@ class CalendlyService
                 'access_token' => $tokens['access_token'],
                 'refresh_token' => $tokens['refresh_token'],
                 'token_expires_at' => now()->addSeconds($tokens['expires_in']),
+                // A refresh that failed before, also only for a moment, had switched it off
+                'is_active' => true,
             ]);
 
             // Reload the model to get decrypted tokens
@@ -142,11 +145,48 @@ class CalendlyService
     }
 
     /**
-     * Create a webhook subscription.
+     * Give the connection a new webhook subscription with a key of its own.
+     *
+     * Calendly never returns the key, so it is chosen here and saved with the subscription. The old
+     * subscription is removed only once the new one is in place, and stays when Calendly refuses.
      */
-    public function createWebhookSubscription(
+    public function renewWebhookSubscription(CalendlyIntegration $integration): void
+    {
+        $previous = $integration->webhook_id;
+        $signingKey = $this->generateSigningKey();
+
+        // Calendly takes one subscription per address and user, so every one gets its own address
+        $webhook = $this->createWebhookSubscription(
+            $integration,
+            route('api.webhooks.calendly', ['v' => Str::lower(Str::random(12))]),
+            $signingKey
+        );
+
+        $integration->update([
+            'webhook_id' => $webhook['uri'],
+            'webhook_signing_key' => $signingKey,
+        ]);
+
+        if ($previous) {
+            try {
+                $this->deleteWebhookSubscription($integration, $previous);
+            } catch (\Exception $e) {
+                // What it still sends is refused, and Calendly switches it off after a day of that
+                Log::warning('Old Calendly webhook not deleted', [
+                    'webhook_id' => $previous,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Create a webhook subscription. Calendly signs its deliveries with the given key.
+     */
+    private function createWebhookSubscription(
         CalendlyIntegration $integration,
         string $callbackUrl,
+        string $signingKey,
         array $events = ['invitee.created', 'invitee.canceled', 'invitee_no_show.created']
     ): array {
         $organizationUri = $integration->calendly_organization_uri;
@@ -161,7 +201,7 @@ class CalendlyService
             'events' => $events,
             'organization' => $organizationUri,
             'scope' => 'organization',
-            'signing_key' => $this->generateSigningKey(),
+            'signing_key' => $signingKey,
         ]);
 
         if (!$response->successful()) {
@@ -176,22 +216,24 @@ class CalendlyService
     }
 
     /**
-     * Delete a webhook subscription.
+     * Delete a webhook subscription: the connection's current one unless another is named.
      */
-    public function deleteWebhookSubscription(CalendlyIntegration $integration): bool
+    public function deleteWebhookSubscription(CalendlyIntegration $integration, ?string $webhookId = null): bool
     {
-        if (!$integration->webhook_id) {
+        $webhookId ??= $integration->webhook_id;
+
+        if (!$webhookId) {
             return true;
         }
 
-        $webhookUuid = $this->extractUuidFromUri($integration->webhook_id);
+        $webhookUuid = $this->extractUuidFromUri($webhookId);
 
         $response = $this->client($integration)
             ->delete("/webhook_subscriptions/{$webhookUuid}");
 
         if (!$response->successful() && $response->status() !== 404) {
             Log::warning('Failed to delete Calendly webhook', [
-                'webhook_id' => $integration->webhook_id,
+                'webhook_id' => $webhookId,
                 'status' => $response->status(),
             ]);
             return false;
@@ -261,6 +303,26 @@ class CalendlyService
     private function generateSigningKey(): string
     {
         return bin2hex(random_bytes(32));
+    }
+
+    /**
+     * The connection a webhook delivery belongs to, or null when no connection's key made its
+     * signature.
+     *
+     * Calendly names the user who created the subscription. One Calendly user can be connected in
+     * several accounts, each with a subscription and a key of its own, so the key decides.
+     */
+    public function findIntegrationForDelivery(string $body, string $signature, ?string $createdBy): ?CalendlyIntegration
+    {
+        if (!$createdBy) {
+            return null;
+        }
+
+        return CalendlyIntegration::active()
+            ->where('calendly_user_uri', $createdBy)
+            ->get()
+            ->first(fn (CalendlyIntegration $integration) => $integration->webhook_signing_key
+                && $this->verifyWebhookSignature($body, $signature, $integration->webhook_signing_key));
     }
 
     /**
