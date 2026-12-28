@@ -420,10 +420,16 @@ class ErasureRequestPanelTest extends TestCase
     {
         config(['app.timezone' => 'America/New_York']);
 
-        // The second one is an old name, still valid
+        // The second one is an old name. A PHP that reads the time zones of its system may
+        // not have the old names; there the page falls back to the application's zone.
+        $known = timezone_identifiers_list(\DateTimeZone::ALL_WITH_BC);
+
         foreach (['Europe/Warsaw', 'Europe/Kiev'] as $timezone) {
             $this->owner->update(['timezone' => $timezone]);
-            $this->assertSame($timezone, $this->tab()['timezone']);
+            $this->assertSame(
+                in_array($timezone, $known, true) ? $timezone : 'America/New_York',
+                $this->tab()['timezone']
+            );
         }
 
         $this->owner->update(['timezone' => null]);
