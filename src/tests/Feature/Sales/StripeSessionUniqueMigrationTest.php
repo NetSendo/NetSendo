@@ -5,6 +5,7 @@ namespace Tests\Feature\Sales;
 use App\Models\RevenueEvent;
 use App\Models\StripeTransaction;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
@@ -59,6 +60,43 @@ class StripeSessionUniqueMigrationTest extends TestCase
         )));
         $this->expectException(UniqueConstraintViolationException::class);
         $this->transaction($owner, 'cs_1');
+    }
+
+    /**
+     * MySQL applies the two index changes one by one: a run stopped between
+     * them leaves both indexes, and the next run starts from there.
+     */
+    public function test_interrupted_run_can_be_repeated(): void
+    {
+        $migration = require database_path('migrations/2026_12_28_100200_make_stripe_session_unique_in_stripe_transactions_table.php');
+        $bothIndexes = fn () => Schema::table('stripe_transactions', function (Blueprint $table) {
+            $table->index('stripe_session_id');
+        });
+
+        $bothIndexes();
+        $migration->up();
+        $this->assertSame(['unique'], $this->sessionIndexes());
+        $migration->up();
+        $this->assertSame(['unique'], $this->sessionIndexes());
+
+        $bothIndexes();
+        $migration->down();
+        $this->assertSame(['plain'], $this->sessionIndexes());
+        $migration->down();
+        $this->assertSame(['plain'], $this->sessionIndexes());
+
+        $migration->up();
+        $this->assertSame(['unique'], $this->sessionIndexes());
+    }
+
+    private function sessionIndexes(): array
+    {
+        return collect(Schema::getIndexes('stripe_transactions'))
+            ->where('columns', ['stripe_session_id'])
+            ->map(fn (array $index) => $index['unique'] ? 'unique' : 'plain')
+            ->sort()
+            ->values()
+            ->all();
     }
 
     private function transaction(User $owner, ?string $sessionId): StripeTransaction

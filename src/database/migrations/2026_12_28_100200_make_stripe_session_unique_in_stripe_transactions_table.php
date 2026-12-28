@@ -12,23 +12,48 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
+    // Every step is checked first: MySQL applies the two index changes one by
+    // one, so an interrupted run has to be able to start over.
     public function up(): void
     {
         $this->removeRepeatedSessions();
 
-        Schema::table('stripe_transactions', function (Blueprint $table) {
-            // The unique index first: if it fails, the table still has the plain one
-            $table->unique('stripe_session_id');
-            $table->dropIndex(['stripe_session_id']);
-        });
+        // The unique index first: if it fails, the table still has the plain one
+        if (!$this->hasUniqueIndex()) {
+            Schema::table('stripe_transactions', function (Blueprint $table) {
+                $table->unique('stripe_session_id');
+            });
+        }
+        if ($this->hasPlainIndex()) {
+            Schema::table('stripe_transactions', function (Blueprint $table) {
+                $table->dropIndex(['stripe_session_id']);
+            });
+        }
     }
 
     public function down(): void
     {
-        Schema::table('stripe_transactions', function (Blueprint $table) {
-            $table->index('stripe_session_id');
-            $table->dropUnique(['stripe_session_id']);
-        });
+        if (!$this->hasPlainIndex()) {
+            Schema::table('stripe_transactions', function (Blueprint $table) {
+                $table->index('stripe_session_id');
+            });
+        }
+        if ($this->hasUniqueIndex()) {
+            Schema::table('stripe_transactions', function (Blueprint $table) {
+                $table->dropUnique(['stripe_session_id']);
+            });
+        }
+    }
+
+    private function hasUniqueIndex(): bool
+    {
+        return Schema::hasIndex('stripe_transactions', ['stripe_session_id'], 'unique');
+    }
+
+    // By name: by its columns the unique index would be found as well
+    private function hasPlainIndex(): bool
+    {
+        return Schema::hasIndex('stripe_transactions', 'stripe_transactions_stripe_session_id_index');
     }
 
     /**
