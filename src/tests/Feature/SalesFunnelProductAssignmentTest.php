@@ -157,7 +157,9 @@ class SalesFunnelProductAssignmentTest extends TestCase
         $funnel = $this->funnel($user);
         $foreignStripe = $this->product('stripe', $other);
         $ownPolar = $this->product('polar', $user);
-        $this->assertSame($foreignStripe->id, $ownPolar->id);
+        // MySQL keeps counting ids between tests, so the match is set, not assumed
+        $ownPolar->forceFill(['id' => $foreignStripe->id])->save();
+        $this->assertSame($foreignStripe->id, $ownPolar->fresh()->id);
 
         $this->assign($user, 'polar', $ownPolar->id, $funnel->id)->assertOk();
 
