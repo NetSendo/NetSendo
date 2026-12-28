@@ -33,7 +33,7 @@ final class PhoneMatcher
 
     /**
      * The text for a log line, without the number. Wider than mentionedIn() in one point: a
-     * country code counts without its plus too, the way providers get and repeat numbers.
+     * country code of one digit counts without its plus too.
      * Of a database error only the driver's own message is taken.
      */
     public static function hide(\Throwable|string $text, string $phone): string
@@ -62,8 +62,12 @@ final class PhoneMatcher
 
         $text = AddressMatcher::decode($text);
 
+        // One digit counts only behind a plus: a Unix time such as 1600700800 reads as 1 and a
+        // Polish mobile number, and other people's log rows would be removed
+        $countryCode = '(?:(?:\+\d{1,3}|(?:00)?\d{2,3})'.self::GAP.')?';
+
         foreach ($this->numbers as $number) {
-            if (preg_match(self::pattern($number, '(?:\+\d{1,3}'.self::GAP.')?'), $text) === 1) {
+            if (preg_match(self::pattern($number, $countryCode), $text) === 1) {
                 return true;
             }
         }

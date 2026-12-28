@@ -43,6 +43,23 @@ class PhoneMatcherTest extends TestCase
         $this->assertFalse((new PhoneMatcher(['48600100200']))->mentionedIn($text));
     }
 
+    public static function countryCodeWithoutPlus(): array
+    {
+        return [
+            'two digits, no plus' => ['48600700800', true],
+            'two digits behind 00' => ['0048600700800', true],
+            'one digit, as in a Unix time' => ['1600700800', false],
+            'a Unix time in milliseconds' => ['1600700800123', false],
+            'four digits' => ['9948600700800', false],
+        ];
+    }
+
+    #[DataProvider('countryCodeWithoutPlus')]
+    public function test_reads_a_country_code_without_a_plus(string $text, bool $mentioned): void
+    {
+        $this->assertSame($mentioned, (new PhoneMatcher(['600700800']))->mentionedIn($text));
+    }
+
     public static function storedAndSent(): array
     {
         return [
