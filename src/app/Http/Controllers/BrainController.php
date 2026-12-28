@@ -193,6 +193,8 @@ class BrainController extends Controller
                     'title' => $result['title'] ?? null,
                     'type' => $result['type'] ?? 'message',
                     'plan' => $result['plan'] ?? null,
+                    // Only when Brain worked on it with the connected tools
+                    ...isset($result['operator_task']) ? ['operator_task' => $result['operator_task']] : [],
                 ]) . "\n\n";
                 flush();
 

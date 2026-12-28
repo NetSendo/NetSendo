@@ -570,7 +570,20 @@ return [
             'not_owner' => '⏹️ Die Aufgabe wurde gestoppt, weil nur der Kontoinhaber Aufgaben mit verbundenen Werkzeugen erteilen kann.',
             'person_erased' => '⏹️ Die Aufgabe wurde gestoppt, weil die Daten einer Person gelöscht wurden, um die es ging.',
             'content_removed' => '⏹️ Die Aufgabe wurde gestoppt, weil ihr Inhalt nicht mehr gespeichert ist. Sie können erneut fragen.',
+            'by_owner' => '⏹️ Die Aufgabe wurde auf Ihren Wunsch gestoppt. Bereits ausgeführte Aufrufe werden nicht rückgängig gemacht.',
             'other' => '⏹️ Die Aufgabe wurde ohne Antwort beendet.',
+        ],
+        // Said when a task may not start
+        'refused' => [
+            'daily_limit' => 'Das heutige Limit für Aufgaben mit verbundenen Werkzeugen ist erreicht. Sie können es in den Limits der Brain-Werkzeuge erhöhen oder morgen erneut fragen.',
+            'stopped' => 'Die Nutzung verbundener Werkzeuge ist angehalten, daher wurde diese Aufgabe nicht begonnen. Erlauben Sie sie wieder und wiederholen Sie die Anfrage.',
+            'no_tools' => 'Zurzeit ist kein verbundenes Werkzeug eingeschaltet, daher wurde diese Aufgabe nicht begonnen. Schalten Sie die benötigten Werkzeuge in den Brain-Werkzeugen ein und wiederholen Sie die Anfrage.',
+            'other' => 'Diese Aufgabe kann jetzt nicht begonnen werden, weil die verbundenen Werkzeuge nicht verfügbar sind.',
+        ],
+        // Said when the time of the chat request is up or a call needs the owner, by task status
+        'progress' => [
+            'waiting_approval' => '⏳ Ein Werkzeugaufruf wartet auf Ihre Zustimmung. Prüfen Sie ihn und stimmen Sie zu oder lehnen Sie ab, dann geht es weiter.',
+            'running' => '⏳ Die Arbeit daran läuft noch. Das Ergebnis erscheint in dieser Unterhaltung.',
         ],
         // Stands in for the answer when the model gave none
         'log' => [

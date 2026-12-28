@@ -84,6 +84,7 @@ final class OperatorRunner
         private OperatorAvailability $availability,
         private DailyCounters $counters,
         private ConversationManager $conversations,
+        private CallPresenter $presenter,
     ) {}
 
     /**
@@ -254,7 +255,7 @@ final class OperatorRunner
                 $conversation,
                 __(Lang::has($key, $language) ? $key : 'brain.operator.ended.other', [], $language),
                 ['operator_task_id' => $task->id],
-            );
+            )->update(['tool_calls' => $this->rows($task)]);
         } catch (Throwable $e) {
             Log::error('Brain operator: the end of a task could not be told', ['task_id' => $task->id, 'exception' => $e::class]);
         }
@@ -626,9 +627,15 @@ final class OperatorRunner
                 $this->conversations->addAssistantMessage(
                     $conversation, $answer, ['operator_task_id' => $task->id],
                     $task->tokens_input, $task->tokens_output, $task->model,
-                );
+                )->update(['tool_calls' => $this->rows($task)]);
             }
         });
+    }
+
+    /** @return list<array<string, mixed>> the calls of a task, for the message that ends it */
+    private function rows(BrainOperatorTask $task): array
+    {
+        return $task->calls()->orderBy('id')->get()->map($this->presenter->row(...))->all();
     }
 
     /** What was done, in the language of the owner, when the model has not said it. */

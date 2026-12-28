@@ -570,7 +570,20 @@ return [
             'not_owner' => '⏹️ The task was stopped, because only the account owner can have tasks done with connected tools.',
             'person_erased' => '⏹️ The task was stopped, because the data of a person it was about was erased.',
             'content_removed' => '⏹️ The task was stopped, because its content is no longer stored. You can ask again.',
+            'by_owner' => '⏹️ The task was stopped at your request. Calls made before that are not undone.',
             'other' => '⏹️ The task was ended without an answer.',
+        ],
+        // Said when a task may not start
+        'refused' => [
+            'daily_limit' => 'Today\'s limit of tasks with connected tools is used up. You can raise it in the limits of Brain\'s tools, or ask again tomorrow.',
+            'stopped' => 'The use of connected tools is stopped, so I did not start this task. Allow it again and repeat the request.',
+            'no_tools' => 'No connected tool is switched on at the moment, so I did not start this task. Switch on the tools you need in Brain\'s tools and repeat the request.',
+            'other' => 'This task cannot be started now, because the connected tools are not available.',
+        ],
+        // Said when the time of the chat request is up or a call needs the owner, by task status
+        'progress' => [
+            'waiting_approval' => '⏳ A tool call is waiting for your approval. Check it and approve or reject it, then I will go on.',
+            'running' => '⏳ I am still working on it. The result will appear in this conversation.',
         ],
         // Stands in for the answer when the model gave none
         'log' => [

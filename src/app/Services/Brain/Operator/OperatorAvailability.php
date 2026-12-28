@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Brain\Tools\Enums\ConnectionStatus;
 use App\Services\Brain\Tools\Enums\ToolLevel;
 use App\Services\LicenseService;
+use Illuminate\Database\Eloquent\Builder;
 
 /** Whether Brain may use the connected tools itself, for this user and in this channel. */
 final class OperatorAvailability
@@ -37,13 +38,27 @@ final class OperatorAvailability
         return $this->reason($user, $channel) === null;
     }
 
-    /** BrainConnection::isUsable() and isPaused(), BrainConnectionTool::isEnabled(), as a query */
+    /** @return list<string> names of the connections with a tool Brain may use now */
+    public function connectionNames(User $user): array
+    {
+        return $this->usableConnections($user)->orderBy('id')->pluck('name')->all();
+    }
+
     private function hasTool(User $user): bool
+    {
+        return $this->usableConnections($user)->exists();
+    }
+
+    /**
+     * BrainConnection::isUsable() and isPaused(), BrainConnectionTool::isEnabled(), as a query
+     *
+     * @return Builder<BrainConnection>
+     */
+    private function usableConnections(User $user): Builder
     {
         return BrainConnection::forOwner($user->id)
             ->where('status', ConnectionStatus::Connected)
             ->whereNull('paused_at')
-            ->whereHas('tools', fn ($tools) => $tools->where('level', '!=', ToolLevel::Off)->whereNull('missing_at'))
-            ->exists();
+            ->whereHas('tools', fn ($tools) => $tools->where('level', '!=', ToolLevel::Off)->whereNull('missing_at'));
     }
 }

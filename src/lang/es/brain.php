@@ -570,7 +570,20 @@ return [
             'not_owner' => '⏹️ La tarea se detuvo porque solo el propietario de la cuenta puede encargar tareas con herramientas conectadas.',
             'person_erased' => '⏹️ La tarea se detuvo porque se borraron los datos de una persona de la que trataba.',
             'content_removed' => '⏹️ La tarea se detuvo porque su contenido ya no está guardado. Puedes volver a pedirlo.',
+            'by_owner' => '⏹️ La tarea se detuvo a petición tuya. Las llamadas ya realizadas no se deshacen.',
             'other' => '⏹️ La tarea terminó sin respuesta.',
+        ],
+        // Said when a task may not start
+        'refused' => [
+            'daily_limit' => 'Se ha agotado el límite de hoy de tareas con herramientas conectadas. Puedes aumentarlo en los límites de las herramientas de Brain o volver a pedirlo mañana.',
+            'stopped' => 'El uso de las herramientas conectadas está detenido, así que esta tarea no ha empezado. Vuelve a permitirlo y repite la petición.',
+            'no_tools' => 'Ahora no hay ninguna herramienta conectada activada, así que esta tarea no ha empezado. Activa las que necesites en las herramientas de Brain y repite la petición.',
+            'other' => 'Esta tarea no puede empezar ahora porque las herramientas conectadas no están disponibles.',
+        ],
+        // Said when the time of the chat request is up or a call needs the owner, by task status
+        'progress' => [
+            'waiting_approval' => '⏳ Una llamada a una herramienta espera tu aprobación. Revísala y apruébala o recházala, y el trabajo continuará.',
+            'running' => '⏳ Sigo trabajando en ello. El resultado aparecerá en esta conversación.',
         ],
         // Stands in for the answer when the model gave none
         'log' => [

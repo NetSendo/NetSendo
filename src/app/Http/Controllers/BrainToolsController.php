@@ -31,8 +31,8 @@ use Inertia\Response;
 use Throwable;
 
 /**
- * The account owner's connections to outside tool servers (GOLD). The page, reading a tool list
- * and disconnecting are open on SILVER; `brain.tools` and `licensed:brain_external_tools` on the
+ * The account owner's connections to outside tool servers (GOLD). The page, reading a tool list,
+ * pausing and disconnecting are open on SILVER; `brain.tools` and `licensed:brain_external_tools` on the
  * routes decide who gets in.
  */
 class BrainToolsController extends Controller
@@ -241,6 +241,19 @@ class BrainToolsController extends Controller
                 'is_error' => $result->isError,
             ]);
         });
+    }
+
+    /** PUT /brain/tools/connections/{connection}/pause: Brain leaves its tools alone, the login stays */
+    public function pause(Request $request, string $connection): JsonResponse
+    {
+        $connection = $this->connection($request, $connection);
+        $request->validate(['paused' => 'required|boolean']);
+
+        if ($request->boolean('paused') !== $connection->isPaused()) {
+            $connection->update(['paused_at' => $connection->isPaused() ? null : now()]);
+        }
+
+        return response()->json(['connection' => $this->presenter->connection($connection)]);
     }
 
     /** DELETE /brain/tools/connections/{connection} */

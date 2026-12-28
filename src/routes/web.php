@@ -312,12 +312,13 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::get('/api/kpi', [\App\Http\Controllers\BrainController::class, 'kpi'])->name('api.kpi');
 
         // Connections to outside tool servers. `brain.tools`: 404 while the switch is off, 403 for a
-        // team member. The page, reading a tool list and disconnecting are open on SILVER.
+        // team member. The page, reading a tool list, pausing and disconnecting are open on SILVER.
         Route::prefix('tools')->name('tools.')->middleware('brain.tools')
             ->controller(\App\Http\Controllers\BrainToolsController::class)->group(function () {
                 Route::get('/', 'index')->name('index');
                 Route::get('/connections/{connection}/tools', 'tools')->name('connections.tools')->whereNumber('connection');
                 Route::delete('/connections/{connection}', 'destroy')->name('connections.destroy')->whereNumber('connection');
+                Route::put('/connections/{connection}/pause', 'pause')->name('connections.pause')->whereNumber('connection');
 
                 Route::middleware('licensed:brain_external_tools')->group(function () {
                     Route::post('/probe', 'probe')->name('probe');
@@ -327,6 +328,23 @@ Route::middleware(['auth', '2fa'])->group(function () {
                     Route::post('/connections/{connection}/refresh', 'refresh')->name('connections.refresh')->whereNumber('connection');
                     Route::put('/connections/{connection}/tools', 'updateTools')->name('connections.tools.update')->whereNumber('connection');
                     Route::post('/connections/{connection}/tools/{tool}/try', 'try')->name('connections.tools.try')->whereNumber(['connection', 'tool']);
+                });
+            });
+
+        // Brain using these tools itself. Only the panel's session gets here: no route of it is
+        // under /api. Switching it back on is checked for the licence in the controller.
+        Route::prefix('operator')->name('operator.')->middleware('brain.tools')
+            ->controller(\App\Http\Controllers\BrainOperatorController::class)->group(function () {
+                Route::get('/state', 'state')->name('state');
+                Route::put('/stop', 'stop')->name('stop');
+                Route::post('/tasks/{task}/stop', 'stopTask')->name('tasks.stop')->whereNumber('task');
+
+                Route::middleware('licensed:brain_external_tools')->group(function () {
+                    Route::put('/settings', 'updateSettings')->name('settings.update');
+                    Route::get('/tasks/{task}', 'task')->name('tasks.show')->whereNumber('task');
+                    Route::get('/calls', 'calls')->name('calls');
+                    Route::post('/calls/{call}/approve', 'approve')->name('calls.approve')->whereNumber('call');
+                    Route::post('/calls/{call}/reject', 'reject')->name('calls.reject')->whereNumber('call');
                 });
             });
     });
