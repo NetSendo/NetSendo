@@ -2,11 +2,14 @@
 
 namespace App\Services;
 
+use App\Helpers\DatabaseText;
 use App\Jobs\DispatchListWebhookJob;
 use App\Jobs\DispatchWebhookJob;
 use App\Models\ContactList;
 use App\Models\Webhook;
 use App\Models\WebhookLog;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -72,74 +75,53 @@ class WebhookDispatcher
                 ])
                 ->withBody($jsonPayload, 'application/json')
                 ->post($webhook->url);
+        } catch (\Exception $e) {
+            $durationMs = $this->elapsedMs($startTime);
 
-            $durationMs = (int)((microtime(true) - $startTime) * 1000);
+            $this->record(
+                fn () => $webhook->incrementFailure(),
+                fn () => $this->writeLog($logEntry, $durationMs, error: $e->getMessage()),
+                fn () => Log::error('Webhook dispatch error', [
+                    'webhook_id' => $webhook->id,
+                    'event' => $event,
+                    'url' => $webhook->url,
+                    'error' => $e->getMessage(),
+                ]),
+            );
 
-            if ($response->successful()) {
-                $webhook->markTriggered();
+            return false;
+        }
 
-                // Log to database
-                WebhookLog::create(array_merge($logEntry, [
-                    'status' => 'success',
-                    'response_code' => $response->status(),
-                    'response_body' => substr($response->body(), 0, 1000),
-                    'duration_ms' => $durationMs,
-                    'created_at' => now(),
-                ]));
+        $durationMs = $this->elapsedMs($startTime);
 
-                Log::info('Webhook dispatched successfully', [
+        if ($response->successful()) {
+            $this->record(
+                fn () => $webhook->markTriggered(),
+                fn () => $this->writeLog($logEntry, $durationMs, $response),
+                fn () => Log::info('Webhook dispatched successfully', [
                     'webhook_id' => $webhook->id,
                     'event' => $event,
                     'url' => $webhook->url,
                     'status' => $response->status(),
-                ]);
+                ]),
+            );
 
-                return true;
-            }
+            return true;
+        }
 
-            $webhook->incrementFailure();
-
-            // Log failure to database
-            WebhookLog::create(array_merge($logEntry, [
-                'status' => 'failed',
-                'response_code' => $response->status(),
-                'response_body' => substr($response->body(), 0, 1000),
-                'error_message' => 'Non-success HTTP status',
-                'duration_ms' => $durationMs,
-                'created_at' => now(),
-            ]));
-
-            Log::warning('Webhook failed with non-success status', [
+        $this->record(
+            fn () => $webhook->incrementFailure(),
+            fn () => $this->writeLog($logEntry, $durationMs, $response, 'Non-success HTTP status'),
+            fn () => Log::warning('Webhook failed with non-success status', [
                 'webhook_id' => $webhook->id,
                 'event' => $event,
                 'url' => $webhook->url,
                 'status' => $response->status(),
                 'body' => $response->body(),
-            ]);
+            ]),
+        );
 
-            return false;
-
-        } catch (\Exception $e) {
-            $durationMs = (int)((microtime(true) - $startTime) * 1000);
-            $webhook->incrementFailure();
-
-            // Log exception to database
-            WebhookLog::create(array_merge($logEntry, [
-                'status' => 'failed',
-                'error_message' => $e->getMessage(),
-                'duration_ms' => $durationMs,
-                'created_at' => now(),
-            ]));
-
-            Log::error('Webhook dispatch error', [
-                'webhook_id' => $webhook->id,
-                'event' => $event,
-                'url' => $webhook->url,
-                'error' => $e->getMessage(),
-            ]);
-
-            return false;
-        }
+        return false;
     }
 
     /**
@@ -204,47 +186,90 @@ class WebhookDispatcher
                 ])
                 ->withBody($jsonPayload, 'application/json')
                 ->post($list->webhook_url);
+        } catch (\Exception $e) {
+            $durationMs = $this->elapsedMs($startTime);
 
-            $durationMs = (int)((microtime(true) - $startTime) * 1000);
-
-            WebhookLog::create(array_merge($logEntry, [
-                'status' => $response->successful() ? 'success' : 'failed',
-                'response_code' => $response->status(),
-                'response_body' => substr($response->body(), 0, 1000),
-                'error_message' => $response->successful() ? null : 'Non-success HTTP status',
-                'duration_ms' => $durationMs,
-                'created_at' => now(),
-            ]));
-
-            if (!$response->successful()) {
-                Log::warning('List webhook failed with non-success status', [
+            $this->record(
+                fn () => $this->writeLog($logEntry, $durationMs, error: $e->getMessage()),
+                fn () => Log::error('List webhook dispatch error', [
                     'list_id' => $list->id,
                     'event' => $event,
                     'url' => $list->webhook_url,
-                    'status' => $response->status(),
-                ]);
-            }
-
-            return $response->successful();
-        } catch (\Exception $e) {
-            $durationMs = (int)((microtime(true) - $startTime) * 1000);
-
-            WebhookLog::create(array_merge($logEntry, [
-                'status' => 'failed',
-                'error_message' => $e->getMessage(),
-                'duration_ms' => $durationMs,
-                'created_at' => now(),
-            ]));
-
-            Log::error('List webhook dispatch error', [
-                'list_id' => $list->id,
-                'event' => $event,
-                'url' => $list->webhook_url,
-                'error' => $e->getMessage(),
-            ]);
+                    'error' => $e->getMessage(),
+                ]),
+            );
 
             return false;
         }
+
+        $durationMs = $this->elapsedMs($startTime);
+
+        if ($response->successful()) {
+            $this->record(fn () => $this->writeLog($logEntry, $durationMs, $response));
+
+            return true;
+        }
+
+        $this->record(
+            fn () => $this->writeLog($logEntry, $durationMs, $response, 'Non-success HTTP status'),
+            fn () => Log::warning('List webhook failed with non-success status', [
+                'list_id' => $list->id,
+                'event' => $event,
+                'url' => $list->webhook_url,
+                'status' => $response->status(),
+            ]),
+        );
+
+        return false;
+    }
+
+    /**
+     * Record the outcome of a request that has already been sent.
+     *
+     * Each step runs on its own and a failing one is only reported: an
+     * exception that left here would reach the job, and the queue would send
+     * an event the endpoint has already accepted once more.
+     */
+    private function record(\Closure ...$steps): void
+    {
+        foreach ($steps as $step) {
+            try {
+                $step();
+            } catch (\Throwable $e) {
+                // A QueryException quotes the whole row, with the subscriber's
+                // data in the payload; the driver's own message does not.
+                $reason = $e instanceof QueryException ? $e->getPrevious() : $e;
+
+                rescue(fn () => Log::error('Webhook delivery could not be recorded', [
+                    'error' => $reason->getMessage(),
+                ]), report: false);
+            }
+        }
+    }
+
+    /**
+     * Write the delivery to webhook_logs.
+     *
+     * @param Response|null $response The endpoint's answer, null when the request itself failed
+     * @param string|null $error Why the delivery failed, null when it succeeded
+     */
+    private function writeLog(array $entry, int $durationMs, ?Response $response = null, ?string $error = null): void
+    {
+        WebhookLog::create(array_merge($entry, [
+            // An account webhook's address may be longer than the log's column
+            'url' => DatabaseText::fit($entry['url'], 500),
+            'status' => $error === null ? 'success' : 'failed',
+            'response_code' => $response?->status(),
+            'response_body' => DatabaseText::fit($response?->body(), 1000),
+            'error_message' => DatabaseText::fit($error, 1000),
+            'duration_ms' => $durationMs,
+            'created_at' => now(),
+        ]));
+    }
+
+    private function elapsedMs(float $startTime): int
+    {
+        return (int)((microtime(true) - $startTime) * 1000);
     }
 
     /**
