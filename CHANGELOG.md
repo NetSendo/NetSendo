@@ -16,13 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Shops can report refunds and the order's currency.** Without a refund number, two refunds of the same amount for one order count as one; a refund of an order NetSendo does not know is answered with `refund_recorded: false`.
   - `POST /api/webhooks/purchase` accepts `event: refund` with `data.order_id`, `data.value` and optional `data.refund_id` and `data.currency`. A refund in another currency than its order is not booked and is written to the log.
   - `POST /webhooks/woocommerce` accepts `currency` (three letters; `PLN` without it) and the event `order_refunded` with `order_id`, `refund_total` and optional `refund_id`. An order with an unusable currency code still saves the contact, but its sale is not booked and is written to the log.
-  - `POST /webhooks/shopify` records the sale of `orders/paid` and the money given back in `refunds/create`. Test orders are left out.
+  - `POST /webhooks/shopify` records the sale of `orders/paid` and the money given back in `refunds/create`. Test orders are left out. An order whose sale is recorded but whose contact cannot be saved (no e-mail, no `netsendo_list_id` or a list the account does not have) is answered with HTTP 200, `sale_recorded: true`, `contact_saved: false` and the reason in `message`, because Shopify removes a webhook that keeps failing.
 
 ### Changed
 
-- **On a team account the owner's revenue figures include the team members' sales**: in the Brain panel, the weekly digest, Brain goals and the revenue agent. A team member still sees their own. Revenue per thousand e-mails counts the sends of the same people.
+- **On a team account the owner's revenue figures include the team members' sales**: in the Brain panel, the weekly digest, Brain goals and the revenue agent. A team member still sees their own. Revenue per thousand e-mails counts the sends of the same people. A Brain goal on revenue that is already running keeps the starting value measured the old way.
 - **Funnel goal values are kept apart from payments** and no longer count as revenue.
-- **The `stripe.payment_refunded` webhook is also sent for a partial refund**, with the sum refunded so far in the new field `amount_refunded`. The affiliate commission is taken back only when the whole payment is refunded.
+- **A partial Stripe refund is reported as partial.** The `stripe.payment_refunded` webhook carries the sum refunded so far in the new field `amount_refunded`, and its `status` is `refunded` only when the whole payment has been returned; for a partial refund it is now `completed` (it was `refunded`), so an integration that reacts to `status` should read `amount_refunded`. A repeated Stripe notification is no longer passed on. The affiliate commission is taken back only when the whole payment is refunded.
 - **A payment for an archived product is treated as a payment for that product**: its sales funnel runs and the outgoing webhooks carry its name.
 
 ### Security
@@ -38,8 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Notifications from the Tpay sandbox are accepted in sandbox mode.** The sandbox signs with its own certificates (`secure.sandbox.tpay.com`), which were compared with the live ones, so every sandbox notification was refused. In sandbox mode the sandbox's certificates are trusted, and only they; a live account still takes only notifications signed for the live environment.
 - **Revenue import no longer stalls** after a few hundred transactions of one gateway, and a payment confirmed later than the ones created after it is no longer skipped.
 - **A repeated Stripe notification no longer creates a second transaction**, and the outgoing webhook, the sales funnel and the affiliate commission run once per purchase. The update removes repeated transactions of one checkout session together with their revenue entries, keeps the oldest and writes the removed numbers to the log. A notification that could not be saved is answered with an error, so Stripe sends it again.
-- **A partial Stripe refund no longer marks the whole payment as refunded**, and refunds of subscription payments are matched to their payment (for payments registered from this version on).
-- **Buyers are matched to contacts of the same account only.** Stripe and Tpay payments looked the buyer's address up across all accounts of the installation and could link a stranger's contact. On a team account a contact of any team member is found, not only the product owner's.
+- **A partial Stripe refund no longer marks the whole payment as refunded**, and refunds of subscription payments are matched to their payment (for payments registered from this version on). Partial refunds from before this version were saved as refunds of the whole payment and the exact sum is not known, so they keep counting as such; if the payment was already in the revenue records, revenue drops by its whole amount after the update.
+- **Buyers in Stripe payments, Tpay payments and the revenue records are matched to contacts of the same account only.** Stripe and Tpay payments looked the buyer's address up across all accounts of the installation and could link a stranger's contact, which the revenue records took over. On a team account a contact of any team member is found, not only the product owner's.
 
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 
