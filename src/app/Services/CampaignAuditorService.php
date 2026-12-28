@@ -568,7 +568,7 @@ class CampaignAuditorService
             })
             ->count();
 
-        $smsCampaigns = Message::campaigns()->where('user_id', $user->id)
+        $smsCampaigns = Message::where('user_id', $user->id)
             ->where('channel', 'sms')
             ->count();
 

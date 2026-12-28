@@ -161,11 +161,14 @@ class Message extends Model
     }
 
     /**
-     * Messages that are not one-to-one mails.
+     * Messages that are not one-to-one mails. A duplicate keeps the is_individual mark and can
+     * go to whole lists, so a message with lists or CRM contacts of its own counts.
      */
     public function scopeCampaigns($query)
     {
-        return $query->where('is_individual', false);
+        return $query->where(fn ($any) => $any->where('is_individual', false)
+            ->orWhereHas('contactLists', fn ($lists) => $lists->withTrashed())
+            ->orWhereHas('crmContacts', fn ($contacts) => $contacts->withTrashed()));
     }
 
     /**

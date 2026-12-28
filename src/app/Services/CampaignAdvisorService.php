@@ -435,7 +435,7 @@ class CampaignAdvisorService
             'subscriber_count' => $subscriberCount,
             'list_count' => $user->contactLists()->count(),
             'automation_count' => $user->automationRules()->count(),
-            'has_sms' => Message::campaigns()->where('user_id', $user->id)->where('channel', 'sms')->exists(),
+            'has_sms' => Message::where('user_id', $user->id)->where('channel', 'sms')->exists(),
             'categories_with_issues' => $audit->issues()->distinct()->pluck('category')->toArray(),
         ];
     }
