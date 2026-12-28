@@ -94,7 +94,7 @@ Brain also has five built-in look-ups: find a person, read a person's card, read
 
 ### With approval or full automatic
 
-Choose it on **Brain → Tools**, under *How Brain uses the tools*. The work mode of Brain (advisory, semi-automatic, autonomous) does not change this setting. A change applies to tasks started after it.
+Choose it on **Brain → Tools**, under *How Brain uses the tools*. The work mode of Brain (advisory, semi-automatic, autonomous) does not change this setting. A change applies to tasks started after it. The header of the chat shows *Tools: asks first* or *Tools: full automatic*.
 
 | Level of the tool | *With approval* (default) | *Full automatic* |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ Choose it on **Brain → Tools**, under *How Brain uses the tools*. The work mod
 
 **With approval:** a card in the chat shows the tool, the connection and everything Brain would pass on. Press *Approve*, *Reject* or *Reject with a note*. Only these buttons decide: a "yes" typed in the chat approves nothing. A request waits 24 hours, then it expires and the call is not made. Requests waiting in other conversations are shown above the messages, and all of them in the Monitor. An approved call is checked against the rules and limits again before it is made.
 
-**Full automatic** asks about nothing: Brain sends, changes and deletes within the limits. You switch it on only in the window *Switch on full automatic?*. To stop a task that is already running this way, use *Stop this task* or *Stop all tools*; switching back to *With approval* does not change it.
+**Full automatic** asks about nothing: Brain sends, changes and deletes within the limits. You switch it on only in the window *Switch on full automatic?*. To stop a task that is already running this way, use *Stop this task* or *Stop all tools*; switching back to *With approval* does not change it. **Simulation mode (dry-run)** in the Brain settings works the same way: it applies to tasks started after you switch it on. A task that is already running needs *Stop this task* or *Stop all tools*, and a request that is already waiting is carried out for real when you approve it.
 
 In both modes a **Reads** tool runs without asking, so what Brain passes to it reaches that server without your approval. Text from outside, for example an e-mail or a web page, can steer what Brain does. Set levels with care and connect only servers you trust.
 
@@ -122,9 +122,9 @@ Change them with the *Limits* button. Zero means that Brain never does that thin
 | Minutes of work in one task (waiting for you does not count) | 10 |
 | Tokens in one task | 300,000 |
 | Tasks per day | 300 |
-| Uses of *Sends* tools per day | 30 |
-| Uses of *Changes* tools per day | 200 |
-| Uses of *Irreversible* tools per day | 10 |
+| Uses of sending tools per day (level *Sends*) | 30 |
+| Uses of changing tools per day (level *Changes*) | 200 |
+| Uses of irreversible tools per day (level *Irreversible*) | 10 |
 | Recipients in one message (e-mail addresses that are checked, see below) | 5 |
 
 The daily limits are for the whole account and start again at midnight, server time. A send is counted per use of the tool: one message to five people counts once.
@@ -133,9 +133,9 @@ The **token limit** is what bounds the cost of one task at your AI provider. Bra
 
 ### Stopping and trying out
 
-- **Stop all tools** works with one click: Brain starts no new call to a connected tool, and a running task is ended at its next step. A request that was waiting can no longer be carried out, and a call already on its way is not recalled. *Allow again* switches the tools back on.
+- **Stop all tools** works with one click: Brain starts no new call to a connected tool, and a running task is ended at its next step. A request that is waiting cannot be carried out while the tools are stopped; after *Allow again* it can be approved until it expires. To end it for good, reject it or stop its task. A call already on its way is not recalled.
 - **Pause** at a connection stops Brain from using that one connection, until you press *Resume*. The levels stay as they are.
-- **Simulation mode (dry-run)** in the Brain settings: tools that read still run; nothing else is done. The journal shows *Simulation, not done*.
+- **Simulation mode (dry-run)** in the Brain settings: in tasks started after you switch it on, tools that read still run and nothing else is done. The journal shows *Simulation, not done*. A task that was already running is not changed (see [above](#with-approval-or-full-automatic)).
 
 ### What is checked before a send
 
@@ -152,7 +152,7 @@ An address that is not among your contacts passes and is marked in the journal, 
 
 ### The journal
 
-**Brain → Monitor → Tool calls** lists what Brain did with the tools: the tool, what was decided and the content. You can filter by connection and decision. The tab is shown only while Brain can use the tools: it is hidden while they are stopped, while no tool is switched on and without GOLD.
+**Brain → Monitor → Tool calls** lists what Brain did with the tools: the tool, what was decided and the content. You can filter by connection and decision. The tab needs GOLD. It stays when the tools are stopped or no tool is switched on.
 
 NetSendo repeats only a *Reads* call by itself, once, when a server does not answer. If a send or a change gets no usable answer, its outcome may be unknown: check in the other program before you ask again.
 
@@ -160,7 +160,7 @@ NetSendo repeats only a *Reads* call by itself, once, when a server does not ans
 
 Your request, the last few messages of the conversation, the names and descriptions of the switched-on tools, what Brain passes to the tools and what they answer (contact data and mail text included) go to the AI provider chosen for this work in the Brain settings. The request that decides whether your message needs the tools goes to the provider of the model chosen for *Orchestration*, with the recent messages and the names of the connections. Connection tokens are not sent; NetSendo removes them from an answer that repeats them.
 
-NetSendo stores the content of a task (instruction, what was passed on, answers) encrypted for **30 days**, and the record of what was called, when and who decided for **12 months**. Erasing a person empties the stored task content in which their e-mail address appears, and stops such a task. Brain's answers stay in the conversation like other chat messages: the 30 days and the erasure do not remove them.
+NetSendo keeps the content of a task for **30 days** and the record of what was called, when and who decided for **12 months**. The request, what was passed on, the tool answers and the exchange with the model are stored encrypted. Brain's final answer and your rejection notes are not encrypted, but are removed after the same 30 days. Erasing a person empties the stored task content in which their e-mail address appears, and stops such a task. Your messages and Brain's answers stay in the conversation: the 30 days do not remove them, and erasing a person does not remove conversations with Brain (as for every Brain conversation).
 
 ### Limits of this version
 
@@ -170,7 +170,7 @@ NetSendo stores the content of a task (instruction, what was passed on, answers)
 - Content that names a person only by name or phone number is not found by an erasure and stays until the 30 days are over.
 - The built-in look-ups only read, and see your account's contacts.
 - Daily limits are counted when a call is made, so tasks working at the same moment can go slightly over.
-- One unfinished task per conversation: while a call waits for your decision, new requests for the tools in that conversation wait too. (Two messages sent at the very same moment can still start two tasks.)
+- One unfinished task per conversation: while a task is running or a call waits for your decision, new requests for the tools in that conversation are not started; ask again once the task is finished. (Two messages sent at the very same moment can still start two tasks.)
 - A task that waits more than 30 minutes for a free queue worker is ended; you can ask again.
 - Models that offer tool calling only through a newer interface than the one NetSendo uses answer with an error. Choose another model for *Work with Tools*.
 - Not in this version: Brain using the tools in the background on its own and watching for events, approvals through Telegram, sending NetSendo's own one-to-one mail as a tool, saving what was sent into CRM threads.
