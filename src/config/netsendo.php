@@ -154,7 +154,7 @@ return [
             'min_php_version' => '7.4',
         ],
         'woocommerce' => [
-            'version' => '1.1.0',
+            'version' => '1.2.0',
             'download_url' => '/plugins/woocommerce/netsendo-woocommerce.zip',
             'min_wp_version' => '5.8',
             'min_wc_version' => '5.0',

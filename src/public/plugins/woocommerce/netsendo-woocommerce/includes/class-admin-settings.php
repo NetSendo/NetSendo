@@ -233,7 +233,7 @@ class NetSendo_WC_Admin_Settings {
                    class="regular-text"
                    placeholder="<?php _e('Enter list ID', 'netsendo-woocommerce'); ?>">
         </div>
-        <p class="description"><?php _e('Customers will be added to this list after completing a purchase. Select from dropdown or enter ID manually.', 'netsendo-woocommerce'); ?></p>
+        <p class="description"><?php _e('Customers will be added to this list once their order is paid. Without a list the order is not reported to NetSendo. Select from dropdown or enter ID manually.', 'netsendo-woocommerce'); ?></p>
         <?php
     }
 
@@ -267,7 +267,7 @@ class NetSendo_WC_Admin_Settings {
                    class="regular-text"
                    placeholder="<?php _e('Enter list ID', 'netsendo-woocommerce'); ?>">
         </div>
-        <p class="description"><?php _e('Customers will be added to this list when they create an order but have not yet paid (abandoned cart recovery). Select from dropdown or enter ID manually.', 'netsendo-woocommerce'); ?></p>
+        <p class="description"><?php _e('Customers whose order still needs payment 30 minutes after the checkout will be added to this list (abandoned cart recovery). They leave it when they pay. Select from dropdown or enter ID manually.', 'netsendo-woocommerce'); ?></p>
         <?php
     }
 

@@ -25,6 +25,8 @@ For **WooCommerce** plugin, update version in two places in `netsendo-woocommerc
 define('NETSENDO_WC_VERSION', 'X.Y.Z');  // Line 24
 ```
 
+and the `Stable tag` and changelog in `readme.txt`. `tests/Feature/WooCommercePluginPackageTest.php` fails while the version or the zip of the WooCommerce plugin differs between these places.
+
 ### 2. Update Server Configuration
 
 Update `src/config/netsendo.php` to set new plugin versions:
@@ -52,7 +54,7 @@ cd src/public/plugins/wordpress && rm -f netsendo-wordpress.zip && zip -r netsen
 ```
 
 ```bash
-cd src/public/plugins/woocommerce && rm -f netsendo-woocommerce.zip && zip -r netsendo-woocommerce.zip netsendo-woocommerce/
+cd src/public/plugins/woocommerce && rm -f netsendo-woocommerce.zip && zip -rX netsendo-woocommerce.zip netsendo-woocommerce/ -x '*.DS_Store'
 ```
 
 ### 5. Update CHANGELOG.md

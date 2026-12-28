@@ -108,7 +108,7 @@ class NetSendo_WC_Product_Meta {
                             <?php endforeach; ?>
                         <?php endif; ?>
                     </select>
-                    <?php echo wc_help_tip(__('Select the list to add customers when they create an order but have not yet paid.', 'netsendo-woocommerce')); ?>
+                    <?php echo wc_help_tip(__('Select the list to add customers whose order still needs payment 30 minutes after the checkout. They leave it when they pay.', 'netsendo-woocommerce')); ?>
                 </p>
 
                 <p class="form-field">
