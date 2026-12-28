@@ -22,12 +22,14 @@ interface CallsTools
      *
      * Tool names must match ^[a-zA-Z0-9_-]{1,64}$, which every provider accepts.
      *
+     * Options: max_tokens defaults to 4000, timeout to 120 seconds; num_ctx is read by Ollama only.
+     *
      * @param  array<int, array<string, mixed>>  $messages
      * @param  ToolSpec[]  $tools
-     * @param  array{model?: ?string, max_tokens?: int, temperature?: float}  $options  max_tokens defaults to 4000
+     * @param  array{model?: ?string, max_tokens?: int, temperature?: float, timeout?: int, num_ctx?: int}  $options
      *
      * @throws ToolCallingUnsupported when the chosen model takes no tools
-     * @throws \RuntimeException on any other error, and when the model answers with nothing
+     * @throws \RuntimeException on any other error, a refusal, a blocked prompt or an unreadable answer
      */
     public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn;
 }

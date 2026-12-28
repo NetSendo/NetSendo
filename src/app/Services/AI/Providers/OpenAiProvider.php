@@ -177,7 +177,7 @@ class OpenAiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
         $model = $this->getModel($options['model'] ?? null);
         $request = OpenAiToolFormat::request($model, 'openai', $system, $messages, $tools, $this->toolParams($model, $options));
 
-        return OpenAiToolFormat::read($this->makeRequest('post', 'chat/completions', $request), $model, 'openai', 'OpenAI');
+        return OpenAiToolFormat::read($this->makeToolRequest('chat/completions', $request, $options), $model, 'openai', 'OpenAI');
     }
 
     /**

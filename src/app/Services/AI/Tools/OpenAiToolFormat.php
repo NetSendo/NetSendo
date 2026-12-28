@@ -9,12 +9,12 @@ final class OpenAiToolFormat extends ToolFormat
      * @param  ToolSpec[]  $tools
      * @param  array<string, mixed>  $parameters  token limit and sampling, which differ between providers
      */
-    public static function request(string $model, string $provider, string $system, array $messages, array $tools, array $parameters): array
+    public static function request(string $model, string $provider, string $system, array $messages, array $tools, array $parameters): string
     {
         $request = ['model' => $model, 'messages' => self::messages($provider, $system, $messages)] + $parameters;
 
         // An empty list is an error
-        return $tools === [] ? $request : $request + ['tools' => self::tools($tools)];
+        return self::encode($tools === [] ? $request : $request + ['tools' => self::tools($tools)]);
     }
 
     /**
@@ -42,9 +42,10 @@ final class OpenAiToolFormat extends ToolFormat
             throw new \RuntimeException("{$label} Error: ".($error->message ?? json_encode($error)));
         }
 
-        $message = $choice->message ?? new \stdClass;
+        $message = $choice->message ?? throw self::unreadable($label);
         $stopReason = $choice->finish_reason ?? null;
         $native = $message->tool_calls ?? [];
+        $cutOff = $stopReason === 'length';
 
         $calls = [];
         $named = true;
@@ -57,24 +58,29 @@ final class OpenAiToolFormat extends ToolFormat
                 $id !== '' ? $id : 'call_'.($i + 1),
                 (string) ($call->function->name ?? ''),
                 // Some models leave the arguments empty when a tool takes none
-                $arguments === '' ? new \stdClass : json_decode($arguments),
-                $stopReason === 'length' && $i === count($native) - 1,
+                $arguments === '' ? new \stdClass : self::decode($arguments),
+                $cutOff && $i === count($native) - 1,
             );
         }
 
-        $message->role ??= 'assistant';
+        $text = $message->content ?? $message->refusal ?? '';
+        self::refuseBlocked($text, $calls, $stopReason, ['stop', 'length', 'tool_calls'], $label);
 
         return self::turn(
-            $message->content ?? $message->refusal ?? '',
+            $text,
             $calls,
             $body->usage->prompt_tokens ?? 0,
             $body->usage->completion_tokens ?? 0,
             $model,
             $provider,
             // Without ids of its own the turn has to be rebuilt with ours, or the results match nothing
-            $named ? self::keep($message) : [],
-            $label,
-            $stopReason,
+            $named ? self::keep($response, function (\stdClass $body) {
+                $message = $body->choices[0]->message;
+                $message->role ??= 'assistant';
+
+                return $message;
+            }) : [],
+            $cutOff,
         );
     }
 
@@ -83,9 +89,14 @@ final class OpenAiToolFormat extends ToolFormat
         $sent = $system === '' ? [] : [['role' => 'system', 'content' => $system]];
 
         foreach ($messages as $message) {
+            if ($message['role'] === 'assistant' && self::isEmpty($message)) {
+                continue;
+            }
+
+            $kept = self::kept($message, $provider);
             $sent[] = match ($message['role']) {
                 'user' => ['role' => 'user', 'content' => $message['text']],
-                'assistant' => self::kept($message, $provider) ?? self::assistant($message),
+                'assistant' => $kept !== null ? self::verbatim($kept) : self::assistant($message),
                 'tool' => ['role' => 'tool', 'tool_call_id' => $message['call_id'], 'content' => self::resultText($message)],
             };
         }

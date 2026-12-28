@@ -197,7 +197,7 @@ class OpenrouterProvider extends BaseProvider implements CallsTools, EmbeddingPr
             'temperature' => $options['temperature'] ?? 0.7,
         ]);
 
-        return OpenAiToolFormat::read($this->makeRequest('post', 'chat/completions', $request), $model, 'openrouter', 'OpenRouter');
+        return OpenAiToolFormat::read($this->makeToolRequest('chat/completions', $request, $options), $model, 'openrouter', 'OpenRouter');
     }
 
     /**

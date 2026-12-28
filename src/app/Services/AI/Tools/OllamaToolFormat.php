@@ -10,7 +10,7 @@ final class OllamaToolFormat extends ToolFormat
     /**
      * @param  ToolSpec[]  $tools
      */
-    public static function request(string $model, string $system, array $messages, array $tools, array $modelOptions): array
+    public static function request(string $model, string $system, array $messages, array $tools, array $modelOptions): string
     {
         $request = [
             'model' => $model,
@@ -19,15 +19,16 @@ final class OllamaToolFormat extends ToolFormat
             'options' => $modelOptions,
         ];
 
-        return $tools === [] ? $request : $request + ['tools' => OpenAiToolFormat::tools($tools)];
+        return self::encode($tools === [] ? $request : $request + ['tools' => OpenAiToolFormat::tools($tools)]);
     }
 
     public static function read(array $response, string $model, string $label): ToolTurn
     {
         $body = self::body($response, $label);
-        $message = $body->message ?? new \stdClass;
+        $message = $body->message ?? throw self::unreadable($label);
         $stopReason = $body->done_reason ?? null;
         $native = $message->tool_calls ?? [];
+        $cutOff = $stopReason === 'length';
 
         $calls = [];
         foreach ($native as $i => $call) {
@@ -35,9 +36,11 @@ final class OllamaToolFormat extends ToolFormat
                 ($call->id ?? '') !== '' ? $call->id : 'call_'.($i + 1),
                 $call->function->name,
                 $call->function->arguments ?? new \stdClass,
-                $stopReason === 'length' && $i === count($native) - 1,
+                $cutOff && $i === count($native) - 1,
             );
         }
+
+        self::refuseBlocked($message->content ?? '', $calls, $stopReason, ['stop', 'length'], $label);
 
         return self::turn(
             $message->content ?? '',
@@ -46,9 +49,8 @@ final class OllamaToolFormat extends ToolFormat
             $body->eval_count ?? 0,
             $model,
             self::PROVIDER,
-            self::keep($message),
-            $label,
-            $stopReason,
+            self::keep($response, fn (\stdClass $body) => $body->message),
+            $cutOff,
         );
     }
 
@@ -57,9 +59,14 @@ final class OllamaToolFormat extends ToolFormat
         $sent = $system === '' ? [] : [['role' => 'system', 'content' => $system]];
 
         foreach ($messages as $message) {
+            if ($message['role'] === 'assistant' && self::isEmpty($message)) {
+                continue;
+            }
+
+            $kept = self::kept($message, self::PROVIDER);
             $sent[] = match ($message['role']) {
                 'user' => ['role' => 'user', 'content' => $message['text']],
-                'assistant' => self::kept($message, self::PROVIDER) ?? self::assistant($message),
+                'assistant' => $kept !== null ? self::verbatim($kept) : self::assistant($message),
                 'tool' => ['role' => 'tool', 'tool_name' => $message['name'], 'content' => self::resultText($message)],
             };
         }

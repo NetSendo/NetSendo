@@ -506,13 +506,15 @@ class ToolCallingTest extends TestCase
             'grok error' => ['grok', 429, $error, 'bad name'],
             'gemini error' => ['gemini', 400, $error, 'bad name'],
             'ollama error' => ['ollama', 500, '{"error":"model crashed"}', 'model crashed'],
-            'anthropic empty' => ['anthropic', 200, '{"content":[],"stop_reason":"end_turn"}', 'end_turn'],
-            'openai empty' => ['openai', 200, '{"choices":[{"message":{"content":null},"finish_reason":"content_filter"}]}', 'content_filter'],
+            'anthropic without content' => ['anthropic', 200, '{"type":"message"}', 'unreadable'],
+            'openai without a choice' => ['openai', 200, '{"choices":[]}', 'unreadable'],
+            'gemini without a candidate' => ['gemini', 200, '{}', 'unreadable'],
+            'ollama without a message' => ['ollama', 200, '{"done":true}', 'unreadable'],
+            'openai blocked' => ['openai', 200, '{"choices":[{"message":{"content":null},"finish_reason":"content_filter"}]}', 'content_filter'],
             'openrouter error in a 200' => ['openrouter', 200, '{"error":{"code":502,"message":"upstream is down"}}', 'upstream is down'],
             'openrouter error in a choice' => ['openrouter', 200, '{"choices":[{"message":{"content":"par"},"finish_reason":"error","error":{"message":"upstream broke"}}]}', 'upstream broke'],
             'gemini malformed call' => ['gemini', 200, '{"candidates":[{"finishReason":"MALFORMED_FUNCTION_CALL"}]}', 'MALFORMED_FUNCTION_CALL'],
             'gemini blocked' => ['gemini', 200, '{"promptFeedback":{"blockReason":"SAFETY"}}', 'SAFETY'],
-            'ollama empty' => ['ollama', 200, '{"message":{"role":"assistant","content":""},"done_reason":"length"}', 'length'],
             'not json' => ['openai', 200, '<html>proxy</html>', 'unreadable'],
         ];
     }
@@ -538,6 +540,7 @@ class ToolCallingTest extends TestCase
         $this->fakeJson($body);
         $turn = $this->ask($provider);
 
+        $this->assertTrue($turn->cutOff);
         $this->assertNull($turn->calls[0]->invalid);
         $this->assertNotNull($turn->calls[1]->invalid);
         $this->assertSame([], $turn->calls[1]->arguments);
@@ -548,7 +551,156 @@ class ToolCallingTest extends TestCase
         return [
             'anthropic' => ['anthropic', str_replace('"stop_reason":"tool_use"', '"stop_reason":"max_tokens"', self::ANTHROPIC_CALLS)],
             'openai' => ['openai', str_replace('"finish_reason":"tool_calls"', '"finish_reason":"length"', self::OPENAI_CALLS)],
+            'gemini' => ['gemini', '{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"list_calls","args":{}}},'
+                .'{"functionCall":{"name":"send_mail","args":{"to":"ann"}}}]},"finishReason":"MAX_TOKENS"}]}'],
+            'ollama' => ['ollama', '{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"list_calls","arguments":{}}},'
+                .'{"function":{"name":"send_mail","arguments":{"to":"ann"}}}]},"done_reason":"length"}'],
         ];
+    }
+
+    /** An answer of each format with the given text and stop reason. */
+    private static function answer(string $provider, string $text, string $reason): string
+    {
+        return json_encode(match ($provider) {
+            'anthropic' => ['content' => $text === '' ? [] : [['type' => 'text', 'text' => $text]], 'stop_reason' => $reason],
+            'openai' => ['choices' => [['message' => ['role' => 'assistant', 'content' => $text], 'finish_reason' => $reason]]],
+            'gemini' => ['candidates' => [($text === '' ? [] : ['content' => ['role' => 'model', 'parts' => [['text' => $text]]]]) + ['finishReason' => $reason]]],
+            'ollama' => ['message' => ['role' => 'assistant', 'content' => $text], 'done' => true, 'done_reason' => $reason],
+        });
+    }
+
+    public static function stopReasons(): array
+    {
+        return [
+            'anthropic' => ['anthropic', 'end_turn', 'max_tokens'],
+            'openai' => ['openai', 'stop', 'length'],
+            'gemini' => ['gemini', 'STOP', 'MAX_TOKENS'],
+            'ollama' => ['ollama', 'stop', 'length'],
+        ];
+    }
+
+    #[DataProvider('stopReasons')]
+    public function test_cut_off_answer_is_reported(string $provider, string $finished, string $cutOff): void
+    {
+        Http::fakeSequence()
+            ->push(self::answer($provider, 'Half', $cutOff))
+            ->push(self::answer($provider, '', $cutOff))
+            ->push(self::answer($provider, 'Whole', $finished));
+
+        $this->assertTrue($this->ask($provider)->cutOff);
+        $this->assertTrue($this->ask($provider)->cutOff);
+        $this->assertFalse($this->ask($provider)->cutOff);
+    }
+
+    #[DataProvider('stopReasons')]
+    public function test_empty_answer_is_a_finished_turn(string $provider, string $finished): void
+    {
+        $this->fakeJson(self::answer($provider, '', $finished));
+        $turn = $this->ask($provider);
+
+        $this->assertNull($turn->text);
+        $this->assertSame([], $turn->calls);
+        $this->assertFalse($turn->cutOff);
+
+        // Providers reject an empty message, so the turn is left out when the conversation goes on
+        $this->ask($provider, [
+            ['role' => 'user', 'text' => 'Hello'],
+            $this->assistantMessage($turn),
+            ['role' => 'user', 'text' => 'And now?'],
+        ]);
+        $sent = $this->sentTo($provider);
+        $roles = array_column($sent->messages ?? $sent->contents, 'role');
+        $this->assertSame(['user', 'user'], array_values(array_diff($roles, ['system'])));
+    }
+
+    /** Compared as text: once decoded, 1.0 and 1 or two long integers can look the same. */
+    #[DataProvider('turnsWithNumbers')]
+    public function test_numbers_of_a_stored_turn_go_back_unchanged(string $provider, string $response, string $native): void
+    {
+        $this->fakeJson(sprintf($response, $native));
+        $turn = $this->ask($provider);
+
+        // A number PHP would round reaches the tool as text with all its digits
+        $this->assertNull($turn->calls[0]->invalid);
+        $this->assertSame(
+            ['price' => 1.0, 'id' => '12345678901234567890', 'rate' => '0.12345678901234567891', 'n' => 7, 'note' => 'about 1.0 or \\"2.0'],
+            $turn->calls[0]->arguments,
+        );
+
+        $message = json_decode(json_encode($this->assistantMessage($turn)), true);
+        $this->ask($provider, [
+            ['role' => 'user', 'text' => 'Hello'],
+            $message,
+            ['role' => 'tool', 'call_id' => $turn->calls[0]->id, 'name' => 'send_mail', 'text' => 'sent', 'is_error' => false],
+        ]);
+        $this->assertStringContainsString($native, $this->lastRequest()->body());
+    }
+
+    public static function turnsWithNumbers(): array
+    {
+        $arguments = '{"price":1.0,"id":12345678901234567890,"rate":0.12345678901234567891,"n":7,"note":"about 1.0 or \\\\\"2.0"}';
+
+        return [
+            'anthropic' => ['anthropic', '{"content":%s,"stop_reason":"tool_use"}', '[{"type":"tool_use","id":"t1","name":"send_mail","input":'.$arguments.'}]'],
+            'openai' => ['openai', '{"choices":[{"message":%s,"finish_reason":"tool_calls"}]}', '{"role":"assistant","content":null,"score":1.0,"seed":12345678901234567890,'
+                .'"tool_calls":[{"id":"t1","type":"function","function":{"name":"send_mail","arguments":'.json_encode($arguments).'}}]}'],
+            'gemini' => ['gemini', '{"candidates":[{"content":%s,"finishReason":"STOP"}]}', '{"role":"model","parts":[{"functionCall":{"id":"t1","name":"send_mail","args":'.$arguments.'},"thoughtSignature":"s"}]}'],
+            'ollama' => ['ollama', '{"message":%s,"done":true}', '{"role":"assistant","content":"","tool_calls":[{"function":{"name":"send_mail","arguments":'.$arguments.'}}]}'],
+        ];
+    }
+
+    public function test_long_answer_with_many_escapes_is_read_and_replayed(): void
+    {
+        $text = str_repeat("line\n\"5\" ", 400000);
+        $this->fakeJson(self::answer('anthropic', $text, 'end_turn'));
+        $turn = $this->ask('anthropic');
+        $this->assertTrue($turn->text === $text);
+
+        $this->ask('anthropic', [['role' => 'user', 'text' => 'Hello'], $this->assistantMessage($turn), ['role' => 'user', 'text' => 'And now?']]);
+        $this->assertTrue($this->sentTo('anthropic')->messages[1]->content[0]->text === $text);
+    }
+
+    public function test_tool_requests_wait_120_seconds_unless_told_otherwise(): void
+    {
+        $timeouts = [];
+        Http::fake(function (Request $request, array $options) use (&$timeouts) {
+            $timeouts[] = $options['timeout'];
+
+            return Http::response('{}', 500);
+        });
+
+        foreach (array_keys(self::HOSTS) as $provider) {
+            foreach ([[], ['timeout' => 15]] as $options) {
+                try {
+                    $this->ask($provider, null, null, $options);
+                } catch (\RuntimeException) {
+                }
+            }
+        }
+
+        $this->assertSame(array_merge(...array_fill(0, count(self::HOSTS), [120, 15])), $timeouts);
+    }
+
+    public function test_context_length_is_sent_to_ollama_only(): void
+    {
+        $this->fakeJson(self::answer('ollama', 'ok', 'stop'));
+
+        $this->ask('ollama', null, null, ['num_ctx' => 32768]);
+        $this->assertSame(32768, $this->sentTo('ollama')->options->num_ctx);
+
+        foreach ([[], ['num_ctx' => 0], ['num_ctx' => null]] as $options) {
+            $this->ask('ollama', null, null, $options);
+            $this->assertObjectNotHasProperty('num_ctx', $this->sentTo('ollama')->options);
+        }
+
+        foreach (['anthropic', 'openai', 'gemini'] as $provider) {
+            try {
+                $this->ask($provider, null, null, ['num_ctx' => 32768]);
+            } catch (\RuntimeException) {
+                // The faked answer is Ollama's; only the request matters here
+            }
+            $this->assertStringNotContainsString('num_ctx', $this->lastRequest()->body());
+        }
     }
 
     public function test_every_provider_supports_tools(): void

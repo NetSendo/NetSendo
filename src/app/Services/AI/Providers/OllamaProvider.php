@@ -174,17 +174,23 @@ class OllamaProvider extends BaseProvider implements CallsTools, EmbeddingProvid
     }
 
     /**
-     * Tools work in /api/chat only, not in /api/generate used by the text methods.
+     * Tools work in /api/chat only, not in /api/generate used by the text methods. The `num_ctx`
+     * option sets the context length, which a server may keep too short for tools and history.
      */
     public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn
     {
         $model = $this->getModel($options['model'] ?? null);
-        $request = OllamaToolFormat::request($model, $system, $messages, $tools, [
+        $modelOptions = [
             'num_predict' => (int) ($options['max_tokens'] ?? 4000),
             'temperature' => $options['temperature'] ?? 0.7,
-        ]);
+        ];
+        if (is_int($options['num_ctx'] ?? null) && $options['num_ctx'] > 0) {
+            $modelOptions['num_ctx'] = $options['num_ctx'];
+        }
 
-        return OllamaToolFormat::read($this->makeRequest('post', 'api/chat', $request), $model, 'Ollama');
+        $request = OllamaToolFormat::request($model, $system, $messages, $tools, $modelOptions);
+
+        return OllamaToolFormat::read($this->makeToolRequest('api/chat', $request, $options), $model, 'Ollama');
     }
 
     /**

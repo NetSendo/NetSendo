@@ -52,7 +52,6 @@ class AnthropicProvider extends BaseProvider implements CallsTools
                 return [
                     'success' => true,
                     'data' => $response->json(),
-                    'body' => $response->body(),
                 ];
             }
 
@@ -231,7 +230,7 @@ class AnthropicProvider extends BaseProvider implements CallsTools
         $model = $this->getModel($options['model'] ?? null);
         $request = AnthropicToolFormat::request($model, $system, $messages, $tools, (int) ($options['max_tokens'] ?? 4000));
 
-        return AnthropicToolFormat::read($this->makeRequest('post', 'v1/messages', $request), $model, 'Anthropic');
+        return AnthropicToolFormat::read($this->makeToolRequest('v1/messages', $request, $options), $model, 'Anthropic');
     }
 
     /**

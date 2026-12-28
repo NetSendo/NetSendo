@@ -64,7 +64,6 @@ abstract class BaseProvider implements AiProviderInterface
                 return [
                     'success' => true,
                     'data' => $response->json(),
-                    'body' => $response->body(),
                 ];
             }
 
@@ -84,6 +83,40 @@ abstract class BaseProvider implements AiProviderInterface
                 'error' => $e->getMessage(),
             ];
         }
+    }
+
+    /**
+     * Send a tool request built by a ToolFormat. The JSON goes out as it is: encoding it again
+     * would change numbers in the stored turns.
+     *
+     * @param  array{timeout?: int}  $options  seconds; tool turns take longer than plain text, so 120 by default
+     * @param  array<string, string>|null  $headers  instead of the default ones
+     */
+    protected function makeToolRequest(string $endpoint, string $json, array $options, ?array $headers = null): array
+    {
+        try {
+            $response = Http::withHeaders($headers ?? $this->getDefaultHeaders())
+                ->timeout((int) ($options['timeout'] ?? 120))
+                ->withBody($json, 'application/json')
+                ->post(rtrim($this->getBaseUrl(), '/') . '/' . $endpoint);
+        } catch (\Exception $e) {
+            Log::error("AI Provider Request Error: " . $e->getMessage(), [
+                'provider' => $this->integration->provider,
+                'endpoint' => $endpoint,
+            ]);
+
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+
+        if ($response->successful()) {
+            return ['success' => true, 'body' => $response->body()];
+        }
+
+        return [
+            'success' => false,
+            'error' => $response->json('error.message') ?? $response->body(),
+            'status' => $response->status(),
+        ];
     }
 
     /**

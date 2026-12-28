@@ -16,7 +16,7 @@ final class GeminiToolFormat extends ToolFormat
     /**
      * @param  ToolSpec[]  $tools
      */
-    public static function request(string $model, string $system, array $messages, array $tools, array $generationConfig): array
+    public static function request(string $model, string $system, array $messages, array $tools, array $generationConfig): string
     {
         $request = ['contents' => self::contents($model, $messages), 'generationConfig' => $generationConfig];
 
@@ -33,16 +33,20 @@ final class GeminiToolFormat extends ToolFormat
             ], array_values($tools))]];
         }
 
-        return $request;
+        return self::encode($request);
     }
 
     public static function read(array $response, string $model, string $label): ToolTurn
     {
         $body = self::body($response, $label);
         $candidate = $body->candidates[0] ?? null;
-        $content = $candidate->content ?? new \stdClass;
-        $parts = $content->parts ?? [];
+        $parts = $candidate->content->parts ?? [];
         $stopReason = $candidate->finishReason ?? $body->promptFeedback->blockReason ?? null;
+        $cutOff = $stopReason === 'MAX_TOKENS';
+
+        if ($candidate === null && $stopReason === null) {
+            throw self::unreadable($label);
+        }
 
         $text = '';
         $calls = [];
@@ -52,14 +56,15 @@ final class GeminiToolFormat extends ToolFormat
                     $part->functionCall->id ?? 'call_'.(count($calls) + 1),
                     $part->functionCall->name,
                     $part->functionCall->args ?? new \stdClass,
-                    $stopReason === 'MAX_TOKENS' && $i === count($parts) - 1,
+                    $cutOff && $i === count($parts) - 1,
                 );
             } elseif (! ($part->thought ?? false)) {
                 $text .= $part->text ?? '';
             }
         }
 
-        $content->role ??= 'model';
+        self::refuseBlocked($text, $calls, $stopReason, ['STOP', 'MAX_TOKENS'], $label);
+
         $usage = $body->usageMetadata ?? null;
 
         return self::turn(
@@ -70,9 +75,13 @@ final class GeminiToolFormat extends ToolFormat
             ($usage->candidatesTokenCount ?? 0) + ($usage->thoughtsTokenCount ?? 0),
             $model,
             self::PROVIDER,
-            self::keep($content),
-            $label,
-            $stopReason,
+            self::keep($response, function (\stdClass $body) {
+                $content = $body->candidates[0]->content ?? new \stdClass;
+                $content->role ??= 'model';
+
+                return $content;
+            }),
+            $cutOff,
         );
     }
 
@@ -83,6 +92,10 @@ final class GeminiToolFormat extends ToolFormat
         $ids = []; // ids of the calls in the latest model turn, as Gemini will see them
 
         foreach ($messages as $message) {
+            if ($message['role'] === 'assistant' && self::isEmpty($message)) {
+                continue;
+            }
+
             if ($message['role'] === 'tool') {
                 $part = ['functionResponse' => (in_array($message['call_id'], $ids, true) ? ['id' => $message['call_id']] : []) + [
                     'name' => $message['name'],
@@ -96,8 +109,9 @@ final class GeminiToolFormat extends ToolFormat
                     $sent[] = ['role' => 'user', 'parts' => [$part]];
                 }
             } elseif ($message['role'] === 'assistant') {
-                if ($content = self::kept($message, self::PROVIDER)) {
-                    $ids = array_filter(array_map(fn ($part) => $part->functionCall->id ?? null, $content->parts ?? []));
+                if (($kept = self::kept($message, self::PROVIDER)) !== null) {
+                    $ids = array_filter(array_map(fn ($part) => $part->functionCall->id ?? null, json_decode($kept)->parts ?? []));
+                    $content = self::verbatim($kept);
                 } else {
                     $content = ['role' => 'model', 'parts' => self::parts($model, $message)];
                     $ids = array_column($message['calls'] ?? [], 'id');

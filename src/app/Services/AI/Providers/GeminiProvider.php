@@ -328,19 +328,11 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
         $modelId = $this->getModel($options['model'] ?? null);
         $request = GeminiToolFormat::request($modelId, $system, $messages, $tools, $this->generationConfig($modelId, $options, 4000));
 
-        try {
-            // The key goes in a header, so it never lands in a logged URL
-            $response = Http::withHeaders(['x-goog-api-key' => (string) $this->getApiKey()])
-                ->timeout(60)
-                ->post($this->getBaseUrl() . "/models/{$modelId}:generateContent", $request);
-        } catch (\Exception $e) {
-            throw new \RuntimeException('Gemini Error: ' . $e->getMessage());
-        }
+        // The key goes in a header, so it never lands in a logged URL
+        $headers = ['Accept' => 'application/json', 'x-goog-api-key' => (string) $this->getApiKey()];
+        $response = $this->makeToolRequest("models/{$modelId}:generateContent", $request, $options, $headers);
 
-        return GeminiToolFormat::read($response->successful()
-            ? ['success' => true, 'body' => $response->body()]
-            : ['success' => false, 'error' => $response->json('error.message') ?? $response->body(), 'status' => $response->status()],
-            $modelId, 'Gemini');
+        return GeminiToolFormat::read($response, $modelId, 'Gemini');
     }
 
     /**
