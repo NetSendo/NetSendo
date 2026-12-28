@@ -585,6 +585,7 @@ class CrmContactController extends Controller
             ->value('clicked_at');
         $emailsReceived = \App\Models\MessageQueueEntry::where('subscriber_id', $subscriber->id)
             ->where('status', 'sent')
+            ->withoutOneOffSms()
             ->count();
 
         return [

@@ -449,6 +449,7 @@ class SubscriberController extends Controller
     {
         $totalSent = \App\Models\MessageQueueEntry::where('subscriber_id', $subscriber->id)
             ->where('status', 'sent')
+            ->withoutOneOffSms()
             ->count();
 
         $totalOpens = \App\Models\EmailOpen::where('subscriber_id', $subscriber->id)->count();

@@ -115,6 +115,7 @@ class GoalOutcomeService
             case 'click_rate':
                 $delivered = MessageQueueEntry::whereHas('message', fn ($q) => $q->where('user_id', $user->id))
                     ->where('status', MessageQueueEntry::STATUS_SENT)
+                    ->withoutOneOffSms()
                     ->where('sent_at', '>=', $since)
                     ->count();
 

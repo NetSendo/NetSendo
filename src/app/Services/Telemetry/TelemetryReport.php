@@ -184,6 +184,7 @@ class TelemetryReport
         return MessageQueueEntry::query()
             ->where('message_queue_entries.status', 'sent')
             ->where('message_queue_entries.sent_at', '>=', $since)
+            ->withoutOneOffSms()
             ->whereHas('message', fn ($q) => $q->withTrashed()->where('channel', $channel))
             ->count();
     }

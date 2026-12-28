@@ -126,6 +126,7 @@ PROMPT;
         // whole active-subscriber base (which understates real engagement)
         $delivered = MessageQueueEntry::whereHas('message', fn($q) => $q->where('user_id', $user->id))
             ->where('status', MessageQueueEntry::STATUS_SENT)
+            ->withoutOneOffSms()
             ->where('sent_at', '>=', $since)
             ->count();
         $openRate = $delivered > 0 ? round(($uniqueOpens / $delivered) * 100, 2) : 0;

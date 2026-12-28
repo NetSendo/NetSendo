@@ -5,6 +5,7 @@ namespace App\Services\Lists;
 use App\Models\ContactList;
 use App\Models\Subscriber;
 use Illuminate\Support\Carbon;
+use App\Models\MessageQueueEntry;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -161,7 +162,7 @@ class ListActivityService
 
             $column = $status === 'sent' ? 'sent_at' : 'updated_at';
 
-            $rows = DB::table('message_queue_entries as q')
+            $rows = MessageQueueEntry::withoutOneOffSms('q.message_id')->toBase()->from('message_queue_entries as q')
                 ->join('subscribers', 'subscribers.id', '=', 'q.subscriber_id')
                 ->leftJoin('messages', 'messages.id', '=', 'q.message_id')
                 ->whereIn('q.subscriber_id', $this->memberIdSubquery($list))
@@ -247,7 +248,7 @@ class ListActivityService
             ->count();
 
         // Deliveries and engagement in the window
-        $sent = DB::table('message_queue_entries')
+        $sent = MessageQueueEntry::withoutOneOffSms()
             ->whereIn('subscriber_id', $this->memberIdSubquery($list))
             ->where('status', 'sent')
             ->where('sent_at', '>=', $since)

@@ -96,7 +96,7 @@ class DashboardStatsService
             'contact_lists_count' => ContactList::count(),
             'ai_integrations_count' => AiIntegration::count(),
             'mailboxes_count' => Mailbox::count(),
-            'queue_pending' => MessageQueueEntry::where('status', MessageQueueEntry::STATUS_QUEUED)->count(),
+            'queue_pending' => MessageQueueEntry::where('status', MessageQueueEntry::STATUS_QUEUED)->withoutOneOffSms()->count(),
             'activity_chart' => $this->dailySeries($from, $days, $current, $offset),
             'recent_campaigns' => $this->recentCampaigns($user),
             'scheduled' => $this->scheduled($user),

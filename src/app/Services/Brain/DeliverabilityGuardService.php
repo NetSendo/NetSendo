@@ -54,6 +54,7 @@ class DeliverabilityGuardService
         try {
             $row = MessageQueueEntry::whereHas('message', fn ($q) => $q->where('user_id', $user->id))
                 ->where('updated_at', '>=', $since)
+                ->withoutOneOffSms()
                 ->selectRaw("
                     SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) as delivered,
                     SUM(CASE WHEN status = 'failed' AND error_message LIKE '%bounce%' THEN 1 ELSE 0 END) as bounces

@@ -1431,6 +1431,7 @@ class BrainController extends Controller
                 $senderIds = $user->isAdmin() ? $user->accountUserIds() : [$user->id];
                 $delivered30d = \App\Models\MessageQueueEntry::whereHas('message', fn ($q) => $q->whereIn('user_id', $senderIds))
                     ->where('status', \App\Models\MessageQueueEntry::STATUS_SENT)
+                    ->withoutOneOffSms()
                     ->where('sent_at', '>=', $monthAgo)
                     ->count();
                 $rpm30d = $delivered30d > 0 ? round(($attributed30d / 100) / $delivered30d * 1000, 2) : null;

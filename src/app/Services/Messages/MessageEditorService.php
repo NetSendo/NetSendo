@@ -434,6 +434,11 @@ class MessageEditorService
             return 0;
         }
 
+        // The cron never sends a one-off SMS of the API: planned again, it would only wait
+        if ($message->type === 'sms') {
+            return 0;
+        }
+
         $failedCount = $message->queueEntries()
             ->where('status', MessageQueueEntry::STATUS_FAILED)
             ->count();
