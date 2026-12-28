@@ -556,6 +556,23 @@ return [
         'segmentation_desc' => 'Teile die Basis nach Aktivität, Interessen und Scoring in Segmente.',
     ],
 
+    // === Brain using the connected tools itself ===
+    'operator' => [
+        // Stands in for the answer when the model gave none
+        'log' => [
+            'intro' => 'Werkzeugaufrufe in dieser Aufgabe:',
+            'nothing' => 'In dieser Aufgabe wurde kein Werkzeug benutzt.',
+            'done' => 'ausgeführt',
+            'error' => 'das Werkzeug meldete einen Fehler',
+            'unknown' => 'Ergebnis unbekannt',
+            'refused' => 'durch eine Regel abgelehnt, nicht ausgeführt',
+            'rejected' => 'von Ihnen abgelehnt, nicht ausgeführt',
+            'expired' => 'keine rechtzeitige Entscheidung, nicht ausgeführt',
+            'dry_run' => 'Probelauf, nicht ausgeführt',
+            'pending' => 'wartet auf Ihre Entscheidung',
+        ],
+    ],
+
     // === Tools of connected servers ===
     'tools' => [
         'errors' => [

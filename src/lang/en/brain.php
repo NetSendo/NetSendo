@@ -556,6 +556,23 @@ return [
         'segmentation_desc' => 'Divide the base into segments by activity, interests and scoring.',
     ],
 
+    // === Brain using the connected tools itself ===
+    'operator' => [
+        // Stands in for the answer when the model gave none
+        'log' => [
+            'intro' => 'Tool calls in this task:',
+            'nothing' => 'No tool was used in this task.',
+            'done' => 'done',
+            'error' => 'the tool reported an error',
+            'unknown' => 'the outcome is unknown',
+            'refused' => 'refused by a rule, not made',
+            'rejected' => 'rejected by you, not made',
+            'expired' => 'no decision in time, not made',
+            'dry_run' => 'dry run, not made',
+            'pending' => 'waiting for your decision',
+        ],
+    ],
+
     // === Tools of connected servers ===
     'tools' => [
         'errors' => [

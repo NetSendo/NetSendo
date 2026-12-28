@@ -346,6 +346,13 @@ Schedule::command('brain:operator-prune')
     ->dailyAt('04:50')
     ->withoutOverlapping();
 
+// Calls nobody decided about expire, and tasks whose process died are ended (every licence: a
+// task must not stay open after GOLD ends). The lock is short, so a killed run does not stop it
+Schedule::command('brain:operator-tend')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(30)
+    ->runInBackground();
+
 // Telegram bots whose webhook was set before it needed the secret token are set again with it
 // (every licence: without GOLD the bot still answers with a notice). Done once per bot.
 Schedule::command('brain:secure-telegram-webhooks')

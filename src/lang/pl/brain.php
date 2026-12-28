@@ -561,6 +561,23 @@ return [
         'segmentation_desc' => 'Podziel bazę na segmenty według aktywności, zainteresowań i scoringu.',
     ],
 
+    // === Brain using the connected tools itself ===
+    'operator' => [
+        // Stands in for the answer when the model gave none
+        'log' => [
+            'intro' => 'Wywołania narzędzi w tym zadaniu:',
+            'nothing' => 'W tym zadaniu nie użyto żadnego narzędzia.',
+            'done' => 'wykonane',
+            'error' => 'narzędzie zgłosiło błąd',
+            'unknown' => 'nie wiadomo, czy się udało',
+            'refused' => 'odmowa zgodnie z regułą, niewykonane',
+            'rejected' => 'odrzucone przez Ciebie, niewykonane',
+            'expired' => 'brak decyzji na czas, niewykonane',
+            'dry_run' => 'tryb próbny, niewykonane',
+            'pending' => 'czeka na Twoją decyzję',
+        ],
+    ],
+
     // === Tools of connected servers ===
     'tools' => [
         'errors' => [

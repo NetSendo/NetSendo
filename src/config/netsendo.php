@@ -109,6 +109,8 @@ return [
             'content_days' => 30, // transcripts, arguments and results
             'trail_months' => 12, // what was called, when and by whose decision
             'stale_minutes' => 30, // without progress, then a running task counts as interrupted
+            // Ollama cuts longer conversations without a word; more needs more memory on its server
+            'ollama_num_ctx' => (int) env('BRAIN_OPERATOR_OLLAMA_NUM_CTX', 16384),
         ],
     ],
 

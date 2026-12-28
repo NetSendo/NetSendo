@@ -556,6 +556,23 @@ return [
         'segmentation_desc' => 'Divide la base en segmentos por actividad, intereses y puntuación.',
     ],
 
+    // === Brain using the connected tools itself ===
+    'operator' => [
+        // Stands in for the answer when the model gave none
+        'log' => [
+            'intro' => 'Llamadas a herramientas en esta tarea:',
+            'nothing' => 'En esta tarea no se usó ninguna herramienta.',
+            'done' => 'hecho',
+            'error' => 'la herramienta informó de un error',
+            'unknown' => 'resultado desconocido',
+            'refused' => 'rechazada por una regla, no realizada',
+            'rejected' => 'rechazada por ti, no realizada',
+            'expired' => 'sin decisión a tiempo, no realizada',
+            'dry_run' => 'modo de prueba, no realizada',
+            'pending' => 'pendiente de tu decisión',
+        ],
+    ],
+
     // === Tools of connected servers ===
     'tools' => [
         'errors' => [
