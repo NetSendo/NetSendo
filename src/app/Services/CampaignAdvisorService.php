@@ -295,7 +295,7 @@ class CampaignAdvisorService
         $trends = [];
 
         // Get messages from last 30 days
-        $recentMessages = Message::where('user_id', $user->id)
+        $recentMessages = Message::campaigns()->where('user_id', $user->id)
             ->where('status', 'sent')
             ->where('channel', 'email')
             ->where('created_at', '>=', now()->subDays(30))
@@ -320,7 +320,7 @@ class CampaignAdvisorService
         $currentClickRate = $totalSent > 0 ? ($totalClicks / $totalSent) * 100 : 0;
 
         // Compare with previous period
-        $olderMessages = Message::where('user_id', $user->id)
+        $olderMessages = Message::campaigns()->where('user_id', $user->id)
             ->where('status', 'sent')
             ->where('channel', 'email')
             ->whereBetween('created_at', [now()->subDays(60), now()->subDays(30)])
@@ -435,7 +435,7 @@ class CampaignAdvisorService
             'subscriber_count' => $subscriberCount,
             'list_count' => $user->contactLists()->count(),
             'automation_count' => $user->automationRules()->count(),
-            'has_sms' => Message::where('user_id', $user->id)->where('channel', 'sms')->exists(),
+            'has_sms' => Message::campaigns()->where('user_id', $user->id)->where('channel', 'sms')->exists(),
             'categories_with_issues' => $audit->issues()->distinct()->pluck('category')->toArray(),
         ];
     }

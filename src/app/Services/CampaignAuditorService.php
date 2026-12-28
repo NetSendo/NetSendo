@@ -43,7 +43,7 @@ class CampaignAuditorService
 
         try {
             // Count items to analyze
-            $messagesCount = Message::where('user_id', $user->id)->count();
+            $messagesCount = Message::campaigns()->where('user_id', $user->id)->count();
             $listsCount = ContactList::where('user_id', $user->id)->count();
             $automationsCount = AutomationRule::where('user_id', $user->id)->count();
 
@@ -128,7 +128,7 @@ class CampaignAuditorService
         $lists = ContactList::where('user_id', $user->id)->get();
 
         foreach ($lists as $list) {
-            $messagesCount = Message::where('user_id', $user->id)
+            $messagesCount = Message::campaigns()->where('user_id', $user->id)
                 ->where('status', 'sent')
                 ->where('created_at', '>=', now()->subDays($lookbackDays))
                 ->whereHas('contactLists', function ($q) use ($list) {
@@ -179,7 +179,7 @@ class CampaignAuditorService
      */
     protected function analyzeContent(CampaignAudit $audit, User $user, int $lookbackDays = 30): void
     {
-        $recentMessages = Message::where('user_id', $user->id)
+        $recentMessages = Message::campaigns()->where('user_id', $user->id)
             ->whereIn('status', ['sent', 'draft', 'scheduled'])
             ->where('created_at', '>=', now()->subDays($lookbackDays))
             ->limit(20)
@@ -262,7 +262,7 @@ class CampaignAuditorService
     protected function analyzeTiming(CampaignAudit $audit, User $user, int $lookbackDays = 30): void
     {
         // Get sent messages with their performance
-        $sentMessages = Message::where('user_id', $user->id)
+        $sentMessages = Message::campaigns()->where('user_id', $user->id)
             ->where('status', 'sent')
             ->where('channel', 'email')
             ->whereNotNull('scheduled_at')
@@ -303,7 +303,7 @@ class CampaignAuditorService
     protected function analyzeSegmentation(CampaignAudit $audit, User $user, int $lookbackDays = 30): void
     {
         // Check for broadcasts without exclusions
-        $broadcastsWithoutExclusions = Message::where('user_id', $user->id)
+        $broadcastsWithoutExclusions = Message::campaigns()->where('user_id', $user->id)
             ->where('type', 'broadcast')
             ->where('status', 'sent')
             ->whereDoesntHave('excludedLists')
@@ -378,7 +378,7 @@ class CampaignAuditorService
         }
 
         // Calculate average open rate
-        $sentMessages = Message::where('user_id', $user->id)
+        $sentMessages = Message::campaigns()->where('user_id', $user->id)
             ->where('status', 'sent')
             ->where('channel', 'email')
             ->where('created_at', '>=', now()->subDays($lookbackDays))
@@ -568,7 +568,7 @@ class CampaignAuditorService
             })
             ->count();
 
-        $smsCampaigns = Message::where('user_id', $user->id)
+        $smsCampaigns = Message::campaigns()->where('user_id', $user->id)
             ->where('channel', 'sms')
             ->count();
 
@@ -596,7 +596,7 @@ class CampaignAuditorService
         }
 
         // Check for abandoned flows (clicks but no follow-up)
-        $messagesWithClicks = Message::where('user_id', $user->id)
+        $messagesWithClicks = Message::campaigns()->where('user_id', $user->id)
             ->where('status', 'sent')
             ->where('created_at', '>=', now()->subDays($lookbackDays))
             ->whereHas('queueEntries')
@@ -636,7 +636,7 @@ class CampaignAuditorService
             }
 
             // Get recent message subjects for AI analysis
-            $recentSubjects = Message::where('user_id', $user->id)
+            $recentSubjects = Message::campaigns()->where('user_id', $user->id)
                 ->whereIn('status', ['sent', 'draft', 'scheduled'])
                 ->where('created_at', '>=', now()->subDays($lookbackDays))
                 ->limit(10)
@@ -784,7 +784,7 @@ PROMPT;
     protected function countConsecutivePromotionalEmails(User $user): int
     {
         // Simple heuristic: check last 10 messages for promo patterns
-        $recentMessages = Message::where('user_id', $user->id)
+        $recentMessages = Message::campaigns()->where('user_id', $user->id)
             ->where('status', 'sent')
             ->orderBy('created_at', 'desc')
             ->limit(10)

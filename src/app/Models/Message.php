@@ -161,6 +161,14 @@ class Message extends Model
     }
 
     /**
+     * Messages that are not one-to-one mails.
+     */
+    public function scopeCampaigns($query)
+    {
+        return $query->where('is_individual', false);
+    }
+
+    /**
      * Get the tags associated with this message (for campaign tracking).
      */
     public function tags()
