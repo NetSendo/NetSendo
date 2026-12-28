@@ -9,12 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Security
+
+- **The Tpay notification address takes only notifications signed by Tpay.** `POST /webhooks/tpay` checked the JWS signature and the md5 sum only when a request carried them, so a request with neither was taken for a payment notification and could mark a waiting transaction as paid. A notification is now processed only when its `X-JWS-Signature` verifies against Tpay's certificate and its `md5sum` matches the security code from *Settings → Tpay*. Anything else answers `FALSE` with HTTP 400, is written to the log and leaves the transaction as it was. Only the signed body is read, not the query string, and the signing certificate is taken only from Tpay's certificate folder (`https://secure.tpay.com/x509/…`).
+  - Tpay signs every notification and puts the md5 sum in it, so payments are confirmed as before. The security code must be set in *Settings → Tpay*, as it already had to be for the notifications Tpay sends.
+  - Covered by `tests/Feature/TpayWebhookSignatureTest.php`.
+
 ### Added
 
 - **Tpay products have the Sales Funnels tab.** *Tpay products → Sales Funnels* works like the tab of Stripe and Polar products: choose a funnel for a product and take the code of its "buy" button, which was refused for Tpay products before.
 
 ### Fixed
 
+- **The WooCommerce and Shopify webhooks accept an API key.** `POST /webhooks/woocommerce` and `POST /webhooks/shopify` looked the bearer key up in columns the API key table never had, so since they were added every call that carried a key ended in a server error and no order reached the list or the revenue records. Both now check the key the way the REST API does: it must exist and must not be expired, and it shows as used in the key list. The key needs the `subscribers:write` permission, as `POST /api/v1/subscribers` does; a key without it answers 403. Refusals have the REST API's shape (`error` and `message`).
+- **The Shopify webhook saves the buyer.** Behind the key check it searched contacts by a list column that was removed when a contact could join several lists, so orders and new customers would still have failed. The buyer is now saved as a contact of the key owner's account and added to the list, which starts the list's autoresponders and automations; a contact the account already has is reused instead of duplicated.
+- **Notifications from the Tpay sandbox are accepted in sandbox mode.** The sandbox signs with its own certificates (`secure.sandbox.tpay.com`), which were compared with the live ones, so every sandbox notification was refused. In sandbox mode the sandbox's certificates are trusted, and only they; a live account still takes only notifications signed for the live environment.
 - **A sales funnel can be assigned to a product.** In *Stripe products* and *Polar products → Sales Funnels*, choosing a funnel for a product did nothing: the page reloaded and the product was back on "No funnel", so the buy button code and the funnel's thank-you page could not be used with any product, and no buyer was ever added to a funnel's list. The choice is now saved and can be cleared again with "No funnel"; a save that fails is reported under the product instead of a silent reload. A product can only get a funnel of its own account (new `POST /settings/sales-funnels/assign`). After a Stripe or Tpay payment the buyer is added to the funnel's list; a Polar payment does not do that yet, and the funnel's purchase tag is not applied yet.
 - **The Sales Funnels tab of Polar products shows each product's price**, and the funnel list counts Tpay products as well.
 - **A Tpay product can be added from the panel.** The product form never sent the product type, so every save was refused without a message and the window stayed open. The price is now typed in whole currency (99.50) and kept in grosze like everywhere else: before, a typed "99" made a product for 0,99 PLN while the list showed "99.00 zł". A refused save is shown in the form, the product list and the transactions window show the real amounts, and "Product active" is respected when a product is created.

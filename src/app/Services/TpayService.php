@@ -14,6 +14,13 @@ use Illuminate\Support\Facades\Log;
 class TpayService
 {
     /**
+     * Hosts that serve the certificates Tpay signs notifications with.
+     */
+    private const JWS_HOST = 'https://secure.tpay.com';
+
+    private const JWS_SANDBOX_HOST = 'https://secure.sandbox.tpay.com';
+
+    /**
      * Get Tpay settings from database.
      */
     public static function getTpaySettings(): array
@@ -312,24 +319,36 @@ class TpayService
                 return false;
             }
 
-            // Verify certificate URL prefix
-            $prefix = 'https://secure.tpay.com';
-            if (substr($x5u, 0, strlen($prefix)) !== $prefix) {
+            // Tpay's sandbox signs with its own certificates, so the account's
+            // mode decides which of the two environments is trusted.
+            $sandbox = self::getTpaySettings()['sandbox_mode'];
+            $host = $sandbox ? self::JWS_SANDBOX_HOST : self::JWS_HOST;
+
+            // The signing certificate is taken only from that environment's
+            // certificate folder: https://secure.tpay.com/x509/<file>.pem
+            $allowed = '#^' . preg_quote($host, '#') . '/x509/[A-Za-z0-9][A-Za-z0-9._-]*\.pem$#D';
+            if (!is_string($x5u) || preg_match($allowed, $x5u) !== 1) {
                 Log::warning('Tpay JWS: wrong x5u URL', ['x5u' => $x5u]);
                 return false;
             }
 
             // Get JWS signing certificate
-            $certificate = file_get_contents($x5u);
+            $certificate = $this->downloadCertificate($x5u);
             if (!$certificate) {
                 Log::error('Tpay JWS: unable to fetch signing certificate');
                 return false;
             }
 
-            // Get Tpay CA certificate
-            $trusted = Cache::remember('tpay_ca_certificate', 86400, function () {
-                return file_get_contents(config('tpay.jws_ca_url'));
-            });
+            // Get Tpay CA certificate. Only a downloaded certificate is kept:
+            // a failed download is tried again with the next notification.
+            $cacheKey = $sandbox ? 'tpay_sandbox_ca_certificate' : 'tpay_ca_certificate';
+            $trusted = Cache::get($cacheKey);
+            if (!$trusted) {
+                $trusted = $this->downloadCertificate(config($sandbox ? 'tpay.sandbox_jws_ca_url' : 'tpay.jws_ca_url'));
+                if ($trusted) {
+                    Cache::put($cacheKey, $trusted, 86400);
+                }
+            }
 
             if (!$trusted) {
                 Log::error('Tpay JWS: unable to fetch CA certificate');
@@ -372,6 +391,20 @@ class TpayService
             ]);
             return false;
         }
+    }
+
+    /**
+     * Download a certificate from Tpay. Null when it cannot be had.
+     */
+    private function downloadCertificate(string $url): ?string
+    {
+        $response = Http::timeout(10)->withoutRedirecting()->get($url);
+
+        if (!$response->successful() || !str_contains($response->body(), '-----BEGIN CERTIFICATE-----')) {
+            return null;
+        }
+
+        return $response->body();
     }
 
     /**

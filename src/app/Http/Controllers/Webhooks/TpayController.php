@@ -26,30 +26,34 @@ class TpayController extends Controller
         $payload = $request->getContent();
         $jwsSignature = $request->header('X-JWS-Signature');
 
-        // Verify JWS signature
-        if ($jwsSignature) {
-            if (!$this->tpayService->verifyJwsSignature($payload, $jwsSignature)) {
-                Log::warning('Tpay webhook: invalid JWS signature');
-                return response('FALSE', 400);
-            }
+        // Tpay signs every notification. One that comes without a signature,
+        // or with one that does not verify, was not sent by Tpay.
+        if (!$jwsSignature) {
+            Log::warning('Tpay webhook: missing JWS signature');
+            return response('FALSE', 400);
         }
 
-        // Parse notification data
-        $data = $request->all();
+        if (!$this->tpayService->verifyJwsSignature($payload, $jwsSignature)) {
+            Log::warning('Tpay webhook: invalid JWS signature');
+            return response('FALSE', 400);
+        }
+
+        // Only the body is signed, so only the body is read: the query string
+        // is not part of the notification.
+        $data = $request->post();
 
         if (empty($data)) {
             Log::warning('Tpay webhook: empty payload');
             return response('FALSE', 400);
         }
 
-        // Verify md5sum
-        if (isset($data['md5sum'])) {
-            if (!$this->tpayService->verifyMd5Sum($data)) {
-                Log::warning('Tpay webhook: invalid md5sum', [
-                    'tr_id' => $data['tr_id'] ?? null,
-                ]);
-                return response('FALSE', 400);
-            }
+        // The md5 sum is made with the account's security code: it ties the
+        // notification to this account, which the signature alone does not.
+        if (!$this->tpayService->verifyMd5Sum($data)) {
+            Log::warning('Tpay webhook: invalid md5sum', [
+                'tr_id' => $data['tr_id'] ?? null,
+            ]);
+            return response('FALSE', 400);
         }
 
         Log::info('Tpay webhook received', [
