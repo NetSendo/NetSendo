@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AutomationRule;
 use App\Models\CalendlyEvent;
 use App\Models\CalendlyIntegration;
 use App\Models\CardIntelAction;
@@ -13,16 +14,21 @@ use App\Models\CrmDeal;
 use App\Models\CrmPipeline;
 use App\Models\CrmStage;
 use App\Models\CrmTask;
+use App\Models\GoogleIntegration;
 use App\Models\Message;
 use App\Models\MessageAttachment;
 use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Models\UserCalendarConnection;
+use App\Models\UserZoomConnection;
 use App\Models\Webinar;
 use App\Models\WebinarRegistration;
+use App\Services\Automation\AutomationService;
 use App\Services\Erasure\ErasureScope;
 use App\Services\SubscriberErasureService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -150,6 +156,39 @@ class ErasureScopeCrmTest extends TestCase
         ]);
     }
 
+    /** The task an automation rule creates for a subscriber, logged as the rule engine logs it. */
+    private function automatedTask(Subscriber $subscriber): CrmTask
+    {
+        $rule = AutomationRule::factory()->create([
+            'user_id' => $subscriber->user_id,
+            'actions' => [['type' => 'crm_create_task', 'config' => ['title' => 'Call '.$subscriber->email]]],
+        ]);
+
+        app(AutomationService::class)->executeRule($rule, $subscriber, ['user_id' => $subscriber->user_id], 'tag_added');
+
+        return CrmTask::latest('id')->firstOrFail();
+    }
+
+    private function connectServices(User $user): void
+    {
+        $integration = GoogleIntegration::create(['user_id' => $user->id, 'name' => 'App', 'client_id' => 'id', 'client_secret' => 'secret']);
+
+        UserCalendarConnection::create([
+            'user_id' => $user->id,
+            'google_integration_id' => $integration->id,
+            'access_token' => 'token',
+            'refresh_token' => 'token',
+            'token_expires_at' => now()->addHour(),
+            'is_active' => true,
+        ]);
+        UserZoomConnection::create([
+            'user_id' => $user->id,
+            'access_token' => Crypt::encryptString('token'),
+            'token_expires_at' => now()->addHour(),
+            'is_active' => true,
+        ]);
+    }
+
     private function assertStored(object ...$rows): void
     {
         foreach ($rows as $row) {
@@ -200,9 +239,80 @@ class ErasureScopeCrmTest extends TestCase
         $this->assertStored($theirTask, $jans);
     }
 
+    public function test_another_accounts_task_on_the_persons_contact_stays(): void
+    {
+        $contact = CrmContact::createFromSubscriber($this->owners);
+        // The task form accepts the id of any contact
+        $theirTask = $this->task($this->other, $contact, ['zoom_meeting_id' => '999']);
+
+        $left = $this->leftovers();
+        $removed = $this->erase();
+
+        $this->assertSame([], $left['task_ids']);
+        $this->assertSame([], $left['outside']);
+        $this->assertSame(0, $removed['crm']);
+        $this->assertStored($theirTask);
+        $this->assertNull($theirTask->fresh()->crm_contact_id);
+    }
+
+    public function test_a_booked_task_moved_to_another_person_stays(): void
+    {
+        $moved = $this->task($this->owner, CrmContact::createFromSubscriber($this->jan));
+        $this->booking($this->owner, self::EMAIL, $moved);
+
+        $left = $this->leftovers();
+        $removed = $this->erase();
+
+        $this->assertSame([], $left['task_ids']);
+        $this->assertSame(0, $removed['crm']);
+        $this->assertStored($moved);
+    }
+
+    public function test_a_task_an_automation_made_for_the_person_goes_without_a_contact(): void
+    {
+        $theirTask = $this->automatedTask($this->theirs);
+        $annas = $this->automatedTask($this->owners);
+        $members = $this->automatedTask($this->members);
+        $jans = $this->automatedTask($this->jan);
+        $moved = $this->automatedTask($this->owners);
+        $moved->update(['crm_contact_id' => CrmContact::createFromSubscriber($this->jan)->id]);
+
+        $left = $this->leftovers();
+        $removed = $this->erase();
+
+        $this->assertEqualsCanonicalizing([$annas->id, $members->id], $left['task_ids']);
+        $this->assertSame(2, $removed['crm']);
+        $this->assertGone($annas, $members);
+        $this->assertStored($theirTask, $jans, $moved);
+    }
+
+    public function test_a_record_under_a_misread_address_goes_when_all_its_scans_are_the_persons(): void
+    {
+        Storage::fake('public');
+        $misread = 'email:'.md5('anna@examp1e.com');
+
+        $first = $this->scan($this->owner, ['email' => self::EMAIL]);
+        $second = $this->scan($this->owner, ['email' => self::EMAIL]);
+        $record = $this->record($this->owner, $misread, ['email' => 'anna@examp1e.com'], $first, $second);
+
+        $shared = $this->scan($this->member, ['email' => self::EMAIL]);
+        $jans = $this->scan($this->member, ['email' => 'jan@example.com']);
+        $mixed = $this->record($this->member, $misread, [], $jans, $shared);
+
+        $linkedScan = $this->scan($this->owner, ['email' => self::EMAIL]);
+        $linked = $this->record($this->owner, 'phone:'.md5('1'), [], $linkedScan);
+        $linked->update(['crm_contact_id' => CrmContact::createFromSubscriber($this->jan)->id]);
+
+        $this->erase();
+
+        $this->assertGone($record, $first, $second, $shared, $linkedScan);
+        $this->assertStored($mixed, $jans, $linked);
+    }
+
     public function test_no_outside_service_is_called_inside_the_erasure(): void
     {
         Http::fake();
+        $this->connectServices($this->owner);
         $task = $this->task($this->owner, CrmContact::createFromSubscriber($this->owners), [
             'google_calendar_event_id' => 'event-1',
             'zoom_meeting_id' => '555',

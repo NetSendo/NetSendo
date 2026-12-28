@@ -166,6 +166,18 @@ class CrmTaskExternalCleanupTest extends TestCase
         $this->assertEqualsCanonicalizing(['DELETE '.self::EVENT_URL, 'DELETE '.self::MEETING_URL], $this->sent());
     }
 
+    public function test_the_connection_that_syncs_automatically_comes_first(): void
+    {
+        Http::fake(['*' => Http::response(null, 204)]);
+        $this->connectCalendar($this->owner, 'manual-token', autoSync: false);
+        $this->connectCalendar($this->owner, 'sync-token');
+        $this->task->update(['zoom_meeting_id' => null]);
+
+        $this->assertTrue($this->remove());
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'Bearer sync-token'));
+    }
+
     public function test_an_event_without_a_calendar_of_its_own_is_in_the_connections_calendar(): void
     {
         Http::fake(['*' => Http::response(null, 204)]);

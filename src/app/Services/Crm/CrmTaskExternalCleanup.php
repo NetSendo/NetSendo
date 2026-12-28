@@ -55,7 +55,10 @@ class CrmTaskExternalCleanup
         }
 
         return $this->attempt('calendar event', $links['task_id'], function () use ($links) {
-            $connection = UserCalendarConnection::where('user_id', $links['user_id'])->active()->first();
+            $connection = UserCalendarConnection::where('user_id', $links['user_id'])
+                ->active()
+                ->orderByDesc('auto_sync_tasks')
+                ->first();
 
             return $connection ? $this->calendar->deleteEvent(
                 $links['calendar_event_id'],

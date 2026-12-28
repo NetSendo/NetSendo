@@ -283,8 +283,8 @@ class ErasureScope
     }
 
     /**
-     * Tasks of the person's contacts, and those made from their bookings. A task on a deal
-     * without a contact stays.
+     * Tasks of the person's contacts, and the tasks without a contact that were made for them
+     * from a booking or by an automation. A task moved to another contact is that person's now.
      *
      * @param  array<int, int>  $contactIds
      * @param  array<int, int>  $bookingIds
@@ -292,17 +292,39 @@ class ErasureScope
      */
     private function findTaskIds(array $contactIds, array $bookingIds): array
     {
-        $booked = CalendlyEvent::whereKey($bookingIds)->whereNotNull('crm_task_id')->pluck('crm_task_id');
+        $madeForThem = [
+            ...CalendlyEvent::whereKey($bookingIds)->whereNotNull('crm_task_id')->pluck('crm_task_id'),
+            ...$this->findAutomatedTaskIds(),
+        ];
 
-        return CrmTask::whereIn('crm_contact_id', $contactIds)
-            ->orWhere(fn (Builder $tasks) => $tasks->whereIn('user_id', $this->userIds)->whereIn('id', $booked))
+        // The task form accepts any contact id, so another account's task can name this contact
+        return CrmTask::whereIn('user_id', $this->userIds)
+            ->where(fn (Builder $tasks) => $tasks->whereIn('crm_contact_id', $contactIds)
+                ->orWhere(fn (Builder $loose) => $loose->whereNull('crm_contact_id')->whereIn('id', $madeForThem)))
             ->pluck('id')
             ->all();
     }
 
     /**
+     * An automation may give its task no contact, so only the person's log names it.
+     *
+     * @return array<int, int>
+     */
+    private function findAutomatedTaskIds(): array
+    {
+        return AutomationRuleLog::whereIn('subscriber_id', $this->subscriberIds)
+            ->pluck('actions_executed')
+            ->flatMap(fn (?array $actions) => $actions ?? [])
+            ->where('type', 'crm_create_task')
+            ->pluck('result.task_id')
+            ->filter()
+            ->all();
+    }
+
+    /**
      * The person's contact intelligence records, and the card scans that are theirs: read with
-     * their address, or on one of those records and read with no address at all.
+     * their address, or on one of those records and read with no address at all. A record saved
+     * under another address, a misread one, is theirs when every scan it names is.
      *
      * @param  array<int, int>  $contactIds
      * @return array{scans: array<int, int>, records: array<int, int>}
@@ -328,19 +350,33 @@ class ErasureScope
             ->get()
             ->filter(fn (CardIntelScan $scan) => $this->isTheAddress($scan->extraction->fields_json['email'] ?? null));
 
-        $onRecords = $records->flatMap(fn (ContactIntelligenceRecord $record) => [
-            $record->latest_scan_id,
-            ...array_column(array_column($record->timeline_json ?? [], 'data'), 'scan_id'),
-        ])->filter()->unique();
+        $onRecords = $records->flatMap(fn (ContactIntelligenceRecord $record) => $this->scanIdsOf($record))->unique();
 
         $unaddressed = $scans()->whereKey($onRecords->all())
             ->get()
             ->filter(fn (CardIntelScan $scan) => blank($scan->extraction?->fields_json['email'] ?? null));
 
+        $scanIds = array_values(array_unique([...$read->modelKeys(), ...$unaddressed->modelKeys()]));
+
+        $misread = ContactIntelligenceRecord::whereIn('user_id', $this->userIds)
+            ->whereNull('crm_contact_id')
+            ->whereIn('latest_scan_id', $scanIds)
+            ->get()
+            ->filter(fn (ContactIntelligenceRecord $record) => array_diff($this->scanIdsOf($record), $scanIds) === []);
+
         return [
-            'scans' => array_values(array_unique([...$read->modelKeys(), ...$unaddressed->modelKeys()])),
-            'records' => $records->modelKeys(),
+            'scans' => $scanIds,
+            'records' => array_values(array_unique([...$records->modelKeys(), ...$misread->modelKeys()])),
         ];
+    }
+
+    /** @return array<int, int> */
+    private function scanIdsOf(ContactIntelligenceRecord $record): array
+    {
+        return array_values(array_filter([
+            $record->latest_scan_id,
+            ...array_column(array_column($record->timeline_json ?? [], 'data'), 'scan_id'),
+        ]));
     }
 
     /** SQL that finds candidates by the "email" of a JSON column; isTheAddress() decides. */
