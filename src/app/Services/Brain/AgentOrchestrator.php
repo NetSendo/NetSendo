@@ -28,6 +28,7 @@ use App\Services\Brain\Operator\OperatorRefused;
 use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Skills\ResearchSkill;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Log;
@@ -147,6 +148,7 @@ class AgentOrchestrator
             // Step 0: Check if there's a pending agent awaiting user details
             $context = $conversation->context ?? [];
             $pendingAgent = $context['pending_agent'] ?? null;
+            $withOperator = $this->operatorTakesPart($conversation, $user, $channel);
 
             if ($pendingAgent && isset($this->agents[$pendingAgent])) {
                 // User is replying to an info request — route directly to the agent
@@ -164,7 +166,7 @@ class AgentOrchestrator
                 $intent['requires_agent'] = true;
                 $intent['has_user_details'] = true;
                 $result = $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext);
-            } elseif ($this->continuesWithOperator($message, $conversation, $user, $channel)) {
+            } elseif ($withOperator && $this->isBoundForOperator($message, $conversation, $user, $channel)) {
                 $intent = ['intent' => 'operator_reply', 'agent' => self::OPERATOR];
                 $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
             } else {
@@ -172,7 +174,7 @@ class AgentOrchestrator
                 // Short messages that look like replies to bot questions/proposals
                 // should ALWAYS go to handleConversation with full history.
                 // This prevents the AI classifier from misrouting them as new requests.
-                $isFollowUp = $this->isFollowUpMessage($message, $conversation);
+                $isFollowUp = !$withOperator && $this->isFollowUpMessage($message, $conversation);
 
                 if ($isFollowUp) {
                     Log::debug('Deterministic follow-up detected, routing to conversation handler', [
@@ -589,11 +591,12 @@ PROMPT;
         $language = $settings->resolveLanguage($user);
 
         // One task at a time: a message never approves a call, and never starts work beside it
-        $last = BrainOperatorTask::where('user_id', $user->id)->find($this->lastOperatorTaskId($conversation));
-        $unfinished = $last ? $this->tellUnfinished($last, $conversation, $settings, $language) : null;
+        foreach ($this->unfinishedOperatorTasks($conversation, $user)->orderByDesc('id')->get() as $task) {
+            $unfinished = $this->tellUnfinished($task, $conversation, $settings, $language);
 
-        if ($unfinished !== null) {
-            return $unfinished;
+            if ($unfinished !== null) {
+                return $unfinished;
+            }
         }
 
         $history = $conversation->getRecentMessages(10)
@@ -678,25 +681,36 @@ PROMPT;
         return __("brain.operator.{$key}", [], $language);
     }
 
-    /**
-     * Whether a message that follows one of the operator belongs to it as well. A short one is a
-     * reply and is not classified. A longer one may be a request for another agent; what no agent
-     * would take stays here, because the plain chat has no tools.
-     */
-    protected function continuesWithOperator(string $message, AiConversation $conversation, User $user, string $channel): bool
+    /** Whether the operator has spoken last in this conversation or still has work in it. */
+    protected function operatorTakesPart(AiConversation $conversation, User $user, string $channel): bool
     {
-        if (!$this->operatorAvailability->available($user, $channel) || $this->lastOperatorTaskId($conversation) === null) {
-            return false;
-        }
+        return $this->operatorAvailability->available($user, $channel)
+            && ($this->lastOperatorTaskId($conversation) !== null
+                || $this->unfinishedOperatorTasks($conversation, $user)->exists());
+    }
 
-        // The length up to which isFollowUpMessage() takes any reply; its fixed phrases are shorter
-        if (mb_strlen(trim($message)) < 40) {
+    /**
+     * Whether a message belongs to the operator in a conversation it takes part in. A fixed reply
+     * is not classified; what the plain chat would answer stays here, because that has no tools.
+     */
+    protected function isBoundForOperator(string $message, AiConversation $conversation, User $user, string $channel): bool
+    {
+        if ($this->isFixedReply($message)) {
             return true;
         }
 
         $intent = $this->classifyIntent($message, $conversation, $user, $channel);
 
-        return empty($intent['requires_agent']) || $this->isForOperator($intent);
+        return $this->isForOperator($intent)
+            || (empty($intent['requires_agent']) && ($intent['task_type'] ?? '') !== 'situation_analysis');
+    }
+
+    /** @return Builder<BrainOperatorTask> */
+    protected function unfinishedOperatorTasks(AiConversation $conversation, User $user): Builder
+    {
+        return BrainOperatorTask::where('user_id', $user->id)
+            ->where('ai_conversation_id', $conversation->id)
+            ->whereIn('status', [TaskStatus::Running, TaskStatus::Waiting]);
     }
 
     /** The task of the last assistant message. Read each time: the queue writes messages as well. */
@@ -1438,8 +1452,8 @@ PROMPT;
             return null; // Agent flow — not streamable, processMessage will handle
         }
 
-        if ($this->continuesWithOperator($message, $conversation, $user, $channel)) {
-            return null; // Work with the connected tools — not streamable either
+        if ($this->operatorTakesPart($conversation, $user, $channel)) {
+            return null; // Never plain chat, so not streamable — processMessage will choose who answers
         }
 
         // Check for deterministic follow-up BEFORE calling AI classifier
@@ -2163,7 +2177,6 @@ PROMPT;
     protected function isFollowUpMessage(string $message, AiConversation $conversation): bool
     {
         $trimmed = trim($message);
-        $lower = mb_strtolower($trimmed);
         $length = mb_strlen($trimmed);
 
         // Only consider short messages (< 60 chars) — longer messages are likely new requests
@@ -2176,32 +2189,7 @@ PROMPT;
         $awaitingContinuation = !empty($context['awaiting_continuation']);
 
         // Signal 2: Message matches common follow-up patterns
-        $followUpPatterns = [
-            // Polish affirmations
-            'tak', 'ok', 'okej', 'dobrze', 'jasne', 'pewnie', 'zgoda', 'super', 'git',
-            'zrób', 'zrob', 'rób', 'rob', 'dalej', 'lecimy', 'jazda', 'dawaj', 'wio',
-            'tak, zrób', 'tak zrób', 'tak. zrób', 'tak zrob', 'tak. zrob',
-            'zrób to', 'zrob to', 'rób to', 'rob to',
-            'no to lecimy', 'no to jazda', 'no to dawaj',
-            'wyślij', 'wyslij', 'zaplanuj', 'wykonaj', 'uruchom', 'startuj',
-            'dobra', 'spoko', 'luzik', 'w porządku', 'w porzadku',
-            // English affirmations
-            'yes', 'yep', 'yeah', 'sure', 'do it', 'go ahead', 'proceed',
-            'go for it', 'let\'s go', 'start', 'execute', 'send it', 'send',
-            'fine', 'perfect', 'great', 'awesome', 'sounds good', 'lgtm',
-            // Negations (also follow-ups)
-            'nie', 'no', 'nope', 'nie, dziękuję', 'anuluj', 'cancel', 'stop',
-            'nie chcę', 'nie chce', 'rezygnuję', 'rezygnuje',
-        ];
-
-        $isPatternMatch = in_array($lower, $followUpPatterns, true);
-
-        // Also match numbered responses: "1", "2", "A", "B", "opcja 1", "option 2", etc.
-        if (!$isPatternMatch) {
-            $isPatternMatch = (bool) preg_match('/^(opcja\s+)?\d{1,2}\.?$/iu', $lower)
-                || (bool) preg_match('/^[a-d]\.?$/i', $lower)
-                || (bool) preg_match('/^(tak|yes|ok)[\.\!\,]?\s*(zrób|zrob|dalej|wyślij|wyslij|proceed|send|go)?[\.\!]?$/iu', $lower);
-        }
+        $isPatternMatch = $this->isFixedReply($message);
 
         // If the conversation is flagged AND pattern matches → definite follow-up
         if ($awaitingContinuation && $isPatternMatch) {
@@ -2244,6 +2232,41 @@ PROMPT;
         }
 
         return false;
+    }
+
+    /** Whether a message is one of the common short replies: "yes", "no", "send it", "2", "B". */
+    protected function isFixedReply(string $message): bool
+    {
+        $lower = mb_strtolower(trim($message));
+
+        $followUpPatterns = [
+            // Polish affirmations
+            'tak', 'ok', 'okej', 'dobrze', 'jasne', 'pewnie', 'zgoda', 'super', 'git',
+            'zrób', 'zrob', 'rób', 'rob', 'dalej', 'lecimy', 'jazda', 'dawaj', 'wio',
+            'tak, zrób', 'tak zrób', 'tak. zrób', 'tak zrob', 'tak. zrob',
+            'zrób to', 'zrob to', 'rób to', 'rob to',
+            'no to lecimy', 'no to jazda', 'no to dawaj',
+            'wyślij', 'wyslij', 'zaplanuj', 'wykonaj', 'uruchom', 'startuj',
+            'dobra', 'spoko', 'luzik', 'w porządku', 'w porzadku',
+            // English affirmations
+            'yes', 'yep', 'yeah', 'sure', 'do it', 'go ahead', 'proceed',
+            'go for it', 'let\'s go', 'start', 'execute', 'send it', 'send',
+            'fine', 'perfect', 'great', 'awesome', 'sounds good', 'lgtm',
+            // Negations (also follow-ups)
+            'nie', 'no', 'nope', 'nie, dziękuję', 'anuluj', 'cancel', 'stop',
+            'nie chcę', 'nie chce', 'rezygnuję', 'rezygnuje',
+        ];
+
+        $isPatternMatch = in_array($lower, $followUpPatterns, true);
+
+        // Also match numbered responses: "1", "2", "A", "B", "opcja 1", "option 2", etc.
+        if (!$isPatternMatch) {
+            $isPatternMatch = (bool) preg_match('/^(opcja\s+)?\d{1,2}\.?$/iu', $lower)
+                || (bool) preg_match('/^[a-d]\.?$/i', $lower)
+                || (bool) preg_match('/^(tak|yes|ok)[\.\!\,]?\s*(zrób|zrob|dalej|wyślij|wyslij|proceed|send|go)?[\.\!]?$/iu', $lower);
+        }
+
+        return $isPatternMatch;
     }
 
     /**
