@@ -21,7 +21,7 @@ class BuyerMatchingTest extends TestCase
     public function test_own_contact_wins_over_a_teammates(): void
     {
         [$owner, $first, $second] = $this->team();
-        // Created in reverse order of priority, so that the lowest id is never the answer by luck
+        // The account owner's contact gets the highest id, so taking the lowest one would not find it
         $ofSecond = $this->contact($second, 'anna@example.com');
         $ofFirst = $this->contact($first, 'anna@example.com');
         $ofOwner = $this->contact($owner, 'anna@example.com');

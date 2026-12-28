@@ -12,6 +12,7 @@ use App\Services\Brain\Agents\RevenueAgent;
 use App\Services\Brain\GoalOutcomeService;
 use App\Services\Brain\WeeklyDigestService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 use Tests\TestCase;
 
@@ -120,10 +121,37 @@ class RevenueReadersTest extends TestCase
         $memberMessage = $this->sent($member, 3);
         $this->entry($member, 20000)->update(['attributed_message_id' => $memberMessage->id]);
         $this->entry($this->owner, 10000)->update(['attributed_message_id' => $ownerMessage->id]);
+        $this->entry($this->owner, -5000, RevenueEvent::KIND_REFUND)->update(['attributed_message_id' => $ownerMessage->id]);
+        $this->declaredGoal($this->owner, 500000);
 
-        // 300.00 over all four e-mails of the account; the member's 200.00 over their three
-        $this->assertEquals(75000, $this->rpm30d($this->owner));
-        $this->assertEquals(66666.67, $this->rpm30d($member));
+        // 250.00 over all four e-mails of the account; the member's 200.00 over their three
+        $figures = $this->revenueKpi($this->owner);
+        $this->assertEquals(250, $figures['total_30d']);
+        $this->assertEquals(62500, $figures['rpm_30d']);
+        $figures = $this->revenueKpi($member);
+        $this->assertEquals(200, $figures['total_30d']);
+        $this->assertEquals(66666.67, $figures['rpm_30d']);
+    }
+
+    /** @return array<string, array{int, int, int}> */
+    public static function attributedShares(): array
+    {
+        return [
+            'half of the sales' => [50000, 50000, 50],
+            'refund of an older sale no campaign led to' => [100000, -30000, 100],
+            'refund of an older sale from a campaign' => [-30000, 100000, 0],
+        ];
+    }
+
+    #[DataProvider('attributedShares')]
+    public function test_attributed_share_stays_within_0_and_100(int $fromCampaign, int $other, int $share): void
+    {
+        $kind = fn (int $amount) => $amount < 0 ? RevenueEvent::KIND_REFUND : RevenueEvent::KIND_SALE;
+        $message = Message::factory()->create(['user_id' => $this->owner->id]);
+        $this->entry($this->owner, $fromCampaign, $kind($fromCampaign))->update(['attributed_message_id' => $message->id]);
+        $this->entry($this->owner, $other, $kind($other));
+
+        $this->assertEquals($share, $this->revenueKpi($this->owner)['attributed_share']);
     }
 
     private function sent(User $user, int $count): Message
@@ -142,12 +170,13 @@ class RevenueReadersTest extends TestCase
         return $message;
     }
 
-    private function rpm30d(User $user): int|float|null
+    /** @return array<string, mixed> the revenue part of the KPI answer */
+    private function revenueKpi(User $user): array
     {
         return $this->actingAs($user)
             ->getJson(route('brain.api.kpi'))
             ->assertOk()
-            ->json('data.revenue.rpm_30d');
+            ->json('data.revenue');
     }
 
     private function revenue30d(User $user): ?float

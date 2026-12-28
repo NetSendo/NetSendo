@@ -1424,7 +1424,8 @@ class BrainController extends Controller
                     ->whereBetween('occurred_at', [$now->copy()->subDays(60), $now->copy()->subDays(30)])
                     ->sum('amount');
                 $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->attributed()->sum('amount');
-                $attributedShare = $revenue30d > 0 ? round(($attributed30d / $revenue30d) * 100, 1) : null;
+                // The refund of a sale from before these 30 days can push the share outside 0–100
+                $attributedShare = $revenue30d > 0 ? round(max(0, min(100, $attributed30d / $revenue30d * 100)), 1) : null;
 
                 // Sends of the same people whose revenue is divided by them
                 $senderIds = $user->isAdmin() ? $user->accountUserIds() : [$user->id];
