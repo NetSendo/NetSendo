@@ -42,4 +42,6 @@ return [
     'erasure_request_new_message' => 'Osoba z Twojej bazy poprosiła o usunięcie danych. Szczegóły są w zakładce Prośby o usunięcie.',
     'erasure_request_completed' => 'Dane osoby zostały usunięte',
     'erasure_request_completed_message' => 'Osoba potwierdziła prośbę i jej dane zostały usunięte. Wpis jest w zakładce Prośby o usunięcie.',
+    'calendly_renewal_failed' => 'Rezerwacje z Calendly nie docierają',
+    'calendly_renewal_failed_message' => 'NetSendo nie mógł sam odnowić połączenia z Calendly (:account). Otwórz Ustawienia → Calendly i kliknij „Odnów połączenie”.',
 ];

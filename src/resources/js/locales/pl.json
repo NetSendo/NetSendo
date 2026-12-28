@@ -10081,11 +10081,19 @@
         "status": {
             "active": "Połączono",
             "inactive": "Nieaktywne",
-            "pending": "Czeka na autoryzację"
+            "pending": "Czeka na autoryzację",
+            "renew": "Wymaga odnowienia"
         },
         "pending": {
             "title": "Autoryzacja nie została dokończona",
             "text": "Dane aplikacji są zapisane, ale zgoda po stronie Calendly nie została wydana. Połącz konto jeszcze raz z tymi samymi danymi albo usuń ten wpis."
+        },
+        "renew": {
+            "title": "Rezerwacje z tego konta nie docierają",
+            "text": "Połączenie z Calendly trzeba odnowić. NetSendo założy w Calendly nowy webhook, a ustawienia i rezerwacje zostaną bez zmian.",
+            "fallback": "Jeśli to nie pomoże, połącz konto jeszcze raz przyciskiem „{button}”. Ustawienia i rezerwacje też wtedy zostaną.",
+            "button": "Odnów połączenie",
+            "busy": "Odnawianie…"
         },
         "actions": {
             "configure": "Ustawienia",

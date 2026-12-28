@@ -56,6 +56,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Funnel goal values are kept apart from payments** and no longer count as revenue.
 - **A partial Stripe refund is reported as partial.** The `stripe.payment_refunded` webhook carries the sum refunded so far in the new field `amount_refunded`, and its `status` is `refunded` only when the whole payment has been returned; for a partial refund it is now `completed` (it was `refunded`), so an integration that reacts to `status` should read `amount_refunded`. A repeated Stripe notification is no longer passed on. The affiliate commission is taken back only when the whole payment is refunded.
 - **A payment for an archived product is treated as a payment for that product**: its sales funnel runs and the outgoing webhooks carry its name.
+- **The Calendly webhook takes only deliveries signed by Calendly, each for its own connection.** Every connection now has a signing key of its own, kept encrypted, and a delivery is processed only when it is signed with that key and not older than 5 minutes. Anything else answers 401, is written to the log and changes nothing.
+  - **Connections made before this version are renewed by themselves** within five minutes of the update, from the scheduler (`calendly:renew-webhooks`), because their key was not kept and Calendly does not return it. NetSendo sets up a new webhook in Calendly, then removes the old one; settings and bookings stay as they are. Bookings made between the update and the renewal are not taken.
+  - A connection that could not be renewed, for example because its access to Calendly was revoked, is marked *Needs renewing* in *Settings → Calendly* and has a *Renew the connection* button. NetSendo tries again after an hour, notifies the user in the panel if that fails too, and then tries once a day. If the scheduler does not run, use the button.
+  - A webhook that delivers to another host than `APP_URL` is left as it is, so that a copy of the database on another server does not take over the bookings: renew it with the button.
+  - Connecting a Calendly account that is already connected renews that connection, with its settings and bookings, instead of adding a second one. Use it when the access to Calendly was revoked.
+  - *Check the webhook* also replaces a webhook that Calendly has switched off, which it reported as active. A connection switched off by a failed token refresh works again after the next successful one.
+  - The column that holds the key is widened by a migration.
+  - Covered by `tests/Feature/CalendlyWebhookSignatureTest.php`.
 
 ### Fixed
 

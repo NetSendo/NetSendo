@@ -42,4 +42,6 @@ return [
     'erasure_request_new_message' => 'A person in your database asked for their data to be erased. You will find the details in the Erasure requests tab.',
     'erasure_request_completed' => "A person's data has been erased",
     'erasure_request_completed_message' => 'The person confirmed the request and their data has been erased. You will find the entry in the Erasure requests tab.',
+    'calendly_renewal_failed' => 'Bookings from Calendly are not coming in',
+    'calendly_renewal_failed_message' => 'NetSendo could not renew the connection with Calendly by itself (:account). Open Settings → Calendly and click "Renew the connection".',
 ];

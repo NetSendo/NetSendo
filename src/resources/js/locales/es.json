@@ -10081,11 +10081,19 @@
         "status": {
             "active": "Conectada",
             "inactive": "Inactiva",
-            "pending": "Pendiente de autorización"
+            "pending": "Pendiente de autorización",
+            "renew": "Hay que renovarla"
         },
         "pending": {
             "title": "La autorización no se completó",
             "text": "Los datos de la aplicación están guardados, pero no se dio el consentimiento en Calendly. Conecta la cuenta de nuevo con los mismos datos o elimina esta entrada."
+        },
+        "renew": {
+            "title": "Las reservas de esta cuenta no llegan",
+            "text": "Hay que renovar la conexión con Calendly. NetSendo crea un webhook nuevo en Calendly; tus ajustes y reservas no cambian.",
+            "fallback": "Si no funciona, conecta la cuenta de nuevo con «{button}». Los ajustes y las reservas también se conservan.",
+            "button": "Renovar la conexión",
+            "busy": "Renovando…"
         },
         "actions": {
             "configure": "Ajustes",

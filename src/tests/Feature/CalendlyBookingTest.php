@@ -64,6 +64,7 @@ class CalendlyBookingTest extends TestCase
             'refresh_token' => 'refresh',
             'is_active' => true,
             'calendly_user_uri' => "https://api.calendly.com/users/{$calendlyUser}",
+            'webhook_signing_key' => "key-of-{$calendlyUser}",
             'settings' => CalendlyIntegration::getDefaultSettings(),
         ]);
     }
@@ -80,7 +81,7 @@ class CalendlyBookingTest extends TestCase
 
     private function deliver(string $event, CalendlyIntegration $integration, string $booking = 'B1', array $extra = []): void
     {
-        $this->postJson(route('api.webhooks.calendly'), [
+        $delivery = [
             'event' => $event,
             'created_by' => $integration->calendly_user_uri,
             'payload' => array_replace([
@@ -96,6 +97,14 @@ class CalendlyBookingTest extends TestCase
                     'location' => ['type' => 'zoom', 'join_url' => 'https://zoom.us/j/123456'],
                 ],
             ], $extra),
+        ];
+
+        // Signed as Calendly does it, over the exact body that is sent
+        $time = time();
+        $signature = hash_hmac('sha256', $time . '.' . json_encode($delivery), $integration->webhook_signing_key);
+
+        $this->postJson(route('api.webhooks.calendly'), $delivery, [
+            'Calendly-Webhook-Signature' => "t={$time},v1={$signature}",
         ])->assertOk();
     }
 
