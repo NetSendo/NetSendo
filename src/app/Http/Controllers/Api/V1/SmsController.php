@@ -322,7 +322,8 @@ class SmsController extends Controller
                 'content' => $message->content,
                 'created_at' => $message->created_at->toISOString(),
                 'stats' => [
-                    'pending' => $queueStats['pending'] ?? 0,
+                    'pending' => ($queueStats[MessageQueueEntry::STATUS_PLANNED] ?? 0)
+                        + ($queueStats[MessageQueueEntry::STATUS_QUEUED] ?? 0),
                     'sent' => $queueStats['sent'] ?? 0,
                     'failed' => $queueStats['failed'] ?? 0,
                 ],

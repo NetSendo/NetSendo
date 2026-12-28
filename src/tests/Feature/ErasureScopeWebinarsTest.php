@@ -7,6 +7,7 @@ use App\Models\ApiKey;
 use App\Models\AutoWebinarChatScript;
 use App\Models\CalendlyEvent;
 use App\Models\CalendlyIntegration;
+use App\Models\ContactList;
 use App\Models\CrmContact;
 use App\Models\ErasureRequest;
 use App\Models\Message;
@@ -287,6 +288,61 @@ class ErasureScopeWebinarsTest extends TestCase
         $this->assertStored($theirMessage, $jans, $campaign, $onlyHerSoFar, $duplicate, $kept);
         // Files are not for the database transaction to remove
         Storage::disk('local')->assertExists($attached->stored_path);
+    }
+
+    public function test_a_message_with_an_audience_of_its_own_stays(): void
+    {
+        $listed = $this->message($this->owner, true, $this->owners);
+        $listed->contactLists()->attach(ContactList::factory()->create(['user_id' => $this->owner->id]));
+
+        $trashedList = ContactList::factory()->create(['user_id' => $this->owner->id]);
+        $onTrashedList = $this->message($this->owner, true, $this->owners);
+        $onTrashedList->contactLists()->attach($trashedList);
+        $trashedList->delete();
+
+        $contact = CrmContact::createFromSubscriber($this->jan);
+        $toContact = $this->message($this->owner, true, $this->owners);
+        $toContact->crmContacts()->attach($contact);
+
+        $trashedContact = CrmContact::createFromSubscriber($this->person($this->owner, 'ewa@example.com'));
+        $toTrashedContact = $this->message($this->owner, true, $this->owners);
+        $toTrashedContact->crmContacts()->attach($trashedContact);
+        $trashedContact->delete();
+
+        $removed = $this->erase();
+
+        $this->assertSame(0, $removed['messages']);
+        $this->assertStored($listed, $onTrashedList, $toContact, $toTrashedContact);
+    }
+
+    public function test_a_copy_made_after_the_script_was_edited_goes_too(): void
+    {
+        $auto = $this->webinar($this->owner);
+        $annas = $this->chat($this->registration($auto, $this->owners, self::EMAIL), 'Anna', 'Great talk');
+
+        $edited = $this->script($auto, 'Anna K.', 'Great talk, thank you', $annas);
+        $copy = $this->script($auto, 'Anna K.', 'Great talk, thank you');
+        $unrelated = $this->script($auto, 'Anna K.', 'Great talk');
+
+        $this->erase();
+
+        $this->assertGone($edited, $copy);
+        $this->assertStored($unrelated);
+    }
+
+    public function test_a_person_known_only_by_address_is_erased(): void
+    {
+        $webinar = $this->webinar($this->owner);
+        $registration = $this->registration($webinar, null, 'guest@example.com');
+        $booking = $this->booking($this->owner, 'guest@example.com');
+        $jans = $this->message($this->owner, true, $this->jan);
+
+        $removed = app(SubscriberErasureService::class)->eraseAddress($this->owner->id, 'guest@example.com');
+
+        $this->assertSame(0, $removed['subscribers']);
+        $this->assertSame(0, $removed['messages']);
+        $this->assertGone($registration, $booking);
+        $this->assertStored($jans, $this->jan);
     }
 
     private function smsKey(User $user): string

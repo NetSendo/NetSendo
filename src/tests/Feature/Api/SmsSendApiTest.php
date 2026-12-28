@@ -4,6 +4,8 @@ namespace Tests\Feature\Api;
 
 use App\Jobs\SendSmsJob;
 use App\Models\ApiKey;
+use App\Models\Message;
+use App\Models\MessageQueueEntry;
 use App\Models\SmsProvider;
 use App\Models\Subscriber;
 use App\Models\User;
@@ -95,6 +97,20 @@ class SmsSendApiTest extends TestCase
     {
         $this->send(['phone' => '+48999999999', 'content' => 'Hello'])->assertStatus(422);
         Queue::assertNothingPushed();
+    }
+
+    public function test_the_status_of_a_scheduled_sms_counts_it_as_pending(): void
+    {
+        $id = $this->send(['phone' => '+48500100200', 'message' => 'Hello', 'schedule_at' => now()->addDay()->toISOString()])
+            ->assertStatus(202)
+            ->json('data.id');
+        $jan = Subscriber::create(['user_id' => $this->user->id, 'email' => 'jan@example.com']);
+        Message::findOrFail($id)->queueEntries()->create(['subscriber_id' => $jan->id, 'status' => MessageQueueEntry::STATUS_PLANNED]);
+
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->key])
+            ->getJson("/api/v1/sms/status/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.stats.pending', 2);
     }
 
     public function test_without_phone_or_subscriber_the_request_is_rejected(): void

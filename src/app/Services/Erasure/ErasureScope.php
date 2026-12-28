@@ -169,7 +169,8 @@ class ErasureScope
 
     /**
      * Messages written to this person alone, trashed ones too. A duplicate keeps the
-     * is_individual mark and can go to whole lists, so the queue has to agree.
+     * is_individual mark and can go to whole lists, and the queue may not show them yet or
+     * any more, so a message with lists or CRM contacts of its own stays.
      *
      * @return array<int, int>
      */
@@ -180,6 +181,8 @@ class ErasureScope
             ->where('is_individual', true)
             ->whereHas('queueEntries', fn (Builder $entries) => $entries->whereIn('subscriber_id', $this->subscriberIds))
             ->whereDoesntHave('queueEntries', fn (Builder $entries) => $entries->whereNotIn('subscriber_id', $this->subscriberIds))
+            ->whereDoesntHave('contactLists', fn (Builder $lists) => $lists->withTrashed())
+            ->whereDoesntHave('crmContacts', fn (Builder $contacts) => $contacts->withTrashed())
             ->pluck('id')
             ->all();
     }
@@ -201,7 +204,7 @@ class ErasureScope
     }
 
     /**
-     * Scripts made from the person's chat messages, and copies of those messages with no link.
+     * Scripts made from the person's chat messages, and unlinked copies of those messages or scripts.
      *
      * @param  array<int, int>  $registrationIds
      * @return array<int, int>
@@ -209,20 +212,20 @@ class ErasureScope
     private function findChatScriptIds(array $registrationIds): array
     {
         $messages = WebinarChatMessage::whereIn('registration_id', $registrationIds)->get(['id', 'sender_name', 'message']);
-        $said = $messages->map(fn (WebinarChatMessage $message) => [$message->sender_name, $message->message])->all();
         $scripts = fn () => AutoWebinarChatScript::whereIn('webinar_id', $this->accountWebinars());
+        $linked = $scripts()->whereIn('source_message_id', $messages->modelKeys())->get(['id', 'sender_name', 'message_text']);
 
-        // A duplicated script keeps the name and the words, but loses the link
+        // A duplicated script loses the link. A linked one may have been edited since, so both wordings count
+        $said = $messages->map(fn (WebinarChatMessage $message) => [$message->sender_name, $message->message])
+            ->concat($linked->map(fn (AutoWebinarChatScript $script) => [$script->sender_name, $script->message_text]));
+
         $copies = $scripts()->whereNull('source_message_id')
-            ->whereIn('sender_name', $messages->pluck('sender_name'))
-            ->whereIn('message_text', $messages->pluck('message'))
+            ->whereIn('sender_name', $said->pluck(0))
+            ->whereIn('message_text', $said->pluck(1))
             ->get(['id', 'sender_name', 'message_text'])
-            ->filter(fn (AutoWebinarChatScript $script) => in_array([$script->sender_name, $script->message_text], $said, true));
+            ->filter(fn (AutoWebinarChatScript $script) => in_array([$script->sender_name, $script->message_text], $said->all(), true));
 
-        return [
-            ...$scripts()->whereIn('source_message_id', $messages->modelKeys())->pluck('id'),
-            ...$copies->modelKeys(),
-        ];
+        return [...$linked->modelKeys(), ...$copies->modelKeys()];
     }
 
     /** @param  array<int, int>  $contactIds */
