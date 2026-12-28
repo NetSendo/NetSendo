@@ -100,17 +100,33 @@ class ErasureRequestService
     }
 
     /**
-     * The person confirmed with the emailed link. The owner is told once the data is gone.
+     * The person confirmed with the emailed link. The address of the request is erased, whatever
+     * happened since to the subscriber row the link was sent from. The owner is told once the
+     * data is gone.
      * A repeated confirmation returns the entry the first one left. A notification that fails
      * is only reported: the data is gone by then, and the person must not see an error.
      * Do not call it inside a transaction: see underOwnerLock().
      */
-    public function completeByPerson(Subscriber $subscriber): ErasureRequest
+    public function completeByPerson(ErasureRequest $request): ErasureRequest
     {
-        $request = $this->completeFor($subscriber, ErasureRequest::SOURCE_PREFERENCES);
+        $completedNow = false;
 
-        // False for an entry that an earlier call completed
-        $completedNow = $request->wasRecentlyCreated || $request->wasChanged('status');
+        $request = $this->underOwnerLock($request->user_id, function () use ($request, &$completedNow) {
+            // The caller's copy may be old: the request can have been finished meanwhile
+            $request->refresh();
+
+            if ($request->status === ErasureRequest::STATUS_DISMISSED) {
+                $request = $this->entryInsteadOf($request);
+            }
+
+            if ($request->status === ErasureRequest::STATUS_COMPLETED) {
+                return $request;
+            }
+
+            $completedNow = true;
+
+            return $this->eraseAndComplete($request, null);
+        });
 
         if ($completedNow) {
             try {
@@ -124,13 +140,34 @@ class ErasureRequestService
     }
 
     /**
-     * Someone in the account erased the person from the subscriber list. Repeated for the same
-     * subscriber, it returns the entry the first call left.
+     * Someone in the account erased the person from the subscriber list: closes the unfinished
+     * request for the address, or adds a completed one when nobody registered it.
+     *
+     * Two calls can both load the subscriber before either erases it. The later one finds no row
+     * of the address left and gets the entry the first one completed; nothing is erased or added.
      * Do not call it inside a transaction: see underOwnerLock().
      */
     public function completeFromPanel(Subscriber $subscriber, User $actor): ErasureRequest
     {
-        return $this->completeFor($subscriber, ErasureRequest::SOURCE_PANEL, $actor);
+        $ownerId = $this->ownerIdFor($subscriber);
+        $email = mb_strtolower($subscriber->email);
+
+        return $this->underOwnerLock($ownerId, function () use ($ownerId, $email, $actor) {
+            $request = $this->unfinishedFor($ownerId, $email);
+
+            if (! $request && $completed = $this->completedAndGone($ownerId, $email)) {
+                return $completed;
+            }
+
+            $request ??= new ErasureRequest([
+                'user_id' => $ownerId,
+                'email' => $email,
+                'source' => ErasureRequest::SOURCE_PANEL,
+                'requested_at' => now(),
+            ]);
+
+            return $this->eraseAndComplete($request, $actor);
+        });
     }
 
     /**
@@ -164,36 +201,32 @@ class ErasureRequestService
     }
 
     /**
-     * Closes the unfinished request for the subscriber's address, or a new one with the given
-     * source when nobody registered it. No actor means the person did it themselves.
-     *
-     * Two calls can both load the subscriber before either erases it. The later one finds the
-     * row gone and gets the entry the first one completed; nothing is erased or added.
+     * The person confirmed a request the owner had dismissed. Their decision counts, and the
+     * dismissed entry stays as it is: what gets completed is the request that waits by now, or
+     * a new one. After a double click it is the entry the first click completed.
+     * Call under the owner lock only.
      */
-    private function completeFor(Subscriber $subscriber, string $source, ?User $actor = null): ErasureRequest
+    private function entryInsteadOf(ErasureRequest $dismissed): ErasureRequest
     {
-        // Read now: the erasure deletes the subscriber
-        $subscriberId = $subscriber->id;
-        $ownerId = $this->ownerIdFor($subscriber);
-        $email = mb_strtolower($subscriber->email);
+        $ownerId = $dismissed->user_id;
+        $email = $dismissed->email;
 
-        return $this->underOwnerLock($ownerId, function () use ($subscriberId, $ownerId, $email, $source, $actor) {
-            $request = $this->unfinishedFor($ownerId, $email);
+        if ($waiting = $this->unfinishedFor($ownerId, $email)) {
+            return $waiting;
+        }
 
-            if (! $request && Subscriber::withTrashed()->whereKey($subscriberId)->doesntExist()
-                && $completed = $this->latestCompletedFor($ownerId, $email)) {
-                return $completed;
-            }
+        $completed = $this->completedAndGone($ownerId, $email);
 
-            $request ??= new ErasureRequest([
-                'user_id' => $ownerId,
-                'email' => $email,
-                'source' => $source,
-                'requested_at' => now(),
-            ]);
+        if ($completed && $completed->completed_at >= $dismissed->dismissed_at) {
+            return $completed;
+        }
 
-            return $this->eraseAndComplete($request, $actor);
-        });
+        return new ErasureRequest([
+            'user_id' => $ownerId,
+            'email' => $email,
+            'source' => ErasureRequest::SOURCE_PREFERENCES,
+            'requested_at' => now(),
+        ]);
     }
 
     /**
@@ -236,13 +269,18 @@ class ErasureRequestService
         return $this->firstForAddress(ErasureRequest::unfinished(), $ownerId, $email);
     }
 
-    private function latestCompletedFor(int $ownerId, string $email): ?ErasureRequest
+    /** The last completed entry for the address, when the account has no row left for it. */
+    private function completedAndGone(int $ownerId, string $email): ?ErasureRequest
     {
-        $completed = ErasureRequest::where('status', ErasureRequest::STATUS_COMPLETED)
-            ->orderByDesc('completed_at')
-            ->orderByDesc('id');
+        $completed = $this->firstForAddress(
+            ErasureRequest::where('status', ErasureRequest::STATUS_COMPLETED)
+                ->orderByDesc('completed_at')
+                ->orderByDesc('id'),
+            $ownerId,
+            $email,
+        );
 
-        return $this->firstForAddress($completed, $ownerId, $email);
+        return $completed && $this->erasure->findSubscribers($ownerId, $email)->isEmpty() ? $completed : null;
     }
 
     private function firstForAddress(Builder $requests, int $ownerId, string $email): ?ErasureRequest

@@ -381,7 +381,7 @@ class ErasureRequestPanelTest extends TestCase
         $this->member->delete();
 
         $person = Subscriber::factory()->create(['user_id' => $this->owner->id, 'email' => 'jan@example.com']);
-        $byPerson = $service->completeByPerson($person);
+        $byPerson = $service->completeByPerson($service->recordRequest($person));
 
         $rows = array_column($this->tab(['tab' => 'done'])['requests']['data'], null, 'id');
 

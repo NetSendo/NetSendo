@@ -10,6 +10,7 @@ use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\SystemPage;
 use App\Models\User;
+use App\Services\ErasureRequestService;
 use App\Services\PlaceholderService;
 use App\Services\SubscriberErasureService;
 use App\Services\SystemEmailService;
@@ -99,13 +100,27 @@ class ErasureConfirmationPageTest extends TestCase
         return html_entity_decode($m[1]);
     }
 
+    /** Asks for deletion and returns the link from the email */
     private function link(?Subscriber $subscriber = null): string
+    {
+        $this->askForDeletion($subscriber);
+
+        return $this->emailedLink();
+    }
+
+    /** A link mailed by a version that did not keep a register: it names no request */
+    private function oldLink(): string
     {
         return URL::signedRoute(
             'subscriber.data.delete.confirm',
-            ['subscriber' => ($subscriber ?? $this->members)->id],
+            ['subscriber' => $this->members->id],
             now()->addHours(24),
         );
+    }
+
+    private function requestOf(User $owner): ErasureRequest
+    {
+        return ErasureRequest::where('user_id', $owner->id)->sole();
     }
 
     /** @return array{TestResponse, TestResponse} the answers to opening the link and to the button */
@@ -289,14 +304,137 @@ class ErasureConfirmationPageTest extends TestCase
     public function test_the_same_person_on_another_account_keeps_their_data(): void
     {
         $this->askForDeletion($this->theirs);
-        $this->askForDeletion();
 
         $this->post($this->link())->assertOk();
 
         $this->assertErased($this->members);
         $this->assertKept($this->theirs);
-        $this->assertSame(ErasureRequest::STATUS_AWAITING, ErasureRequest::where('user_id', $this->other->id)->sole()->status);
+        $this->assertSame(ErasureRequest::STATUS_AWAITING, $this->requestOf($this->other)->status);
         $this->assertFalse(SuppressionList::isSuppressed($this->other->id, self::EMAIL));
+    }
+
+    // ---- The link confirms the request it was sent for ---------------------------
+
+    public function test_the_link_erases_the_owners_row_after_the_team_member_was_removed(): void
+    {
+        $owners = $this->person($this->owner);
+        $link = $this->link();
+        $this->member->delete();
+        $this->assertErased($this->members);
+
+        $this->get($link)->assertOk()->assertSee(self::EMAIL)->assertSee(__('preferences.delete_page.button'));
+        $this->assertKept($owners);
+
+        $this->post($link)->assertOk()->assertSee('Data Deleted');
+
+        $this->assertErased($owners);
+        $this->assertSame(ErasureRequest::STATUS_COMPLETED, $this->requestOf($this->owner)->status);
+        $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, self::EMAIL));
+        $this->assertKept($this->theirs);
+        $this->assertFalse(SuppressionList::isSuppressed($this->other->id, self::EMAIL));
+    }
+
+    public function test_the_link_covers_the_address_it_was_sent_to_not_the_corrected_one(): void
+    {
+        $link = $this->link();
+        $this->members->update(['email' => 'ewa@example.com']);
+
+        $this->get($link)->assertOk()->assertSee(self::EMAIL)->assertDontSee('ewa@example.com');
+        $this->post($link)->assertOk()->assertSee('Data Deleted');
+
+        $this->assertKept($this->members);
+        $this->assertSame('ewa@example.com', $this->members->fresh()->email);
+        $request = $this->requestOf($this->owner);
+        $this->assertSame(ErasureRequest::STATUS_COMPLETED, $request->status);
+        $this->assertSame(0, $request->removed_counts['subscribers']);
+        $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, self::EMAIL));
+        $this->assertFalse(SuppressionList::isSuppressed($this->owner->id, 'ewa@example.com'));
+    }
+
+    public function test_the_link_works_after_the_owner_dismissed_the_request(): void
+    {
+        $link = $this->link();
+        $dismissed = app(ErasureRequestService::class)->dismiss($this->requestOf($this->owner), 'A mail scanner')->fresh();
+
+        $this->get($link)->assertOk()->assertSee(__('preferences.delete_page.button'));
+        $this->assertKept($this->members);
+
+        // The second time is a double click
+        foreach (range(1, 2) as $press) {
+            $this->post($link)->assertOk()->assertSee('Data Deleted');
+        }
+
+        $this->assertErased($this->members);
+        $this->assertSame($dismissed->getAttributes(), $dismissed->fresh()->getAttributes());
+        $completed = ErasureRequest::whereKeyNot($dismissed->id)->sole();
+        $this->assertSame($this->owner->id, $completed->user_id);
+        $this->assertSame(ErasureRequest::STATUS_COMPLETED, $completed->status);
+        $this->assertSame(ErasureRequest::SOURCE_PREFERENCES, $completed->source);
+    }
+
+    public function test_the_request_in_the_link_cannot_be_swapped(): void
+    {
+        $jan = Subscriber::factory()->create(['user_id' => $this->owner->id, 'email' => 'jan@example.com']);
+        $jans = app(ErasureRequestService::class)->recordRequest($jan);
+        $link = $this->link();
+        $own = 'request='.ErasureRequest::where('email', self::EMAIL)->sole()->id;
+        $this->assertStringContainsString($own, $link);
+
+        foreach (["request={$jans->id}", 'request=0', ''] as $swapped) {
+            foreach ($this->openAndPress(str_replace($own, $swapped, $link)) as $answer) {
+                $answer->assertOk()->assertSee('An error occurred')->assertDontSee('jan@example.com');
+            }
+        }
+
+        $this->assertKept($jan);
+        $this->assertKept($this->members);
+        $this->assertSame(2, ErasureRequest::unfinished()->count());
+        $this->assertSame(0, SuppressionList::count());
+    }
+
+    public function test_a_link_whose_request_does_not_exist_shows_the_error_page(): void
+    {
+        $link = $this->link();
+        ErasureRequest::query()->delete();
+
+        foreach ($this->openAndPress($link) as $answer) {
+            $answer->assertOk()->assertSee('An error occurred')->assertDontSee('Data Deleted');
+        }
+
+        $this->assertKept($this->members);
+        $this->assertSame(0, ErasureRequest::count());
+    }
+
+    public function test_a_link_mailed_before_the_register_still_erases(): void
+    {
+        $link = $this->oldLink();
+
+        $this->get($link)->assertOk()->assertSee(self::EMAIL)->assertSee(__('preferences.delete_page.button'));
+        $this->assertKept($this->members);
+        $this->assertSame(0, ErasureRequest::count());
+
+        $this->post($link)->assertOk()->assertSee('Data Deleted');
+
+        $this->assertErased($this->members);
+        $this->assertKept($this->theirs);
+        $request = ErasureRequest::sole();
+        $this->assertSame($this->owner->id, $request->user_id);
+        $this->assertSame(ErasureRequest::STATUS_COMPLETED, $request->status);
+        $this->assertSame(ErasureRequest::SOURCE_PREFERENCES, $request->source);
+    }
+
+    public function test_a_link_mailed_before_the_register_does_not_claim_a_deletion_when_the_row_is_gone(): void
+    {
+        $owners = $this->person($this->owner);
+        $link = $this->oldLink();
+        $this->members->forceDelete();
+
+        foreach ($this->openAndPress($link) as $answer) {
+            $answer->assertOk()->assertSee('An error occurred')->assertDontSee('Data Deleted');
+        }
+
+        $this->assertKept($owners);
+        $this->assertSame(0, ErasureRequest::count());
     }
 
     // ---- Links that must not work ------------------------------------------------
@@ -305,7 +443,10 @@ class ErasureConfirmationPageTest extends TestCase
     {
         $links = [
             'broken' => $this->link().'0',
-            'unsigned' => route('subscriber.data.delete.confirm', ['subscriber' => $this->members->id]),
+            'unsigned' => route('subscriber.data.delete.confirm', [
+                'subscriber' => $this->members->id,
+                'request' => $this->requestOf($this->owner)->id,
+            ]),
             // Signed for the same person on the other account
             'of another subscriber' => str_replace("/{$this->theirs->id}/confirm", "/{$this->members->id}/confirm", $this->link($this->theirs)),
         ];
@@ -320,7 +461,7 @@ class ErasureConfirmationPageTest extends TestCase
 
         $this->assertKept($this->members);
         $this->assertKept($this->theirs);
-        $this->assertSame(0, ErasureRequest::count());
+        $this->assertSame(2, ErasureRequest::unfinished()->count());
         $this->assertSame(0, SuppressionList::count());
     }
 
@@ -408,7 +549,7 @@ class ErasureConfirmationPageTest extends TestCase
     public function test_a_failed_erasure_shows_the_error_page_and_logs_no_address(): void
     {
         $this->members->update(['email' => 'Anna@Example.com']);
-        $this->askForDeletion();
+        $link = $this->link();
         // A database error carries the address twice: from the driver and in the SQL
         $this->mock(SubscriberErasureService::class)
             ->shouldReceive('eraseAddress')
@@ -420,7 +561,7 @@ class ErasureConfirmationPageTest extends TestCase
             ));
         $lines = $this->recordLog();
 
-        $this->post($this->link())->assertOk()->assertSee('An error occurred');
+        $this->post($link)->assertOk()->assertSee('An error occurred');
 
         $this->assertKept($this->members);
         $this->assertSame(ErasureRequest::STATUS_AWAITING, ErasureRequest::sole()->status);

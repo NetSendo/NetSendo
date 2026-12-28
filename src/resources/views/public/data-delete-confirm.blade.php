@@ -12,7 +12,7 @@
         <h1>{{ __('preferences.delete_page.title') }}</h1>
     </div>
 
-    <div class="email-display">{{ $subscriber->email }}</div>
+    <div class="email-display">{{ $email }}</div>
 
     <p class="delete-text">{{ __('preferences.delete_page.text') }}</p>
 

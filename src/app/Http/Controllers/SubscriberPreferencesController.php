@@ -6,6 +6,7 @@ use App\Events\SubscriberSignedUp;
 use App\Http\Controllers\Concerns\RemovesAddressFromErrors;
 use App\Http\Controllers\Concerns\SpeaksSubscriberLanguage;
 use App\Models\ContactList;
+use App\Models\ErasureRequest;
 use App\Models\Subscriber;
 use App\Models\SystemEmail;
 use App\Models\SystemPage;
@@ -415,6 +416,7 @@ class SubscriberPreferencesController extends Controller
         // Generate deletion confirmation link (valid for 24 hours)
         $confirmUrl = URL::signedRoute('subscriber.data.delete.confirm', [
             'subscriber' => $subscriber->id,
+            'request' => $erasureRequest->id,
         ], now()->addHours(24));
 
         // Send confirmation email
@@ -437,43 +439,56 @@ class SubscriberPreferencesController extends Controller
         // Not bound to the model: the person can be in the trash or already erased
         $person = Subscriber::withTrashed()->find($subscriber);
 
-        if (!$request->hasValidSignature()) {
+        if (!$this->isDeletionLink($request, $person)) {
             return $this->renderSystemPage('unsubscribe_error', $person, null);
         }
 
-        if (!$person) {
+        if ($person) {
+            $this->useSubscriberLocale($person);
+        }
+
+        $erasureRequest = $this->requestOfLink($request);
+
+        if ($erasureRequest?->status === ErasureRequest::STATUS_COMPLETED) {
             return $this->renderDeletionSuccess();
         }
 
-        $this->useSubscriberLocale($person);
-
         return view('public.data-delete-confirm', [
-            'subscriber' => $person,
+            'email' => $erasureRequest?->email ?? $person->email,
             // The raw query string: the signature covers the parameters in their original order
             'action' => $request->url() . '?' . $request->server->get('QUERY_STRING'),
         ]);
     }
 
     /**
-     * The button of the deletion page: erases the person in the whole account
-     * at once, puts the address on the suppression list and closes the request.
+     * The button of the deletion page: erases the address the link was sent for
+     * in the whole account at once, puts it on the suppression list and closes
+     * the request.
      */
     public function applyDeletion(Request $request, int $subscriber)
     {
         $person = Subscriber::withTrashed()->find($subscriber);
 
-        if (!$request->hasValidSignature()) {
+        if (!$this->isDeletionLink($request, $person)) {
             return $this->renderSystemPage('unsubscribe_error', $person, null);
         }
 
-        if (!$person) {
+        if ($person) {
+            $this->useSubscriberLocale($person);
+        }
+
+        $erasureRequest = $this->requestOfLink($request);
+
+        if ($erasureRequest?->status === ErasureRequest::STATUS_COMPLETED) {
             return $this->renderDeletionSuccess();
         }
 
-        $email = $person->email;
+        $email = $erasureRequest?->email ?? $person->email;
 
         try {
-            $erasureRequest = $this->erasureRequests->completeByPerson($person);
+            $erasureRequest = $this->erasureRequests->completeByPerson(
+                $erasureRequest ?? $this->erasureRequests->recordRequest($person)
+            );
         } catch (\Throwable $e) {
             Log::error('GDPR deletion failed', [
                 'error' => $this->errorWithoutAddress($e, $email),
@@ -490,8 +505,25 @@ class SubscriberPreferencesController extends Controller
     }
 
     /**
-     * The address is known only right after the erasure. Later it is empty, so
-     * that [[email]] on a customised page does not show as it is.
+     * Whether the signed link leads anywhere: to the request it was sent for.
+     * Links mailed by a version without the register name no request. They work
+     * for 24 hours, as long as the subscriber they name is still there.
+     */
+    private function isDeletionLink(Request $request, ?Subscriber $person): bool
+    {
+        return $request->hasValidSignature()
+            && ($request->query->has('request') ? $this->requestOfLink($request) : $person) !== null;
+    }
+
+    /** The request named in the link. Read it only from a link with a valid signature. */
+    private function requestOfLink(Request $request): ?ErasureRequest
+    {
+        return ErasureRequest::find((int) $request->query('request'));
+    }
+
+    /**
+     * The address is given only right after the erasure. When the link is opened
+     * again it is empty, so that [[email]] on a customised page does not show as it is.
      */
     protected function renderDeletionSuccess(string $email = '')
     {
