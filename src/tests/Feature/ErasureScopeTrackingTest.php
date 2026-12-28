@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AutomationRule;
 use App\Models\AutomationRuleLog;
 use App\Models\ContactList;
+use App\Models\CrmContact;
 use App\Models\ErasureRequest;
 use App\Models\FormSubmission;
 use App\Models\PageVisit;
@@ -272,8 +273,23 @@ class ErasureScopeTrackingTest extends TestCase
         $this->assertStored($unsigned, null);
     }
 
+    public function test_an_unowned_visit_from_another_persons_device_stays(): void
+    {
+        $jans = $this->device($this->owner, $this->jan, 'token-jan');
+        $annas = $this->visit($this->owner, $this->owners, 'token-jan');
+        $unowned = $this->visit($this->owner, null, 'token-jan');
+
+        $removed = $this->erase();
+
+        $this->assertSame(1, $removed['tracking']);
+        $this->assertGone($annas);
+        $this->assertStored($unowned, null);
+        $this->assertStored($jans, $this->jan);
+    }
+
     public function test_the_preview_counts_what_the_erasure_then_removes(): void
     {
+        CrmContact::createFromSubscriber($this->owners)->logActivity('note', 'Call back', [], $this->owner->id);
         $this->submission($this->owner, $this->owners);
         $this->automationLog($this->member, $this->members);
         $shared = $this->device($this->owner, $this->owners, 'token-shared');
@@ -293,7 +309,7 @@ class ErasureScopeTrackingTest extends TestCase
         $counted = app(ErasureRequestService::class)->preview($request)['counts'];
 
         $this->assertSame(
-            ['subscribers' => 2, 'crm' => 0, 'messages' => 0, 'forms' => 1, 'webinars' => 0,
+            ['subscribers' => 2, 'crm' => 1, 'messages' => 0, 'forms' => 1, 'webinars' => 0,
                 'calendly' => 0, 'tracking' => 4, 'automations' => 1, 'cards' => 0],
             $counted,
         );

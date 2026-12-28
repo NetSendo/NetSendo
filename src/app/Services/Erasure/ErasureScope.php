@@ -75,6 +75,9 @@ class ErasureScope
      */
     public function delete(): array
     {
+        // Holds back new visits and events of these rows until the transaction ends
+        Subscriber::withTrashed()->whereKey($this->subscriberIds)->lockForUpdate()->pluck('id');
+
         $removed = array_fill_keys(self::AREAS, 0);
         $queries = $this->queries();
 
@@ -82,7 +85,8 @@ class ErasureScope
 
         foreach ($queries as $area => $areaQueries) {
             foreach ($areaQueries as $query) {
-                $removed[$area] += $query->delete();
+                // Not delete(), which would only hide the rows of a soft-deleting model
+                $removed[$area] += $query->forceDelete();
             }
         }
 
@@ -94,6 +98,9 @@ class ErasureScope
 
     /**
      * The rows to delete besides the subscribers themselves, in the order of deletion.
+     *
+     * All queries are built before the first delete, so ids that another area removes must be
+     * plucked here, never left as subqueries. A soft-deleting model needs withTrashed().
      *
      * @return array<string, array<int, Builder>>
      */
@@ -111,7 +118,7 @@ class ErasureScope
                     ->whereDoesntHave('pixelEvents', fn (Builder $events) => $this->ofSomebodyElse($events)),
                 $this->tracked(PageVisit::class)->whereIn('subscriber_id', $this->subscriberIds),
                 $this->tracked(PageVisit::class)->whereNull('subscriber_id')
-                    ->whereIn('visitor_token', $this->visitorTokens),
+                    ->whereIn('visitor_token', $this->findUnsharedVisitorTokens()),
             ],
             'automations' => [AutomationRuleLog::whereIn('subscriber_id', $this->subscriberIds)],
         ];
@@ -146,12 +153,29 @@ class ErasureScope
         return collect([SubscriberDevice::class, PageVisit::class])
             ->flatMap(fn (string $model) => $this->tracked($model)
                 ->whereIn('subscriber_id', $this->subscriberIds)
+                ->distinct()
                 ->pluck('visitor_token'))
             // An empty token would match every other visitor without one
             ->filter(fn (?string $token) => filled($token))
             ->unique()
             ->values()
             ->all();
+    }
+
+    /**
+     * The person's tokens without those of another person's device, whose unowned visits
+     * stay as the unowned events on it do.
+     *
+     * @return array<int, string>
+     */
+    private function findUnsharedVisitorTokens(): array
+    {
+        $taken = $this->ofSomebodyElse($this->tracked(SubscriberDevice::class))
+            ->whereIn('visitor_token', $this->visitorTokens)
+            ->pluck('visitor_token')
+            ->all();
+
+        return array_values(array_diff($this->visitorTokens, $taken));
     }
 
     /**
@@ -192,7 +216,7 @@ class ErasureScope
             ->update(['subscriber_id' => $lastOtherPerson]);
     }
 
-    /** One by one through the model: a person has a row per team member at most. */
+    /** One by one through the model: a person has only a few rows. */
     private function deleteSubscribers(): int
     {
         foreach ($this->subscribers as $subscriber) {
