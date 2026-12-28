@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\CalendlyIntegration;
 use App\Services\CalendlyWebhookHandler;
 use Illuminate\Bus\Queueable;
@@ -79,8 +80,9 @@ class ProcessCalendlyWebhook implements ShouldQueue
             Log::error('Error processing Calendly webhook', [
                 'integration_id' => $this->integrationId,
                 'event' => $event,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'error' => AddressMatcher::withoutAddress($e, $this->inviteeEmail()),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
             ]);
 
             throw $e; // Re-throw to trigger retry
@@ -95,7 +97,12 @@ class ProcessCalendlyWebhook implements ShouldQueue
         Log::error('Calendly webhook job failed after all retries', [
             'integration_id' => $this->integrationId,
             'event' => $this->payload['event'] ?? 'unknown',
-            'error' => $exception->getMessage(),
+            'error' => AddressMatcher::withoutAddress($exception, $this->inviteeEmail()),
         ]);
+    }
+
+    private function inviteeEmail(): string
+    {
+        return (string) ($this->payload['payload']['email'] ?? '');
     }
 }

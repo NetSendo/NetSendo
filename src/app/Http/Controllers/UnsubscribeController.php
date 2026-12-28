@@ -173,7 +173,8 @@ class UnsubscribeController extends Controller
                 'subscriber_id' => $subscriber->id,
                 'list_id' => $list->id,
                 'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
-                'trace' => $e->getTraceAsString(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
             ]);
             return $this->renderSystemPage('unsubscribe_error', $subscriber, $list);
         }
@@ -385,7 +386,8 @@ class UnsubscribeController extends Controller
             Log::error('Global unsubscribe failed', [
                 'subscriber_id' => $subscriber->id,
                 'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
-                'trace' => $e->getTraceAsString(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
             ]);
             return $this->renderSystemPage('unsubscribe_error', $subscriber, null);
         }

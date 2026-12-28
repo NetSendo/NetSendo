@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\Erasure\AddressMatcher;
+use App\Services\Erasure\PhoneMatcher;
 use App\Helpers\DateHelper;
 use App\Models\Message;
 use App\Models\ContactList;
@@ -546,7 +546,7 @@ class SmsController extends Controller
 
             return response()->json(['success' => true, 'message' => 'Test SMS sent']);
         } catch (\Throwable $e) {
-            \Log::error('Test SMS failed: ' . AddressMatcher::withoutAddress($e, (string) $request->input('phone')));
+            \Log::error('Test SMS failed: ' . PhoneMatcher::hide($e, (string) $request->input('phone')));
             return response()->json(['error' => $e->getMessage()], 500);
         }
     }

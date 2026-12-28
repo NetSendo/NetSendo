@@ -2,6 +2,32 @@
 
 namespace Tests\Feature;
 
+use App\Events\SubscriberUnsubscribed;
+use App\Jobs\ProcessCalendlyWebhook;
+use App\Jobs\SendSmsJob;
+use App\Models\ApiKey;
+use App\Models\CalendlyIntegration;
+use App\Models\CardIntelScan;
+use App\Models\MessageQueueEntry;
+use App\Models\PixelEvent;
+use App\Models\SalesFunnel;
+use App\Models\SmsProvider;
+use App\Services\Automation\AutomationService;
+use App\Services\Brain\RevenueEventService;
+use App\Services\CalendlyWebhookHandler;
+use App\Services\CardIntel\CardIntelOcrService;
+use App\Services\CardIntel\CardIntelService;
+use App\Services\LiveVisitorService;
+use App\Services\Mail\BounceProcessingService;
+use App\Services\SalesFunnelService;
+use App\Services\Sms\SmsProviderInterface;
+use App\Services\Sms\SmsProviderService;
+use App\Services\Sms\SmsResult;
+use App\Services\WebhookDispatcher;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
+use Mockery;
 use App\Jobs\SendEmailJob;
 use App\Models\ContactList;
 use App\Models\Mailbox;
@@ -350,5 +376,236 @@ class ErasureOutsideDatabaseTest extends TestCase
             ['crm-imports/7/new.csv', 'other/old.csv'],
             Storage::disk('local')->allFiles(),
         );
+    }
+
+    /** Sends one campaign SMS to the number as stored; the provider answers as given. */
+    private function sendSms(string $stored, SmsResult|\Throwable $answer): MessageQueueEntry
+    {
+        $subscriber = Subscriber::create([
+            'user_id' => $this->owner->id,
+            'email' => Str::random().'@example.com',
+            'phone' => $stored,
+            'status' => 'active',
+        ]);
+        $message = Message::create([
+            'user_id' => $this->owner->id,
+            'channel' => 'sms',
+            'type' => 'broadcast',
+            'subject' => 'SMS',
+            'content' => 'Hi',
+            'status' => 'scheduled',
+        ]);
+        $entry = MessageQueueEntry::create(['message_id' => $message->id, 'subscriber_id' => $subscriber->id, 'status' => 'queued']);
+
+        $provider = Mockery::mock(SmsProvider::class)->makePartial();
+        $provider->shouldReceive('hasReachedDailyLimit')->andReturn(false);
+        $driver = Mockery::mock(SmsProviderInterface::class);
+        $driver->shouldReceive('send')->andReturnUsing(fn () => $answer instanceof \Throwable ? throw $answer : $answer);
+        $this->mock(SmsProviderService::class, function ($service) use ($provider, $driver) {
+            $service->shouldReceive('getBestProvider')->andReturn($provider);
+            $service->shouldReceive('getProvider')->andReturn($driver);
+        });
+
+        try {
+            (new SendSmsJob($message, $subscriber, null, $entry->id))
+                ->handle(app(SmsProviderService::class), app(PlaceholderService::class));
+        } catch (\Throwable $e) {
+            $this->assertSame($answer, $e);
+        }
+
+        return $entry->fresh();
+    }
+
+    public function test_a_rejected_sms_does_not_log_the_number(): void
+    {
+        $webhooks = new \ArrayObject();
+        $this->mock(WebhookDispatcher::class)->shouldReceive('dispatch')
+            ->andReturnUsing(fn (int $userId, string $event, array $data) => $webhooks->append($data));
+        $lines = $this->recordLog();
+
+        $rejected = $this->sendSms('+48 600 700 800', SmsResult::failure('Invalid number +48600700800', '13'));
+        $broken = $this->sendSms('+48600700801', new \RuntimeException('Cannot reach 48600700801'));
+
+        foreach ($lines as $line) {
+            $this->assertStringNotContainsString('60070080', $line->message.json_encode($line->context));
+        }
+        $this->assertLogged($lines, 'SMS sending failed', ['reason' => 'Invalid number [phone]']);
+        $this->assertLogged($lines, 'SMS sending failed', ['reason' => 'Cannot reach [phone]']);
+        $this->assertLogged($lines, 'SendSmsJob failed', ['error' => 'Cannot reach [phone]']);
+        // What the account is told about the send stays whole
+        $this->assertSame(['Invalid number +48600700800'], array_column($webhooks->getArrayCopy(), 'error'));
+        $this->assertSame('failed', $rejected->status);
+        $this->assertSame('failed', $broken->status);
+    }
+
+    public function test_pixel_events_are_logged_without_what_they_carry(): void
+    {
+        // Redis is not there in tests
+        $this->mock(LiveVisitorService::class)->shouldIgnoreMissing();
+        $page = 'https://shop.example.com/thanks?email='.self::EMAIL;
+        $event = ['user_id' => $this->owner->id, 'visitor_token' => 'token', 'event_type' => 'page_view', 'page_url' => $page];
+        $lines = $this->recordLog();
+
+        $this->postJson(route('pixel.event'), $event)->assertOk();
+        $this->postJson(route('pixel.batch'), ['user_id' => $this->owner->id, 'visitor_token' => 'token', 'events' => [
+            ['event_type' => 'page_view', 'page_url' => $page],
+        ]])->assertOk();
+        PixelEvent::creating(fn () => throw new \RuntimeException('Disk full'));
+        $this->postJson(route('pixel.event'), $event)->assertStatus(500);
+
+        $this->assertNoAddressIn($lines);
+        $this->assertLogged($lines, 'Pixel trackEvent called', ['user_id' => $this->owner->id, 'event_type' => 'page_view']);
+        $this->assertLogged($lines, 'Pixel batchEvents called', ['user_id' => $this->owner->id, 'events_count' => 1]);
+        $this->assertLogged($lines, 'Pixel tracking error', ['user_id' => $this->owner->id, 'error' => 'Disk full']);
+    }
+
+    public function test_an_error_while_adding_a_contact_does_not_log_the_address(): void
+    {
+        $key = ApiKey::generate($this->owner->id, 'Shop', ['subscribers:write'])['key'];
+        $scan = CardIntelScan::create(['user_id' => $this->owner->id, 'file_path' => 'card.jpg']);
+        $scan->extraction()->create(['fields_json' => ['email' => self::EMAIL], 'confidence_json' => []]);
+        $integration = CalendlyIntegration::create(['user_id' => $this->owner->id, 'is_active' => true]);
+        $error = new \RuntimeException('Refused for '.self::EMAIL);
+        $this->mock(RevenueEventService::class)->shouldReceive('recordWebhookRevenue')->andThrow($error);
+        $this->mock(CalendlyWebhookHandler::class)->shouldReceive('handleInviteeCreated')->andThrow($error);
+        $lines = $this->recordLog();
+
+        $this->withToken($key)->postJson('/webhooks/woocommerce', [
+            'event' => 'order_completed',
+            'email' => self::EMAIL,
+            'list_id' => $this->list->id,
+            'order_id' => 5,
+            'order_total' => '10.00',
+        ])->assertOk();
+
+        $job = new ProcessCalendlyWebhook(['event' => 'invitee.created', 'payload' => ['email' => self::EMAIL]], $integration->id);
+        try {
+            $job->handle(app(CalendlyWebhookHandler::class));
+            $this->fail('The job is retried');
+        } catch (\RuntimeException $e) {
+            $job->failed($e);
+        }
+
+        Subscriber::where('user_id', $this->owner->id)->forceDelete();
+        Subscriber::creating(fn () => throw $error);
+        $this->assertFalse(app(CardIntelService::class)->addToEmailList($scan, $this->list->id));
+
+        $this->assertNoAddressIn($lines);
+        $this->assertLogged($lines, 'WooCommerce revenue event failed', ['error' => 'Refused for [address]']);
+        $this->assertLogged($lines, 'Error processing Calendly webhook', ['error' => 'Refused for [address]']);
+        $this->assertLogged($lines, 'Calendly webhook job failed', ['error' => 'Refused for [address]']);
+        $this->assertLogged($lines, 'CardIntel addToEmailList failed', ['error' => 'Refused for [address]']);
+    }
+
+    public function test_an_unreadable_card_is_not_copied_into_the_log(): void
+    {
+        $lines = $this->recordLog();
+        $answer = 'Anna Nowak, '.self::EMAIL;
+
+        (fn () => $this->parseOcrResponse($answer))->call(app(CardIntelOcrService::class));
+
+        $this->assertNoAddressIn($lines);
+        $this->assertLogged($lines, 'CardIntel OCR: Failed to parse JSON response', ['response_length' => strlen($answer)]);
+    }
+
+    public function test_a_failed_unsubscribe_logs_the_place_and_no_trace(): void
+    {
+        $subscriber = $this->person($this->list);
+        Event::listen(SubscriberUnsubscribed::class, fn () => throw new \RuntimeException('No'));
+        $lines = $this->recordLog();
+
+        $this->get(URL::signedRoute('subscriber.unsubscribe.process', ['subscriber' => $subscriber->id, 'list' => $this->list->id]));
+
+        $this->assertLogged($lines, 'Unsubscribe process failed', ['subscriber_id' => $subscriber->id, 'file' => __FILE__]);
+        foreach ($lines as $line) {
+            $this->assertArrayNotHasKey('trace', $line->context);
+        }
+    }
+
+    public function test_lines_without_the_address_still_say_what_they_are_about(): void
+    {
+        $funnel = SalesFunnel::create([
+            'user_id' => $this->owner->id,
+            'name' => 'Sales',
+            'target_list_id' => $this->list->id,
+        ]);
+        $lines = $this->recordLog();
+
+        app(AutomationService::class)->processEvent('purchase', [
+            'user_id' => $this->owner->id,
+            'list_id' => $this->list->id,
+            'list_ids' => [$this->list->id],
+            'order_id' => '1001',
+            'subscriber_email' => self::EMAIL,
+        ]);
+        app(BounceProcessingService::class)->processBounce(self::EMAIL, 'hard', 'No such user', '77', 'ses', $this->owner->id + 100);
+        DB::listen(function ($query) {
+            if (str_starts_with($query->sql, 'insert') && str_contains($query->sql, 'contact_list_subscriber')) {
+                throw new \RuntimeException('Failed for '.self::EMAIL);
+            }
+        });
+        app(SalesFunnelService::class)->processPurchase($funnel, self::EMAIL);
+
+        $this->assertNoAddressIn($lines);
+        $this->assertLogged($lines, 'AutomationService: Processing event', [
+            'list_id' => $this->list->id,
+            'list_ids' => [$this->list->id],
+            'order_id' => '1001',
+        ]);
+        $this->assertLogged($lines, 'Bounce for unknown subscriber', ['message_id' => '77', 'provider' => 'ses']);
+        $this->assertLogged($lines, 'Sales funnel: failed to subscribe to list', [
+            'list_id' => $this->list->id,
+            'subscriber_id' => Subscriber::where('user_id', $this->owner->id)->sole()->id,
+        ]);
+    }
+
+    public function test_the_address_written_into_a_page_address_is_hidden_too(): void
+    {
+        $this->assertSame(
+            'GET /by-email/[address] and ?to=[address]',
+            AddressMatcher::hideAddress('GET /by-email/anna%40example.com and ?to=ANNA%40EXAMPLE.COM', self::EMAIL),
+        );
+    }
+
+    public function test_a_team_member_is_not_created_without_the_blocklist(): void
+    {
+        SuppressionList::suppress($this->owner->id, self::EMAIL);
+        TeamInvitation::create([
+            'admin_user_id' => $this->owner->id,
+            'email' => 'invited@example.com',
+            'name' => 'Invited',
+            'token' => 'invitation-token',
+        ]);
+        DB::listen(function ($query) {
+            if (str_starts_with($query->sql, 'insert') && str_contains($query->sql, 'suppression_list')) {
+                throw new \RuntimeException('The copy failed');
+            }
+        });
+        $password = ['password' => 'Secret-pass-123', 'password_confirmation' => 'Secret-pass-123'];
+
+        $this->postJson(route('invitation.complete', 'invitation-token'), $password)->assertStatus(500);
+        $this->assertNull(TeamInvitation::sole()->accepted_at);
+        // A pending invitation takes the one place a team has without a licence
+        TeamInvitation::query()->delete();
+        $this->actingAs($this->owner)->postJson(route('settings.users.create-user'), $password + [
+            'name' => 'Added',
+            'email' => 'added@example.com',
+        ])->assertStatus(500);
+
+        $this->assertFalse(User::whereIn('email', ['invited@example.com', 'added@example.com'])->exists());
+    }
+
+    public function test_an_unreachable_export_disk_does_not_stop_the_clean_up(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('crm-imports/7/old.csv', 'email');
+        touch(Storage::disk('local')->path('crm-imports/7/old.csv'), now()->subHours(25)->getTimestamp());
+        config(['filesystems.default' => 'gone']);
+        $lines = $this->recordLog();
+
+        $this->artisan('cron:daily-maintenance', ['--force' => true])->assertSuccessful();
+
+        Storage::disk('local')->assertMissing('crm-imports/7/old.csv');
+        $this->assertLogged($lines, 'Old files could not be listed', ['folder' => 'exports']);
     }
 }

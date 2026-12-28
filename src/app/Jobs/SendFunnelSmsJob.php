@@ -2,7 +2,7 @@
 
 namespace App\Jobs;
 
-use App\Services\Erasure\AddressMatcher;
+use App\Services\Erasure\PhoneMatcher;
 use App\Jobs\Concerns\DispatchesSmsWebhooks;
 use App\Models\Subscriber;
 use App\Services\PlaceholderService;
@@ -66,7 +66,7 @@ class SendFunnelSmsJob implements ShouldQueue
 
         if (!$result->success) {
             Log::warning('Funnel SMS sending failed', $context + [
-                'reason' => AddressMatcher::hideAddress($result->errorMessage ?? 'Unknown error', $this->subscriber->phone),
+                'reason' => PhoneMatcher::hide($result->errorMessage ?? 'Unknown error', (string) $this->subscriber->phone),
                 'code' => $result->errorCode,
             ]);
             $this->dispatchSmsFailed($provider, $result->errorMessage ?? 'Unknown error', $result->errorCode);
@@ -88,7 +88,7 @@ class SendFunnelSmsJob implements ShouldQueue
         Log::error('Funnel SMS permanently failed', [
             'subscriber_id' => $this->subscriber->id,
             'funnel_step_id' => $this->stepId,
-            'error' => AddressMatcher::withoutAddress($exception, (string) $this->subscriber->phone),
+            'error' => PhoneMatcher::hide($exception, (string) $this->subscriber->phone),
         ]);
 
         try {

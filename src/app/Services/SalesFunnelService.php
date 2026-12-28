@@ -47,6 +47,8 @@ class SalesFunnelService
      */
     private function subscribeToList(SalesFunnel $funnel, string $email, ?string $name): void
     {
+        $subscriber = null;
+
         try {
             $list = ContactList::find($funnel->target_list_id);
             if (!$list) {
@@ -79,6 +81,8 @@ class SalesFunnelService
         } catch (\Exception $e) {
             Log::error('Sales funnel: failed to subscribe to list', [
                 'funnel_id' => $funnel->id,
+                'list_id' => $funnel->target_list_id,
+                'subscriber_id' => $subscriber?->id,
                 'error' => AddressMatcher::withoutAddress($e, $email),
             ]);
         }

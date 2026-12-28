@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Erasure\PhoneMatcher;
 use App\Services\Erasure\AddressMatcher;
 use App\Models\AbTest;
 use App\Models\ContactList;
@@ -774,7 +775,7 @@ class CronScheduleService
                         $stats['errors']++;
                         $log->incrementFailed();
                         $log->appendError("SMS Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $e->getMessage());
-                        Log::error("CRON SMS dispatch error: " . AddressMatcher::withoutAddress($e, (string) $subscriber->phone), [
+                        Log::error("CRON SMS dispatch error: " . PhoneMatcher::hide($e, (string) $subscriber->phone), [
                             'entry_id' => $entry->id,
                             'message_id' => $message->id,
                             'subscriber_id' => $subscriber->id,

@@ -88,10 +88,15 @@ final class AddressMatcher
         return self::hideAddress($message, $email);
     }
 
-    /** Also for a phone number. A stored address can have spaces around it that a text does not repeat. */
+    /**
+     * Also as written into a page address. A stored address can have spaces around it that a
+     * text does not repeat. Phone numbers: PhoneMatcher::hide().
+     */
     public static function hideAddress(string $text, string $email): string
     {
-        return str_ireplace([trim($email), SubscriberErasureService::normaliseAddress($email)], '[address]', $text);
+        $spellings = [trim($email), SubscriberErasureService::normaliseAddress($email)];
+
+        return str_ireplace([...$spellings, ...array_map('rawurlencode', $spellings)], '[address]', $text);
     }
 
     /** Undoes JSON and URL escaping, also of text encoded more than once. */

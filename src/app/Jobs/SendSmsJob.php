@@ -2,7 +2,7 @@
 
 namespace App\Jobs;
 
-use App\Services\Erasure\AddressMatcher;
+use App\Services\Erasure\PhoneMatcher;
 use App\Jobs\Concerns\DispatchesSmsWebhooks;
 use App\Models\Message;
 use App\Models\Subscriber;
@@ -94,10 +94,10 @@ class SendSmsJob implements ShouldQueue
             Log::error('SendSmsJob failed', [
                 'message_id' => $this->message->id,
                 'subscriber_id' => $this->subscriber->id,
-                'error' => AddressMatcher::withoutAddress($e, (string) $this->subscriber->phone),
+                'error' => PhoneMatcher::hide($e, (string) $this->subscriber->phone),
             ]);
 
-            $this->recordFailure($e->getMessage(), 'EXCEPTION');
+            $this->recordFailure($e->getMessage(), 'EXCEPTION', PhoneMatcher::hide($e, (string) $this->subscriber->phone));
 
             // Re-throw to trigger retry; failed() reports sms.failed after the last attempt
             throw $e;
@@ -135,14 +135,15 @@ class SendSmsJob implements ShouldQueue
     }
 
     /**
-     * Log the failure and mark the queue entry as failed.
+     * Log the failure and mark the queue entry as failed. The entry keeps the whole reason,
+     * the log gets it without the number.
      */
-    private function recordFailure(string $reason, ?string $code): void
+    private function recordFailure(string $reason, ?string $code, ?string $logged = null): void
     {
         Log::warning('SMS sending failed', [
             'message_id' => $this->message->id,
             'subscriber_id' => $this->subscriber->id,
-            'reason' => $reason,
+            'reason' => $logged ?? PhoneMatcher::hide($reason, (string) $this->subscriber->phone),
             'code' => $code,
         ]);
 
@@ -178,7 +179,7 @@ class SendSmsJob implements ShouldQueue
         } catch (\Exception $e) {
             Log::error('Failed to update queue entry', [
                 'queue_entry_id' => $this->queueEntryId,
-                'error' => $e->getMessage(),
+                'error' => PhoneMatcher::hide($e, (string) $this->subscriber->phone),
             ]);
         }
     }
@@ -221,7 +222,7 @@ class SendSmsJob implements ShouldQueue
         Log::error('SendSmsJob permanently failed', [
             'message_id' => $this->message->id,
             'subscriber_id' => $this->subscriber->id,
-            'error' => AddressMatcher::withoutAddress($exception, (string) $this->subscriber->phone),
+            'error' => PhoneMatcher::hide($exception, (string) $this->subscriber->phone),
         ]);
 
         $this->updateQueueEntry('failed', [

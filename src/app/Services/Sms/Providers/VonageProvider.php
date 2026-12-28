@@ -2,7 +2,7 @@
 
 namespace App\Services\Sms\Providers;
 
-use App\Services\Erasure\AddressMatcher;
+use App\Services\Erasure\PhoneMatcher;
 use App\Services\Sms\SmsProviderInterface;
 use App\Services\Sms\SmsResult;
 use Illuminate\Support\Facades\Http;
@@ -52,7 +52,7 @@ class VonageProvider implements SmsProviderInterface
             );
         } catch (\Exception $e) {
             Log::error('Vonage SMS send failed', [
-                'error' => AddressMatcher::withoutAddress($e, $to),
+                'error' => PhoneMatcher::hide($e, $to),
             ]);
 
             return SmsResult::failure($e->getMessage(), 'EXCEPTION');

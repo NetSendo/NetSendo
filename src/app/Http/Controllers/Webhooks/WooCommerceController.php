@@ -254,7 +254,7 @@ class WooCommerceController extends Controller implements HasMiddleware
                     );
                 }
             } catch (\Exception $e) {
-                Log::warning('WooCommerce revenue event failed', ['error' => $e->getMessage()]);
+                Log::warning('WooCommerce revenue event failed', ['error' => AddressMatcher::withoutAddress($e, $data['email'])]);
             }
         }
 

@@ -31,6 +31,29 @@ final class PhoneMatcher
         );
     }
 
+    /**
+     * The text for a log line, without the number. Wider than mentionedIn() in one point: a
+     * country code counts without its plus too, the way providers get and repeat numbers.
+     * Of a database error only the driver's own message is taken.
+     */
+    public static function hide(\Throwable|string $text, string $phone): string
+    {
+        if ($text instanceof \Throwable) {
+            $text = AddressMatcher::withoutAddress($text, '');
+        }
+
+        $number = preg_replace('/\D/', '', $phone);
+
+        if ($number === '') {
+            return $text;
+        }
+
+        $pattern = self::pattern($number, '(?:(?:\+|00)?\d{1,3}'.self::GAP.')?');
+        $hidden = preg_replace($pattern, '[phone]', AddressMatcher::decode($text), -1, $found);
+
+        return $found ? $hidden : $text;
+    }
+
     public function mentionedIn(?string $text): bool
     {
         if ($text === null || ! $this->numbers) {
@@ -38,18 +61,21 @@ final class PhoneMatcher
         }
 
         $text = AddressMatcher::decode($text);
-        $spaced = fn (string $digits) => implode(self::GAP, str_split($digits));
 
         foreach ($this->numbers as $number) {
-            // The number as stored, or its last digits, bare or behind a plus and a country code
-            $pattern = '/(?<!\d)(?:(?:\+|00)?'.$spaced($number)
-                .'|(?:\+\d{1,3}'.self::GAP.')?'.$spaced(self::tail($number)).')(?!\d)/';
-
-            if (preg_match($pattern, $text) === 1) {
+            if (preg_match(self::pattern($number, '(?:\+\d{1,3}'.self::GAP.')?'), $text) === 1) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /** The number as stored, or its last digits, bare or behind a country code */
+    private static function pattern(string $number, string $countryCode): string
+    {
+        $spaced = fn (string $digits) => implode(self::GAP, str_split($digits));
+
+        return '/(?<!\d)(?:(?:\+|00)?'.$spaced($number).'|'.$countryCode.$spaced(self::tail($number)).')(?!\d)/';
     }
 }

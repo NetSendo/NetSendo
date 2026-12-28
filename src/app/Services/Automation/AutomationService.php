@@ -36,8 +36,8 @@ class AutomationService
     {
         Log::info('AutomationService: Processing event', [
             'trigger_event' => $triggerEvent,
-            'subscriber_id' => $context['subscriber_id'] ?? null,
-            'user_id' => $context['user_id'] ?? null,
+            // The ids only: the rest of the context describes the person
+            ...array_filter($context, fn ($key) => preg_match('/(^|_)ids?$/', $key) === 1, ARRAY_FILTER_USE_KEY),
         ]);
 
         $subscriber = $this->getSubscriberFromContext($context);

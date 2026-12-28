@@ -45,7 +45,11 @@ class BounceProcessingService
             ->first();
 
         if (!$subscriber) {
-            Log::warning('Bounce for unknown subscriber', ['user_id' => $userId]);
+            Log::warning('Bounce for unknown subscriber', [
+                'user_id' => $userId,
+                'message_id' => $messageId,
+                'provider' => $provider,
+            ]);
             return;
         }
 

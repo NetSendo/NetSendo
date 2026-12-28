@@ -42,4 +42,22 @@ class PhoneMatcherTest extends TestCase
     {
         $this->assertFalse((new PhoneMatcher(['48600100200']))->mentionedIn($text));
     }
+
+    public static function storedAndSent(): array
+    {
+        return [
+            'stored with spaces, sent normalised' => ['+48 600 100 200', 'To +48600100200 refused', 'To [phone] refused'],
+            'stored with a plus, sent without' => ['+48600100200', 'To 48600100200 refused', 'To [phone] refused'],
+            'stored without a country code, one added' => ['600100200', 'To 48600100200 refused', 'To [phone] refused'],
+            'written into a page address' => ['600 100 200', 'GET /sms?to=%2B48600100200', 'GET /sms?to=[phone]'],
+            'another number' => ['600100200', 'To 600100201 refused', 'To 600100201 refused'],
+            'no number stored' => ['', 'Code 21211', 'Code 21211'],
+        ];
+    }
+
+    #[DataProvider('storedAndSent')]
+    public function test_hides_the_number(string $stored, string $text, string $expected): void
+    {
+        $this->assertSame($expected, PhoneMatcher::hide($text, $stored));
+    }
 }
