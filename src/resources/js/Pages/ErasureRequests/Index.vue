@@ -194,7 +194,7 @@ const loadPreview = async () => {
     let subscribers = null;
     try {
         const { data } = await axios.get(route("erasure-requests.preview", target.value.id));
-        subscribers = data?.subscribers;
+        subscribers = data?.counts?.subscribers;
     } catch {
         // Told apart below, together with an answer that is not a count
     }
@@ -340,7 +340,7 @@ const address =
                                             <p :class="detail">
                                                 {{
                                                     t("erasure_requests.removed.crm_history", {
-                                                        count: number(request.removed_counts.crm_history),
+                                                        count: number(request.removed_counts.crm),
                                                     })
                                                 }}
                                             </p>

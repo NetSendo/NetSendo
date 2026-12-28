@@ -6,6 +6,7 @@ use App\Models\ErasureRequest;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\User;
+use App\Services\Erasure\ErasureScope;
 use App\Services\ErasureRequestService;
 use App\Services\SubscriberErasureService;
 use Illuminate\Database\QueryException;
@@ -324,7 +325,7 @@ class ErasureRequestPanelTest extends TestCase
             'requested_at' => '2026-10-01 09:00:00',
             'completed_at' => '2026-10-02 09:00:00',
             'completed_by' => $this->member->id,
-            'removed_counts' => ['subscribers' => 2, 'crm_history' => 1],
+            'removed_counts' => ['subscribers' => 2, 'crm' => 1],
         ]);
         $dismissed = $this->request([
             'status' => ErasureRequest::STATUS_DISMISSED,
@@ -367,7 +368,7 @@ class ErasureRequestPanelTest extends TestCase
         $this->assertFalse($rows[$completed->id]['overdue']);
         $this->assertSame('2026-10-02T09:00:00+00:00', $rows[$completed->id]['completed_at']);
         $this->assertSame($this->member->name, $rows[$completed->id]['completed_by']);
-        $this->assertEquals(['subscribers' => 2, 'crm_history' => 1], $rows[$completed->id]['removed_counts']);
+        $this->assertEquals(['subscribers' => 2, 'crm' => 1], $rows[$completed->id]['removed_counts']);
 
         $this->assertNull($rows[$dismissed->id]['days_left']);
         $this->assertSame('2026-12-02T09:00:00+00:00', $rows[$dismissed->id]['dismissed_at']);
@@ -534,7 +535,7 @@ class ErasureRequestPanelTest extends TestCase
 
         $this->getJson(route('erasure-requests.preview', $this->request()))
             ->assertOk()
-            ->assertExactJson(['subscribers' => 2]);
+            ->assertExactJson(['counts' => array_replace(array_fill_keys(ErasureScope::AREAS, 0), ['subscribers' => 2])]);
 
         $this->getJson(route('erasure-requests.preview', $this->theirRequest))->assertNotFound();
     }

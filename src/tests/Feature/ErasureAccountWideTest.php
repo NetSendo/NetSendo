@@ -7,6 +7,7 @@ use App\Models\CrmContact;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\User;
+use App\Services\Erasure\ErasureScope;
 use App\Services\SubscriberErasureService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -157,7 +158,7 @@ class ErasureAccountWideTest extends TestCase
     {
         $counts = $this->service()->eraseAddress($this->owner->id, 'nobody@example.com');
 
-        $this->assertSame(['subscribers' => 0, 'crm_history' => 0], $counts);
+        $this->assertSame(array_fill_keys(ErasureScope::AREAS, 0), $counts);
         $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, 'nobody@example.com'));
         $this->assertSame(4, Subscriber::count());
     }
@@ -172,7 +173,7 @@ class ErasureAccountWideTest extends TestCase
 
         $counts = $this->service()->eraseAddress($this->owner->id, self::EMAIL);
 
-        $this->assertSame(6, $counts['crm_history']);
+        $this->assertSame(6, $counts['crm']);
         $this->assertSame(0, $this->historyOf($ownersContact, $membersContact));
         $this->assertSame(3, $this->historyOf($theirContact), 'the other account keeps its history');
     }

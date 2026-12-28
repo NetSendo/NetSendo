@@ -6,6 +6,7 @@ use App\Models\ErasureRequest;
 use App\Models\Notification;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Erasure\ErasureScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -224,11 +225,11 @@ class ErasureRequestService
     /**
      * What erasing would remove, for the confirmation window.
      *
-     * @return array{subscribers: int}
+     * @return array{counts: array<string, int>}
      */
     public function preview(ErasureRequest $request): array
     {
-        return ['subscribers' => $this->erasure->findSubscribers($request->user_id, $request->email)->count()];
+        return ['counts' => ErasureScope::forPerson($request->user_id, $request->email)->counts()];
     }
 
     public function unfinishedCount(int $ownerId): int
