@@ -204,6 +204,16 @@ class CrmContactController extends Controller
             'position' => 'nullable|string|max:255',
         ]);
 
+        // The unique key covers deleted people too. Whoever is added here comes back, also when they
+        // were deleted while the form was open, but the mail they got before does not
+        Subscriber::onlyTrashed()
+            ->where('user_id', $userId)
+            ->where(empty($validated['subscriber_id'])
+                ? ['email' => $validated['email']]
+                : ['id' => $validated['subscriber_id']])
+            ->first()
+            ?->restoreWithoutOldMail();
+
         // Create or find subscriber
         if (empty($validated['subscriber_id'])) {
             // Use firstOrCreate to avoid duplicate entry error
