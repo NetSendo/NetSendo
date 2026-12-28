@@ -6832,6 +6832,7 @@
         "get_embed_code": "Pobierz kod",
         "select_funnel_first": "Najpierw wybierz tunel",
         "assign_first": "Najpierw przypisz tunel do produktu.",
+        "assign_failed": "Nie udało się zapisać tunelu dla tego produktu. Spróbuj ponownie.",
         "confirm_delete": "Czy na pewno chcesz usunąć ten tunel?",
         "purchase_tag": "Tag zakupowy",
         "thank_you_page": "Strona podziękowania",

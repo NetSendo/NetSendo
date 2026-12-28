@@ -6358,6 +6358,7 @@
         "get_embed_code": "Obtener código",
         "select_funnel_first": "Primero selecciona un embudo",
         "assign_first": "Primero asigna un embudo al producto.",
+        "assign_failed": "No se pudo guardar el embudo para este producto. Inténtalo de nuevo.",
         "confirm_delete": "¿Estás seguro de que quieres eliminar este embudo?",
         "purchase_tag": "Etiqueta de compra",
         "thank_you_page": "Página de agradecimiento",

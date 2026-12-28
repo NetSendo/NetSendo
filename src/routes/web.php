@@ -734,6 +734,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::delete('/{salesFunnel}', [\App\Http\Controllers\SalesFunnelController::class, 'destroy'])->name('destroy');
         Route::get('/options', [\App\Http\Controllers\SalesFunnelController::class, 'getOptions'])->name('options');
         Route::post('/embed-code', [\App\Http\Controllers\SalesFunnelController::class, 'getEmbedCode'])->name('embed-code');
+        Route::post('/assign', [\App\Http\Controllers\SalesFunnelController::class, 'assign'])->name('assign');
     });
 
     // Name Database (Gender Personalization)

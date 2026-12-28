@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **CRM: one-to-one correspondence.** An email sent from a contact's card now has a thread on that card. A customer's reply appears there too (it used to be cut to 300 characters) when the sending mailbox has a reply inbox set up; it is shown without its quoted history, and the whole message is one click away. Every message you send shows whether it was sent, is waiting or failed.
 - **"Do not write" flag** on a person. It warns before a manual one-to-one email and does not change list subscriptions.
+- **Tpay products have the Sales Funnels tab.** *Tpay products → Sales Funnels* works like the tab of Stripe and Polar products: choose a funnel for a product and take the code of its "buy" button, which was refused for Tpay products before.
 
 ### Changed
 
@@ -38,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Payments: a Stripe, Polar or Tpay payment could be linked to a subscriber of another account** with the same email address.
 - **Sales funnels: the purchase tag was never applied.** A funnel's purchase tag is now attached when the buyer is a subscriber of the funnel's account (a funnel with a target list adds them first), so tag-based automations and webhooks fire for new purchases. Earlier purchases are not tagged retroactively.
 - **Tpay products: a product could be linked to a sales funnel of another account** through a crafted request. A product now accepts only a funnel of its own account.
+- **A sales funnel can be assigned to a product.** In *Stripe products* and *Polar products → Sales Funnels*, choosing a funnel for a product did nothing: the page reloaded and the product was back on "No funnel", so the buy button code and the funnel's thank-you page could not be used with any product, and no buyer was ever added to a funnel's list. The choice is now saved and can be cleared again with "No funnel"; a save that fails is reported under the product instead of a silent reload. A product can only get a funnel of its own account (new `POST /settings/sales-funnels/assign`). After a Stripe or Tpay payment the buyer is added to the funnel's list; a Polar payment does not do that yet, and the funnel's purchase tag is not applied yet.
+- **The Sales Funnels tab of Polar products shows each product's price**, and the funnel list counts Tpay products as well.
+- **A Tpay product can be added from the panel.** The product form never sent the product type, so every save was refused without a message and the window stayed open. The price is now typed in whole currency (99.50) and kept in grosze like everywhere else: before, a typed "99" made a product for 0,99 PLN while the list showed "99.00 zł". A refused save is shown in the form, the product list and the transactions window show the real amounts, and "Product active" is respected when a product is created.
+- **A Tpay product takes only a funnel of its own account.** The product form accepted the number of any account's funnel.
 
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 

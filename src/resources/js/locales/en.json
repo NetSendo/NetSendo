@@ -6773,6 +6773,7 @@
         "get_embed_code": "Get Code",
         "select_funnel_first": "Select funnel first",
         "assign_first": "First assign a funnel to the product.",
+        "assign_failed": "The funnel could not be saved for this product. Try again.",
         "confirm_delete": "Are you sure you want to delete this funnel?",
         "purchase_tag": "Purchase Tag",
         "thank_you_page": "Thank You Page",

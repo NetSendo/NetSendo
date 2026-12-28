@@ -39,6 +39,7 @@ class StripeProductController extends Controller
                     'is_active' => $product->is_active,
                     'stripe_product_id' => $product->stripe_product_id,
                     'stripe_price_id' => $product->stripe_price_id,
+                    'sales_funnel_id' => $product->sales_funnel_id,
                     'transactions_count' => $product->transactions_count,
                     'total_revenue' => $product->total_revenue,
                     'sales_count' => $product->sales_count,

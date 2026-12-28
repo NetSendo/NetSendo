@@ -6007,6 +6007,7 @@
         "get_embed_code": "Code abrufen",
         "select_funnel_first": "Zuerst Trichter auswählen",
         "assign_first": "Weisen Sie dem Produkt zuerst einen Trichter zu.",
+        "assign_failed": "Der Trichter konnte für dieses Produkt nicht gespeichert werden. Versuchen Sie es erneut.",
         "confirm_delete": "Sind Sie sicher, dass Sie diesen Trichter löschen möchten?",
         "purchase_tag": "Kauf-Tag",
         "thank_you_page": "Danke-Seite",
