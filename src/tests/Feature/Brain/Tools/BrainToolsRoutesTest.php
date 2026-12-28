@@ -370,15 +370,53 @@ class BrainToolsRoutesTest extends TestCase
         $this->assertSame(0, BrainConnection::count());
     }
 
-    public function test_the_scope_of_the_package_is_never_offered_or_accepted(): void
+    /** Every server built with laravel/mcp announces it, and may require it. */
+    private function serverAnnouncingThePackageScope(): void
     {
         $this->oauthServer();
         $this->fakeLoginServer(['scopes_supported' => ['mcp:use', 'mail_read']]);
+    }
 
-        $this->postJson('/brain/tools/probe', ['url' => self::URL])->assertOk()->assertJsonPath('scopes', ['mail_read']);
+    public function test_the_scope_of_the_package_is_offered_when_the_server_announces_it(): void
+    {
+        $this->serverAnnouncingThePackageScope();
+
+        $this->postJson('/brain/tools/probe', ['url' => self::URL])
+            ->assertOk()
+            ->assertJsonPath('scopes', ['mcp:use', 'mail_read']);
+    }
+
+    public function test_the_scope_of_the_package_is_asked_for_when_it_is_ticked(): void
+    {
+        $this->serverAnnouncingThePackageScope();
+
+        $query = $this->startLogin(['scopes' => ['mcp:use']]);
+
+        $this->assertSame('mcp:use', $query['scope']);
+        $this->assertSame(['mcp:use'], BrainConnection::sole()->scopes);
+    }
+
+    public function test_the_scope_of_the_package_is_not_added_beside_other_ticked_ones(): void
+    {
+        $this->serverAnnouncingThePackageScope();
+
+        $this->assertSame('mail_read', $this->startLogin(['scopes' => ['mail_read']])['scope']);
+    }
+
+    public function test_no_scope_is_asked_for_when_nothing_is_ticked(): void
+    {
+        $this->serverAnnouncingThePackageScope();
+
+        $this->assertArrayNotHasKey('scope', $this->startLogin(['scopes' => []]));
+    }
+
+    public function test_the_scope_of_the_package_is_refused_when_the_server_does_not_announce_it(): void
+    {
+        $this->oauthServer();
+
         $this->postJson('/brain/tools/connections', ['url' => self::URL, 'scopes' => ['mcp:use']])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('scopes');
+            ->assertJsonValidationErrors(['scopes' => __('brain.tools.errors.unknown_scope')]);
         $this->assertSame(0, BrainConnection::count());
     }
 
