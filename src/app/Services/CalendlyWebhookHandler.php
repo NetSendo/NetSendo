@@ -18,6 +18,7 @@ use App\Models\SuppressionList;
 use App\Models\Tag;
 use App\Models\User;
 use App\Services\WebhookDispatcher;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
@@ -248,6 +249,8 @@ class CalendlyWebhookHandler
             $this->bringBack($subscriber);
         }
 
+        $this->liftBlock($email, $invitee, $integration);
+
         if (!$subscriber) {
             $subscriber = Subscriber::create([
                 'user_id' => $integration->user_id,
@@ -304,6 +307,21 @@ class CalendlyWebhookHandler
     }
 
     /**
+     * Booking a meeting takes the address off the account's blocklist, as signing up through a form
+     * does. Not a booking made before the block: a failed webhook can be run again much later.
+     */
+    private function liftBlock(string $email, array $invitee, CalendlyIntegration $integration): void
+    {
+        $blockedAt = SuppressionList::where('user_id', $integration->user_id)
+            ->where('email', strtolower($email))
+            ->value('suppressed_at');
+
+        if ($blockedAt && Carbon::parse($invitee['created_at'] ?? 'now')->gte($blockedAt)) {
+            SuppressionList::handleResubscription($integration->user_id, $email, 'calendly');
+        }
+    }
+
+    /**
      * Store custom field answers from Calendly booking form.
      */
     private function storeCustomFieldAnswers(Subscriber $subscriber, array $questionsAndAnswers): void
@@ -350,8 +368,8 @@ class CalendlyWebhookHandler
     }
 
     /**
-     * Add subscriber to configured mailing lists. Signing up through a form takes an address off
-     * the blocklist; booking a meeting does not, so a blocked person joins no list.
+     * Add subscriber to configured mailing lists. An address still on the blocklist, blocked after
+     * the booking was made, joins none.
      */
     private function addToMailingLists(Subscriber $subscriber, CalendlyEvent $event, CalendlyIntegration $integration): void
     {

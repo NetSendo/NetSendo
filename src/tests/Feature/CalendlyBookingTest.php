@@ -449,7 +449,7 @@ class CalendlyBookingTest extends TestCase
     }
 
     #[DataProvider('waysToBeGone')]
-    public function test_a_blocked_address_books_a_meeting_but_joins_no_list(string $how): void
+    public function test_a_booking_takes_the_address_off_the_blocklist(string $how): void
     {
         $list = ContactList::factory()->create(['user_id' => $this->owner->id]);
         $this->integration->updateSetting('mailing_lists.default_list_ids', [$list->id]);
@@ -460,30 +460,52 @@ class CalendlyBookingTest extends TestCase
             'erased' => $this->knownPerson()->forceDelete(),
         };
         SuppressionList::suppress($this->owner->id, 'jan@example.com');
+        SuppressionList::suppress($this->otherOwner->id, 'jan@example.com');
 
         // Calendly passes the address as the person typed it
-        $this->deliver('invitee.created', $this->integration, extra: ['email' => $how === 'erased' ? 'Jan@Example.com' : 'jan@example.com']);
+        $this->deliver('invitee.created', $this->integration, extra: [
+            'email' => $how === 'erased' ? 'Jan@Example.com' : 'jan@example.com',
+            'created_at' => now()->addMinute()->toISOString(),
+        ]);
 
+        $this->assertSame([$list->id => 'active'], $this->memberships(Subscriber::sole()));
+        $this->assertSame(1, $this->queued()['CreateAutoresponderQueueEntries']);
+        $this->assertSame(1, CrmTask::count());
+        // They booked with one account: the other one's block is not theirs to lift
+        $this->assertSame([$this->otherOwner->id], SuppressionList::pluck('user_id')->all());
+    }
+
+    public function test_a_booking_made_before_the_block_does_not_lift_it(): void
+    {
+        $list = ContactList::factory()->create(['user_id' => $this->owner->id]);
+        $this->integration->updateSetting('mailing_lists.default_list_ids', [$list->id]);
+        SuppressionList::suppress($this->owner->id, 'jan@example.com');
+
+        // A webhook that failed can be run again days later
+        $this->deliver('invitee.created', $this->integration, extra: ['created_at' => now()->subDay()->toISOString()]);
+
+        $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, 'jan@example.com'));
         $this->assertSame([], $this->memberships(Subscriber::sole()));
         $this->assertArrayNotHasKey('CreateAutoresponderQueueEntries', $this->queued());
-        $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, 'jan@example.com'));
         $this->assertSame(1, CrmTask::count());
+    }
+
+    public function test_lifting_the_block_does_not_undo_an_unsubscription(): void
+    {
+        $list = ContactList::factory()->create(['user_id' => $this->owner->id]);
+        $this->integration->updateSetting('mailing_lists.default_list_ids', [$list->id]);
+        $this->knownPerson()->contactLists()->attach($list, ['status' => 'unsubscribed']);
+        SuppressionList::suppress($this->owner->id, 'jan@example.com');
+
+        $this->deliver('invitee.created', $this->integration);
+
+        $this->assertFalse(SuppressionList::isSuppressed($this->owner->id, 'jan@example.com'));
+        $this->assertSame([$list->id => 'unsubscribed'], $this->memberships(Subscriber::sole()));
     }
 
     public static function waysToBeGone(): array
     {
         return ['deleted' => ['deleted'], 'erased' => ['erased']];
-    }
-
-    public function test_an_address_blocked_in_another_account_joins_the_list(): void
-    {
-        $list = ContactList::factory()->create(['user_id' => $this->owner->id]);
-        $this->integration->updateSetting('mailing_lists.default_list_ids', [$list->id]);
-        SuppressionList::suppress($this->otherOwner->id, 'jan@example.com');
-
-        $this->deliver('invitee.created', $this->integration);
-
-        $this->assertSame([$list->id => 'active'], $this->memberships(Subscriber::sole()));
     }
 
     public function test_a_booking_brings_the_person_back_only_in_the_account_they_booked_with(): void

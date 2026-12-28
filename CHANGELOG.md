@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - Covered by `tests/Feature/CalendlyBookingTest.php`.
 - **A Calendly booking by a deleted contact is saved.** When the person, or only their CRM contact, had been deleted from NetSendo, the booking failed on every attempt and nothing of it was kept. The person now comes back with the booking and its task, as with a sign-up form or a shop order, and a deleted CRM contact returns with its status, owner and history.
   - Coming back does not bring back the mail from before: the person leaves the lists they were on, and planned messages and unfinished funnels do not resume. They join only the lists set for the booking in *Settings → Calendly*, and not those they had unsubscribed from, bounced on or never confirmed. An unsubscribed, bounced or inactive person stays so.
-  - A booking no longer adds a person on the blocklist to any mailing list, also when their data was erased. The meeting, the CRM contact and the task are saved, and the address stays blocked.
+  - A booking takes the address off your blocklist, as signing up through a form does, also when the person had been deleted or their data erased. They join the lists set for the booking and can be written to again. A booking made before the address was blocked, such as an old webhook run again, does not lift the block and adds the person to no list.
 
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 

@@ -51,7 +51,8 @@ After connecting, configure how bookings should be handled:
 
 #### Mailing List Integration
 
-- **Add to lists:** Automatically add invitees to selected mailing lists
+- **Add to lists:** Automatically add invitees to selected mailing lists. Someone who had unsubscribed from a list is not added to it again
+- **Blocklist:** A booking takes the address off your blocklist, as signing up through a form does
 - **Apply tags:** Add specific tags to new subscribers
 
 #### Event Type Mappings
