@@ -4,7 +4,7 @@
 
 # NetSendo
 
-**Professional Email Marketing & Automation Platform**
+**AI sales bots for email & SMS. Self-hosted, no per-contact fees.**
 
 [![Version](https://img.shields.io/badge/version-2.13.1-blue.svg)](https://github.com/NetSendo/NetSendo/releases)
 [![PHP](https://img.shields.io/badge/PHP-8.5-purple.svg)](https://php.net)
@@ -28,21 +28,25 @@
 
 ## 🚀 About NetSendo
 
-NetSendo is a modern email marketing and automation platform that enables:
+NetSendo is a self-hosted team of AI sales bots for your contact list. A multi-agent Brain (a coordinator and ten specialist agents) plans and runs email and SMS campaigns, a sales ledger records every Stripe, Polar and Tpay payment, and an MCP server with 147 tools lets your own agents drive it. Email, SMS, a CRM, funnels and webinars are built in, and pricing has no per-contact fees. Source-available under the NetSendo EULA, not open source.
 
-- 📧 **Email Marketing** - Create and send email campaigns with advanced MJML editor
-- 🎥 **Webinars & Auto-Webinars** - Host live sessions or schedule automated evergreen webinars with simulated chat
-- 👥 **Live Visitors** - Real-time visitor tracking and analytics using WebSockets
-- 🛍️ **E-commerce & Funnels** - Sell digital products with Stripe, Polar and Tpay, take orders from Shopify and WooCommerce, and follow up with built-in sales funnels
-- 🤖 **AI Suite** - NetSendo Brain, Campaign Auditor, Advisor and content generation with your own OpenAI, Anthropic Claude, Google Gemini or xAI Grok keys (OpenRouter and local Ollama models on GOLD)
-- 🔌 **MCP Server** - Model Context Protocol integration for AI assistants (Claude, Cursor, VS Code)
+- 🧠 **NetSendo Brain (multi-agent)** - A coordinator reads your request and hands it to one of ten specialist agents: campaign, copy, list, segmentation, CRM, funnel, deliverability, analytics, revenue and research
+  - **Three work modes:** advises, asks for approval, or acts on its own
+  - **Plans:** the chat in advise mode is in SILVER; the two automatic modes, goals, schedule, weekly digest, Telegram, voice and web research are GOLD
+  - **AI Suite:** Campaign Auditor (GOLD), Advisor and content generation work next to Brain, with your own OpenAI, Anthropic Claude, Google Gemini or xAI Grok keys (OpenRouter and local Ollama models on GOLD)
+- 🔌 **MCP Server** - 147 tools for AI assistants over the Model Context Protocol (Claude, Cursor, VS Code)
 - 🤝 **[AI connector](docs/MCP_CONNECTOR.md)** - Every installation is a remote MCP server with sign-in: connect Claude, Hermes, ChatGPT and other AI apps by pasting the instance address, no API key needed
+- 🛍️ **Sales** - Sell digital products with Stripe, Polar and Tpay, take orders from Shopify and WooCommerce, and follow up with built-in sales funnels
+  - **Sales ledger:** records every Stripe, Polar and Tpay payment and refund, and shows revenue per campaign in Brain
+- 📧 **Email Marketing** - Create and send email campaigns with advanced MJML editor
 - 📱 **SMS Marketing** - Send SMS messages to your subscribers
+- 🎥 **Webinars & Auto-Webinars** - Host live sessions or schedule automated evergreen webinars with simulated chat
+- 👥 **CRM** - Manage subscribers, groups, and tags
 - 🔄 **Automations** - Build complex scenarios and workflows
 - 📦 **Integrations** - Native support for WordPress, WooCommerce, n8n, and more
 - 📊 **Analytics** - Detailed open, click, and conversion statistics
 - 🎨 **Templates** - Drag & drop email template builder
-- 👥 **CRM** - Manage subscribers, groups, and tags
+- 👥 **Live Visitors** - Real-time visitor tracking and analytics using WebSockets
 - 🔒 **[NMI](docs/NMI.md)** - Professional mail infrastructure with dedicated IPs, IP warming, DKIM, and blacklist monitoring
 
 ### 🔐 Privacy
@@ -603,7 +607,7 @@ See also [NOTICE](NOTICE).
 
 </summary>
 
-NetSendo to nowoczesna platforma e-mail marketingu i automatyzacji. Umożliwia tworzenie kampanii emailowych, SMS, automatyzacji sprzedażowych i szczegółowej analityki.
+NetSendo to zespół botów AI do sprzedaży na własnym serwerze. Wieloagentowy Brain planuje i prowadzi kampanie e-mail i SMS, księga sprzedaży zapisuje każdą wpłatę, a serwer MCP pozwala sterować nim własnym agentom.
 
 ### Instalacja
 
@@ -622,7 +626,7 @@ Skrypt tworzy folder `netsendo/` z konfiguracją i kluczem aplikacji. Aplikacja 
 
 </summary>
 
-NetSendo ist eine moderne E-Mail-Marketing- und Automatisierungsplattform. Erstellen Sie E-Mail-Kampagnen, SMS, Verkaufsautomatisierungen und detaillierte Analysen.
+NetSendo ist ein Team von KI-Vertriebsbots auf Ihrem eigenen Server. Das Multi-Agenten-System Brain plant und führt E-Mail- und SMS-Kampagnen durch, ein Verkaufsjournal erfasst jede Zahlung, und über den MCP-Server können Ihre eigenen Agenten NetSendo steuern.
 
 ### Installation
 
@@ -641,7 +645,7 @@ Das Skript legt den Ordner `netsendo/` mit Konfiguration und Anwendungsschlüsse
 
 </summary>
 
-NetSendo es una plataforma moderna de email marketing y automatización. Cree campañas de correo electrónico, SMS, automatizaciones de ventas y análisis detallados.
+NetSendo es un equipo de bots de ventas con IA en su propio servidor. Brain, un sistema multiagente, planifica y ejecuta campañas de correo electrónico y SMS, un libro de ventas registra cada pago y el servidor MCP permite que sus propios agentes lo controlen.
 
 ### Instalación
 

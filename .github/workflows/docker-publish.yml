@@ -111,11 +111,11 @@ jobs:
           # Override the defaults taken from the repository (its description,
           # and a licence GitHub cannot detect). Description max 512 characters.
           labels: |
-            org.opencontainers.image.description=NetSendo - self-hosted email and SMS marketing automation (Laravel, Vue.js). Proprietary, source-available under the NetSendo EULA - not open source. Install guide: https://netsendo.com/en/docs/quickstart
+            org.opencontainers.image.description=NetSendo - self-hosted AI sales bots for email and SMS (Laravel, Vue.js). Proprietary, source-available under the NetSendo EULA - not open source. Install guide: https://netsendo.com/en/docs/quickstart
             org.opencontainers.image.licenses=LicenseRef-NetSendo-EULA
             org.opencontainers.image.url=https://netsendo.com
           annotations: |
-            org.opencontainers.image.description=NetSendo - self-hosted email and SMS marketing automation (Laravel, Vue.js). Proprietary, source-available under the NetSendo EULA - not open source. Install guide: https://netsendo.com/en/docs/quickstart
+            org.opencontainers.image.description=NetSendo - self-hosted AI sales bots for email and SMS (Laravel, Vue.js). Proprietary, source-available under the NetSendo EULA - not open source. Install guide: https://netsendo.com/en/docs/quickstart
             org.opencontainers.image.licenses=LicenseRef-NetSendo-EULA
 
       - name: Build and push Docker image

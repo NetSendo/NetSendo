@@ -1,6 +1,6 @@
 # 🐳 NetSendo Docker Installation Guide
 
-Complete guide for deploying NetSendo using Docker.
+Complete guide for deploying NetSendo, the self-hosted AI sales bots for email and SMS, using Docker.
 
 ---
 
