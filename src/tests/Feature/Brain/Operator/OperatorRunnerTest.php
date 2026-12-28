@@ -677,4 +677,20 @@ class OperatorRunnerTest extends TestCase
         $this->assertEnded($this->advance($task), TaskStatus::Completed, null);
         $this->assertCount(2, $this->made());
     }
+
+    public function test_a_call_emptied_before_it_is_made_stops_the_task(): void
+    {
+        $this->auto();
+        $this->model->then($this->calls($this->mail()));
+        BrainToolCall::created(fn (BrainToolCall $call) => BrainToolCall::whereKey($call->id)->update(BrainToolCall::withoutContent()));
+
+        $task = $this->advance($this->start());
+
+        $this->assertEnded($task, TaskStatus::Stopped, 'person_erased');
+        $this->assertNull($task->transcript);
+        $this->assertSame([], $this->made());
+        $call = $task->calls()->sole();
+        $this->assertSame([CallOutcome::Refused, 'arguments_gone', null], [$call->outcome, $call->refusal_reason, $call->result]);
+        $this->assertNotNull($call->content_pruned_at);
+    }
 }

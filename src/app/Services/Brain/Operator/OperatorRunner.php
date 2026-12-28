@@ -22,6 +22,7 @@ use App\Services\Brain\Tools\Enums\ToolLevel;
 use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -211,11 +212,15 @@ final class OperatorRunner
 
             $row->update(['status' => $status, 'stop_reason' => $reason, 'finished_at' => now()]);
 
-            $waiting = $row->calls()->where('outcome', CallOutcome::Pending)->pluck('id');
-            BrainToolCall::whereKey($waiting)->update(['outcome' => $pending]);
+            // Locked, and asked for again in the update: an erasure ends tasks inside its own
+            // transaction, whose snapshot can still show a call as pending that has been approved
+            $waiting = $row->calls()->where('outcome', CallOutcome::Pending)->lockForUpdate()->get();
+            BrainToolCall::whereKey($waiting->modelKeys())
+                ->where('outcome', CallOutcome::Pending)
+                ->update(['outcome' => $pending]);
 
             if ($pending === CallOutcome::Rejected) {
-                $this->note($waiting->all(), 'task stopped by the owner');
+                $this->note($waiting, 'task stopped by the owner');
             }
 
             // Afterwards, so that a message that cannot be stored does not keep the task open
@@ -225,10 +230,10 @@ final class OperatorRunner
         });
     }
 
-    /** @param  list<int>  $callIds */
-    private function note(array $callIds, string $text): void
+    /** @param  Collection<int, BrainToolCall>  $calls */
+    private function note(Collection $calls, string $text): void
     {
-        foreach (BrainToolCall::findMany($callIds) as $call) {
+        foreach ($calls as $call) {
             try {
                 // Through the model, which keeps the hashes of the content
                 $call->update(['note' => $text]);

@@ -555,7 +555,7 @@ class ContentSweep
                     return ['logs' => $this->emptyTasks($matched)];
                 }
 
-                // The tasks first, in the order in which the operator locks them
+                // The tasks first: emptyTasks() locks them before any call is touched
                 $tasks = $this->emptyTasks(BrainToolCall::whereKey($matched)->distinct()->pluck('brain_operator_task_id'));
 
                 return ['logs' => $tasks + BrainToolCall::whereKey($matched)->update(BrainToolCall::withoutContent())];
@@ -563,10 +563,16 @@ class ContentSweep
         ];
     }
 
-    /** @return int how many still had their content */
+    /**
+     * Locks every task, finished ones too, before their calls, as the operator does. The other way
+     * round the two can deadlock, and the result of a call that was made can be lost.
+     *
+     * @return int how many still had their content
+     */
     private function emptyTasks(Collection $ids): int
     {
-        BrainOperatorTask::whereKey($ids)->whereIn('status', [TaskStatus::Running, TaskStatus::Waiting])->select('id')->get()
+        BrainOperatorTask::whereKey($ids)->orderBy('id')->lockForUpdate()->get(['id', 'status'])
+            ->filter(fn (BrainOperatorTask $task) => in_array($task->status, [TaskStatus::Running, TaskStatus::Waiting], true))
             ->each(fn (BrainOperatorTask $task) => app(OperatorRunner::class)->end($task, TaskStatus::Stopped, 'person_erased'));
 
         // A call of a task that is over can still be marked as waiting

@@ -12,6 +12,7 @@ use App\Services\Brain\Operator\PersonHashes;
 use App\Services\ErasureRequestService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Brain\Operator\Concerns\MakesOperatorRecords;
 use Tests\TestCase;
 
@@ -258,5 +259,24 @@ class OperatorPruneTest extends TestCase
         $this->assertContentGone($task, $call);
         $this->assertSame([TaskStatus::Completed, null], [$task->status, $task->stop_reason]);
         $this->assertContentKept($other, $otherCall);
+    }
+
+    /** The operator locks the task and then its calls; the other way round the two can deadlock. */
+    public function test_an_erasure_takes_every_task_before_it_touches_a_call(): void
+    {
+        $this->taskWithCall([], ['result' => 'From: anna@example.com']);
+        $this->taskWithCall(['status' => TaskStatus::Waiting], ['result' => 'From: anna@example.com']);
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            $queries[] = $query->sql;
+        });
+
+        $this->erase('anna@example.com');
+
+        $first = fn (string $pattern) => array_key_first(preg_grep($pattern, $queries));
+        // SQLite leaves out "for update"
+        $lock = $first('/^select "id", "status" from "brain_operator_tasks" where "brain_operator_tasks"."id" in \(\d+, \d+\) order by "id" asc/');
+        $this->assertNotNull($lock);
+        $this->assertLessThan($first('/^update "brain_tool_calls"(?!.* where 0 = 1)/'), $lock);
     }
 }

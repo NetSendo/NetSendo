@@ -167,14 +167,16 @@ class CallExecutorTest extends TestCase
         $this->assertTrue($row->is_error);
         $this->assertNull($row->executed_at);
 
-        // Nothing but a note once the task is over
-        $this->assertSame($reason === null ? null : $text, $row->result);
+        // Nothing but a note once the task is over, and nothing in a record that was emptied
+        $emptied = $reason === 'arguments_gone';
+        $this->assertSame($reason === null || $emptied ? null : $text, $row->result);
+        $this->assertSame($emptied, $row->content_pruned_at !== null);
         $this->assertSame($reason, $row->refusal_reason);
         $this->assertSame($reason === null ? CallOutcome::Auto : CallOutcome::Refused, $row->outcome);
     }
 
     #[DataProvider('obstacles')]
-    public function test_what_changed_during_a_read_stops_its_repeat(\Closure $change, string $text): void
+    public function test_what_changed_during_a_read_stops_its_repeat(\Closure $change, string $text, ?string $reason): void
     {
         $tool = $this->tool();
         $record = $this->stored();
@@ -188,6 +190,7 @@ class CallExecutorTest extends TestCase
         $this->assertTrue($record->fresh()->is_error);
         $this->assertNotNull($record->fresh()->executed_at);
         $this->assertSame(CallOutcome::Auto, $record->fresh()->outcome);
+        $this->assertSame($reason === 'arguments_gone', $record->fresh()->content_pruned_at !== null);
     }
 
     public static function obstacles(): array

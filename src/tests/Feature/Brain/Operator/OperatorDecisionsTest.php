@@ -19,6 +19,7 @@ use App\Services\ErasureRequestService;
 use App\Services\LicenseService;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -312,5 +313,49 @@ class OperatorDecisionsTest extends TestCase
         }
         $this->assertSame([TaskStatus::Stopped, 'by_owner'], [$first->task->fresh()->status, $first->task->fresh()->stop_reason]);
         $this->assertSame([], $this->made());
+    }
+
+    public function test_a_decision_about_an_emptied_call_keeps_the_mark_of_the_erasure(): void
+    {
+        foreach ([
+            [fn (BrainToolCall $call) => $this->decisions()->approve($call, $this->owner), CallOutcome::Expired],
+            [fn (BrainToolCall $call) => $this->decisions()->reject($call, $this->owner, 'Not Anna'), CallOutcome::Rejected],
+            [fn (BrainToolCall $call) => $this->decisions()->expire($call), CallOutcome::Expired],
+        ] as [$decide, $outcome]) {
+            [$call] = $this->waiting();
+            BrainToolCall::whereKey($call->id)->update(BrainToolCall::withoutContent());
+
+            $decided = $decide($call);
+
+            $this->assertSame([$outcome, null, null], [$decided->outcome, $decided->result, $decided->note]);
+            $this->assertNotNull($decided->content_pruned_at);
+            $task = $call->task->fresh();
+            $this->assertSame([TaskStatus::Stopped, 'person_erased', null], [$task->status, $task->stop_reason, $task->transcript]);
+        }
+
+        $this->assertSame([], $this->made());
+    }
+
+    /**
+     * On MySQL an erasure can still read `pending` from its snapshot after the approval was
+     * committed. SQLite has no such snapshot, so the call changes right after that read.
+     */
+    public function test_the_end_of_a_task_does_not_rewrite_a_call_that_was_just_approved(): void
+    {
+        [$call, $other] = $this->waiting($this->mail(), $this->mail('ewa@example.com'));
+        $approved = false;
+        DB::listen(function ($query) use ($call, &$approved) {
+            if (! $approved && preg_match('/^select .* from "brain_tool_calls" .*"outcome" = /', $query->sql)) {
+                $approved = true;
+                BrainToolCall::whereKey($call->id)->update(['outcome' => CallOutcome::Approved, 'executed_at' => now()]);
+            }
+        });
+
+        DB::transaction(fn () => app(OperatorRunner::class)->end($call->task, TaskStatus::Stopped, 'person_erased'));
+
+        $this->assertTrue($approved);
+        $this->assertSame(CallOutcome::Approved, $call->fresh()->outcome);
+        $this->assertNotNull($call->fresh()->executed_at);
+        $this->assertSame(CallOutcome::Expired, $other->fresh()->outcome);
     }
 }

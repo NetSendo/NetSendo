@@ -27,6 +27,9 @@ use Throwable;
  */
 final class CallExecutor
 {
+    /** An erasure can lock the same rows; the one of the two that loses is run again */
+    private const ATTEMPTS = 3;
+
     private const STOPPED = 'task stopped before the result was stored';
 
     public function __construct(
@@ -170,7 +173,8 @@ final class CallExecutor
     /**
      * Stores the result if the task still goes on. When it was stopped meanwhile, only what $trace
      * says about the call is stored: an erasure may have emptied the record, and the result must not
-     * bring back what was erased.
+     * bring back what was erased. A record that was emptied while the task goes on gets no result
+     * either: it would take away the mark by which the task finds out that it has to stop.
      *
      * @param  array<string, mixed>  $trace  when the call was made, empty when it was not
      * @param  ?Decision  $refusal  why it was not made
@@ -196,12 +200,12 @@ final class CallExecutor
 
             $record->fill($trace + [
                 'is_error' => $result->isError,
-                'result' => $result->text,
+                'result' => $record->content_pruned_at === null ? $result->text : null,
                 'result_truncated' => $result->truncated,
                 ...$refusal ? ['outcome' => CallOutcome::Refused, 'refusal_reason' => $refusal->reason] : [],
             ])->save();
 
             return $result;
-        });
+        }, self::ATTEMPTS);
     }
 }

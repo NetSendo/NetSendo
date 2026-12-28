@@ -21,6 +21,9 @@ use Throwable;
  */
 final class OperatorDecisions
 {
+    /** An erasure can lock the same rows; the one of the two that loses is run again */
+    private const ATTEMPTS = 3;
+
     private const EXPIRED = 'The owner did not decide in time. The call was not made.';
 
     public function __construct(
@@ -39,9 +42,10 @@ final class OperatorDecisions
     {
         $this->ensureOwner($call, $owner);
         $this->ensureAvailable($owner);
-        $tool = null;
 
         $claimed = $this->claim($call, function (BrainOperatorTask $task, BrainToolCall $row) use ($owner, &$tool) {
+            $tool = null;
+
             if ($row->expires_at?->isPast() || $row->arguments === null) {
                 return $this->expired();
             }
@@ -140,7 +144,7 @@ final class OperatorDecisions
     /**
      * Takes a pending call for one decision.
      *
-     * @param  Closure(BrainOperatorTask, BrainToolCall): array<string, mixed>  $decide  gives the
+     * @param  Closure(BrainOperatorTask, BrainToolCall): array<string, mixed>  $decide  can run more than once; gives the
      *                                                                                   columns to write, the outcome among them
      */
     private function claim(BrainToolCall $call, Closure $decide): BrainToolCall
@@ -164,7 +168,14 @@ final class OperatorDecisions
                 throw new OperatorRefused('already_decided');
             }
 
-            $row->refresh()->fill($columns)->save();
+            $row->refresh();
+
+            // Content would take away the mark by which the task finds out that it has to stop
+            if ($row->content_pruned_at !== null) {
+                $columns = array_diff_key($columns, array_flip(BrainToolCall::CONTENT));
+            }
+
+            $row->fill($columns)->save();
 
             if (in_array($row->outcome, [CallOutcome::Approved, CallOutcome::DryRun], true)) {
                 $task->calls_count++;
@@ -174,7 +185,7 @@ final class OperatorDecisions
             $task->save();
 
             return $row;
-        });
+        }, self::ATTEMPTS);
     }
 
     private function execute(BrainToolCall $call, ResolvedTool $tool): void
