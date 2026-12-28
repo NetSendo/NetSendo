@@ -6,6 +6,8 @@ use App\Models\AiBrainSettings;
 use App\Models\EmailClick;
 use App\Models\RevenueEvent;
 use App\Models\User;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Credits a sale in the ledger to the e-mail that led to it.
@@ -83,8 +85,17 @@ class SaleAttribution
 
         $attributed = 0;
         foreach ($events as $event) {
-            if ($this->attribute($event)) {
-                $attributed++;
+            try {
+                if ($this->attribute($event)) {
+                    $attributed++;
+                }
+            } catch (Throwable $e) {
+                // It stays unattributed; the others must not wait for it
+                Log::warning('SaleAttribution: entry not attributed', [
+                    'entry_id' => $event->id,
+                    'exception' => $e::class,
+                    'code' => $e->getCode(),
+                ]);
             }
         }
 

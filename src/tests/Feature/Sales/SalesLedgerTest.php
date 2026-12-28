@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Services\Brain\RevenueEventService;
 use App\Services\Sales\SalesLedger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -303,7 +304,7 @@ class SalesLedgerTest extends TestCase
         $owner = User::factory()->create();
         $product = $this->stripeProduct($owner, 'Course');
         $transaction = $this->stripe($owner, ['stripe_product_id' => $product->id]);
-        $product->delete();
+        $product->forceDelete(); // archived products keep their name
 
         $this->assertNull($transaction->ledgerFacts()->productName);
         $this->assertNull($this->stripe($owner)->ledgerFacts()->productName);
@@ -686,6 +687,32 @@ class SalesLedgerTest extends TestCase
         foreach ([INF, -INF, NAN, 1e300, -1e300, '1e999', '1e18', PHP_INT_MAX, PHP_INT_MIN] as $amount) {
             $this->assertSame(0, SalesLedger::toMinor($amount));
         }
+    }
+
+    // --- Times ---
+
+    public function test_time_of_a_sale_with_an_offset_is_stored_in_the_application_time(): void
+    {
+        $paidAt = Carbon::parse('2026-12-20T08:30:00+01:00');
+
+        $sale = $this->ledger()->recordOrder(
+            User::factory()->create(), 'woocommerce', '1', 1000, 'PLN', details: ['occurred_at' => $paidAt]
+        );
+
+        $this->assertSame('2026-12-20 07:30:00', $sale->fresh()->occurred_at->toDateTimeString());
+        $this->assertSame('2026-12-20T08:30:00+01:00', $paidAt->toIso8601String());
+    }
+
+    public function test_time_of_a_refund_with_an_offset_is_stored_in_the_application_time(): void
+    {
+        $owner = User::factory()->create();
+        $this->ledger()->recordOrder($owner, 'woocommerce', '1', 1000, 'PLN');
+        $refundedAt = Carbon::parse('2026-12-21T00:15:00+02:00');
+
+        $refund = $this->ledger()->recordOrderRefund($owner, 'woocommerce', '1', 100, at: $refundedAt);
+
+        $this->assertSame('2026-12-20 22:15:00', $refund->fresh()->occurred_at->toDateTimeString());
+        $this->assertSame('2026-12-21T00:15:00+02:00', $refundedAt->toIso8601String());
     }
 
     // --- The older entry point ---

@@ -58,7 +58,8 @@ class PolarTransaction extends Model implements LedgerTransaction
      */
     public function product(): BelongsTo
     {
-        return $this->belongsTo(PolarProduct::class, 'polar_product_id');
+        // An archived product was still the one paid for
+        return $this->belongsTo(PolarProduct::class, 'polar_product_id')->withTrashed();
     }
 
     /**

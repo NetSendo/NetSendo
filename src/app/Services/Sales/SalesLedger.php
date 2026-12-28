@@ -3,7 +3,10 @@
 namespace App\Services\Sales;
 
 use App\Models\FunnelGoalConversion;
+use App\Models\PolarTransaction;
 use App\Models\RevenueEvent;
+use App\Models\StripeTransaction;
+use App\Models\TpayTransaction;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Closure;
@@ -82,6 +85,80 @@ class SalesLedger
         }
 
         return $created;
+    }
+
+    /**
+     * Sync the gateway transactions changed since the given time (all of them
+     * without one) and the declared goals reached since then.
+     *
+     * @return int number of entries created
+     */
+    public function syncRecent(?CarbonInterface $since = null, ?int $userId = null): int
+    {
+        $created = 0;
+
+        foreach ([StripeTransaction::class, PolarTransaction::class, TpayTransaction::class] as $model) {
+            $model::query()
+                ->with('product')
+                ->when($since !== null, fn ($q) => $q->where('updated_at', '>=', $since))
+                ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
+                ->chunkById(500, function (Collection $transactions) use (&$created) {
+                    foreach ($transactions as $transaction) {
+                        try {
+                            $created += count($this->syncTransaction($transaction));
+                        } catch (Throwable $e) {
+                            // Not the message: a database error quotes the values, the address among them
+                            Log::warning('SalesLedger: transaction not recorded', [
+                                'source' => $transaction->ledgerSource(),
+                                'transaction_id' => $transaction->id,
+                                'exception' => $e::class,
+                                'code' => $e->getCode(),
+                            ]);
+                        }
+                    }
+                });
+        }
+
+        return $created + $this->syncDeclaredGoals($since, $userId);
+    }
+
+    /**
+     * Look again for the contact behind entries that have none, the ones
+     * checked longest ago first. Their attribution stays as it is.
+     *
+     * @return int number of entries given a contact
+     */
+    public function attachLateBuyers(int $limit = 200): int
+    {
+        $entries = RevenueEvent::money()
+            ->whereNull('subscriber_id')
+            ->whereRaw("TRIM(customer_email) <> ''") // drops NULL as well
+            ->orderByRaw('buyer_checked_at IS NOT NULL')
+            ->orderBy('buyer_checked_at')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get();
+
+        $attached = 0;
+        foreach ($entries as $entry) {
+            try {
+                $subscriberId = $this->buyers->match($entry->user_id, $entry->customer_email);
+                if ($subscriberId) {
+                    $attached += $this->attachBuyer($entry->refund_of_id ?? $entry->id, $subscriberId);
+                }
+            } catch (Throwable $e) {
+                Log::warning('SalesLedger: buyer not attached', [
+                    'entry_id' => $entry->id,
+                    'exception' => $e::class,
+                    'code' => $e->getCode(),
+                ]);
+            }
+
+            // Also after a failure, so that one entry cannot hold up the queue
+            RevenueEvent::whereKey($entry->id)->update(['buyer_checked_at' => now()]);
+        }
+
+        return $attached;
     }
 
     /**
@@ -226,7 +303,7 @@ class SalesLedger
                 'product_name' => $this->fit($facts->productName),
                 'payment_kind' => $facts->paymentKind,
                 'provider_url' => mb_strlen((string) $facts->providerUrl) <= self::URL_LENGTH ? $facts->providerUrl : null,
-                'occurred_at' => $facts->paidAt,
+                'occurred_at' => $this->local($facts->paidAt),
                 'metadata' => $metadata,
             ]);
         } catch (UniqueConstraintViolationException) {
@@ -246,8 +323,9 @@ class SalesLedger
      */
     private function bookRefund(RevenueEvent $sale, string $refundKey, CarbonInterface $at, Closure $due): ?RevenueEvent
     {
-        // Retried: on MySQL, refunds of two neighbouring sales lock the same index gap and can
-        // deadlock. Inside an outer transaction only that one can retry, so it needs attempts too.
+        // Retried: on MySQL the locking read of a sale without refunds locks the gap up to the
+        // next refunded sale, so any two first refunds at the same moment can deadlock. Inside
+        // an outer transaction only that one can retry, so it needs attempts too.
         return DB::transaction(function () use ($sale, $refundKey, $at, $due) {
             // One refund of a sale at a time. The refunds are read with a lock too: inside
             // an outer transaction a plain read on MySQL may miss the ones just committed.
@@ -268,11 +346,24 @@ class SalesLedger
                     'kind' => RevenueEvent::KIND_REFUND,
                     'refund_of_id' => $sale->id,
                     'amount' => -$amount,
-                    'occurred_at' => $at,
+                    'occurred_at' => $this->local($at),
                 ]);
             } catch (UniqueConstraintViolationException) {
                 return null; // this refund is in the ledger already
             }
+        }, 3);
+    }
+
+    /**
+     * The sale first: a refund booked meanwhile waits for its lock and copies the contact.
+     */
+    private function attachBuyer(int $saleId, int $subscriberId): int
+    {
+        return DB::transaction(function () use ($saleId, $subscriberId) {
+            $buyer = ['subscriber_id' => $subscriberId];
+
+            return RevenueEvent::whereKey($saleId)->whereNull('subscriber_id')->update($buyer)
+                + RevenueEvent::where('refund_of_id', $saleId)->whereNull('subscriber_id')->update($buyer);
         }, 3);
     }
 
@@ -311,6 +402,14 @@ class SalesLedger
     private function orderKey(User $owner, string $externalOrderId): string
     {
         return "{$owner->id}:{$externalOrderId}";
+    }
+
+    /**
+     * The column keeps no offset, so a time is stored as the application's own.
+     */
+    private function local(CarbonInterface $time): CarbonInterface
+    {
+        return $time->avoidMutation()->setTimezone(config('app.timezone'));
     }
 
     private function fit(?string $text): ?string

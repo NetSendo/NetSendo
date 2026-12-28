@@ -234,6 +234,7 @@ class StripeWebhookLedgerTest extends TestCase
 
         $this->assertSame($this->product->id, StripeTransaction::sole()->stripe_product_id);
         $this->assertSame(49700, RevenueEvent::sole()->amount);
+        $this->assertSame('Course', RevenueEvent::sole()->product_name);
         Queue::assertPushedTimes(DispatchWebhookJob::class, 1);
     }
 

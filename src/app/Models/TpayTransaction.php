@@ -43,7 +43,8 @@ class TpayTransaction extends Model implements LedgerTransaction
      */
     public function product(): BelongsTo
     {
-        return $this->belongsTo(TpayProduct::class, 'tpay_product_id');
+        // An archived product was still the one paid for
+        return $this->belongsTo(TpayProduct::class, 'tpay_product_id')->withTrashed();
     }
 
     /**
