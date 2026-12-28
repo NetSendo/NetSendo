@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\ErasureRequest;
 use App\Services\Crm\CrmTaskExternalCleanup;
 use App\Services\Erasure\ContentSweep;
+use App\Services\ErasureRequestService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -13,8 +14,9 @@ use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
- * Removes what an erasure leaves behind: calendar events, meetings and files, and then what
- * logs, notifications and the like say about the person (ContentSweep).
+ * Removes what an erasure leaves behind: calendar events, meetings and files, then what is
+ * found by the address alone and what logs, notifications and the like say about the person
+ * (ContentSweep).
  *
  * What is left to do is in the entry's sweep_state, saved after every step, so a run that is
  * killed loses nothing. A run works for a few seconds only and queues the next one, so it
@@ -44,7 +46,7 @@ class SweepErasedPerson implements ShouldQueue
 
     public function __construct(public int $erasureRequestId, public int $run = 0) {}
 
-    public function handle(CrmTaskExternalCleanup $outside, ContentSweep $content): void
+    public function handle(CrmTaskExternalCleanup $outside, ContentSweep $content, ErasureRequestService $requests): void
     {
         // One UPDATE, so two copies cannot both pass. It comes before anything that can fail:
         // it also moves updated_at, which puts the entry at the back of the command's line
@@ -55,6 +57,15 @@ class SweepErasedPerson implements ShouldQueue
             ->update(['sweep_run' => $this->run + 1]);
 
         if (! $claimed || ! $request = ErasureRequest::find($this->erasureRequestId)) {
+            return;
+        }
+
+        // An erasure from before the register that nothing has been removed for yet. It has a
+        // cutoff_at, which an erasure by us does not
+        $untouched = $request->source === ErasureRequest::SOURCE_EARLIER
+            && $request->cutoff_at && ! ($request->sweep_state['cursor'] ?? []);
+
+        if ($untouched && ! $requests->confirmEarlierErasure($request)) {
             return;
         }
 

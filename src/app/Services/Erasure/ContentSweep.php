@@ -11,6 +11,7 @@ use App\Services\Crm\CrmTaskExternalCleanup;
 use App\Services\SubscriberErasureService;
 use Closure;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -20,8 +21,10 @@ use Illuminate\Support\Facades\Storage;
  * Removes what logs, notifications and the like say about an erased person: those of the
  * account only, table by table, in batches.
  *
- * A row is the person's when it names one of their old ids, or when it holds their address
- * (or, in webhook and API logs, their phone) and was written before the erasure.
+ * Before the tables, what ErasureScope::before() finds by the address alone goes, once.
+ *
+ * A row of a table is the person's when it names one of their old ids, or when it holds their
+ * address (or, in webhook and API logs, their phone) and was written before the erasure.
  *
  * One batch is one transaction: it takes the entry's row, removes, adds to removed_counts
  * and moves the cursor, so a run can stop anywhere and two runs cannot count one row twice.
@@ -36,7 +39,7 @@ class ContentSweep
 
     /** In this order. Failed jobs are last, to catch those that fail because of the erasure. */
     private const STEPS = [
-        'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
+        'rows', 'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
         'ai_brain_activity_logs', 'form_submissions', 'automation_rule_logs', 'crm_tasks', 'exports',
         'brain', 'failed_jobs',
     ];
@@ -171,6 +174,9 @@ class ContentSweep
             } elseif ($step === 'brain') {
                 $entry->brain_mentions = $mentions;
                 $this->state['cursor'] = $this->after($step);
+            } elseif ($step === 'rows') {
+                $removed = $this->removeRows();
+                $this->state['cursor'] = $this->after($step);
             } else {
                 $removed = $this->sweepWindow($step);
             }
@@ -190,6 +196,43 @@ class ContentSweep
 
             return $this->state;
         }, 3);
+    }
+
+    /**
+     * What is found by the address alone, and what of it has to be removed outside the
+     * database or helps to search the logs.
+     *
+     * @return array<string, int> what was removed, by area
+     */
+    private function removeRows(): array
+    {
+        $scope = ErasureScope::before($this->ownerId, $this->address->email, Carbon::parse($this->limit));
+        // Read before the delete: afterwards the rows that say it are gone
+        $left = $scope->leftovers();
+
+        foreach (['task_ids', 'phones'] as $key) {
+            if ($left[$key]) {
+                $this->state[$key] = array_values(array_unique([...$this->state[$key] ?? [], ...$left[$key]]));
+            }
+        }
+
+        $this->state['files'] = [...$this->state['files'] ?? [], ...$left['files']];
+        $this->removeLater($left['outside']);
+
+        return $scope->delete();
+    }
+
+    /** @param  array<int, array<string, int|string|null>>  $links  to calendar events and meetings */
+    private function removeLater(array $links): void
+    {
+        if (! $links) {
+            return;
+        }
+
+        $this->state['outside'] = [...$this->state['outside'] ?? [], ...$links];
+        // A fresh round, so that the new links get all their tries
+        $this->state['attempts'] = 0;
+        $this->state['retry_at'] = 0;
     }
 
     /** @return array<string, mixed> the cursor at the start of the next step */
@@ -444,12 +487,7 @@ class ContentSweep
                 [$aboutThem, $others] = $tasks->partition(fn (object $task) => $task->crm_contact_id === null
                     && $task->crm_deal_id === null && $this->mentions($task, $texts));
 
-                if ($links = CrmTaskExternalCleanup::linksAmong($aboutThem->pluck('id')->all())) {
-                    $this->state['outside'] = [...$this->state['outside'] ?? [], ...$links];
-                    // A fresh round, so that the new links get all their tries
-                    $this->state['attempts'] = 0;
-                    $this->state['retry_at'] = 0;
-                }
+                $this->removeLater(CrmTaskExternalCleanup::linksAmong($aboutThem->pluck('id')->all()));
 
                 return ['logs' => $this->delete('crm_tasks', $aboutThem->pluck('id'))
                     + $others->filter(fn (object $task) => $this->cutGuest($task, $guests))->count()];

@@ -226,6 +226,38 @@ class ErasureRequestService
     }
 
     /**
+     * Whether an erasure from before the register holds, so that its traces can be removed: the
+     * account has nobody with the address, however it is written. Somebody who is there goes
+     * back to the owner to decide, unless a request for the address waits already; then this
+     * entry is left for later.
+     * Do not call it inside a transaction: see underOwnerLock().
+     */
+    public function confirmEarlierErasure(ErasureRequest $request): bool
+    {
+        return $this->underOwnerLock($request->user_id, function () use ($request) {
+            $request->refresh();
+
+            if ($request->status !== ErasureRequest::STATUS_COMPLETED) {
+                return false;
+            }
+
+            if ($this->erasure->findSubscribers($request->user_id, $request->email)->isEmpty()) {
+                return true;
+            }
+
+            if (! $this->unfinishedFor($request->user_id, $request->email)) {
+                $request->update([
+                    'status' => ErasureRequest::STATUS_OPEN,
+                    'requested_at' => now(),
+                    'completed_at' => null,
+                ]);
+            }
+
+            return false;
+        });
+    }
+
+    /**
      * What erasing would remove, for the confirmation window.
      *
      * @return array{counts: array<string, int>, brain_conversations: int}
@@ -284,6 +316,8 @@ class ErasureRequestService
             'confirmed_at' => $actor ? $request->confirmed_at : now(),
             'completed_at' => now(),
             'completed_by' => $actor?->id,
+            // An entry from before the register becomes an ordinary erasure, as of now
+            'cutoff_at' => null,
             'removed_counts' => $removed,
             'sweep_state' => $leftovers + ['cursor' => [], 'attempts' => 0],
         ])->save();

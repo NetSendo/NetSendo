@@ -24,6 +24,7 @@ use App\Models\WebinarChatMessage;
 use App\Models\WebinarRegistration;
 use App\Services\Crm\CrmTaskExternalCleanup;
 use App\Services\SubscriberErasureService;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -50,9 +51,14 @@ class ErasureScope
      * @param  array<int, int>  $userIds  the account owner and their team members
      * @param  Collection<int, Subscriber>  $subscribers
      * @param  string  $email  normalised
+     * @param  ?CarbonInterface  $cutoff  rows created after it are left out
      */
-    private function __construct(private array $userIds, private Collection $subscribers, private string $email)
-    {
+    private function __construct(
+        private array $userIds,
+        private Collection $subscribers,
+        private string $email,
+        private ?CarbonInterface $cutoff = null,
+    ) {
         $this->subscriberIds = $subscribers->modelKeys();
         $this->visitorTokens = $this->findVisitorTokens();
         $this->deviceIds = $this->findDeviceIds();
@@ -67,6 +73,21 @@ class ErasureScope
             $erasure->accountUserIds($ownerId),
             $subscribers,
             SubscriberErasureService::normaliseAddress($email),
+        );
+    }
+
+    /**
+     * Only what is found by the address itself and was there at the cutoff, whether or not the
+     * account has the person now: what an erasure in the past or a row saved in the moment of
+     * one left behind.
+     */
+    public static function before(int $ownerId, string $email, CarbonInterface $cutoff): self
+    {
+        return new self(
+            app(SubscriberErasureService::class)->accountUserIds($ownerId),
+            new Collection,
+            SubscriberErasureService::normaliseAddress($email),
+            $cutoff,
         );
     }
 
@@ -275,7 +296,7 @@ class ErasureScope
     /** @return array<int, int> */
     private function findRegistrationIds(): array
     {
-        $registrations = fn () => WebinarRegistration::whereIn('webinar_id', $this->accountWebinars());
+        $registrations = fn () => $this->upToCutoff(WebinarRegistration::whereIn('webinar_id', $this->accountWebinars()));
 
         return [
             ...$registrations()->whereIn('subscriber_id', $this->subscriberIds)->pluck('id'),
@@ -292,7 +313,7 @@ class ErasureScope
     private function findChatScriptIds(array $registrationIds): array
     {
         $messages = WebinarChatMessage::whereIn('registration_id', $registrationIds)->get(['id', 'sender_name', 'message']);
-        $scripts = fn () => AutoWebinarChatScript::whereIn('webinar_id', $this->accountWebinars());
+        $scripts = fn () => $this->upToCutoff(AutoWebinarChatScript::whereIn('webinar_id', $this->accountWebinars()));
         $linked = $scripts()->whereIn('source_message_id', $messages->modelKeys())->get(['id', 'sender_name', 'message_text']);
 
         // A duplicated script loses the link. A linked one may have been edited since, so both wordings count
@@ -314,7 +335,7 @@ class ErasureScope
      */
     private function findBookingIds(array $contactIds): array
     {
-        $bookings = fn () => CalendlyEvent::whereIn('user_id', $this->userIds);
+        $bookings = fn () => $this->upToCutoff(CalendlyEvent::whereIn('user_id', $this->userIds));
 
         return array_values(array_unique([
             ...$bookings()->whereIn('subscriber_id', $this->subscriberIds)->pluck('id'),
@@ -339,7 +360,7 @@ class ErasureScope
         ];
 
         // The task form accepts any contact id, so another account's task can name this contact
-        return CrmTask::whereIn('user_id', $this->userIds)
+        return $this->upToCutoff(CrmTask::whereIn('user_id', $this->userIds))
             ->where(fn (Builder $tasks) => $tasks->whereIn('crm_contact_id', $contactIds)
                 ->orWhere(fn (Builder $loose) => $loose->whereNull('crm_contact_id')->whereIn('id', $madeForThem)))
             ->pluck('id')
@@ -374,7 +395,7 @@ class ErasureScope
     {
         $key = ContactIntelligenceRecord::createContactKey($this->email, null);
 
-        $records = ContactIntelligenceRecord::whereIn('user_id', $this->userIds)->where(fn (Builder $match) => $match
+        $records = $this->upToCutoff(ContactIntelligenceRecord::whereIn('user_id', $this->userIds))->where(fn (Builder $match) => $match
             ->where('contact_key', $key)
             ->orWhereIn('crm_contact_id', $contactIds)
             ->orWhereRaw($this->jsonAddressMatches($match, 'merged_profile_json'), [$this->email]))
@@ -383,7 +404,7 @@ class ErasureScope
                 || in_array($record->crm_contact_id, $contactIds)
                 || $this->isTheAddress($record->merged_profile_json['email'] ?? null));
 
-        $scans = fn () => CardIntelScan::whereIn('user_id', $this->userIds)->with('extraction');
+        $scans = fn () => $this->upToCutoff(CardIntelScan::whereIn('user_id', $this->userIds))->with('extraction');
 
         $read = $scans()
             ->whereHas('extraction', fn (Builder $extraction) => $extraction
@@ -399,7 +420,7 @@ class ErasureScope
 
         $scanIds = array_values(array_unique([...$read->modelKeys(), ...$unaddressed->modelKeys()]));
 
-        $misread = ContactIntelligenceRecord::whereIn('user_id', $this->userIds)
+        $misread = $this->upToCutoff(ContactIntelligenceRecord::whereIn('user_id', $this->userIds))
             ->whereNull('crm_contact_id')
             ->whereIn('latest_scan_id', $scanIds)
             ->get()
@@ -407,8 +428,35 @@ class ErasureScope
 
         return [
             'scans' => $scanIds,
-            'records' => array_values(array_unique([...$records->modelKeys(), ...$misread->modelKeys()])),
+            'records' => $this->withoutNewerScans(
+                array_values(array_unique([...$records->modelKeys(), ...$misread->modelKeys()])),
+            ),
         ];
+    }
+
+    /**
+     * A record that has taken a scan since the cutoff holds what is newer than that.
+     *
+     * @param  array<int, int>  $recordIds
+     * @return array<int, int>
+     */
+    private function withoutNewerScans(array $recordIds): array
+    {
+        if (! $this->cutoff) {
+            return $recordIds;
+        }
+
+        return ContactIntelligenceRecord::whereKey($recordIds)
+            ->get()
+            ->reject(fn (ContactIntelligenceRecord $record) => CardIntelScan::whereKey($this->scanIdsOf($record))
+                ->where('created_at', '>', $this->cutoff)
+                ->exists())
+            ->modelKeys();
+    }
+
+    private function upToCutoff(Builder $rows): Builder
+    {
+        return $rows->when($this->cutoff, fn (Builder $old) => $old->where('created_at', '<=', $this->cutoff));
     }
 
     /** @return array<int, int> */

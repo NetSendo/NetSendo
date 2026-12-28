@@ -655,7 +655,8 @@ class ErasureContentSweepTest extends TestCase
             $this->notification($this->owner, ['message' => self::EMAIL]);
         }
         $request = $this->erase();
-        $state = $request->sweep_state;
+        // The first batch is the one before the tables
+        $state = app(ContentSweep::class)->run($request, $request->sweep_state, 0);
 
         foreach ([100, 200, 250] as $removed) {
             $state = app(ContentSweep::class)->run($request->fresh(), $state, 0);
