@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use App\Services\Sales\LedgerFacts;
+use App\Services\Sales\LedgerTransaction;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class TpayTransaction extends Model
+class TpayTransaction extends Model implements LedgerTransaction
 {
     protected $fillable = [
         'user_id',
@@ -99,5 +101,33 @@ class TpayTransaction extends Model
     public function isRefunded(): bool
     {
         return $this->status === 'refunded';
+    }
+
+    public function ledgerSource(): string
+    {
+        return RevenueEvent::SOURCE_TPAY;
+    }
+
+    public function ledgerFacts(): LedgerFacts
+    {
+        // Tpay reports no partial refunds: the whole payment is returned or none of it
+        $returned = in_array($this->status, ['refunded', 'chargeback'], true);
+
+        return new LedgerFacts(
+            ownerUserId: $this->user_id,
+            paid: $returned || $this->isCompleted(),
+            amountMinor: (int) $this->amount,
+            currency: (string) $this->currency,
+            refundedMinor: $returned ? (int) $this->amount : 0,
+            gatewayStatus: (string) $this->status,
+            customerEmail: $this->customer_email,
+            customerName: $this->customer_name,
+            subscriberId: $this->subscriber_id,
+            productName: $this->product?->name,
+            paymentKind: RevenueEvent::PAYMENT_ONE_TIME,
+            providerUrl: null,
+            paidAt: LedgerFacts::time($this->metadata['notified_at'] ?? null) ?? $this->created_at,
+            refundedAt: $returned ? $this->updated_at : null,
+        );
     }
 }

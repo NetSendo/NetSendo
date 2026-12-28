@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use App\Services\Sales\LedgerFacts;
+use App\Services\Sales\LedgerTransaction;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class StripeTransaction extends Model
+class StripeTransaction extends Model implements LedgerTransaction
 {
     protected $fillable = [
         'user_id',
@@ -108,5 +110,39 @@ class StripeTransaction extends Model
     public function isRefunded(): bool
     {
         return $this->status === 'refunded';
+    }
+
+    public function ledgerSource(): string
+    {
+        return RevenueEvent::SOURCE_STRIPE;
+    }
+
+    public function ledgerFacts(): LedgerFacts
+    {
+        $refunded = (int) $this->amount_refunded;
+        $dashboard = 'https://dashboard.stripe.com/' . (($this->metadata['livemode'] ?? null) === false ? 'test/' : '');
+
+        return new LedgerFacts(
+            ownerUserId: $this->user_id,
+            paid: in_array($this->status, ['completed', 'refunded'], true),
+            amountMinor: (int) $this->amount,
+            currency: (string) $this->currency,
+            refundedMinor: $refunded,
+            gatewayStatus: (string) $this->status,
+            customerEmail: $this->customer_email,
+            customerName: $this->customer_name,
+            subscriberId: $this->subscriber_id,
+            productName: $this->product?->name,
+            paymentKind: ($this->metadata['mode'] ?? null) === 'subscription'
+                ? RevenueEvent::PAYMENT_SUBSCRIPTION_FIRST
+                : RevenueEvent::PAYMENT_ONE_TIME,
+            providerUrl: $this->stripe_payment_intent_id
+                ? $dashboard . 'payments/' . $this->stripe_payment_intent_id
+                : null,
+            paidAt: $this->created_at,
+            refundedAt: $refunded > 0
+                ? LedgerFacts::time($this->metadata['refunded_at'] ?? null) ?? $this->updated_at
+                : null,
+        );
     }
 }

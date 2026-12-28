@@ -2,13 +2,13 @@
 
 namespace App\Services\Brain;
 
-use App\Models\FunnelGoalConversion;
 use App\Models\PolarTransaction;
 use App\Models\RevenueEvent;
 use App\Models\StripeTransaction;
 use App\Models\TpayTransaction;
 use App\Models\User;
 use App\Services\Sales\SaleAttribution;
+use App\Services\Sales\SalesLedger;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -100,47 +100,12 @@ class RevenueEventService
     }
 
     /**
-     * Import purchase-type funnel goal conversions (value in MAJOR units).
-     * These carry their own funnel attribution.
+     * Import purchase-type funnel goal conversions as declared values.
      */
     protected function syncFunnelGoals(User $user): int
     {
         try {
-            $lastImportedId = (int) RevenueEvent::forUser($user->id)
-                ->where('source', RevenueEvent::SOURCE_FUNNEL_GOAL)
-                ->max('source_id');
-
-            $conversions = FunnelGoalConversion::where('goal_type', 'purchase')
-                ->where('value', '>', 0)
-                ->where('id', '>', $lastImportedId)
-                ->whereHas('funnel', fn ($q) => $q->where('user_id', $user->id))
-                ->orderBy('id')
-                ->limit(500)
-                ->get();
-
-            $count = 0;
-            foreach ($conversions as $conversion) {
-                RevenueEvent::firstOrCreate(
-                    ['source' => RevenueEvent::SOURCE_FUNNEL_GOAL, 'source_id' => (string) $conversion->id],
-                    [
-                        'user_id' => $user->id,
-                        'subscriber_id' => $conversion->subscriber_id,
-                        'customer_email' => $conversion->subscriber?->email
-                            ? strtolower($conversion->subscriber->email)
-                            : null,
-                        'amount' => (int) round(((float) $conversion->value) * 100),
-                        'currency' => 'PLN',
-                        'occurred_at' => $conversion->converted_at ?? $conversion->created_at,
-                        'attributed_funnel_id' => $conversion->funnel_id,
-                        'attribution_type' => RevenueEvent::ATTRIBUTION_FUNNEL,
-                        'attributed_at' => now(),
-                        'metadata' => ['goal_type' => $conversion->goal_type, 'funnel_step_id' => $conversion->funnel_step_id],
-                    ]
-                );
-                $count++;
-            }
-
-            return $count;
+            return app(SalesLedger::class)->syncDeclaredGoals(null, $user->id);
         } catch (\Exception $e) {
             Log::warning('RevenueEventService: funnel goal sync failed', [
                 'user_id' => $user->id,
@@ -164,27 +129,17 @@ class RevenueEventService
         ?int $subscriberId = null,
         array $metadata = [],
     ): ?RevenueEvent {
-        if ($amountMajor <= 0) {
-            return null;
-        }
-
         try {
-            $event = RevenueEvent::firstOrCreate(
-                ['source' => $source, 'source_id' => "{$user->id}:{$externalOrderId}"],
-                [
-                    'user_id' => $user->id,
-                    'subscriber_id' => $subscriberId,
-                    'customer_email' => $customerEmail ? strtolower($customerEmail) : null,
-                    'amount' => (int) round($amountMajor * 100),
-                    'currency' => strtoupper($currency ?: 'PLN'),
-                    'occurred_at' => now(),
-                    'metadata' => $metadata,
-                ]
+            return app(SalesLedger::class)->recordOrder(
+                $user,
+                $source,
+                $externalOrderId,
+                SalesLedger::toMinor($amountMajor),
+                $currency,
+                $customerEmail,
+                $subscriberId,
+                ['product_name' => $metadata['product_name'] ?? null, 'metadata' => $metadata]
             );
-
-            $this->attribute($event);
-
-            return $event;
         } catch (\Exception $e) {
             Log::warning('RevenueEventService: webhook revenue record failed', [
                 'user_id' => $user->id,
