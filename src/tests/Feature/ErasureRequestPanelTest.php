@@ -836,7 +836,7 @@ class ErasureRequestPanelTest extends TestCase
     public function test_the_flash_texts_and_field_names_exist_in_every_language(): void
     {
         $keys = [
-            'flash.added', 'flash.already_waiting', 'flash.erased', 'flash.dismissed', 'flash.not_waiting', 'flash.failed',
+            'flash.added', 'flash.already_waiting', 'flash.erased', 'flash.dismissed', 'flash.not_waiting', 'flash.failed', 'flash.not_added',
             'fields.email', 'fields.note', 'fields.reason',
         ];
 

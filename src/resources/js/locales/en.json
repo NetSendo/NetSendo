@@ -10360,10 +10360,10 @@
             "title": "What was erased"
         },
         "logs_pending": "Log clean-up in progress",
-        "external_failed": "Events in Google Calendar or meetings in Zoom could not be removed. Tasks affected: {count}. Remove them by hand.",
+        "external_failed": "Events in Google Calendar or meetings in Zoom could not be removed (tasks affected: {count}). Remove those events and meetings by hand.",
         "earlier_done": "Erased earlier. What can be matched by the address has been cleaned up as well.",
         "earlier_open": "The address was marked as a GDPR erasure on {date}, but the data is in the database.",
-        "brain_mentions": "Conversations with Brain that held this address at the time of erasure: {count}. The program does not delete them.",
+        "brain_mentions": "Conversations with Brain that hold this address, counted during the clean-up: {count}. The program does not delete them.",
         "erase_dialog": {
             "title": "Erase this person's data?",
             "loading": "Checking what will be erased…",

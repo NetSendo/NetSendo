@@ -561,15 +561,18 @@ class SubscriberPreferencesController extends Controller
     }
 
     /**
-     * A page of its own: the unsubscribe error page talks about lists. It speaks the
-     * person's language while their row is there. After that the browser's, and without
-     * one the account's, which the request named by a genuine link, expired or not, says.
+     * A page of its own: the unsubscribe error page talks about lists. Only a genuine link,
+     * expired or not, picks its language, or a forged one would tell which people exist:
+     * the person's while their row is there, after that the browser's, and without one
+     * the account's, which the request named in the link says.
      */
     private function renderBadDeletionLink(Request $request, ?Subscriber $person)
     {
-        if ($person) {
+        $genuine = URL::hasCorrectSignature($request);
+
+        if ($genuine && $person) {
             $this->useSubscriberLocale($person);
-        } elseif (!$request->header('Accept-Language') && URL::hasCorrectSignature($request)) {
+        } elseif ($genuine && !$request->header('Accept-Language')) {
             $ownerId = $this->requestOfLink($request)?->user_id;
             $locale = $ownerId ? User::whereKey($ownerId)->value('locale') : null;
 

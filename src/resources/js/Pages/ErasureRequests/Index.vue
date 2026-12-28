@@ -539,14 +539,12 @@ const address =
                     </button>
                 </Notice>
                 <p v-else-if="preview === null" role="status">{{ t("erasure_requests.erase_dialog.loading") }}</p>
-                <template v-else-if="previewLines.length">
-                    <div>
-                        <h3 :class="sectionTitle">{{ t("erasure_requests.erase_dialog.removed_title") }}</h3>
-                        <ul class="mt-1 list-disc space-y-0.5 pl-5">
-                            <li v-for="line in previewLines" :key="line.area">{{ line.text }}</li>
-                        </ul>
-                    </div>
-                </template>
+                <div v-else-if="previewLines.length">
+                    <h3 :class="sectionTitle">{{ t("erasure_requests.erase_dialog.removed_title") }}</h3>
+                    <ul class="mt-1 list-disc space-y-0.5 pl-5">
+                        <li v-for="line in previewLines" :key="line.area">{{ line.text }}</li>
+                    </ul>
+                </div>
                 <p v-else :class="sectionTitle">{{ t("erasure_requests.erase_dialog.not_found") }}</p>
 
                 <p>{{ t("erasure_requests.erase_dialog.background") }}</p>

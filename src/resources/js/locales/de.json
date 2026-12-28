@@ -10360,10 +10360,10 @@
             "title": "Was gelöscht wurde"
         },
         "logs_pending": "Protokolle werden bereinigt",
-        "external_failed": "Termine im Google Kalender oder Meetings in Zoom konnten nicht entfernt werden. Betroffene Aufgaben: {count}. Entfernen Sie sie von Hand.",
+        "external_failed": "Termine im Google Kalender oder Meetings in Zoom konnten nicht entfernt werden (betroffene Aufgaben: {count}). Entfernen Sie diese Termine und Meetings von Hand.",
         "earlier_done": "Schon früher gelöscht. Was sich anhand der Adresse zuordnen lässt, wurde nachträglich bereinigt.",
         "earlier_open": "Die Adresse wurde am {date} als DSGVO-Löschung markiert, aber die Daten sind in der Datenbank.",
-        "brain_mentions": "Unterhaltungen mit Brain mit dieser Adresse zum Zeitpunkt der Löschung: {count}. Das Programm löscht sie nicht.",
+        "brain_mentions": "Unterhaltungen mit Brain mit dieser Adresse, gezählt während der Bereinigung: {count}. Das Programm löscht sie nicht.",
         "erase_dialog": {
             "title": "Daten dieser Person löschen?",
             "loading": "Es wird geprüft, was gelöscht wird…",

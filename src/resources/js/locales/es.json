@@ -10360,10 +10360,10 @@
             "title": "Qué se eliminó"
         },
         "logs_pending": "Limpieza de registros en curso",
-        "external_failed": "No se pudieron eliminar eventos de Google Calendar o reuniones de Zoom. Tareas afectadas: {count}. Elimínalos a mano.",
+        "external_failed": "No se pudieron eliminar eventos de Google Calendar o reuniones de Zoom (tareas afectadas: {count}). Elimina esos eventos y reuniones a mano.",
         "earlier_done": "Eliminado anteriormente. Se ha limpiado además lo que se puede asociar por la dirección.",
         "earlier_open": "La dirección se marcó como eliminación RGPD el {date}, pero los datos están en la base de datos.",
-        "brain_mentions": "Conversaciones con Brain con esta dirección en el momento de la eliminación: {count}. El programa no las elimina.",
+        "brain_mentions": "Conversaciones con Brain con esta dirección, contadas durante la limpieza: {count}. El programa no las elimina.",
         "erase_dialog": {
             "title": "¿Eliminar los datos de esta persona?",
             "loading": "Comprobando qué se eliminará…",

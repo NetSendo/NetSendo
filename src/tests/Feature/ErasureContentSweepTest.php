@@ -333,7 +333,7 @@ class ErasureContentSweepTest extends TestCase
         $this->assertNotNull($request->logs_cleaned_at);
         $this->assertNull($request->sweep_state);
 
-        $area = ['form_submissions' => 'forms', 'exports' => 'files'][$table] ?? 'logs';
+        $area = ['form_submissions' => 'forms', 'exports' => 'files', 'crm_tasks' => 'crm'][$table] ?? 'logs';
         $added = ($request->removed_counts[$area] ?? 0) - ($before[$area] ?? 0);
         // The two subscriber rows of the person left an activity row each
         $this->assertSame($area === 'logs' ? 4 : 2, $added);
@@ -689,6 +689,30 @@ class ErasureContentSweepTest extends TestCase
         $this->assertSame(['event-9'], array_column($state['outside'], 'calendar_event_id'));
         $this->assertSame(0, $state['attempts']);
         $this->assertSame(0, $state['retry_at']);
+    }
+
+    public function test_a_deleted_task_counts_as_crm_and_a_trimmed_guest_list_as_logs(): void
+    {
+        $this->task($this->owner, ['title' => 'Write to '.self::EMAIL]);
+        $this->task($this->member, ['notes' => self::EMAIL]);
+        $this->task($this->owner, ['attendee_emails' => [self::EMAIL, self::NEIGHBOUR]]);
+        $request = $this->erase();
+        $request->update(['removed_counts' => []]);
+
+        $counts = $this->sweep($request)->removed_counts;
+
+        $this->assertSame(2, $counts['crm']);
+        // The guest list, and the activity row each of the two subscriber rows left
+        $this->assertSame(3, $counts['logs']);
+    }
+
+    public function test_a_trimmed_guest_list_alone_adds_no_crm_count(): void
+    {
+        $this->task($this->owner, ['attendee_emails' => [self::EMAIL, self::NEIGHBOUR]]);
+        $request = $this->erase();
+        $request->update(['removed_counts' => []]);
+
+        $this->assertArrayNotHasKey('crm', $this->sweep($request)->removed_counts);
     }
 
     public function test_brain_logs_lose_their_text_and_keep_their_token_counts(): void

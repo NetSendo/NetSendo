@@ -681,8 +681,10 @@ class ContentSweep
 
                 $this->removeLater(CrmTaskExternalCleanup::linksAmong($aboutThem->pluck('id')->all()));
 
-                return ['logs' => $this->delete('crm_tasks', $aboutThem->pluck('id'))
-                    + $others->filter(fn (object $task) => $this->cutGuest($task, $guests))->count()];
+                return [
+                    'crm' => $this->delete('crm_tasks', $aboutThem->pluck('id')),
+                    'logs' => $others->filter(fn (object $task) => $this->cutGuest($task, $guests))->count(),
+                ];
             },
         ];
     }

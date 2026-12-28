@@ -10360,10 +10360,10 @@
             "title": "Co usunięto"
         },
         "logs_pending": "Sprzątanie dzienników w toku",
-        "external_failed": "Nie udało się usunąć wydarzeń w Kalendarzu Google lub spotkań w Zoomie. Dotyczy zadań: {count}. Usuń je ręcznie.",
+        "external_failed": "Nie udało się usunąć wydarzeń w Kalendarzu Google lub spotkań w Zoomie (liczba zadań: {count}). Usuń te wydarzenia i spotkania ręcznie.",
         "earlier_done": "Usunięto wcześniej. Uzupełniono to, co da się dopasować po adresie.",
         "earlier_open": "Adres oznaczono jako usunięcie RODO {date}, ale dane są w bazie.",
-        "brain_mentions": "Rozmowy z Brainem z tym adresem w chwili usunięcia: {count}. Program ich nie usuwa.",
+        "brain_mentions": "Rozmowy z Brainem z tym adresem, policzone podczas sprzątania: {count}. Program ich nie usuwa.",
         "erase_dialog": {
             "title": "Usunąć dane tej osoby?",
             "loading": "Sprawdzam, co zostanie usunięte…",

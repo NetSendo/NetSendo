@@ -426,8 +426,9 @@ class ErasureConfirmationPageTest extends TestCase
 
     public function test_a_bad_deletion_link_answers_in_the_persons_language(): void
     {
-        $link = $this->link().'0';
+        $link = $this->link();
         $this->members->update(['language' => 'de']);
+        $this->travel(25)->hours();
 
         foreach ($this->openAndPress($link) as $answer) {
             $answer->assertOk()
@@ -451,6 +452,27 @@ class ErasureConfirmationPageTest extends TestCase
         // The link has expired and the row is gone: only the request still says whose it was
         $this->get($link, ['Accept-Language' => 'es'])->assertSee('Este enlace no funciona');
         $this->get($link, ['Accept-Language' => ''])->assertSee('Ten link nie działa');
+    }
+
+    public function test_a_forged_deletion_link_does_not_tell_the_persons_language(): void
+    {
+        $link = $this->link().'0';
+        $this->members->update(['language' => 'de']);
+
+        $this->get($link, ['Accept-Language' => 'es'])
+            ->assertSee('<html lang="es">', false)
+            ->assertSee('Este enlace no funciona');
+    }
+
+    public function test_a_forged_deletion_link_does_not_tell_the_language_of_the_account(): void
+    {
+        $this->owner->update(['locale' => 'pl']);
+        $link = $this->link();
+        $this->post($link)->assertOk();
+
+        $this->get($link.'0', ['Accept-Language' => ''])
+            ->assertSee('<html lang="en">', false)
+            ->assertDontSee('Ten link nie działa');
     }
 
     public function test_the_public_page_names_what_stays(): void
