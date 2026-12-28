@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AiIntegration;
 use App\Models\AutomationRule;
 use App\Models\CampaignAudit;
 use App\Models\CampaignAuditIssue;
@@ -19,6 +20,17 @@ class CampaignAdvisorService
     public function __construct(
         protected AiService $aiService
     ) {}
+
+    /**
+     * The AI chosen in the advisor's settings, or the default one when none is chosen or the
+     * chosen one was deleted, switched off or is not covered by the licence.
+     */
+    public function aiIntegrationFor(User $user): ?AiIntegration
+    {
+        $chosen = AiIntegration::find($user->settings['campaign_advisor']['ai_integration_id'] ?? null);
+
+        return $chosen?->isUsable() ? $chosen : $this->aiService->getDefaultIntegration();
+    }
 
     /**
      * Generate recommendations for an audit based on user's target improvement
@@ -74,7 +86,8 @@ class CampaignAdvisorService
     protected function generateQuickWins(CampaignAudit $audit, array $focusAreas = [], string $language = 'en'): Collection
     {
         $quickWins = collect();
-        $issues = $audit->issues()->orderBy('impact_score', 'desc')->get();
+        // An issue is recorded per message or list, the advice is the same for all of them
+        $issues = $audit->issues()->orderBy('impact_score', 'desc')->get()->unique('issue_key');
 
         // Issue keys that have recommendations
         $issueKeysWithRecommendations = [
@@ -246,7 +259,7 @@ class CampaignAdvisorService
         $growth = collect();
 
         try {
-            $integration = $this->aiService->getDefaultIntegration();
+            $integration = $this->aiIntegrationFor($user);
             if (!$integration) {
                 return $growth;
             }

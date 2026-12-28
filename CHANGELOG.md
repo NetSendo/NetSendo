@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - The answer is read whether the AI sends a list, a single recommendation or a list inside an object, and has more room, so that longer languages are not cut off. A recommendation without a title or description is left out; an impact or a priority off the 1–10 scale, or an unknown effort level or category, is brought into the advisor's own scales.
   - An AI error or an unusable answer leaves the other recommendations and the audit as they are, and the log says what happened.
   - Covered by `tests/Feature/CampaignAdvisorGrowthRecommendationsTest.php`.
+- **The AI model chosen in the advisor's settings is saved and used.** *Advisor Settings → AI Model* went back to the default after every save. The choice is now kept, and the whole audit uses it: the analysis of the subjects, the growth recommendations and the summary (only the summary was meant to). When the chosen model is switched off or deleted, the default one takes over.
+- **Saving the advisor's settings on the audit page keeps the audit data period.** That form does not have the field, so every save there set the period chosen in the profile back to 30 days.
+- **A quick win is listed once.** The advisor repeated the same advice for every message that needed it, and the copies used up the places meant for other recommendations.
+- **An interrupted audit no longer blocks the next ones.** An audit stopped by a PHP error, or whose process was killed (a restart during an update, for example), stayed *in progress* for good, and every later audit of the account was refused. An error now ends the audit as failed, and an audit without an end after 15 minutes is closed as failed when the next one is started.
+  - Covered by `tests/Feature/CampaignAuditorRunsAndSettingsTest.php`.
 
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 

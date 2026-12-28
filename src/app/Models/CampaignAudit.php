@@ -51,6 +51,9 @@ class CampaignAudit extends Model
     const STATUS_COMPLETED = 'completed';
     const STATUS_FAILED = 'failed';
 
+    // An audit runs within one web request; after this many minutes its process is gone
+    const DEAD_AFTER_MINUTES = 15;
+
     // Audit type constants
     const TYPE_QUICK = 'quick';
     const TYPE_FULL = 'full';
@@ -105,6 +108,23 @@ class CampaignAudit extends Model
             ->where('status', self::STATUS_COMPLETED)
             ->latest()
             ->first();
+    }
+
+    /**
+     * Close the user's audits whose process died (a restart, no memory left) before it could
+     * write their end: left as running they would block every next audit.
+     */
+    public static function failDeadFor(int $userId): void
+    {
+        static::where('user_id', $userId)
+            ->where('status', self::STATUS_RUNNING)
+            ->where('created_at', '<', now()->subMinutes(self::DEAD_AFTER_MINUTES))
+            ->get()
+            ->each(fn (self $audit) => $audit->update([
+                'status' => self::STATUS_FAILED,
+                'summary' => ['error' => 'The audit was interrupted'],
+                'completed_at' => now(),
+            ]));
     }
 
     /**
