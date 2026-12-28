@@ -29,7 +29,7 @@ class Message extends Model
         'webinar_id',
         'webinar_auto_register',
         'type', // broadcast, autoresponder
-        'is_individual', // one recipient through POST /api/v1/email/send, see Mailbox::canSendMessage()
+        'is_individual', // one recipient through POST /api/v1/email/send or /sms/send; Mailbox::canSendMessage() reads it for e-mail
         'day', // day offset
         'subject',
         'preheader',

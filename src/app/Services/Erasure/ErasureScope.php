@@ -3,13 +3,19 @@
 namespace App\Services\Erasure;
 
 use App\Models\AutomationRuleLog;
+use App\Models\AutoWebinarChatScript;
+use App\Models\CalendlyEvent;
 use App\Models\CrmActivity;
 use App\Models\CrmContact;
 use App\Models\FormSubmission;
+use App\Models\Message;
 use App\Models\PageVisit;
 use App\Models\PixelEvent;
 use App\Models\Subscriber;
 use App\Models\SubscriberDevice;
+use App\Models\Webinar;
+use App\Models\WebinarChatMessage;
+use App\Models\WebinarRegistration;
 use App\Services\SubscriberErasureService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -36,8 +42,9 @@ class ErasureScope
     /**
      * @param  array<int, int>  $userIds  the account owner and their team members
      * @param  Collection<int, Subscriber>  $subscribers
+     * @param  string  $email  normalised
      */
-    private function __construct(private array $userIds, private Collection $subscribers)
+    private function __construct(private array $userIds, private Collection $subscribers, private string $email)
     {
         $this->subscriberIds = $subscribers->modelKeys();
         $this->visitorTokens = $this->findVisitorTokens();
@@ -49,7 +56,11 @@ class ErasureScope
         $erasure = app(SubscriberErasureService::class);
         $subscribers = $erasure->findSubscribers($ownerId, $email);
 
-        return new self($erasure->accountUserIds($ownerId), $subscribers);
+        return new self(
+            $erasure->accountUserIds($ownerId),
+            $subscribers,
+            SubscriberErasureService::normaliseAddress($email),
+        );
     }
 
     /** @return array<string, int> what delete() would remove, by area */
@@ -106,8 +117,18 @@ class ErasureScope
      */
     private function queries(): array
     {
+        $contactIds = $this->findContactIds();
+        $registrationIds = $this->findRegistrationIds();
+
         return [
-            'crm' => [$this->crmHistory()],
+            'crm' => [$this->crmHistory($contactIds)],
+            'messages' => [Message::withTrashed()->whereKey($this->findIndividualMessageIds())],
+            // Scripts go first: deleting a registration deletes its chat messages
+            'webinars' => [
+                AutoWebinarChatScript::whereKey($this->findChatScriptIds($registrationIds)),
+                WebinarRegistration::whereKey($registrationIds),
+            ],
+            'calendly' => [$this->calendlyBookings($contactIds)],
             'forms' => [FormSubmission::whereIn('subscriber_id', $this->subscriberIds)],
             // Events go before devices: deleting a device takes its events along, uncounted
             'tracking' => [
@@ -125,16 +146,109 @@ class ErasureScope
     }
 
     /**
-     * The database removes the CRM contact together with the subscriber, but the contact's
-     * history hangs on a morph relation with no foreign key. A contact removed from the CRM
-     * is only hidden, so its history is included.
+     * A contact removed from the CRM is only hidden, so it is included.
+     *
+     * @return array<int, int>
      */
-    private function crmHistory(): Builder
+    private function findContactIds(): array
+    {
+        return CrmContact::withTrashed()->whereIn('subscriber_id', $this->subscriberIds)->pluck('id')->all();
+    }
+
+    /**
+     * The database removes the CRM contact together with the subscriber, but the contact's
+     * history hangs on a morph relation with no foreign key.
+     *
+     * @param  array<int, int>  $contactIds
+     */
+    private function crmHistory(array $contactIds): Builder
     {
         return CrmActivity::where('subject_type', (new CrmContact)->getMorphClass())
-            ->whereIn('subject_id', CrmContact::withTrashed()
-                ->whereIn('subscriber_id', $this->subscriberIds)
-                ->pluck('id'));
+            ->whereIn('subject_id', $contactIds);
+    }
+
+    /**
+     * Messages written to this person alone, trashed ones too. A duplicate keeps the
+     * is_individual mark and can go to whole lists, so the queue has to agree.
+     *
+     * @return array<int, int>
+     */
+    private function findIndividualMessageIds(): array
+    {
+        return Message::withTrashed()
+            ->whereIn('user_id', $this->userIds)
+            ->where('is_individual', true)
+            ->whereHas('queueEntries', fn (Builder $entries) => $entries->whereIn('subscriber_id', $this->subscriberIds))
+            ->whereDoesntHave('queueEntries', fn (Builder $entries) => $entries->whereNotIn('subscriber_id', $this->subscriberIds))
+            ->pluck('id')
+            ->all();
+    }
+
+    private function accountWebinars(): Builder
+    {
+        return Webinar::whereIn('user_id', $this->userIds)->select('id');
+    }
+
+    /** @return array<int, int> */
+    private function findRegistrationIds(): array
+    {
+        $registrations = fn () => WebinarRegistration::whereIn('webinar_id', $this->accountWebinars());
+
+        return [
+            ...$registrations()->whereIn('subscriber_id', $this->subscriberIds)->pluck('id'),
+            ...$this->findIdsByAddress($registrations(), 'email'),
+        ];
+    }
+
+    /**
+     * Scripts made from the person's chat messages, and copies of those messages with no link.
+     *
+     * @param  array<int, int>  $registrationIds
+     * @return array<int, int>
+     */
+    private function findChatScriptIds(array $registrationIds): array
+    {
+        $messages = WebinarChatMessage::whereIn('registration_id', $registrationIds)->get(['id', 'sender_name', 'message']);
+        $said = $messages->map(fn (WebinarChatMessage $message) => [$message->sender_name, $message->message])->all();
+        $scripts = fn () => AutoWebinarChatScript::whereIn('webinar_id', $this->accountWebinars());
+
+        // A duplicated script keeps the name and the words, but loses the link
+        $copies = $scripts()->whereNull('source_message_id')
+            ->whereIn('sender_name', $messages->pluck('sender_name'))
+            ->whereIn('message_text', $messages->pluck('message'))
+            ->get(['id', 'sender_name', 'message_text'])
+            ->filter(fn (AutoWebinarChatScript $script) => in_array([$script->sender_name, $script->message_text], $said, true));
+
+        return [
+            ...$scripts()->whereIn('source_message_id', $messages->modelKeys())->pluck('id'),
+            ...$copies->modelKeys(),
+        ];
+    }
+
+    /** @param  array<int, int>  $contactIds */
+    private function calendlyBookings(array $contactIds): Builder
+    {
+        $bookings = fn () => CalendlyEvent::whereIn('user_id', $this->userIds);
+
+        return CalendlyEvent::whereKey([
+            ...$bookings()->whereIn('subscriber_id', $this->subscriberIds)->pluck('id'),
+            ...$bookings()->whereIn('crm_contact_id', $contactIds)->pluck('id'),
+            ...$this->findIdsByAddress($bookings(), 'invitee_email'),
+        ]);
+    }
+
+    /**
+     * Rows that hold the address themselves. The database finds candidates, PHP decides.
+     *
+     * @return array<int, int>
+     */
+    private function findIdsByAddress(Builder $rows, string $column): array
+    {
+        return $rows->whereRaw("LOWER(TRIM({$column})) = ?", [$this->email])
+            ->pluck($column, 'id')
+            ->filter(fn (string $address) => SubscriberErasureService::normaliseAddress($address) === $this->email)
+            ->keys()
+            ->all();
     }
 
     /**
