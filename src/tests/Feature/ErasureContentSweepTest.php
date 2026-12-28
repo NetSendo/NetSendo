@@ -140,18 +140,31 @@ class ErasureContentSweepTest extends TestCase
         return CrmTask::create($attributes + ['user_id' => $user->id, 'owner_id' => $user->id, 'title' => 'Meeting']);
     }
 
-    private function formSubmission(User $user, string $email): int
+    private function form(User $user): int
     {
-        $list = ContactList::factory()->create(['user_id' => $user->id]);
-        $form = $this->insert('subscription_forms', [
+        return $this->insert('subscription_forms', [
             'user_id' => $user->id,
-            'contact_list_id' => $list->id,
+            'contact_list_id' => ContactList::factory()->create(['user_id' => $user->id])->id,
             'name' => 'Form',
             'slug' => Str::random(12),
         ]);
+    }
 
+    /** A form's webhook, with the answer of the server it could not deliver to */
+    private function formIntegration(User $user, string $email): int
+    {
+        return $this->insert('form_integrations', [
+            'subscription_form_id' => $this->form($user),
+            'name' => 'Hook',
+            'last_error' => "HTTP 422: {\"email\":\"{$email}\"}",
+            'last_triggered_at' => now(),
+        ]);
+    }
+
+    private function formSubmission(User $user, string $email): int
+    {
         return $this->insert('form_submissions', [
-            'subscription_form_id' => $form,
+            'subscription_form_id' => $this->form($user),
             'status' => 'rejected',
             'submission_data' => json_encode(['email' => $email]),
             'created_at' => now(),
@@ -220,7 +233,7 @@ class ErasureContentSweepTest extends TestCase
         return collect([
             'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
             'ai_brain_activity_logs', 'form_submissions', 'automation_rule_logs', 'crm_tasks', 'failed_jobs',
-            'exports',
+            'exports', 'form_integrations',
         ])->mapWithKeys(fn (string $table) => [$table => [$table]])->all();
     }
 
@@ -254,12 +267,14 @@ class ErasureContentSweepTest extends TestCase
             'crm_tasks' => $this->task($user, ['title' => $text])->id,
             'failed_jobs' => $this->failedJob(new DispatchWebhookJob($this->webhook($user), 'subscriber.created', ['email' => $email])),
             'exports' => $this->export($user, $email),
+            'form_integrations' => $this->formIntegration($user, $email),
         };
 
         return match ($table) {
             'exports' => fn () => Storage::disk('local')->exists($id),
             'ai_execution_logs' => fn () => DB::table($table)->where('id', $id)->whereNotNull('input_data')->exists(),
             'ai_brain_activity_logs' => fn () => DB::table($table)->where('id', $id)->whereNotNull('metadata')->exists(),
+            'form_integrations' => fn () => DB::table($table)->where('id', $id)->whereNotNull('last_error')->exists(),
             default => fn () => $this->exists($table, $id),
         };
     }

@@ -40,8 +40,8 @@ class ContentSweep
     /** In this order. Failed jobs are last, to catch those that fail because of the erasure. */
     private const STEPS = [
         'rows', 'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
-        'ai_brain_activity_logs', 'form_submissions', 'automation_rule_logs', 'crm_tasks', 'exports',
-        'brain', 'failed_jobs',
+        'ai_brain_activity_logs', 'form_submissions', 'form_integrations', 'automation_rule_logs', 'crm_tasks',
+        'exports', 'brain', 'failed_jobs',
     ];
 
     private int $requestId;
@@ -355,6 +355,13 @@ class ContentSweep
             'activity_logs' => $this->activityRows(),
             'ai_execution_logs' => $this->blankedRows($table, ['input_data', 'output_data', 'error_message']),
             'ai_brain_activity_logs' => $this->blankedRows($table, ['metadata']),
+            // The answer of a form's webhook server can repeat what was sent to it
+            'form_integrations' => $this->blankedRows(
+                $table,
+                ['last_error'],
+                fn (Builder $rows) => $rows->whereIn('subscription_form_id', $this->accountIds('subscription_forms')),
+                'last_triggered_at',
+            ),
             // A subscriber's own rows went with the erasure, these name nobody
             'form_submissions' => $this->logRows(
                 $table,
@@ -453,17 +460,22 @@ class ContentSweep
     }
 
     /**
-     * The row stays for its token counts, without its text.
+     * The row stays, for its token counts or its settings, without its text.
      *
      * @param  array<int, string>  $columns
+     * @param  ?Closure  $account  narrows to the account's rows, for a table without user_id
      */
-    private function blankedRows(string $table, array $columns): array
+    private function blankedRows(string $table, array $columns, ?Closure $account = null, string $date = 'created_at'): array
     {
+        $account ??= fn (Builder $rows) => $rows->whereIn('user_id', $this->userIds);
+
         return [
-            [...$columns, 'created_at'],
-            fn (Builder $rows) => $rows->whereIn('user_id', $this->userIds)
-                ->where(fn (Builder $any) => self::whereLike($any, $columns, $this->address->likePatterns())),
-            fn (object $row) => $this->writtenBefore($row->created_at) && $this->mentions($row, $columns),
+            [...$columns, $date],
+            function (Builder $rows) use ($account, $columns) {
+                $account($rows);
+                $rows->where(fn (Builder $any) => self::whereLike($any, $columns, $this->address->likePatterns()));
+            },
+            fn (object $row) => $this->writtenBefore($row->$date) && $this->mentions($row, $columns),
             fn (Collection $matched) => ['logs' => DB::table($table)
                 ->whereIn('id', $matched)
                 ->update(array_fill_keys($columns, null))],
