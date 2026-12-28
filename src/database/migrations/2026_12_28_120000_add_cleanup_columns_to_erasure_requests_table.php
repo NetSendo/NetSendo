@@ -16,6 +16,8 @@ return new class extends Migration
             $table->timestamp('logs_cleaned_at')->nullable();
             // Encrypted. TEXT holds 64 KB on MySQL, too little for a person with many files
             $table->mediumText('sweep_state')->nullable();
+            // The number of the next run; a queued copy with an older one does nothing
+            $table->unsignedInteger('sweep_run')->default(0);
             $table->unsignedInteger('brain_mentions')->nullable();
             $table->unsignedInteger('external_failed')->default(0);
         });
@@ -24,7 +26,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('erasure_requests', function (Blueprint $table) {
-            $table->dropColumn(['cutoff_at', 'logs_cleaned_at', 'sweep_state', 'brain_mentions', 'external_failed']);
+            $table->dropColumn(['cutoff_at', 'logs_cleaned_at', 'sweep_state', 'sweep_run', 'brain_mentions', 'external_failed']);
         });
     }
 };

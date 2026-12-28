@@ -284,16 +284,17 @@ class ErasureRequestService
             'sweep_state' => $leftovers + ['cursor' => [], 'attempts' => 0],
         ])->save();
 
-        DB::afterCommit(fn () => $this->queueCleanup($request->id));
+        DB::afterCommit(fn () => $this->queueCleanup($request));
 
         return $request;
     }
 
     /** A failure is only reported: the data is gone by then, and the command retries. */
-    private function queueCleanup(int $requestId): void
+    private function queueCleanup(ErasureRequest $request): void
     {
         try {
-            SweepErasedPerson::dispatch($requestId);
+            // A new entry has no run number in memory yet
+            SweepErasedPerson::dispatch($request->id, (int) $request->sweep_run);
         } catch (\Throwable $e) {
             report($e);
         }

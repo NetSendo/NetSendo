@@ -7,8 +7,11 @@ use App\Models\ErasureRequest;
 use Illuminate\Console\Command;
 
 /**
- * Queues the clean-up of erasures that have not finished it, in case their job got lost.
- * A copy of a job that is still running is dropped by the job itself.
+ * Queues the next run for erasures whose clean-up stopped: the job got lost, died, or has
+ * something left to try later. Every run touches its entry, so one left alone for five
+ * minutes has nobody working on it, and the entry that was tried goes to the back of the
+ * line. A copy of a job that is only waiting in the queue has the same run number, and one
+ * of the two does nothing.
  */
 class ResumeErasureSweeps extends Command
 {
@@ -18,17 +21,16 @@ class ResumeErasureSweeps extends Command
 
     public function handle(): int
     {
-        $ids = ErasureRequest::where('status', ErasureRequest::STATUS_COMPLETED)
+        $entries = ErasureRequest::where('status', ErasureRequest::STATUS_COMPLETED)
             ->whereNull('logs_cleaned_at')
-            // A newer one still has the job its erasure queued
-            ->where('completed_at', '<', now()->subMinutes(5))
-            ->orderBy('completed_at')
+            ->where('updated_at', '<', now()->subMinutes(5))
+            ->orderBy('updated_at')
             ->limit(10)
-            ->pluck('id');
+            ->get(['id', 'sweep_run']);
 
-        $ids->each(fn (int $id) => SweepErasedPerson::dispatch($id));
+        $entries->each(fn (ErasureRequest $entry) => SweepErasedPerson::dispatch($entry->id, $entry->sweep_run));
 
-        $this->info("Clean-ups resumed: {$ids->count()}.");
+        $this->info("Clean-ups resumed: {$entries->count()}.");
 
         return self::SUCCESS;
     }

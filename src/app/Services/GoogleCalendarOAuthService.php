@@ -77,7 +77,7 @@ class GoogleCalendarOAuthService
             throw new Exception('No refresh token available');
         }
 
-        $response = Http::asForm()->post(self::GOOGLE_TOKEN_URL, [
+        $response = Http::asForm()->timeout(10)->post(self::GOOGLE_TOKEN_URL, [
             'client_id' => $integration->client_id,
             'client_secret' => $integration->client_secret,
             'refresh_token' => $refreshToken,

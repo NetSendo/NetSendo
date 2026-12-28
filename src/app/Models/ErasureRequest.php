@@ -46,6 +46,7 @@ class ErasureRequest extends Model
         'cutoff_at',
         'logs_cleaned_at',
         'sweep_state',
+        'sweep_run',
         'brain_mentions',
         'external_failed',
     ];
@@ -63,6 +64,7 @@ class ErasureRequest extends Model
         'cutoff_at' => 'datetime',
         'logs_cleaned_at' => 'datetime',
         'sweep_state' => 'encrypted:array',
+        'sweep_run' => 'integer',
         'brain_mentions' => 'integer',
         'external_failed' => 'integer',
     ];

@@ -105,6 +105,7 @@ class ZoomMeetingService
         $accessToken = $this->oauthService->getValidAccessToken($connection);
 
         $response = Http::withToken($accessToken)
+            ->timeout(10)
             ->delete(self::ZOOM_API_URL . "/meetings/{$meetingId}");
 
         if (!$response->successful() && $response->status() !== 404) {

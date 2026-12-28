@@ -6,7 +6,6 @@ use App\Models\ErasureRequest;
 use App\Services\Crm\CrmTaskExternalCleanup;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
@@ -16,8 +15,11 @@ use Throwable;
  *
  * What is left to do is in the entry's sweep_state, saved after every step, so a run that is
  * killed loses nothing. A run works for a few seconds only and queues the next one, so it
- * does not hold up the mail waiting in the same queue. `gdpr:resume-sweeps` picks up entries
- * whose job got lost.
+ * does not hold up the mail waiting in the same queue.
+ *
+ * Runs are numbered. A run first takes its number from the entry (sweep_run), so of the
+ * copies with one number only one works. A run that dies has used its number up and is not
+ * repeated by the queue: `gdpr:resume-sweeps` queues the next one.
  */
 class SweepErasedPerson implements ShouldQueue
 {
@@ -37,20 +39,19 @@ class SweepErasedPerson implements ShouldQueue
     /** Below the queue's retry_after (90) */
     public int $timeout = 80;
 
-    public function __construct(public int $erasureRequestId) {}
-
-    /** @return array<int, object> */
-    public function middleware(): array
-    {
-        // A second copy is dropped, not released: releases would use up the tries
-        return [(new WithoutOverlapping((string) $this->erasureRequestId))->dontRelease()->expireAfter(120)];
-    }
+    public function __construct(public int $erasureRequestId, public int $run = 0) {}
 
     public function handle(CrmTaskExternalCleanup $outside): void
     {
-        $request = ErasureRequest::find($this->erasureRequestId);
+        // One UPDATE, so two copies cannot both pass. It comes before anything that can fail:
+        // it also moves updated_at, which puts the entry at the back of the command's line
+        $claimed = ErasureRequest::whereKey($this->erasureRequestId)
+            ->where('status', ErasureRequest::STATUS_COMPLETED)
+            ->whereNull('logs_cleaned_at')
+            ->where('sweep_run', $this->run)
+            ->update(['sweep_run' => $this->run + 1]);
 
-        if ($request?->status !== ErasureRequest::STATUS_COMPLETED || $request->logs_cleaned_at) {
+        if (! $claimed || ! $request = ErasureRequest::find($this->erasureRequestId)) {
             return;
         }
 
@@ -66,11 +67,20 @@ class SweepErasedPerson implements ShouldQueue
         if (! $state['outside'] && ! $state['refused'] && ! $state['files']) {
             $request->update(['logs_cleaned_at' => now(), 'sweep_state' => null]);
         } elseif ($this->now() >= $deadline) {
-            self::dispatch($this->erasureRequestId)->delay(self::PAUSE_SECONDS);
+            $this->queueNextRun(self::PAUSE_SECONDS);
         } elseif ($state['outside']) {
-            self::dispatch($this->erasureRequestId)->delay(max(1, $state['retry_at'] - now()->getTimestamp()));
+            $this->queueNextRun(max(1, $state['retry_at'] - now()->getTimestamp()));
         }
         // Otherwise only files that could not be deleted are left: the command tries them again
+    }
+
+    private function queueNextRun(int $delay): void
+    {
+        // The sync queue runs a job at once, whatever its delay: the next run would call
+        // itself until the pause is over. The command does it there
+        if (config('queue.connections.'.config('queue.default').'.driver') !== 'sync') {
+            self::dispatch($this->erasureRequestId, $this->run + 1)->delay($delay);
+        }
     }
 
     /**
@@ -119,9 +129,11 @@ class SweepErasedPerson implements ShouldQueue
     /** A file that is missing already counts as deleted. */
     private function removeFiles(ErasureRequest $request, array &$state, float $deadline): void
     {
+        $failed = 0;
+
         foreach ($state['files'] as $key => $file) {
             if ($this->now() >= $deadline) {
-                return;
+                break;
             }
 
             try {
@@ -131,15 +143,20 @@ class SweepErasedPerson implements ShouldQueue
             }
 
             if (! $deleted) {
-                Log::warning('A file of an erased person could not be deleted', [
-                    'erasure_request_id' => $request->id,
-                ]);
+                $failed++;
 
                 continue;
             }
 
             unset($state['files'][$key]);
             $request->update(['sweep_state' => $state]);
+        }
+
+        if ($failed) {
+            Log::warning('Files of an erased person could not be deleted', [
+                'erasure_request_id' => $request->id,
+                'files' => $failed,
+            ]);
         }
     }
 

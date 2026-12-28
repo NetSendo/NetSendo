@@ -22,10 +22,10 @@ use App\Models\WebinarRegistration;
 use App\Services\ErasureRequestService;
 use App\Services\SubscriberErasureService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Queue\Middleware\WithoutOverlapping;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -150,6 +150,42 @@ class SweepErasedPersonTest extends TestCase
         return $this->erase();
     }
 
+    /** One run of the job, as the queue would deliver it now */
+    private function sweep(ErasureRequest $request): void
+    {
+        SweepErasedPerson::dispatchSync($request->id, $request->fresh()->sweep_run);
+    }
+
+    private function work(): void
+    {
+        $this->artisan('queue:work', ['--stop-when-empty' => true, '--memory' => 1024])->assertSuccessful();
+    }
+
+    /** A completed entry of the account, apart from the one the erasure of the person makes */
+    private function entry(int $number, array $attributes = []): ErasureRequest
+    {
+        return ErasureRequest::create($attributes + [
+            'user_id' => $this->owner->id,
+            'email' => "person{$number}@example.com",
+            'source' => ErasureRequest::SOURCE_PANEL,
+            'status' => ErasureRequest::STATUS_COMPLETED,
+            'requested_at' => now(),
+            'completed_at' => now(),
+        ]);
+    }
+
+    /** @return array<int, array<string, int|string|null>> calendar events of the owner */
+    private function links(int $count): array
+    {
+        return array_map(fn (int $number) => [
+            'task_id' => $number,
+            'user_id' => $this->owner->id,
+            'calendar_event_id' => "long-{$number}",
+            'calendar_id' => 'work',
+            'zoom_meeting_id' => null,
+        ], range(1, $count));
+    }
+
     private function accept(): void
     {
         Http::fake(['*' => Http::response(null, 204)]);
@@ -212,6 +248,31 @@ class SweepErasedPersonTest extends TestCase
         $this->assertTheirsUntouched();
     }
 
+    public function test_no_call_to_an_outside_service_waits_longer_than_ten_seconds(): void
+    {
+        UserCalendarConnection::query()->update(['token_expires_at' => now()->subHour()]);
+        UserZoomConnection::query()->update([
+            'token_expires_at' => now()->subHour(),
+            'refresh_token' => Crypt::encryptString('token'),
+        ]);
+        config(['services.zoom.client_id' => 'id', 'services.zoom.client_secret' => 'secret']);
+        $timeouts = [];
+        Http::fake(['*' => function ($request, array $options) use (&$timeouts) {
+            $timeouts[$request->method().' '.parse_url($request->url(), PHP_URL_HOST)] = $options['timeout'];
+
+            return Http::response(['access_token' => 'fresh', 'refresh_token' => 'fresh', 'expires_in' => 3600]);
+        }]);
+
+        $this->erase();
+
+        $this->assertEquals([
+            'POST oauth2.googleapis.com' => 10,
+            'DELETE www.googleapis.com' => 10,
+            'POST zoom.us' => 10,
+            'DELETE api.zoom.us' => 10,
+        ], $timeouts);
+    }
+
     public function test_a_file_that_is_already_missing_counts_as_removed(): void
     {
         $this->accept();
@@ -227,11 +288,20 @@ class SweepErasedPersonTest extends TestCase
         $this->accept();
         $disk = Storage::disk('public');
         Storage::set('public', \Mockery::mock($disk)->shouldReceive('delete')->andReturn(false)->getMock());
+        $this->scan($this->owner, 'cards/anna-back.jpg');
+        $warnings = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $line) use (&$warnings) {
+            if (str_contains($line->message, 'could not be deleted')) {
+                $warnings[] = $line->context;
+            }
+        });
 
         $request = $this->erase()->fresh();
 
+        $this->assertSame([['erasure_request_id' => $request->id, 'files' => 2]], $warnings);
+
         $this->assertNull($request->logs_cleaned_at);
-        $this->assertSame([['disk' => 'public', 'path' => self::SCAN]], $request->sweep_state['files']);
+        $this->assertSame([self::SCAN, 'cards/anna-back.jpg'], array_column($request->sweep_state['files'], 'path'));
 
         Storage::set('public', $disk);
         $this->resume();
@@ -271,7 +341,7 @@ class SweepErasedPersonTest extends TestCase
         Http::fake(['*' => Http::response(null, 500)]);
         $request = $this->erase();
 
-        SweepErasedPerson::dispatchSync($request->id);
+        $this->sweep($request);
 
         $this->assertCount(2, $this->sent());
         $this->assertSame(1, $request->fresh()->sweep_state['attempts']);
@@ -284,7 +354,7 @@ class SweepErasedPersonTest extends TestCase
         $request = $this->eraseWithoutSweeping();
         DB::table('jobs')->delete();
 
-        SweepErasedPerson::dispatchSync($request->id);
+        $this->sweep($request);
 
         $this->assertSame(now()->addSeconds(60)->getTimestamp(), DB::table('jobs')->sole()->available_at);
     }
@@ -301,7 +371,7 @@ class SweepErasedPersonTest extends TestCase
         $request = $this->eraseWithoutSweeping();
         DB::table('jobs')->delete();
 
-        SweepErasedPerson::dispatchSync($request->id);
+        $this->sweep($request);
 
         // One link is gone and no longer in the state; the other one and the file wait
         $state = $request->fresh()->sweep_state;
@@ -310,8 +380,8 @@ class SweepErasedPersonTest extends TestCase
         $this->assertCount(1, $state['files']);
         $this->assertSame(now()->addSeconds(5)->getTimestamp(), DB::table('jobs')->sole()->available_at);
 
-        SweepErasedPerson::dispatchSync($request->id);
-        SweepErasedPerson::dispatchSync($request->id);
+        $this->sweep($request);
+        $this->sweep($request);
 
         $this->assertCount(4, array_unique($this->sent()));
         $this->assertCount(4, $this->sent());
@@ -336,25 +406,159 @@ class SweepErasedPersonTest extends TestCase
         $before = $request->getRawOriginal();
 
         $this->travel(1)->minutes();
-        SweepErasedPerson::dispatchSync($request->id);
+        $this->sweep($request);
 
         $this->assertSame($before, $request->fresh()->getRawOriginal());
         $this->assertCount(2, $this->sent());
     }
 
-    public function test_a_second_copy_next_to_a_running_one_is_dropped(): void
+    public function test_two_copies_with_the_same_number_do_the_work_once(): void
     {
         $this->accept();
         $request = $this->eraseWithoutSweeping();
-        $job = new SweepErasedPerson($request->id);
-        $middleware = $job->middleware()[0];
-        $this->assertInstanceOf(WithoutOverlapping::class, $middleware);
-        Cache::lock($middleware->getLockKey($job), 60)->get();
+        SweepErasedPerson::dispatch($request->id, 0);
+        $this->assertSame(2, DB::table('jobs')->count());
 
-        dispatch_sync($job);
+        $this->work();
 
-        $this->assertSame([], $this->sent());
-        $this->assertNull($request->fresh()->logs_cleaned_at);
+        $this->assertCount(2, $this->sent());
+        $this->assertSame(1, $request->fresh()->sweep_run);
+        $this->assertSame(0, DB::table('failed_jobs')->count());
+    }
+
+    public function test_a_long_cleanup_keeps_one_waiting_job_while_the_command_runs(): void
+    {
+        $this->freezeSecond();
+        // Every call takes longer than a run, so a run removes one link
+        Http::fake(['*' => function () {
+            $this->travel(11)->seconds();
+
+            return Http::response(null, 204);
+        }]);
+        $request = $this->eraseWithoutSweeping();
+        $request->update(['sweep_state' => ['outside' => $this->links(40)]]);
+
+        $sinceCommand = now();
+
+        for ($step = 0; $step < 100 && ! $request->fresh()->logs_cleaned_at; $step++) {
+            $this->artisan('queue:work', ['--once' => true, '--memory' => 1024])->assertSuccessful();
+            // The worker is busy with mail before it gets to the next run
+            $this->travel(60)->seconds();
+
+            if ($sinceCommand->diffInMinutes(now()) >= 5) {
+                $this->artisan('gdpr:resume-sweeps')->assertSuccessful();
+                $sinceCommand = now();
+            }
+
+            $this->assertLessThanOrEqual(1, DB::table('jobs')->count(), "after step {$step}");
+        }
+
+        $this->assertNotNull($request->fresh()->logs_cleaned_at);
+        $this->assertCount(40, $this->sent());
+    }
+
+    public function test_copies_queued_during_a_backlog_collapse_into_one_chain(): void
+    {
+        $this->freezeSecond();
+        Http::fake(['*' => function () {
+            $this->travel(11)->seconds();
+
+            return Http::response(null, 204);
+        }]);
+        $request = $this->eraseWithoutSweeping();
+        $request->update(['sweep_state' => ['outside' => $this->links(3)]]);
+        $this->resume();
+        $this->resume();
+        $this->assertSame(3, DB::table('jobs')->count());
+
+        $this->work();
+
+        // The first copy queued the next run, the others ended without work
+        $this->assertCount(1, $this->sent());
+        $this->assertSame(1, DB::table('jobs')->count());
+    }
+
+    public function test_a_run_that_dies_before_it_saves_is_resumed_by_the_command(): void
+    {
+        Exceptions::fake();
+        Http::fake([
+            'www.googleapis.com/*' => Http::response(null, 500),
+            '*' => Http::response(null, 204),
+        ]);
+        $die = false;
+        ErasureRequest::updating(function () use (&$die) {
+            if ($die) {
+                $die = false;
+
+                throw new \RuntimeException('Killed');
+            }
+        });
+        $request = $this->eraseWithoutSweeping();
+        $removed = $request->removed_counts;
+        $this->work();
+        $this->travel(61)->seconds();
+        $this->work();
+        $this->travel(61)->seconds();
+
+        // The third try is made, and the write that would count it is lost
+        $die = true;
+        $this->work();
+
+        // The queue delivers the dead run again, after its own delay: it does no work
+        $this->travel(61)->seconds();
+        $this->work();
+        $request->refresh();
+        $this->assertSame(0, DB::table('jobs')->count());
+        $this->assertSame(0, $request->external_failed);
+        $this->assertSame(2, $request->sweep_state['attempts']);
+        $this->assertNull($request->logs_cleaned_at);
+
+        $this->resume();
+        $this->work();
+
+        $request->refresh();
+        $this->assertSame(1, $request->external_failed);
+        $this->assertEquals($removed, $request->removed_counts);
+        $this->assertNotNull($request->logs_cleaned_at);
+        $this->assertCount(4, array_keys($this->sent(), 'DELETE '.self::EVENT_URL, true));
+        Storage::disk('public')->assertMissing(self::SCAN);
+    }
+
+    public function test_ten_entries_with_files_that_stay_do_not_block_a_newer_one(): void
+    {
+        Storage::set('public', \Mockery::mock(Storage::disk('public'))->shouldReceive('delete')->andReturn(false)->getMock());
+        foreach (range(1, 10) as $number) {
+            $this->entry($number, ['sweep_state' => ['files' => [['disk' => 'public', 'path' => "stuck/{$number}"]]]]);
+            $this->travel(1)->seconds();
+        }
+        $clean = $this->entry(11);
+
+        $this->resume();
+        $this->assertNull($clean->fresh()->logs_cleaned_at);
+        $this->resume();
+
+        $this->assertNotNull($clean->fresh()->logs_cleaned_at);
+    }
+
+    public function test_ten_entries_with_an_unreadable_state_do_not_block_a_newer_one(): void
+    {
+        Exceptions::fake();
+        config(['queue.default' => 'database']);
+        foreach (range(1, 10) as $number) {
+            $this->entry($number);
+            $this->travel(1)->seconds();
+        }
+        DB::table('erasure_requests')->update(['sweep_state' => 'not encrypted']);
+        $clean = $this->entry(11);
+
+        $this->resume();
+        $this->work();
+        $this->assertNull($clean->fresh()->logs_cleaned_at);
+        $this->resume();
+        $this->work();
+
+        $this->assertNotNull($clean->fresh()->logs_cleaned_at);
+        $this->assertSame(0, DB::table('jobs')->count());
     }
 
     public function test_an_interrupted_cleanup_is_picked_up_by_the_command(): void
@@ -372,25 +576,26 @@ class SweepErasedPersonTest extends TestCase
         Storage::disk('public')->assertMissing(self::SCAN);
     }
 
-    public function test_the_command_takes_the_ten_oldest_completed_entries(): void
+    public function test_the_command_takes_the_ten_entries_left_alone_the_longest(): void
     {
-        $entry = fn (int $hoursAgo, array $attributes = []) => ErasureRequest::create($attributes + [
-            'user_id' => $this->owner->id,
-            'email' => "person{$hoursAgo}@example.com",
-            'source' => ErasureRequest::SOURCE_PANEL,
-            'status' => ErasureRequest::STATUS_COMPLETED,
-            'requested_at' => now()->subHours($hoursAgo),
-            'completed_at' => now()->subHours($hoursAgo),
-        ]);
-        $open = $entry(100, ['status' => ErasureRequest::STATUS_OPEN, 'completed_at' => null]);
+        config(['queue.default' => 'database']);
+        $open = $this->entry(100, ['status' => ErasureRequest::STATUS_OPEN, 'completed_at' => null]);
         // Entries without a state, as the ones completed before this cleanup existed
-        $entries = collect(range(1, 11))->map(fn (int $hoursAgo) => $entry($hoursAgo));
+        $entries = collect(range(1, 11))->map(function (int $number) {
+            $this->travel(1)->seconds();
+
+            return $this->entry($number);
+        });
+        $this->travel(6)->minutes();
+        // Its run is alive: it saved something a moment ago
+        $alive = $this->entry(12, ['completed_at' => now()->subDay()]);
+        $entries->first()->touch();
 
         $this->artisan('gdpr:resume-sweeps')->assertSuccessful();
+        $this->work();
 
-        $this->assertNull($entries->first()->fresh()->logs_cleaned_at);
-        $this->assertSame(10, ErasureRequest::whereNotNull('logs_cleaned_at')->count());
-        $this->assertNull($open->fresh()->logs_cleaned_at);
+        $left = [$open->id, $alive->id, $entries->first()->id];
+        $this->assertEqualsCanonicalizing($left, ErasureRequest::whereNull('logs_cleaned_at')->pluck('id')->all());
     }
 
     public function test_the_cleanup_of_an_entry_that_is_gone_ends_quietly(): void
@@ -422,7 +627,7 @@ class SweepErasedPersonTest extends TestCase
         $this->assertSame(4, DB::table('jobs')->count());
 
         $this->erase();
-        $this->artisan('queue:work', ['--stop-when-empty' => true, '--memory' => 1024])->assertSuccessful();
+        $this->work();
 
         $this->assertSame(0, DB::table('jobs')->count());
         $this->assertSame(0, DB::table('failed_jobs')->count());
