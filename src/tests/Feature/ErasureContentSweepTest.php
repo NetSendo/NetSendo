@@ -251,6 +251,7 @@ class ErasureContentSweepTest extends TestCase
             'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
             'ai_brain_activity_logs', 'form_submissions', 'automation_rule_logs', 'crm_tasks', 'failed_jobs',
             'exports', 'form_integrations', 'campaign_audits', 'campaign_audit_issues',
+            'brain_connections',
         ])->mapWithKeys(fn (string $table) => [$table => [$table]])->all();
     }
 
@@ -287,6 +288,10 @@ class ErasureContentSweepTest extends TestCase
             'form_integrations' => $this->formIntegration($user, $email),
             'campaign_audits' => $this->audit($user, ['ai_summary' => $text]),
             'campaign_audit_issues' => $this->auditIssue($user, ['message' => $text]),
+            'brain_connections' => $this->insert($table, [
+                'user_id' => $user->id, 'name' => Str::random(8), 'url' => 'https://tools.example.org',
+                'auth' => 'none', 'last_error' => "Server said: {$text}", 'created_at' => now(),
+            ]),
         };
 
         return match ($table) {
@@ -295,6 +300,7 @@ class ErasureContentSweepTest extends TestCase
             'ai_brain_activity_logs' => fn () => DB::table($table)->where('id', $id)->whereNotNull('metadata')->exists(),
             'form_integrations' => fn () => DB::table($table)->where('id', $id)->whereNotNull('last_error')->exists(),
             'campaign_audits' => fn () => DB::table($table)->where('id', $id)->whereNotNull('ai_summary')->exists(),
+            'brain_connections' => fn () => DB::table($table)->where('id', $id)->whereNotNull('last_error')->exists(),
             default => fn () => $this->exists($table, $id),
         };
     }

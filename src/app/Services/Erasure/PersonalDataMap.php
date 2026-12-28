@@ -90,6 +90,7 @@ final class PersonalDataMap
         'form_integrations' => 'logs',
         'campaign_audits' => 'logs',
         'campaign_audit_issues' => 'logs',
+        'brain_connections' => 'logs',
         'failed_jobs' => 'logs',
     ];
 
@@ -131,7 +132,6 @@ final class PersonalDataMap
         'sms_providers' => 'These are the numbers and keys the account sends text messages with.',
         'calendly_integrations' => 'This is the Calendly account of a panel user.',
         'connector_connections' => 'These are the AI apps a panel user has connected.',
-        'brain_connections' => 'These are the outside tools the account has connected to Brain.',
         'brain_connection_tools' => 'These describe what the connected tools can do.',
         'user_calendar_connections' => 'This is the calendar of a panel user.',
         'user_zoom_connections' => 'This is the Zoom account of a panel user.',

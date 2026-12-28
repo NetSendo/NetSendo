@@ -44,7 +44,7 @@ class ContentSweep
     private const STEPS = [
         'rows', 'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
         'ai_brain_activity_logs', 'form_submissions', 'form_integrations', 'automation_rule_logs', 'crm_tasks',
-        'campaign_audits', 'campaign_audit_issues', 'exports', 'brain', 'failed_jobs',
+        'campaign_audits', 'campaign_audit_issues', 'brain_connections', 'exports', 'brain', 'failed_jobs',
     ];
 
     private int $requestId;
@@ -373,6 +373,8 @@ class ContentSweep
             ),
             'campaign_audits' => $this->blankedRows($table, ['ai_summary']),
             'campaign_audit_issues' => $this->auditIssueRows(),
+            // The error is what an outside server answered. No column says when it was written
+            'brain_connections' => $this->blankedRows($table, ['last_error']),
             // A subscriber's own rows went with the erasure, these name nobody
             'form_submissions' => $this->logRows(
                 $table,
