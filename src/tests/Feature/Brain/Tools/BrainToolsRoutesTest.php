@@ -464,6 +464,21 @@ class BrainToolsRoutesTest extends TestCase
             ->assertExactJson(['message' => __('brain.tools.errors.unreachable')]);
     }
 
+    public function test_the_monitor_names_a_tool_call_in_all_four_languages(): void
+    {
+        $this->postJson($this->tryUrl($this->connection()), ['arguments' => ['query' => 'x']])->assertOk();
+        $activity = $this->getJson('/brain/api/monitor')->assertOk()->json('recent_activity.0');
+        // The page shows the tool; the name of the agent is only a code.
+        $this->assertSame('search_mail', $activity['metadata']['tool']);
+
+        foreach (['en', 'pl', 'de', 'es'] as $locale) {
+            $monitor = json_decode(file_get_contents(resource_path("js/locales/{$locale}.json")), true)['brain']['monitor'];
+
+            $this->assertNotEmpty($monitor['events'][$activity['event_type']] ?? null, $locale);
+            $this->assertNotEmpty($monitor['statuses'][$activity['status']] ?? null, $locale);
+        }
+    }
+
     public function test_every_kind_of_failure_has_a_text_in_all_four_languages(): void
     {
         $keys = [

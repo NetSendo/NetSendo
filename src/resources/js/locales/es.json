@@ -9208,7 +9208,8 @@
                 "cron_error": "Error de tarea CRON",
                 "cron_run": "Ejecución de CRON",
                 "cron_task_pending_approval": "Tarea CRON pendiente de aprobación",
-                "cron_task_skipped": "Tarea CRON omitida"
+                "cron_task_skipped": "Tarea CRON omitida",
+                "brain_tool_call": "Uso de una herramienta externa"
             },
             "statuses": {
                 "started": "iniciado",
@@ -9395,7 +9396,7 @@
                 "last_used": "Último uso: {when}",
                 "never_used": "Todavía sin usar",
                 "needs_reauth_text": "El servidor ya no acepta el inicio de sesión guardado. Hay que volver a conectarlo.",
-                "error_text": "El servidor no responde o responde con errores. Comprueba si funciona y refresca la conexión.",
+                "error_text": "El servidor no responde, o no responde como debería hacerlo un servidor de herramientas. Comprueba si funciona y refresca la conexión.",
                 "details": "Detalles:",
                 "permissions": "Permisos concedidos: {count}"
             },

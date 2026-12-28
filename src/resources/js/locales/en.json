@@ -9623,7 +9623,8 @@
                 "cron_error": "CRON task error",
                 "cron_run": "CRON run",
                 "cron_task_pending_approval": "CRON task awaiting approval",
-                "cron_task_skipped": "CRON task skipped"
+                "cron_task_skipped": "CRON task skipped",
+                "brain_tool_call": "External tool call"
             },
             "statuses": {
                 "started": "started",
@@ -9810,7 +9811,7 @@
                 "last_used": "Last used: {when}",
                 "never_used": "Not used yet",
                 "needs_reauth_text": "The server no longer accepts the stored sign-in. It has to be connected again.",
-                "error_text": "The server does not answer, or answers with errors. Check whether it is working and refresh the connection.",
+                "error_text": "The server does not answer, or does not answer as a tool server should. Check whether it is working and refresh the connection.",
                 "details": "Details:",
                 "permissions": "Granted permissions: {count}"
             },

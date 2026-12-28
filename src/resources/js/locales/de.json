@@ -8857,7 +8857,8 @@
                 "cron_error": "CRON-Aufgabenfehler",
                 "cron_run": "CRON-Lauf",
                 "cron_task_pending_approval": "CRON-Aufgabe wartet auf Genehmigung",
-                "cron_task_skipped": "CRON-Aufgabe übersprungen"
+                "cron_task_skipped": "CRON-Aufgabe übersprungen",
+                "brain_tool_call": "Aufruf eines externen Werkzeugs"
             },
             "statuses": {
                 "started": "gestartet",
@@ -9044,7 +9045,7 @@
                 "last_used": "Zuletzt verwendet: {when}",
                 "never_used": "Noch nicht verwendet",
                 "needs_reauth_text": "Der Server akzeptiert die gespeicherte Anmeldung nicht mehr. Er muss neu verbunden werden.",
-                "error_text": "Der Server antwortet nicht oder meldet Fehler. Prüfen Sie, ob er läuft, und aktualisieren Sie die Verbindung.",
+                "error_text": "Der Server antwortet nicht oder nicht so, wie ein Werkzeugserver antworten sollte. Prüfen Sie, ob er läuft, und aktualisieren Sie die Verbindung.",
                 "details": "Details:",
                 "permissions": "Erteilte Berechtigungen: {count}"
             },

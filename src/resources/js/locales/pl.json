@@ -9618,7 +9618,8 @@
                 "cron_error": "Błąd zadania CRON",
                 "cron_run": "Uruchomienie CRON",
                 "cron_task_pending_approval": "Zadanie CRON czeka na zatwierdzenie",
-                "cron_task_skipped": "Pominięto zadanie CRON"
+                "cron_task_skipped": "Pominięto zadanie CRON",
+                "brain_tool_call": "Użycie narzędzia zewnętrznego"
             },
             "statuses": {
                 "started": "rozpoczęte",
@@ -9805,7 +9806,7 @@
                 "last_used": "Ostatnie użycie: {when}",
                 "never_used": "Jeszcze nieużywane",
                 "needs_reauth_text": "Serwer nie przyjmuje już zapisanego logowania. Trzeba go połączyć ponownie.",
-                "error_text": "Serwer nie odpowiada albo odpowiada błędami. Sprawdź, czy działa, i odśwież połączenie.",
+                "error_text": "Serwer nie odpowiada albo nie odpowiada tak, jak powinien serwer narzędzi. Sprawdź, czy działa, i odśwież połączenie.",
                 "details": "Szczegóły:",
                 "permissions": "Przyznane uprawnienia: {count}"
             },
