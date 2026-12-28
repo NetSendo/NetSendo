@@ -22,6 +22,8 @@ const props = defineProps({
     // { message, reason }: why a login that was started without this dialog was refused
     refusal: { type: Object, default: null },
     callbackUrl: { type: String, required: true },
+    // For a new connection: the address the first step starts with (a server the panel knows)
+    address: { type: String, default: "" },
 });
 
 /**
@@ -97,6 +99,8 @@ watch(
         // Nothing that was pasted stays in memory once the dialog is closed, or is sent to another server
         Object.assign(form, blank());
         if (!show) return;
+
+        if (!props.connection) form.url = props.address;
 
         found.value = null;
         wanted.value = null;
