@@ -94,7 +94,7 @@ Brain also has five built-in look-ups: find a person, read a person's card, read
 
 ### With approval or full automatic
 
-Choose it on **Brain → Tools**, under *How Brain uses the tools*. The work mode of Brain (advisory, semi-automatic, autonomous) does not change this setting. Switching to *With approval* applies at once, also to a task that is already running. Full automatic applies to tasks started after you switch it on. The header of the chat shows *Tools: asks first* or *Tools: full automatic*.
+Choose it on **Brain → Tools**, under *How Brain uses the tools*. The work mode of Brain (advisory, semi-automatic, autonomous) does not change this setting. Switching to *With approval* applies at once, also to a task that is already running. A task started *With approval* keeps asking until it ends, whatever you switch later. A task started in *Full automatic* asks while the mode is *With approval* and stops asking when you switch back. The header of the chat shows *Tools: asks first* or *Tools: full automatic*.
 
 | Level of the tool | *With approval* (default) | *Full automatic* |
 | --- | --- | --- |
@@ -103,9 +103,9 @@ Choose it on **Brain → Tools**, under *How Brain uses the tools*. The work mod
 | Sends | asks you | runs at once |
 | Irreversible | asks you | runs at once |
 
-**With approval:** a card in the chat shows the tool, the connection and everything Brain would pass on. Press *Approve*, *Reject* or *Reject with a note*. Only these buttons decide: a "yes" typed in the chat approves nothing. A request waits 24 hours, then it expires and the call is not made. Requests waiting in other conversations are shown above the messages, and all of them in the Monitor. An approved call is checked against the rules and limits again before it is made.
+**With approval:** a card in the chat shows the tool, the connection and everything Brain would pass on. Press *Approve*, *Reject* or *Reject with a note*. A call is approved only with the button: a "yes" typed in the chat approves nothing. A stop word ends the task and with it rejects the calls that wait. A request waits 24 hours, then it expires and the call is not made. Requests waiting in other conversations are shown above the messages, and all of them in the Monitor. An approved call is checked against the rules and limits again before it is made.
 
-**Full automatic** asks about nothing: Brain sends, changes and deletes within the limits. You switch it on only in the window *Switch on full automatic?*. When you switch back to *With approval*, a running task asks you before its next call that is not *Reads*. **Simulation mode (dry-run)** in the Brain settings also applies at once: from then on a running task only reads, and a request that is already waiting is not carried out when you approve it, only marked as a simulation. A task started in simulation mode stays a simulation when you switch the mode off.
+**Full automatic** asks about nothing: Brain sends, changes and deletes within the limits. You switch it on only in the window *Switch on full automatic?*. When you switch back to *With approval*, a running task asks you before its next call that is not *Reads*. **Simulation mode (dry-run)** in the Brain settings also applies at once: from then on a running task only reads, and a request that is already waiting is not carried out when you approve it, only marked as a simulation. A task started in simulation mode stays a simulation when you switch the mode off; a task started without it carries out its next calls again.
 
 In both modes a **Reads** tool runs without asking, so what Brain passes to it reaches that server without your approval. Text from outside, for example an e-mail or a web page, can steer what Brain does. Set levels with care and connect only servers you trust.
 

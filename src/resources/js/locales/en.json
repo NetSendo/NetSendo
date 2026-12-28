@@ -10136,7 +10136,7 @@
                 "approval_text": "Brain reads on its own, but asks you before it changes, sends or deletes anything.",
                 "auto": "Full automatic",
                 "auto_text": "Brain changes, sends and deletes without asking, within the limits.",
-                "new_tasks": "Switching to \"With approval\" applies at once, also to a running task. Full automatic applies to tasks started after you switch it on."
+                "new_tasks": "Switching to \"With approval\" applies at once, and a task started in \"Full automatic\" stops asking when you switch back. A task started \"With approval\" keeps asking until it ends."
             },
             "stopped": {
                 "title": "The tools are stopped",

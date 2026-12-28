@@ -10131,7 +10131,7 @@
                 "approval_text": "Brain sam czyta dane, ale pyta o zgodę, zanim coś zmieni, wyśle albo usunie.",
                 "auto": "Pełny automat",
                 "auto_text": "Brain zmienia, wysyła i usuwa bez pytania, w granicach limitów.",
-                "new_tasks": "Przejście na „Z zatwierdzaniem” działa od razu, także w trwającym zadaniu. Pełny automat dotyczy zadań rozpoczętych po jego włączeniu."
+                "new_tasks": "Przejście na „Z zatwierdzaniem” działa od razu, a zadanie rozpoczęte w trybie „Pełny automat” przestaje pytać, gdy wrócisz do tego trybu. Zadanie rozpoczęte w trybie „Z zatwierdzaniem” pyta do końca."
             },
             "stopped": {
                 "title": "Narzędzia są zatrzymane",
