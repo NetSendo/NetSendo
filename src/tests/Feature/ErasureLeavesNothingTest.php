@@ -169,7 +169,7 @@ class ErasureLeavesNothingTest extends TestCase
     {
         foreach ($rows as $table => $ids) {
             // These stay, without their text: logs of the AI for the token counts, a form's integration
-            if (in_array($table, ['ai_execution_logs', 'ai_brain_activity_logs', 'form_integrations'], true)) {
+            if (in_array($table, ['ai_execution_logs', 'ai_brain_activity_logs', 'form_integrations', 'campaign_audits', 'brain_connections', 'affiliate_clicks'], true)) {
                 continue;
             }
 
@@ -393,6 +393,16 @@ class ErasureLeavesNothingTest extends TestCase
             'visited_at' => $now,
         ] + $seen);
 
+        $program = $this->insert('affiliate_programs', ['user_id' => $u, 'name' => 'Program', 'slug' => Str::random(12)]);
+        $add('affiliate_clicks', [
+            'affiliate_id' => $this->insert('affiliates', [
+                'program_id' => $program, 'email' => Str::random(8).'@partner.test', 'name' => 'Partner',
+                'password' => 'x', 'referral_code' => Str::random(12),
+            ]),
+            'offer_id' => $this->insert('affiliate_offers', ['program_id' => $program, 'name' => 'Offer']),
+            'landing_url' => $page, 'created_at' => $now,
+        ]);
+
         // Business cards
         $scan = $add('cardintel_scans', ['user_id' => $u, 'file_path' => 'cards/'.Str::random(12), 'raw_text' => $text] + $at);
         $add('cardintel_extractions', ['scan_id' => $scan, 'fields_json' => $data, 'confidence_json' => '{}']);
@@ -423,6 +433,15 @@ class ErasureLeavesNothingTest extends TestCase
         ] + $at);
         $add('ai_brain_activity_logs', [
             'user_id' => $u, 'event_type' => 'agent_complete', 'status' => 'completed', 'metadata' => $data,
+        ] + $at);
+        $audit = $add('campaign_audits', ['user_id' => $u, 'ai_summary' => $text] + $at);
+        $add('campaign_audit_issues', [
+            'campaign_audit_id' => $audit, 'severity' => 'info', 'category' => 'content', 'issue_key' => 'long_subject',
+            'message' => $text,
+        ] + $at);
+        $add('brain_connections', [
+            'user_id' => $u, 'name' => Str::random(8), 'url' => 'https://tools.example.org', 'auth' => 'none',
+            'last_error' => $text,
         ] + $at);
         $hook = $this->insert('webhooks', [
             'user_id' => $u, 'name' => 'Hook', 'url' => 'https://example.org/hook', 'secret' => 'secret',

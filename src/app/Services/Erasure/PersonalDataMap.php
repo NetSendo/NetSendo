@@ -20,8 +20,14 @@ namespace App\Services\Erasure;
 final class PersonalDataMap
 {
     /**
-     * ContentSweep also sweeps some of these (crm_tasks, form_submissions, automation_rule_logs):
-     * besides the person's own rows they hold rows that only mention them.
+     * ContentSweep also sweeps some of these (crm_tasks, form_submissions, automation_rule_logs,
+     * pixel_events, page_visits): besides the person's own rows they hold rows that only mention
+     * them.
+     *
+     * Visits and events that name no subscriber and hold only an IP or browser stay, and so does
+     * webinar_analytics without a registration: nothing leads from them to the person.
+     *
+     * The history of a deal or company (crm_activities) stays with it and can name the person.
      */
     public const ERASED = [
         'subscribers' => 'subscribers',
@@ -91,6 +97,7 @@ final class PersonalDataMap
         'campaign_audits' => 'logs',
         'campaign_audit_issues' => 'logs',
         'brain_connections' => 'logs',
+        'affiliate_clicks' => 'logs',
         'failed_jobs' => 'logs',
     ];
 
@@ -111,19 +118,20 @@ final class PersonalDataMap
         'ai_conversation_messages' => 'Conversations with Brain stay: removing single messages would break them.',
         'ai_action_plans' => 'Plans of Brain are text written for the owner and are not searched.',
         'ai_action_plan_steps' => 'Steps of the plans of Brain are not searched, like the plans.',
-        'ai_goals' => 'Goals of Brain are written by the owner and are not searched.',
+        'ai_goals' => 'Goals are written by the owner and by Brain, and are not searched.',
         'ai_pending_approvals' => 'Approvals repeat the plans of Brain and are not searched, like the plans.',
         'ai_campaign_calendar' => 'The campaign calendar is planning text of Brain and is not searched.',
         'ai_performance_snapshots' => 'What Brain learned from a campaign is its own text and is not searched.',
-        'knowledge_entries' => 'The knowledge base of Brain is written by the owner and is not searched.',
+        'knowledge_entries' => 'The knowledge base, written by the owner and by Brain, is not searched.',
         'knowledge_chunks' => 'These are the pieces of the knowledge base, which is not searched.',
-        'jobs' => 'A waiting job runs and is gone within minutes, or lands in failed_jobs, which is swept.',
+        'jobs' => 'A job waits until its time, a text message even weeks ahead. A failed one is swept.',
+        'sessions' => 'Visitors of public pages have sessions too. A session expires by itself.',
+        'cache' => 'A cached value expires by itself: gender matching keeps addresses and first names for an hour.',
         'cron_job_logs' => 'A scheduler log belongs to no account, and is deleted after 30 days.',
     ];
 
     public const NOT_ABOUT_CONTACTS = [
         'users' => 'These are the people who sign in to the panel.',
-        'sessions' => 'A browser session is tied to no contact, and the framework deletes it once it expires.',
         'password_reset_tokens' => 'These reset the passwords of panel users.',
         'team_invitations' => 'These invite people to work in the panel.',
         'mailboxes' => 'These are the addresses the account sends from.',
@@ -136,9 +144,8 @@ final class PersonalDataMap
         'user_calendar_connections' => 'This is the calendar of a panel user.',
         'user_zoom_connections' => 'This is the Zoom account of a panel user.',
         'affiliates' => 'These are the partners of an affiliate program, who have accounts of their own.',
-        'affiliate_clicks' => 'A click on a partner link is stored with hashes only and names nobody.',
         'dedicated_ip_addresses' => 'These are the sending addresses of the server.',
-        'inbox_simulations' => 'A deliverability test of a message holds the address of the sender.',
+        'inbox_simulations' => 'A deliverability test holds the address of the sender, and the subject and first 500 characters of the tested message.',
         'ab_test_variants' => 'The sender name and address of a variant are those of the account.',
         'names' => 'This is a dictionary of first names used for greetings.',
         'media' => 'These are the files the account uploaded to use in its content.',
@@ -149,7 +156,7 @@ final class PersonalDataMap
         'affiliate_fraud_flags', 'affiliate_level_rules', 'affiliate_links', 'affiliate_offers',
         'affiliate_payout_items', 'affiliate_payouts', 'affiliate_programs', 'ai_integrations', 'ai_models',
         'api_keys', 'auto_webinar_schedules', 'automation_rules', 'backup_operations', 'brand_palettes',
-        'brands', 'cache', 'cache_locks', 'campaign_benchmarks',
+        'brands', 'cache_locks', 'campaign_benchmarks',
         'campaign_plan_steps', 'campaign_plans', 'campaign_recommendations', 'connector_auth_codes',
         'connector_clients', 'connector_tokens', 'contact_list_cron_settings', 'contact_list_groups',
         'contact_list_message', 'contact_list_user', 'contact_lists', 'crm_follow_up_sequences',

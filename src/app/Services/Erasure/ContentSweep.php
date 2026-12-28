@@ -44,7 +44,8 @@ class ContentSweep
     private const STEPS = [
         'rows', 'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
         'ai_brain_activity_logs', 'form_submissions', 'form_integrations', 'automation_rule_logs', 'crm_tasks',
-        'campaign_audits', 'campaign_audit_issues', 'brain_connections', 'exports', 'brain', 'failed_jobs',
+        'campaign_audits', 'campaign_audit_issues', 'brain_connections',
+        'page_visits', 'pixel_events', 'affiliate_clicks', 'exports', 'brain', 'failed_jobs',
     ];
 
     private int $requestId;
@@ -389,6 +390,10 @@ class ContentSweep
                 date: 'executed_at',
             ),
             'crm_tasks' => $this->taskRows(),
+            // A link with data sharing writes the address, name and phone into page addresses
+            'page_visits' => $this->trackedRows($table, $ofUsers),
+            'pixel_events' => $this->trackedRows($table, $ofUsers, ['custom_data']),
+            'affiliate_clicks' => $this->clickRows(),
             'failed_jobs' => $this->failedJobRows(),
         };
     }
@@ -515,6 +520,123 @@ class ContentSweep
                 ->whereIn('id', $matched)
                 ->update(array_fill_keys($columns, null))],
         ];
+    }
+
+    /**
+     * A tracked page that is nobody's goes. One of another subscriber, who opened a forwarded
+     * link, stays without the person in it.
+     *
+     * @param  array<int, string>  $data  JSON columns besides the addresses of the page
+     */
+    private function trackedRows(string $table, Closure $account, array $data = []): array
+    {
+        $urls = ['page_url', 'referrer'];
+        $columns = [...$urls, ...$data];
+        $phones = $this->phones();
+
+        return [
+            [...$columns, 'created_at'],
+            function (Builder $rows) use ($account, $columns, $phones) {
+                $account($rows);
+                $rows->where(function (Builder $any) use ($columns, $phones) {
+                    self::whereLike($any, $columns, $this->address->likePatterns());
+                    self::whereLike($any, $columns, $phones->likePatterns());
+                });
+            },
+            fn (object $row) => $this->writtenBefore($row->created_at) && $this->mentions($row, $columns, $phones),
+            function (Collection $matched) use ($table, $urls, $data, $phones) {
+                [$nobodys, $others] = DB::table($table)->whereIn('id', $matched)->lockForUpdate()->get()
+                    ->partition(fn (object $row) => $row->subscriber_id === null);
+
+                foreach ($others as $row) {
+                    $changes = $this->cutAddresses($row, $urls, $phones);
+
+                    foreach ($data as $column) {
+                        $entries = json_decode($row->$column ?? '', true);
+
+                        if (is_array($entries) && ($kept = $this->cutEntries($entries, $phones)) !== $entries) {
+                            $changes[$column] = json_encode($kept);
+                        }
+                    }
+
+                    if ($changes) {
+                        DB::table($table)->where('id', $row->id)->update($changes);
+                    }
+                }
+
+                return ['tracking' => $this->delete($table, $nobodys->pluck('id')) + $others->count()];
+            },
+        ];
+    }
+
+    /** A click stays, a commission rests on it. */
+    private function clickRows(): array
+    {
+        $columns = ['landing_url', 'referrer'];
+        $offers = DB::table('affiliate_offers')
+            ->whereIn('program_id', $this->accountIds('affiliate_programs'))->pluck('id')->all();
+        $phones = $this->phones();
+
+        return [
+            [...$columns, 'created_at'],
+            fn (Builder $rows) => $rows->whereIn('offer_id', $offers)->where(function (Builder $any) use ($columns, $phones) {
+                self::whereLike($any, $columns, $this->address->likePatterns());
+                self::whereLike($any, $columns, $phones->likePatterns());
+            }),
+            fn (object $row) => $this->writtenBefore($row->created_at) && $this->mentions($row, $columns, $phones),
+            function (Collection $matched) use ($columns, $phones) {
+                $rows = DB::table('affiliate_clicks')->whereIn('id', $matched)->lockForUpdate()->get();
+
+                foreach ($rows as $row) {
+                    DB::table('affiliate_clicks')->where('id', $row->id)
+                        ->update($this->cutAddresses($row, $columns, $phones));
+                }
+
+                return ['logs' => $rows->count()];
+            },
+        ];
+    }
+
+    /**
+     * The addresses that hold the person, without query and fragment. One that holds them in
+     * its path keeps only its host.
+     *
+     * @param  array<int, string>  $columns
+     * @return array<string, string> what changes
+     */
+    private function cutAddresses(object $row, array $columns, PhoneMatcher $phones): array
+    {
+        $holds = fn (string $url) => $this->address->mentionedIn($url) || $phones->mentionedIn($url);
+        $changes = [];
+
+        foreach ($columns as $column) {
+            if ($row->$column === null || ! $holds($row->$column)) {
+                continue;
+            }
+
+            $url = preg_split('/[?#]/', $row->$column)[0];
+            $changes[$column] = $holds($url) ? preg_replace('#^((?:[^/]*//)?[^/]*/?).*$#s', '$1', $url) : $url;
+        }
+
+        return $changes;
+    }
+
+    /** Without the entries that hold the person, at any depth. */
+    private function cutEntries(array $entries, PhoneMatcher $phones): array
+    {
+        $kept = [];
+
+        foreach ($entries as $key => $value) {
+            if (is_array($value)) {
+                $value = $this->cutEntries($value, $phones);
+            } elseif (is_scalar($value) && ($this->address->mentionedIn((string) $value) || $phones->mentionedIn((string) $value))) {
+                continue;
+            }
+
+            $kept[$key] = $value;
+        }
+
+        return array_is_list($entries) ? array_values($kept) : $kept;
     }
 
     /**

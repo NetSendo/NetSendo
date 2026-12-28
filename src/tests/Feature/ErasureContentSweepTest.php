@@ -383,6 +383,102 @@ class ErasureContentSweepTest extends TestCase
         return $request;
     }
 
+    private function visit(User $user, array $row): int
+    {
+        return $this->insert('page_visits', $row + [
+            'user_id' => $user->id, 'visitor_token' => Str::random(20), 'page_url' => 'https://shop.test/',
+            'visited_at' => now(), 'created_at' => now(),
+        ]);
+    }
+
+    private function pixelEvent(User $user, array $row): int
+    {
+        $device = $this->insert('subscriber_devices', [
+            'user_id' => $user->id, 'visitor_token' => Str::random(20), 'device_fingerprint' => Str::random(20),
+            'first_seen_at' => now(), 'last_seen_at' => now(),
+        ]);
+
+        return $this->insert('pixel_events', $row + [
+            'subscriber_device_id' => $device, 'user_id' => $user->id, 'event_type' => 'page_view',
+            'page_url' => 'https://shop.test/', 'occurred_at' => now(), 'created_at' => now(),
+        ]);
+    }
+
+    public function test_tracked_pages_that_hold_the_address_or_phone_are_removed_or_cut(): void
+    {
+        $shared = 'https://shop.test/offer?email='.urlencode(self::EMAIL).'&fname=Anna';
+        $byPhone = 'https://shop.test/?phone='.self::PHONE;
+        $neighbour = $this->subscriber($this->owner, self::NEIGHBOUR, '511222333')->id;
+        $others = [$this->visit($this->other, ['page_url' => $shared]), $this->pixelEvent($this->other, ['page_url' => $shared])];
+        $unlinked = [
+            'page_visits' => [
+                $this->visit($this->owner, ['page_url' => $shared]),
+                $this->visit($this->member, ['referrer' => $byPhone]),
+            ],
+            'pixel_events' => [
+                $this->pixelEvent($this->owner, ['referrer' => $shared]),
+                $this->pixelEvent($this->owner, ['custom_data' => json_encode(['landing' => $shared])]),
+            ],
+        ];
+        $harmless = $this->visit($this->owner, ['page_url' => 'https://shop.test/?email='.self::NEIGHBOUR]);
+        $visit = $this->visit($this->owner, [
+            'subscriber_id' => $neighbour, 'page_url' => "{$shared}#top", 'referrer' => 'https://mail.test/?q=1',
+        ]);
+        $event = $this->pixelEvent($this->owner, [
+            'subscriber_id' => $neighbour, 'page_url' => 'https://shop.test/cart?id=7', 'referrer' => $byPhone,
+            'custom_data' => json_encode(['cart' => ['url' => $shared, 'items' => 2], 'phone' => self::PHONE]),
+        ]);
+        $request = $this->erase();
+        $later = $this->visit($this->owner, ['page_url' => $shared, 'created_at' => now()->addMinute()]);
+
+        $request = $this->sweep($request);
+
+        foreach ($unlinked as $table => $ids) {
+            foreach ($ids as $id) {
+                $this->assertFalse($this->exists($table, $id), $table);
+            }
+        }
+        $this->assertTrue($this->exists('page_visits', $others[0]));
+        $this->assertSame($shared, DB::table('pixel_events')->find($others[1])->page_url);
+        $this->assertTrue($this->exists('page_visits', $harmless));
+        $this->assertTrue($this->exists('page_visits', $later));
+        $row = DB::table('page_visits')->find($visit);
+        $this->assertSame(['https://shop.test/offer', 'https://mail.test/?q=1'], [$row->page_url, $row->referrer]);
+        $row = DB::table('pixel_events')->find($event);
+        $this->assertSame(['https://shop.test/cart?id=7', 'https://shop.test/'], [$row->page_url, $row->referrer]);
+        $this->assertSame(['cart' => ['items' => 2]], json_decode($row->custom_data, true));
+        $this->assertSame(6, $request->removed_counts['tracking']);
+    }
+
+    public function test_an_affiliate_click_stays_without_the_query_of_its_addresses(): void
+    {
+        $click = function (User $user, array $row) {
+            $program = $this->insert('affiliate_programs', ['user_id' => $user->id, 'name' => 'P', 'slug' => Str::random(12)]);
+
+            return $this->insert('affiliate_clicks', $row + [
+                'affiliate_id' => $this->insert('affiliates', [
+                    'program_id' => $program, 'email' => Str::random(8).'@partner.test', 'name' => 'Partner',
+                    'password' => 'x', 'referral_code' => Str::random(12),
+                ]),
+                'offer_id' => $this->insert('affiliate_offers', ['program_id' => $program, 'name' => 'Offer']),
+                'created_at' => now(),
+            ]);
+        };
+        $url = 'https://shop.test/offer?ref=1&email='.urlencode(self::EMAIL);
+        $others = $click($this->other, ['landing_url' => $url]);
+        $mine = $click($this->owner, ['landing_url' => $url, 'referrer' => 'https://mail.test/read?to='.self::EMAIL.'#a']);
+        $harmless = $click($this->member, ['landing_url' => 'https://shop.test/offer?ref=2']);
+
+        $request = $this->sweep($this->erase());
+
+        $row = DB::table('affiliate_clicks')->find($mine);
+        $this->assertSame(['https://shop.test/offer', 'https://mail.test/read'], [$row->landing_url, $row->referrer]);
+        $this->assertSame($url, DB::table('affiliate_clicks')->find($others)->landing_url);
+        $this->assertSame('https://shop.test/offer?ref=2', DB::table('affiliate_clicks')->find($harmless)->landing_url);
+        // The click, and the two activity entries of the subscribers
+        $this->assertSame(3, $request->removed_counts['logs']);
+    }
+
     public function test_an_sms_webhook_log_is_found_by_the_persons_number(): void
     {
         $sms = fn (User $user, array $data) => $this->webhookLog($user, ['event' => 'sms.sent', 'data' => $data]);
