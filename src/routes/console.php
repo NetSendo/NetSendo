@@ -340,6 +340,12 @@ Schedule::command('brain:close-stale-plans')
     ->hourly()
     ->withoutOverlapping();
 
+// Brain using connected tools: old content and records of its tasks and tool calls (every
+// licence: what was stored under GOLD has to go after it ends too)
+Schedule::command('brain:operator-prune')
+    ->dailyAt('04:50')
+    ->withoutOverlapping();
+
 // Telegram bots whose webhook was set before it needed the secret token are set again with it
 // (every licence: without GOLD the bot still answers with a notice). Done once per bot.
 Schedule::command('brain:secure-telegram-webhooks')

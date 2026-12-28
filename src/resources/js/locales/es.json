@@ -9121,7 +9121,8 @@
             "crm": "👥 CRM",
             "segmentation": "🎯 Segmentación",
             "research": "🔍 Investigación web",
-            "conversation": "💬 Conversación general"
+            "conversation": "💬 Conversación general",
+            "tools": "🛠️ Trabajo con herramientas"
         },
         "model": {
             "title": "Modelo de IA",

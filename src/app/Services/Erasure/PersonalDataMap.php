@@ -97,6 +97,8 @@ final class PersonalDataMap
         'campaign_audits' => 'logs',
         'campaign_audit_issues' => 'logs',
         'brain_connections' => 'logs',
+        'brain_operator_tasks' => 'logs',
+        'brain_tool_calls' => 'logs',
         'affiliate_clicks' => 'logs',
         'failed_jobs' => 'logs',
     ];
@@ -156,7 +158,7 @@ final class PersonalDataMap
         'affiliate_fraud_flags', 'affiliate_level_rules', 'affiliate_links', 'affiliate_offers',
         'affiliate_payout_items', 'affiliate_payouts', 'affiliate_programs', 'ai_integrations', 'ai_models',
         'api_keys', 'auto_webinar_schedules', 'automation_rules', 'backup_operations', 'brand_palettes',
-        'brands', 'cache_locks', 'campaign_benchmarks',
+        'brain_operator_settings', 'brands', 'cache_locks', 'campaign_benchmarks',
         'campaign_plan_steps', 'campaign_plans', 'campaign_recommendations', 'connector_auth_codes',
         'connector_clients', 'connector_tokens', 'contact_list_cron_settings', 'contact_list_groups',
         'contact_list_message', 'contact_list_user', 'contact_lists', 'crm_follow_up_sequences',

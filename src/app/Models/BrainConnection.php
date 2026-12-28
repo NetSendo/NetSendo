@@ -32,6 +32,7 @@ class BrainConnection extends Model
         'last_error',
         'last_used_at',
         'tools_synced_at',
+        'paused_at',
     ];
 
     protected $attributes = [
@@ -53,6 +54,7 @@ class BrainConnection extends Model
         'consecutive_failures' => 'integer',
         'last_used_at' => 'datetime',
         'tools_synced_at' => 'datetime',
+        'paused_at' => 'datetime',
     ];
 
     protected $hidden = [
@@ -86,5 +88,11 @@ class BrainConnection extends Model
     public function isUsable(): bool
     {
         return $this->status === ConnectionStatus::Connected;
+    }
+
+    /** Held back by the owner: Brain does not use its tools, the connection stays. */
+    public function isPaused(): bool
+    {
+        return $this->paused_at !== null;
     }
 }

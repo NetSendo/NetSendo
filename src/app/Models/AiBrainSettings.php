@@ -161,6 +161,7 @@ class AiBrainSettings extends Model
         'segmentation' => '🎯 Segmentacja',
         'research' => '🔍 Internet Research',
         'conversation' => '💬 Konwersacja ogólna',
+        'tools' => '🛠️ Praca z narzędziami',
     ];
 
     /**

@@ -8770,7 +8770,8 @@
             "crm": "👥 CRM",
             "segmentation": "🎯 Segmentierung",
             "research": "🔍 Webrecherche",
-            "conversation": "💬 Allgemeine Konversation"
+            "conversation": "💬 Allgemeine Konversation",
+            "tools": "🛠️ Arbeit mit Werkzeugen"
         },
         "model": {
             "title": "KI-Modell",

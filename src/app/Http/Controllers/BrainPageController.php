@@ -109,7 +109,9 @@ class BrainPageController extends Controller
             'knowledgeEntries' => $knowledgeEntries,
             'knowledgeCategories' => KnowledgeEntry::CATEGORIES,
             'aiIntegrations' => $integrations,
-            'modelRoutingTasks' => collect(AiBrainSettings::MODEL_ROUTING_TASKS)->map(fn($v, $k) => 'brain.task.' . $k),
+            'modelRoutingTasks' => collect(AiBrainSettings::MODEL_ROUTING_TASKS)
+                ->when(! config('netsendo.brain_tools.enabled'), fn ($tasks) => $tasks->except('tools'))
+                ->map(fn($v, $k) => 'brain.task.' . $k),
             'agents' => $agents,
             'agent_modes' => $agentModes,
             'strategy_settings' => $settings->strategy_settings ?? AiBrainSettings::DEFAULT_STRATEGY,

@@ -9536,7 +9536,8 @@
             "crm": "👥 CRM",
             "segmentation": "🎯 Segmentation",
             "research": "🔍 Web research",
-            "conversation": "💬 General Conversation"
+            "conversation": "💬 General Conversation",
+            "tools": "🛠️ Work with Tools"
         },
         "model": {
             "title": "AI Model",

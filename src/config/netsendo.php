@@ -93,6 +93,23 @@ return [
         'max_result_chars' => 20000,
         'max_tools_per_connection' => 200,
         'max_definition_bytes' => 65536,
+
+        // Brain using the tools itself. The owner can change the limits of a task and of a day.
+        'operator' => [
+            'task_rounds' => 15,
+            'task_calls' => 30,
+            'task_minutes' => 10,
+            'daily_tasks' => 300,
+            'daily_sends' => 30,
+            'daily_changes' => 200,
+            'daily_irreversible' => 10,
+            'recipients_per_message' => 5,
+            'approval_hours' => 24,
+            'sync_seconds' => 45, // of one chat request; the task goes on in the queue
+            'content_days' => 30, // transcripts, arguments and results
+            'trail_months' => 12, // what was called, when and by whose decision
+            'stale_minutes' => 30, // without progress, then a running task counts as interrupted
+        ],
     ],
 
     /*
