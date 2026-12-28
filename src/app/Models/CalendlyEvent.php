@@ -181,7 +181,8 @@ class CalendlyEvent extends Model
     {
         $this->update([
             'status' => self::STATUS_CANCELED,
-            'cancellation_reason' => $reason,
+            // The column's length; the task's note keeps the whole reason
+            'cancellation_reason' => $reason === null ? null : mb_substr($reason, 0, 255),
             'canceled_by' => $canceledBy,
             'canceled_at' => now(),
         ]);

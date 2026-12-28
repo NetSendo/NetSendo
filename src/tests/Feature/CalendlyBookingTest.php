@@ -62,6 +62,16 @@ class CalendlyBookingTest extends TestCase
         ]);
     }
 
+    /** A person at a group event has an address of their own under the same event. */
+    private function guest(string $name, string $booking = 'B1'): array
+    {
+        return [
+            'uri' => "https://api.calendly.com/scheduled_events/{$booking}/invitees/I-{$name}",
+            'email' => "{$name}@example.com",
+            'name' => ucfirst($name),
+        ];
+    }
+
     private function deliver(string $event, CalendlyIntegration $integration, string $booking = 'B1', array $extra = []): void
     {
         $this->postJson(route('api.webhooks.calendly'), [
@@ -308,5 +318,56 @@ class CalendlyBookingTest extends TestCase
         $activity = CrmActivity::latest('id')->first();
         $this->assertSame('meeting', $activity->type);
         $this->assertSame('calendly_no_show', $activity->metadata['calendly_action']);
+    }
+
+    public function test_every_person_at_a_group_event_has_their_own_booking(): void
+    {
+        $this->deliver('invitee.created', $this->integration, extra: $this->guest('anna'));
+        $this->deliver('invitee.created', $this->integration, extra: $this->guest('bob'));
+        // Sent again after somebody else booked the same event
+        $this->deliver('invitee.created', $this->integration, extra: $this->guest('anna'));
+
+        $this->assertSame(['anna@example.com', 'bob@example.com'], CalendlyEvent::orderBy('id')->pluck('invitee_email')->all());
+        $this->assertSame(2, CrmTask::count());
+
+        $this->deliver('invitee.canceled', $this->integration, extra: $this->guest('anna'));
+
+        $statuses = CrmTask::with('contact.subscriber')->get()->pluck('status', 'contact.subscriber.email');
+        $this->assertSame('cancelled', $statuses['anna@example.com']);
+        $this->assertSame('pending', $statuses['bob@example.com']);
+    }
+
+    public function test_one_booking_sent_to_two_accounts_is_kept_in_both(): void
+    {
+        // A meeting with two hosts, each with a NetSendo account of their own
+        $this->deliver('invitee.created', $this->otherIntegration);
+        $this->deliver('invitee.created', $this->integration);
+
+        $this->assertSame(
+            [$this->otherOwner->id, $this->owner->id],
+            CalendlyEvent::orderBy('id')->pluck('user_id')->all()
+        );
+
+        $this->deliver('invitee.canceled', $this->integration);
+
+        $this->assertSame('pending', CrmTask::where('user_id', $this->otherOwner->id)->sole()->status);
+        $this->assertSame('cancelled', CrmTask::where('user_id', $this->owner->id)->sole()->status);
+
+        $this->deliver('invitee.no_show', $this->otherIntegration);
+
+        $this->assertSame('completed', CrmTask::where('user_id', $this->otherOwner->id)->sole()->status);
+        $this->assertSame('cancelled', CrmTask::where('user_id', $this->owner->id)->sole()->status);
+    }
+
+    public function test_a_long_cancellation_reason_does_not_stop_the_cancellation(): void
+    {
+        $reason = str_repeat('ż', 300);
+
+        $this->deliver('invitee.created', $this->integration);
+        $this->deliver('invitee.canceled', $this->integration, extra: ['cancellation' => ['reason' => $reason]]);
+
+        // The column holds 255 characters: MySQL refuses more, SQLite does not
+        $this->assertSame(255, mb_strlen(CalendlyEvent::sole()->cancellation_reason));
+        $this->assertStringContainsString($reason, CrmTask::sole()->notes);
     }
 }

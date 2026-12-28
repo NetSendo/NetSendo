@@ -46,8 +46,8 @@ class CalendlyWebhookHandler
                 return null;
             }
 
-            // Create or update the Calendly event record
-            $calendlyEvent = $this->createOrUpdateEvent($eventData, $scheduledEvent, $invitee, $integration, $payload);
+            // Create the Calendly event record
+            $calendlyEvent = $this->createEvent($eventData, $scheduledEvent, $invitee, $integration, $payload);
 
             // Find or create subscriber
             $subscriber = $this->findOrCreateSubscriber($invitee, $integration);
@@ -92,10 +92,11 @@ class CalendlyWebhookHandler
     /**
      * Whether this booking was already saved, all of it: an attempt that failed left no event.
      * A rescheduled meeting and the next person at a group event have addresses of their own.
+     * Of two deliveries at the same moment the unique index refuses one; its retry ends here.
      */
     private function isRecorded(array $scheduledEvent, array $invitee, CalendlyIntegration $integration): bool
     {
-        return CalendlyEvent::where('calendly_integration_id', $integration->id)
+        return $integration->events()
             ->where('calendly_event_uri', $scheduledEvent['uri'] ?? null)
             ->where('calendly_invitee_uri', $invitee['uri'] ?? null)
             ->exists();
@@ -113,7 +114,7 @@ class CalendlyWebhookHandler
         $eventData = $payload['payload'] ?? [];
         $cancellation = $eventData['cancellation'] ?? [];
 
-        $calendlyEvent = CalendlyEvent::where('calendly_invitee_uri', $eventData['uri'] ?? null)->first();
+        $calendlyEvent = $integration->events()->where('calendly_invitee_uri', $eventData['uri'] ?? null)->first();
 
         if (!$calendlyEvent) {
             Log::warning('Calendly event not found for cancellation', [
@@ -157,7 +158,7 @@ class CalendlyWebhookHandler
 
         $eventData = $payload['payload'] ?? [];
 
-        $calendlyEvent = CalendlyEvent::where('calendly_invitee_uri', $eventData['uri'] ?? null)->first();
+        $calendlyEvent = $integration->events()->where('calendly_invitee_uri', $eventData['uri'] ?? null)->first();
 
         if (!$calendlyEvent) {
             Log::warning('Calendly event not found for no-show', [
@@ -188,9 +189,9 @@ class CalendlyWebhookHandler
     }
 
     /**
-     * Create or update the Calendly event record.
+     * Create the Calendly event record.
      */
-    private function createOrUpdateEvent(
+    private function createEvent(
         array $eventData,
         array $scheduledEvent,
         array $invitee,
@@ -201,26 +202,24 @@ class CalendlyWebhookHandler
         $inviteeUri = $invitee['uri'] ?? null;
         $eventType = $scheduledEvent['event_type'] ?? null;
 
-        return CalendlyEvent::updateOrCreate(
-            ['calendly_event_uri' => $eventUri],
-            [
-                'calendly_integration_id' => $integration->id,
-                'user_id' => $integration->user_id,
-                'calendly_invitee_uri' => $inviteeUri,
-                'event_type_uri' => $eventType,
-                'event_type_name' => $scheduledEvent['name'] ?? null,
-                'event_type_slug' => $this->extractSlugFromName($scheduledEvent['name'] ?? ''),
-                'invitee_email' => $invitee['email'] ?? '',
-                'invitee_name' => $invitee['name'] ?? null,
-                'invitee_timezone' => $invitee['timezone'] ?? null,
-                'start_time' => $scheduledEvent['start_time'] ?? now(),
-                'end_time' => $scheduledEvent['end_time'] ?? now(),
-                'status' => CalendlyEvent::STATUS_SCHEDULED,
-                'location' => $scheduledEvent['location'] ?? null,
-                'questions_and_answers' => $invitee['questions_and_answers'] ?? null,
-                'raw_payload' => $rawPayload,
-            ]
-        );
+        return CalendlyEvent::create([
+            'calendly_integration_id' => $integration->id,
+            'user_id' => $integration->user_id,
+            'calendly_event_uri' => $eventUri,
+            'calendly_invitee_uri' => $inviteeUri,
+            'event_type_uri' => $eventType,
+            'event_type_name' => $scheduledEvent['name'] ?? null,
+            'event_type_slug' => $this->extractSlugFromName($scheduledEvent['name'] ?? ''),
+            'invitee_email' => $invitee['email'] ?? '',
+            'invitee_name' => $invitee['name'] ?? null,
+            'invitee_timezone' => $invitee['timezone'] ?? null,
+            'start_time' => $scheduledEvent['start_time'] ?? now(),
+            'end_time' => $scheduledEvent['end_time'] ?? now(),
+            'status' => CalendlyEvent::STATUS_SCHEDULED,
+            'location' => $scheduledEvent['location'] ?? null,
+            'questions_and_answers' => $invitee['questions_and_answers'] ?? null,
+            'raw_payload' => $rawPayload,
+        ]);
     }
 
     /**
