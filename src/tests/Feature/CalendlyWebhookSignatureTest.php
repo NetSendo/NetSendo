@@ -6,8 +6,10 @@ use App\Jobs\ProcessCalendlyWebhook;
 use App\Models\CalendlyEvent;
 use App\Models\CalendlyIntegration;
 use App\Models\CrmContact;
+use App\Models\Notification;
 use App\Models\Subscriber;
 use App\Models\User;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,6 +49,9 @@ class CalendlyWebhookSignatureTest extends TestCase
 
     /** @var list<array> The subscriptions NetSendo asked for */
     private array $subscriptions = [];
+
+    /** @var list<string> The Calendly users whose organization refuses a new subscription */
+    private array $refused = [];
 
     protected function setUp(): void
     {
@@ -136,8 +141,8 @@ class CalendlyWebhookSignatureTest extends TestCase
             $this->asked[] = $request->method() . ' ' . $path;
 
             if ($request->method() === 'POST' && $path === '/webhook_subscriptions') {
-                if ($createStatus !== 201) {
-                    return Http::response(['title' => 'Permission Denied', 'message' => 'You do not have permission'], $createStatus);
+                if ($createStatus !== 201 || in_array(basename($request['organization']), $this->refused, true)) {
+                    return Http::response(['title' => 'Permission Denied', 'message' => 'You do not have permission'], 403);
                 }
 
                 $this->subscriptions[] = $request->data();
@@ -446,5 +451,124 @@ class CalendlyWebhookSignatureTest extends TestCase
         $this->assertSame($this->subscriptions[0]['signing_key'], $connection->webhook_signing_key);
         $this->assertContains('DELETE /webhook_subscriptions/OLD-MINE', $this->asked);
         $this->assertNotNull($this->otherIntegration->fresh());
+    }
+
+    /* Renewal by itself after the update -------------------------------------------------------- */
+
+    /** A subscription made before the key was kept, as Calendly shows it. */
+    private function oldSubscription(string $host = ''): array
+    {
+        return [
+            'state' => 'active',
+            'callback_url' => $host ? "https://{$host}/api/webhooks/calendly" : route('api.webhooks.calendly'),
+        ];
+    }
+
+    public function test_connections_without_a_key_are_renewed_by_themselves(): void
+    {
+        $this->integration->update(['webhook_signing_key' => null]);
+        $this->otherIntegration->update(['webhook_signing_key' => null]);
+        $working = $this->connection($this->owner, 'WORKING', 'its-key');
+        $this->connection($this->owner, 'PENDING', null, ['access_token' => null, 'is_active' => false, 'webhook_id' => null]);
+        $this->fakeCalendly($this->oldSubscription());
+
+        $this->artisan('calendly:renew-webhooks')->assertSuccessful();
+
+        $this->assertCount(2, $this->subscriptions);
+        $this->assertSame('its-key', $working->fresh()->webhook_signing_key);
+
+        foreach (['MINE' => $this->integration, 'OTHER' => $this->otherIntegration] as $calendlyUser => $connection) {
+            $body = $this->booking($calendlyUser);
+            $this->deliver($body, self::sign($body, $connection->fresh()->webhook_signing_key))->assertOk();
+            $this->assertSame(1, CalendlyEvent::where('user_id', $connection->user_id)->count());
+            $this->assertContains("DELETE /webhook_subscriptions/OLD-{$calendlyUser}", $this->asked);
+        }
+
+        // Done once: the next run asks Calendly for nothing
+        $this->asked = [];
+        $this->artisan('calendly:renew-webhooks')->assertSuccessful();
+        $this->assertSame([], $this->asked);
+        $this->assertSame(0, Notification::count());
+    }
+
+    public function test_one_refused_connection_does_not_stop_the_others(): void
+    {
+        $this->integration->update(['webhook_signing_key' => null]);
+        $this->otherIntegration->update(['webhook_signing_key' => null]);
+        $this->refused = ['OTHER'];
+        $this->fakeCalendly($this->oldSubscription());
+
+        $this->artisan('calendly:renew-webhooks')->assertSuccessful();
+
+        $this->assertFalse($this->otherIntegration->fresh()->isWebhookReady());
+        $this->assertTrue($this->integration->fresh()->isWebhookReady());
+    }
+
+    public function test_the_user_is_told_once_when_the_renewal_keeps_failing(): void
+    {
+        $this->owner->update(['locale' => 'pl']);
+        $this->integration->update(['webhook_signing_key' => null, 'calendly_user_name' => 'Anna']);
+        $this->refused = ['MINE'];
+        $this->fakeCalendly($this->oldSubscription());
+
+        // The first failure may be a passing one: tried again after an hour, not every five minutes
+        $this->artisan('calendly:renew-webhooks');
+        $asked = count($this->asked);
+        $this->travel(5)->minutes();
+        $this->artisan('calendly:renew-webhooks');
+        $this->assertCount($asked, $this->asked);
+        $this->assertSame(0, Notification::count());
+
+        $this->travel(1)->hours();
+        $this->artisan('calendly:renew-webhooks');
+
+        $notification = Notification::sole();
+        $this->assertSame($this->owner->id, $notification->user_id);
+        $this->assertSame(Notification::TYPE_WARNING, $notification->type);
+        $this->assertSame('/settings/calendly', $notification->action_url);
+        $this->assertSame(__('notifications.calendly_renewal_failed', [], 'pl'), $notification->title);
+        $this->assertStringContainsString('Anna', $notification->message);
+
+        // From then on once a day, without telling again
+        $asked = count($this->asked);
+        $this->travel(2)->hours();
+        $this->artisan('calendly:renew-webhooks');
+        $this->assertCount($asked, $this->asked);
+
+        $this->travel(1)->days();
+        $this->integration->update(['token_expires_at' => now()->addHours(2)]);
+        $this->artisan('calendly:renew-webhooks');
+        $this->assertGreaterThan($asked, count($this->asked));
+        $this->assertSame(1, Notification::count());
+    }
+
+    public function test_a_subscription_working_for_another_server_is_left_alone(): void
+    {
+        // A copy of the database on a test server must not take the bookings from the real one
+        $this->integration->update(['webhook_signing_key' => null]);
+        $this->fakeCalendly($this->oldSubscription('panel.example.com'));
+
+        $this->artisan('calendly:renew-webhooks')->assertSuccessful();
+
+        $this->assertSame([], $this->subscriptions);
+        $this->assertNotContains('DELETE /webhook_subscriptions/OLD-MINE', $this->asked);
+        $this->assertFalse($this->integration->fresh()->isWebhookReady());
+    }
+
+    public function test_the_renewal_runs_every_five_minutes(): void
+    {
+        $event = collect(app(Schedule::class)->events())
+            ->sole(fn ($event) => str_contains((string) $event->command, 'calendly:renew-webhooks'));
+
+        $this->assertSame('*/5 * * * *', $event->expression);
+    }
+
+    public function test_the_notification_is_worded_in_every_language(): void
+    {
+        foreach (['en', 'pl', 'de', 'es'] as $locale) {
+            foreach (['notifications.calendly_renewal_failed', 'notifications.calendly_renewal_failed_message'] as $key) {
+                $this->assertTrue(trans()->hasForLocale($key, $locale), "{$key} is missing in {$locale}");
+            }
+        }
     }
 }

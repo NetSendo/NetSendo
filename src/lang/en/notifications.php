@@ -37,4 +37,7 @@ return [
 
     'welcome' => 'Welcome to NetSendo!',
     'welcome_message' => 'Your account is ready. Start by creating your first mailing list.',
+
+    'calendly_renewal_failed' => 'Bookings from Calendly are not coming in',
+    'calendly_renewal_failed_message' => 'NetSendo could not renew the connection with Calendly by itself (:account). Open Settings → Calendly and click "Renew the connection".',
 ];

@@ -327,6 +327,12 @@ Schedule::command('brain:secure-telegram-webhooks')
     ->everyFiveMinutes()
     ->withoutOverlapping();
 
+// Calendly connections made before their signing key was kept get a new webhook with one.
+// Nothing to do once every connection has its key.
+Schedule::command('calendly:renew-webhooks')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();
+
 // Semantic knowledge base (GOLD): embed entries that are missing or outdated — saved while the
 // AI provider was down, before GOLD or before an embedding provider was added
 Schedule::command('brain:index-knowledge')

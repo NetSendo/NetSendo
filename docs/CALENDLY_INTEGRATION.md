@@ -100,6 +100,8 @@ Calendly Booking → Webhook → NetSendo → CRM Contact + Mailing List + Task
 
 A connection that cannot take bookings shows **Needs renewing** in **Settings → Calendly**, with a **Renew the connection** button. It creates a new subscription with a new key and then removes the old one; settings and bookings stay as they are. This applies to connections made before NetSendo kept the key, and to connections whose access to Calendly was lost.
 
+Connections made before NetSendo kept the key are renewed by the scheduler (`php artisan calendly:renew-webhooks`, every five minutes). A renewal that fails is tried again after an hour and then once a day; after the second failure the user gets a notification in the panel. A subscription that delivers to another host than `APP_URL` is left as it is, because it may belong to the server the database was copied from: renew it with the button.
+
 If the renewal fails because the access was revoked, connect the same Calendly account again. The existing connection takes over the new access and keeps its settings and bookings.
 
 Calendly retries a refused delivery for up to 24 hours and then switches the subscription off. **Check the webhook** in the connection's menu finds such a subscription and replaces it.
