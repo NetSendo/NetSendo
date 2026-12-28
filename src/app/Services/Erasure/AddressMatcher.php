@@ -24,15 +24,16 @@ final class AddressMatcher
      */
     public function likePatterns(): array
     {
+        // A letter outside ASCII has too many spellings (é, \u00e9, \u00c9, %C3%89): any run of them is `%`
+        $ascii = preg_split('/[^\x00-\x7F]+/', $this->email);
+
         $spellings = [
-            $this->email,
-            str_replace('@', '%40', $this->email),
-            mb_strtolower(rawurlencode($this->email)),
-            // `_` stands for the backslash, which LIKE treats differently on MySQL and SQLite
-            str_replace('\\', '_', trim(json_encode($this->email), '"')),
+            $ascii,
+            str_replace('@', '%40', $ascii),
+            array_map(fn (string $part) => mb_strtolower(rawurlencode($part)), $ascii),
         ];
 
-        return array_values(array_unique(array_map(fn (string $spelling) => "%{$spelling}%", $spellings)));
+        return array_values(array_unique(array_map(fn (array $parts) => '%'.implode('%', $parts).'%', $spellings)));
     }
 
     public function mentionedIn(?string $text): bool
@@ -41,8 +42,8 @@ final class AddressMatcher
             return false;
         }
 
-        // Neither side may run on into a longer address: joanna@, x+anna@, .com.pl, .community
-        $pattern = '/(?<![\p{L}\p{N}._+\-])'.preg_quote($this->email, '/').'(?![\p{L}\p{N}\-]|\.[\p{L}\p{N}])/u';
+        // Neither side may run on into a longer address: joanna@, x+anna@, o'anna@, .com.pl, .community
+        $pattern = '/(?<![\p{L}\p{N}._+\-])(?<![\p{L}\p{N}]\')'.preg_quote($this->email, '/').'(?![\p{L}\p{N}\-]|\.[\p{L}\p{N}])/u';
 
         return preg_match($pattern, mb_strtolower($this->decode($text))) === 1;
     }
@@ -75,16 +76,27 @@ final class AddressMatcher
         return is_string($value) && SubscriberErasureService::normaliseAddress($value) === $this->email;
     }
 
-    /** Undoes JSON and URL escaping. */
+    /** Undoes JSON and URL escaping, also of text encoded more than once. */
     private function decode(string $text): string
     {
-        $unescaped = preg_replace_callback(
-            '/\\\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|["\\\\\/bfnrt])/',
-            fn (array $escape) => json_decode('"'.$escape[0].'"') ?? $escape[0],
-            $text,
-        );
+        for ($pass = 0; $pass < 3; $pass++) {
+            $unescaped = preg_replace_callback(
+                '/\\\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|["\\\\\/bfnrt])/',
+                fn (array $escape) => json_decode('"'.$escape[0].'"') ?? $escape[0],
+                $text,
+            );
 
-        // rawurldecode, because `+` is part of an address. Bytes that are not UTF-8 would fail the match.
-        return mb_scrub(rawurldecode($unescaped), 'UTF-8');
+            // rawurldecode, because `+` is part of an address
+            $decoded = rawurldecode($unescaped);
+
+            if ($decoded === $text) {
+                break;
+            }
+
+            $text = $decoded;
+        }
+
+        // Bytes that are not UTF-8 would fail the match
+        return mb_scrub($text, 'UTF-8');
     }
 }

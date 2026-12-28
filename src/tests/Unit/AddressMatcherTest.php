@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Services\Erasure\AddressMatcher;
+use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -28,6 +29,9 @@ class AddressMatcherTest extends TestCase
             'JSON inside a JSON string' => ['"{\"email\":\"anna@example.com\"}"'],
             'JSON escaped slashes' => ['"https:\/\/x.test\/u\/anna@example.com"'],
             'after an encoded new line' => ['body=Hello%0Aanna%40example.com'],
+            'after a JSON new line, encoded twice' => ['"Hello\\\\nanna@example.com"'],
+            'quoted' => ["'anna@example.com'"],
+            'quoted attribute' => ["<a data-email='anna@example.com'>"],
         ];
     }
 
@@ -48,6 +52,8 @@ class AddressMatcherTest extends TestCase
             'accented letter after' => ['anna@example.comé'],
             'encoded dot after' => ['anna%40example.com%2Epl'],
             'escaped letter before' => ['"jo\u0073anna@example.com"'],
+            'apostrophe inside a name' => ["o'anna@example.com"],
+            'apostrophe after another letter' => ["d'anna@example.com"],
             'empty' => [''],
             'null' => [null],
         ];
@@ -71,6 +77,32 @@ class AddressMatcherTest extends TestCase
 
         $this->assertTrue((new AddressMatcher('josé@example.com'))->mentionedIn($json));
         $this->assertFalse((new AddressMatcher('jose@example.com'))->mentionedIn($json));
+    }
+
+    public static function encodedAccents(): array
+    {
+        return [
+            'URL encoded capital' => ['JOS%C3%89%40example.com'],
+            'escaped capital' => ['{"e":"jos\u00c9@example.com"}'],
+            'escaped twice' => ['{"raw":"{\"e\":\"jos\\\\u00e9@example.com\"}"}'],
+            'plain' => ['josé@example.com'],
+        ];
+    }
+
+    #[DataProvider('encodedAccents')]
+    public function test_an_encoded_accent_is_a_candidate_and_is_confirmed(string $text): void
+    {
+        $matcher = new AddressMatcher('josé@example.com');
+        $query = (new PDO('sqlite::memory:'))->prepare('select lower(?) like ?');
+
+        $hits = array_filter($matcher->likePatterns(), function (string $pattern) use ($query, $text) {
+            $query->execute([$text, $pattern]);
+
+            return (bool) $query->fetchColumn();
+        });
+
+        $this->assertNotEmpty($hits);
+        $this->assertTrue($matcher->mentionedIn($text));
     }
 
     public function test_an_address_with_a_plus_is_found_url_encoded(): void
@@ -97,7 +129,7 @@ class AddressMatcherTest extends TestCase
             (new AddressMatcher('Anna+X@example.com'))->likePatterns(),
         );
         $this->assertSame(
-            ['%josé@example.com%', '%josé%40example.com%', '%jos%c3%a9%40example.com%', '%jos_u00e9@example.com%'],
+            ['%jos%@example.com%', '%jos%%40example.com%'],
             (new AddressMatcher('josé@example.com'))->likePatterns(),
         );
     }
