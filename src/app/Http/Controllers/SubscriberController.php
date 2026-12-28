@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Helpers\DateHelper;
 use App\Http\Controllers\Concerns\RemovesAddressFromErrors;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 use App\Models\ContactList;
@@ -342,7 +343,7 @@ class SubscriberController extends Controller
 
             // Handle Custom Fields
             if ($request->has('custom_fields')) {
-                foreach ($request->input('custom_fields') as $fieldId => $value) {
+                foreach ($this->ownCustomFieldValues($request) as $fieldId => $value) {
                     if (blank($value)) continue; // Skip empty values if desired, or save null
 
                     $subscriber->fieldValues()->updateOrCreate(
@@ -412,6 +413,7 @@ class SubscriberController extends Controller
                 'gender' => $subscriber->gender,
                 'language' => $subscriber->language,
                 'status' => $subscriber->display_status,
+                'do_not_contact_at' => $subscriber->do_not_contact_at?->toIso8601String(),
                 'source' => $subscriber->source,
                 'device' => $subscriber->device,
                 'ip_address' => $subscriber->ip_address,
@@ -831,7 +833,7 @@ class SubscriberController extends Controller
 
             // Handle Custom Fields
             if ($request->has('custom_fields')) {
-                foreach ($request->input('custom_fields') as $fieldId => $value) {
+                foreach ($this->ownCustomFieldValues($request) as $fieldId => $value) {
                     if (blank($value)) continue;
 
                     $subscriber->fieldValues()->updateOrCreate(
@@ -1011,6 +1013,28 @@ class SubscriberController extends Controller
     }
 
     /**
+     * Turn the "do not write" one-to-one flag on or off. Shared with the CRM
+     * contact card, so the whole team of the account may use it.
+     */
+    public function setDoNotContact(Request $request, Subscriber $subscriber): JsonResponse
+    {
+        $accountId = auth()->user()->admin_user_id ?? auth()->id();
+
+        if ((int) $subscriber->user_id !== (int) $accountId) {
+            abort(403);
+        }
+
+        $validated = $request->validate(['enabled' => 'required|boolean']);
+
+        $subscriber->setDoNotContact((bool) $validated['enabled']);
+
+        return response()->json([
+            'do_not_contact' => $subscriber->isDoNotContact(),
+            'do_not_contact_at' => $subscriber->do_not_contact_at?->toIso8601String(),
+        ]);
+    }
+
+    /**
      * Dry run: report what the file would do without writing anything.
      *
      * The importer used to be all-or-nothing — a wrong separator or a shifted
@@ -1094,7 +1118,7 @@ class SubscriberController extends Controller
 
         $validated = $request->validate([
             'tags' => 'present|array',
-            'tags.*' => 'integer|exists:tags,id',
+            'tags.*' => ['integer', Rule::exists('tags', 'id')->where('user_id', auth()->id())],
         ]);
 
         $subscriber->syncTagsWithEvents($validated['tags']);
@@ -1353,5 +1377,20 @@ class SubscriberController extends Controller
 
         return back()->with('success', "Usunięto {$count} subskrybentów z listy \"{$list->name}\".");
     }
-}
 
+    /**
+     * The custom field values of the form, for the user's own fields only (the ones
+     * the form offers): the values come keyed by the field's id.
+     */
+    private function ownCustomFieldValues(Request $request): array
+    {
+        $values = (array) $request->input('custom_fields');
+
+        $ownFieldIds = \App\Models\CustomField::where('user_id', auth()->id())
+            ->whereIn('id', array_filter(array_keys($values), 'is_numeric'))
+            ->pluck('id')
+            ->all();
+
+        return array_intersect_key($values, array_flip($ownFieldIds));
+    }
+}

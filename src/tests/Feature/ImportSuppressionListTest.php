@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -36,8 +37,6 @@ class ImportSuppressionListTest extends TestCase
 
     private User $member;
 
-    private ?string $crmFile = null;
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -47,15 +46,6 @@ class ImportSuppressionListTest extends TestCase
 
         $this->owner = User::factory()->create();
         $this->member = User::factory()->create(['admin_user_id' => $this->owner->id]);
-    }
-
-    protected function tearDown(): void
-    {
-        if ($this->crmFile) {
-            File::delete($this->crmFile);
-        }
-
-        parent::tearDown();
     }
 
     private function erase(string $email): void
@@ -96,13 +86,14 @@ class ImportSuppressionListTest extends TestCase
 
     private function crmImport(User $user, string $csv): TestResponse
     {
-        $name = 'crm-imports/' . uniqid('test-') . '.csv';
-        $this->crmFile = storage_path("app/{$name}");
-        File::ensureDirectoryExists(dirname($this->crmFile));
-        File::put($this->crmFile, $csv);
+        Storage::fake('local');
+        $tempPath = $this->actingAs($user)
+            ->post(route('crm.import.preview'), ['file' => UploadedFile::fake()->createWithContent('contacts.csv', $csv)])
+            ->assertOk()
+            ->json('tempPath');
 
-        return $this->actingAs($user)->post(route('crm.import.store'), [
-            'temp_path' => $name,
+        return $this->post(route('crm.import.store'), [
+            'temp_path' => $tempPath,
             'mapping' => ['email' => 'email', 'name' => 'first_name'],
             'duplicate_action' => 'update',
             'default_status' => 'lead',

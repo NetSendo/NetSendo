@@ -1,5 +1,6 @@
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, watch, onMounted } from "vue";
+import { router } from "@inertiajs/vue3";
 import Modal from "@/Components/Modal.vue";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
 import DangerButton from "@/Components/DangerButton.vue";
@@ -33,6 +34,27 @@ const editingFunnel = ref(null);
 const selectedProduct = ref(null);
 const generatedEmbedCode = ref("");
 const copySuccess = ref(false);
+// Funnel saved for a product in this visit, until the page's product list is fresh again
+const savedFunnelIds = ref({});
+const savingProductId = ref(null);
+const assignErrors = ref({});
+
+watch(
+    () => props.products,
+    () => {
+        savedFunnelIds.value = {};
+    },
+);
+
+function funnelIdOf(product) {
+    return product.id in savedFunnelIds.value
+        ? savedFunnelIds.value[product.id]
+        : (product.sales_funnel_id ?? null);
+}
+
+function refreshProducts() {
+    router.reload({ only: ["products"] });
+}
 
 // Form
 const funnelForm = ref({
@@ -156,7 +178,13 @@ async function deleteFunnel(funnel) {
                     ?.getAttribute("content"),
             },
         });
+        const detached = {};
+        props.products
+            .filter((product) => funnelIdOf(product) === funnel.id)
+            .forEach((product) => (detached[product.id] = null));
+        savedFunnelIds.value = { ...savedFunnelIds.value, ...detached };
         await loadFunnels();
+        refreshProducts();
     } catch (e) {
         console.error("Failed to delete funnel", e);
     }
@@ -166,7 +194,8 @@ async function deleteFunnel(funnel) {
 async function showEmbedCodeModal(product) {
     selectedProduct.value = product;
 
-    if (!product.sales_funnel_id) {
+    const funnelId = funnelIdOf(product);
+    if (!funnelId) {
         alert(t("sales_funnels.assign_first"));
         return;
     }
@@ -185,7 +214,7 @@ async function showEmbedCodeModal(product) {
                 body: JSON.stringify({
                     product_type: props.productType,
                     product_id: product.id,
-                    funnel_id: product.sales_funnel_id,
+                    funnel_id: funnelId,
                 }),
             },
         );
@@ -214,34 +243,54 @@ async function copyEmbedCode() {
     }
 }
 
-// Assign funnel to product
-async function assignFunnel(product, funnelId) {
-    let routeName;
-    if (props.productType === "stripe") {
-        routeName = "settings.stripe-products.update";
-    } else if (props.productType === "polar") {
-        routeName = "settings.polar-products.update";
-    } else {
-        routeName = "settings.tpay-products.update";
-    }
+// Assign a funnel to a product, or clear it ("No funnel")
+async function assignFunnel(product, event) {
+    const select = event.target;
+    const funnelId = select.value ? Number(select.value) : null;
+    const previous = funnelIdOf(product);
+
+    savingProductId.value = product.id;
+    assignErrors.value = { ...assignErrors.value, [product.id]: null };
 
     try {
-        await fetch(route(routeName, product.id), {
-            method: "PUT",
+        const response = await fetch(route("settings.sales-funnels.assign"), {
+            method: "POST",
             headers: {
                 "Content-Type": "application/json",
+                Accept: "application/json",
                 "X-CSRF-TOKEN": document
                     .querySelector('meta[name="csrf-token"]')
                     ?.getAttribute("content"),
             },
             body: JSON.stringify({
-                sales_funnel_id: funnelId || null,
+                product_type: props.productType,
+                product_id: product.id,
+                funnel_id: funnelId,
             }),
         });
-        // Reload page to get updated products
-        window.location.reload();
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(data.errors?.funnel_id?.[0] || "");
+        }
+
+        savedFunnelIds.value = {
+            ...savedFunnelIds.value,
+            [product.id]: data.product.sales_funnel_id,
+        };
+        // Product counts in the funnel list, and the page's own product list
+        await loadFunnels();
+        refreshProducts();
     } catch (e) {
         console.error("Failed to assign funnel", e);
+        // Nothing was saved: put the select back and say so
+        select.value = previous ?? "";
+        assignErrors.value = {
+            ...assignErrors.value,
+            [product.id]: e.message || t("sales_funnels.assign_failed"),
+        };
+    } finally {
+        savingProductId.value = null;
     }
 }
 
@@ -374,7 +423,8 @@ function getFunnelName(funnelId) {
                         <td class="px-6 py-4 text-gray-600 dark:text-gray-300">
                             {{
                                 (funnel.stripe_products_count || 0) +
-                                (funnel.polar_products_count || 0)
+                                (funnel.polar_products_count || 0) +
+                                (funnel.tpay_products_count || 0)
                             }}
                         </td>
                         <td class="px-6 py-4 text-right">
@@ -481,11 +531,11 @@ function getFunnelName(funnelId) {
                         </td>
                         <td class="px-6 py-4">
                             <select
-                                :value="product.sales_funnel_id"
-                                @change="
-                                    assignFunnel(product, $event.target.value)
-                                "
-                                class="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 text-sm"
+                                :value="funnelIdOf(product)"
+                                :disabled="savingProductId === product.id"
+                                :aria-label="t('sales_funnels.assigned_funnel')"
+                                @change="assignFunnel(product, $event)"
+                                class="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 text-sm disabled:opacity-60"
                             >
                                 <option value="">
                                     {{ t("sales_funnels.no_funnel") }}
@@ -498,10 +548,17 @@ function getFunnelName(funnelId) {
                                     {{ funnel.name }}
                                 </option>
                             </select>
+                            <p
+                                v-if="assignErrors[product.id]"
+                                role="alert"
+                                class="mt-2 text-sm text-red-600 dark:text-red-400"
+                            >
+                                {{ assignErrors[product.id] }}
+                            </p>
                         </td>
                         <td class="px-6 py-4 text-right">
                             <button
-                                v-if="product.sales_funnel_id"
+                                v-if="funnelIdOf(product)"
                                 @click="showEmbedCodeModal(product)"
                                 class="px-3 py-1.5 bg-green-600 text-white text-sm rounded-lg hover:bg-green-500 transition-colors"
                             >

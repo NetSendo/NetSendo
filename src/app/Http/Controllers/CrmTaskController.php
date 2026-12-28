@@ -14,6 +14,7 @@ use App\Helpers\DateHelper;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use Carbon\Carbon;
@@ -155,9 +156,10 @@ class CrmTaskController extends Controller
             'due_date' => 'nullable|date',
             'due_time' => 'nullable|date_format:H:i',
             'end_time' => 'nullable|date_format:H:i',
-            'crm_contact_id' => 'required|exists:crm_contacts,id',
-            'crm_deal_id' => 'nullable|exists:crm_deals,id',
-            'owner_id' => 'nullable|exists:users,id',
+            // A contact, a deal and an owner of this account only
+            'crm_contact_id' => ['required', Rule::exists('crm_contacts', 'id')->where('user_id', $userId)],
+            'crm_deal_id' => ['nullable', Rule::exists('crm_deals', 'id')->where('user_id', $userId)],
+            'owner_id' => ['nullable', User::accountMemberRule($userId)],
             'sync_to_calendar' => 'nullable|boolean',
             'selected_calendar_id' => 'nullable|string|max:255',
             // Recurrence
@@ -249,9 +251,9 @@ class CrmTaskController extends Controller
             'due_date' => 'nullable|date',
             'due_time' => 'nullable|date_format:H:i',
             'end_time' => 'nullable|date_format:H:i',
-            'owner_id' => 'nullable|exists:users,id',
-            'crm_contact_id' => 'nullable|exists:crm_contacts,id',
-            'crm_deal_id' => 'nullable|exists:crm_deals,id',
+            'owner_id' => ['nullable', User::accountMemberRule($userId)],
+            'crm_contact_id' => ['nullable', Rule::exists('crm_contacts', 'id')->where('user_id', $userId)],
+            'crm_deal_id' => ['nullable', Rule::exists('crm_deals', 'id')->where('user_id', $userId)],
             'sync_to_calendar' => 'nullable|boolean',
             'selected_calendar_id' => 'nullable|string|max:255',
             // Recurrence

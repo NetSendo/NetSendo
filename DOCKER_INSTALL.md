@@ -181,9 +181,16 @@ server {
         add_header Cache-Control "public, immutable";
     }
 
+    # Uploaded files are never run. Keep this above the "location ~ \.php$" block
+    location ~* ^/storage/.*\.(php\d*|phtml|phps|pht|phar)(/|$) {
+        return 404;
+    }
+
     # ... rest of config ...
 }
 ```
+
+The [current file](docker/nginx/default.conf) also sends a `Content-Security-Policy` header with uploaded files, so that none of them can run scripts in the panel's domain; take it over as a whole if you have no changes of your own in it.
 
 **2. Update `docker-compose.yml`** - Add storage volume to webserver:
 

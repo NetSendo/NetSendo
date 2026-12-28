@@ -153,7 +153,7 @@ class DeliverabilityController extends Controller
                     ->where('user_id', $user->id)
                     ->whereNull('deleted_at'),
             ],
-            'mailbox_id' => 'nullable|exists:mailboxes,id',
+            'mailbox_id' => ['nullable', 'integer', Rule::exists('mailboxes', 'id')->where('user_id', $user->id)],
         ], [
             'domain.regex' => __('deliverability.validation.domain_format'),
             'domain.unique' => __('deliverability.validation.domain_exists'),
@@ -431,7 +431,7 @@ class DeliverabilityController extends Controller
             'domain_id' => 'required|exists:domain_configurations,id',
             'subject' => 'required|string|max:255',
             'content' => 'required|string|max:100000',
-            'message_id' => 'nullable|exists:messages,id',
+            'message_id' => ['nullable', 'integer', Rule::exists('messages', 'id')->where('user_id', $user->id)],
         ]);
 
         $domain = DomainConfiguration::findOrFail($validated['domain_id']);
@@ -517,13 +517,13 @@ class DeliverabilityController extends Controller
         $validated = $request->validate([
             'subject' => 'required|string|max:255',
             'content' => 'required|string|max:100000',
-            'mailbox_id' => 'nullable|exists:mailboxes,id',
+            'mailbox_id' => ['nullable', 'integer', Rule::exists('mailboxes', 'id')->where('user_id', $user->id)],
         ]);
 
         // Get mailbox to check provider
         $mailbox = null;
         if (!empty($validated['mailbox_id'])) {
-            $mailbox = \App\Models\Mailbox::find($validated['mailbox_id']);
+            $mailbox = \App\Models\Mailbox::forUser($user->id)->find($validated['mailbox_id']);
         }
 
         // If no mailbox selected, use default

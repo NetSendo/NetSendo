@@ -3,9 +3,10 @@
 namespace App\Services;
 
 use App\Models\Setting;
-use App\Models\Subscriber;
 use App\Models\TpayProduct;
 use App\Models\TpayTransaction;
+use App\Services\Sales\BuyerMatcher;
+use App\Services\Sales\SalesLedger;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
@@ -13,6 +14,13 @@ use Illuminate\Support\Facades\Log;
 
 class TpayService
 {
+    /**
+     * Hosts that serve the certificates Tpay signs notifications with.
+     */
+    private const JWS_HOST = 'https://secure.tpay.com';
+
+    private const JWS_SANDBOX_HOST = 'https://secure.sandbox.tpay.com';
+
     /**
      * Get Tpay settings from database.
      */
@@ -312,24 +320,36 @@ class TpayService
                 return false;
             }
 
-            // Verify certificate URL prefix
-            $prefix = 'https://secure.tpay.com';
-            if (substr($x5u, 0, strlen($prefix)) !== $prefix) {
+            // Tpay's sandbox signs with its own certificates, so the account's
+            // mode decides which of the two environments is trusted.
+            $sandbox = self::getTpaySettings()['sandbox_mode'];
+            $host = $sandbox ? self::JWS_SANDBOX_HOST : self::JWS_HOST;
+
+            // The signing certificate is taken only from that environment's
+            // certificate folder: https://secure.tpay.com/x509/<file>.pem
+            $allowed = '#^' . preg_quote($host, '#') . '/x509/[A-Za-z0-9][A-Za-z0-9._-]*\.pem$#D';
+            if (!is_string($x5u) || preg_match($allowed, $x5u) !== 1) {
                 Log::warning('Tpay JWS: wrong x5u URL', ['x5u' => $x5u]);
                 return false;
             }
 
             // Get JWS signing certificate
-            $certificate = file_get_contents($x5u);
+            $certificate = $this->downloadCertificate($x5u);
             if (!$certificate) {
                 Log::error('Tpay JWS: unable to fetch signing certificate');
                 return false;
             }
 
-            // Get Tpay CA certificate
-            $trusted = Cache::remember('tpay_ca_certificate', 86400, function () {
-                return file_get_contents(config('tpay.jws_ca_url'));
-            });
+            // Get Tpay CA certificate. Only a downloaded certificate is kept:
+            // a failed download is tried again with the next notification.
+            $cacheKey = $sandbox ? 'tpay_sandbox_ca_certificate' : 'tpay_ca_certificate';
+            $trusted = Cache::get($cacheKey);
+            if (!$trusted) {
+                $trusted = $this->downloadCertificate(config($sandbox ? 'tpay.sandbox_jws_ca_url' : 'tpay.jws_ca_url'));
+                if ($trusted) {
+                    Cache::put($cacheKey, $trusted, 86400);
+                }
+            }
 
             if (!$trusted) {
                 Log::error('Tpay JWS: unable to fetch CA certificate');
@@ -372,6 +392,20 @@ class TpayService
             ]);
             return false;
         }
+    }
+
+    /**
+     * Download a certificate from Tpay. Null when it cannot be had.
+     */
+    private function downloadCertificate(string $url): ?string
+    {
+        $response = Http::timeout(10)->withoutRedirecting()->get($url);
+
+        if (!$response->successful() || !str_contains($response->body(), '-----BEGIN CERTIFICATE-----')) {
+            return null;
+        }
+
+        return $response->body();
     }
 
     /**
@@ -447,13 +481,8 @@ class TpayService
             ]),
         ]);
 
-        // Link to subscriber if possible
-        if ($trEmail && !$transaction->subscriber_id) {
-            $subscriber = Subscriber::where('email', $trEmail)->first();
-            if ($subscriber) {
-                $transaction->update(['subscriber_id' => $subscriber->id]);
-            }
-        }
+        $this->linkBuyer($transaction);
+        $this->bookInLedger($transaction);
 
         Log::info('Tpay transaction updated via notification', [
             'transaction_id' => $transaction->id,
@@ -462,5 +491,44 @@ class TpayService
         ]);
 
         return $transaction->fresh();
+    }
+
+    /**
+     * Link the contact of the seller's account with the buyer's address. The
+     * payment is saved by now and a failure here must not undo that.
+     */
+    private function linkBuyer(TpayTransaction $transaction): void
+    {
+        if ($transaction->subscriber_id) {
+            return;
+        }
+
+        try {
+            $subscriberId = app(BuyerMatcher::class)->match($transaction->user_id, $transaction->customer_email);
+            if ($subscriberId) {
+                $transaction->update(['subscriber_id' => $subscriberId]);
+            }
+        } catch (\Throwable $e) {
+            // Not the message: a database error quotes the values, the address among them
+            Log::warning('Tpay notification: buyer not linked', [
+                'transaction_id' => $transaction->id,
+                'exception' => $e::class,
+            ]);
+        }
+    }
+
+    /**
+     * Book the payment at once. What fails here is booked by the periodic sync.
+     */
+    private function bookInLedger(TpayTransaction $transaction): void
+    {
+        try {
+            app(SalesLedger::class)->syncTransaction($transaction);
+        } catch (\Throwable $e) {
+            Log::warning('Tpay notification: sale not recorded', [
+                'transaction_id' => $transaction->id,
+                'exception' => $e::class,
+            ]);
+        }
     }
 }

@@ -5,12 +5,17 @@ namespace App\Services;
 use App\Http\Controllers\PolarSettingsController;
 use App\Models\PolarProduct;
 use App\Models\PolarTransaction;
-use App\Models\Subscriber;
+use App\Services\Sales\BuyerMatcher;
+use App\Services\Sales\SalesLedger;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class PolarService
 {
+    /** How far a delivery's timestamp may be from this server's clock, as Polar's SDKs allow */
+    private const WEBHOOK_TOLERANCE_SECONDS = 300;
+
     private ?string $accessToken = null;
     private ?string $webhookSecret = null;
     private string $environment = 'sandbox';
@@ -265,79 +270,92 @@ class PolarService
     }
 
     /**
-     * Verify webhook signature.
+     * Verify a delivery the way Polar signs it (Standard Webhooks): the webhook-signature
+     * header is "v1," followed by the base64 HMAC-SHA256 of
+     * "{webhook-id}.{webhook-timestamp}.{body}". It may carry several signatures separated
+     * by spaces; one match is enough. A timestamp more than five minutes from this server's
+     * clock is refused, so a captured delivery cannot be replayed later.
      */
-    public function verifyWebhookSignature(string $payload, string $signature): bool
+    public function verifyWebhookSignature(string $payload, string $webhookId, string $timestamp, string $signatures): bool
     {
         if (empty($this->webhookSecret)) {
             Log::warning('Polar webhook secret not configured');
             return false;
         }
 
-        // Polar uses HMAC-SHA256 for webhook signatures
-        $expectedSignature = hash_hmac('sha256', $payload, $this->webhookSecret);
+        if (abs(now()->getTimestamp() - (int) $timestamp) > self::WEBHOOK_TOLERANCE_SECONDS) {
+            return false;
+        }
 
-        return hash_equals($expectedSignature, $signature);
+        $signedContent = "{$webhookId}.{$timestamp}.{$payload}";
+        $expected = array_map(
+            fn (string $key) => base64_encode(hash_hmac('sha256', $signedContent, $key, true)),
+            $this->webhookSigningKeys(),
+        );
+
+        foreach (preg_split('/\s+/', trim($signatures)) as $candidate) {
+            [$version, $signature] = array_pad(explode(',', $candidate, 2), 2, '');
+
+            if ($version !== 'v1') {
+                continue;
+            }
+
+            foreach ($expected as $expectedSignature) {
+                if (hash_equals($expectedSignature, $signature)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
-     * Handle checkout.completed event.
+     * The key depends on when the endpoint's secret was generated: from 8 September 2026 it
+     * is the base64-decoded part after "whsec_" (Standard Webhooks), before that the bytes of
+     * the whole secret string (Polar's original scheme). The secret does not say which of the
+     * two it is, so both are tried, as Polar's own SDKs do.
+     *
+     * @return list<string>
      */
-    public function handleCheckoutCompleted(array $eventData): ?PolarTransaction
+    private function webhookSigningKeys(): array
     {
-        $checkout = $eventData['data'] ?? [];
+        $keys = [$this->webhookSecret];
 
-        // Find the product by polar_price_id
-        $product = $this->findProduct('polar_price_id', $checkout['product_price_id'] ?? null);
-        if (!$product) {
-            return $this->skipUnknownProduct('checkout.updated', [
-                'checkout_id' => $checkout['id'] ?? null,
-                'product_id' => $checkout['product_id'] ?? null,
-                'product_price_id' => $checkout['product_price_id'] ?? null,
-            ]);
+        if (str_starts_with($this->webhookSecret, 'whsec_')) {
+            $decoded = base64_decode(substr($this->webhookSecret, 6), true);
+
+            if ($decoded !== false && $decoded !== '') {
+                $keys[] = $decoded;
+            }
         }
 
-        // Find subscriber by email if exists
-        $subscriber = null;
-        if (!empty($checkout['customer_email'])) {
-            $subscriber = Subscriber::where('email', $checkout['customer_email'])->first();
-        }
-
-        $transaction = PolarTransaction::create([
-            'user_id' => $product->user_id,
-            'polar_product_id' => $product->id,
-            'polar_checkout_id' => $checkout['id'] ?? null,
-            'polar_order_id' => $checkout['order_id'] ?? null,
-            'polar_customer_id' => $checkout['customer_id'] ?? null,
-            'customer_email' => $checkout['customer_email'] ?? null,
-            'customer_name' => $checkout['customer_name'] ?? null,
-            'amount' => $checkout['amount'] ?? 0,
-            'currency' => strtoupper($checkout['currency'] ?? 'USD'),
-            'status' => 'completed',
-            'type' => $product->type === 'recurring' ? 'subscription' : 'one_time',
-            'subscriber_id' => $subscriber?->id,
-            'metadata' => $checkout,
-        ]);
-
-        Log::info('Polar checkout completed', [
-            'transaction_id' => $transaction->id,
-            'checkout_id' => $checkout['id'] ?? null,
-        ]);
-
-        return $transaction;
+        return $keys;
     }
 
     /**
-     * Handle order.paid event.
+     * Handle order.paid event: the one event that records a sale.
+     *
+     * Polar sends it once the order is fully processed and paid (see the order.paid page of
+     * its API reference), for a one-time purchase, for the first payment of a subscription and for every renewal
+     * (`billing_reason` says which). Checkout and subscription events come along with it but
+     * are not payments. An order that is already recorded is returned untouched, so a retry
+     * or a redelivery changes nothing; `wasRecentlyCreated` tells a new sale from a repeat.
+     * The payment and its ledger entry are stored together: when either fails, neither
+     * stays, and Polar's retry records and announces the sale as a new one.
      */
     public function handleOrderPaid(array $eventData): ?PolarTransaction
     {
         $order = $eventData['data'] ?? [];
 
-        // Check if transaction already exists
-        $existingTransaction = PolarTransaction::where('polar_order_id', $order['id'] ?? null)->first();
+        if (empty($order['id'])) {
+            Log::warning('Polar order skipped: no order id');
+
+            return null;
+        }
+
+        $existingTransaction = $this->findTransactionOfOrder($order['id']);
         if ($existingTransaction) {
-            $existingTransaction->update(['status' => 'completed']);
             return $existingTransaction;
         }
 
@@ -345,105 +363,111 @@ class PolarService
         $product = $this->findProduct('polar_product_id', $order['product_id'] ?? null);
         if (!$product) {
             return $this->skipUnknownProduct('order.paid', [
-                'order_id' => $order['id'] ?? null,
+                'order_id' => $order['id'],
                 'product_id' => $order['product_id'] ?? null,
             ]);
         }
 
-        // Find subscriber by email
-        $subscriber = null;
-        if (!empty($order['customer']['email'])) {
-            $subscriber = Subscriber::where('email', $order['customer']['email'])->first();
-        }
-
-        $transaction = PolarTransaction::create([
+        $email = $order['customer']['email'] ?? null;
+        $values = [
             'user_id' => $product->user_id,
             'polar_product_id' => $product->id,
-            'polar_order_id' => $order['id'] ?? null,
+            'polar_checkout_id' => $order['checkout_id'] ?? null,
+            'polar_order_id' => $order['id'],
+            'polar_subscription_id' => $order['subscription_id'] ?? null,
             'polar_customer_id' => $order['customer_id'] ?? null,
-            'customer_email' => $order['customer']['email'] ?? null,
+            'customer_email' => $email,
             'customer_name' => $order['customer']['name'] ?? null,
-            'amount' => $order['amount'] ?? 0,
+            // What the buyer paid: the order's total in cents, after discounts, with tax
+            'amount' => $order['total_amount'] ?? 0,
             'currency' => strtoupper($order['currency'] ?? 'USD'),
             'status' => 'completed',
-            'type' => 'one_time',
-            'subscriber_id' => $subscriber?->id,
+            'type' => match ($order['billing_reason'] ?? null) {
+                'subscription_create' => 'subscription',
+                'subscription_cycle', 'subscription_update', 'subscription_meter_cycle' => 'renewal',
+                default => 'one_time',
+            },
+            'subscriber_id' => app(BuyerMatcher::class)->match($product->user_id, $email),
             'metadata' => $order,
-        ]);
+        ];
+
+        $transaction = DB::transaction(function () use ($values) {
+            $transaction = PolarTransaction::create($values);
+            app(SalesLedger::class)->syncTransaction($transaction);
+
+            return $transaction;
+        }, 3);
 
         Log::info('Polar order paid', [
             'transaction_id' => $transaction->id,
-            'order_id' => $order['id'] ?? null,
+            'order_id' => $order['id'],
         ]);
 
         return $transaction;
     }
 
     /**
-     * Handle subscription.created event.
-     */
-    public function handleSubscriptionCreated(array $eventData): ?PolarTransaction
-    {
-        $subscription = $eventData['data'] ?? [];
-
-        $product = $this->findProduct('polar_product_id', $subscription['product_id'] ?? null);
-        if (!$product) {
-            return $this->skipUnknownProduct('subscription.created', [
-                'subscription_id' => $subscription['id'] ?? null,
-                'product_id' => $subscription['product_id'] ?? null,
-            ]);
-        }
-
-        $subscriber = null;
-        if (!empty($subscription['customer']['email'])) {
-            $subscriber = Subscriber::where('email', $subscription['customer']['email'])->first();
-        }
-
-        $transaction = PolarTransaction::create([
-            'user_id' => $product->user_id,
-            'polar_product_id' => $product->id,
-            'polar_subscription_id' => $subscription['id'] ?? null,
-            'polar_customer_id' => $subscription['customer_id'] ?? null,
-            'customer_email' => $subscription['customer']['email'] ?? null,
-            'customer_name' => $subscription['customer']['name'] ?? null,
-            'amount' => $subscription['amount'] ?? 0,
-            'currency' => strtoupper($subscription['currency'] ?? 'USD'),
-            'status' => 'completed',
-            'type' => 'subscription',
-            'subscriber_id' => $subscriber?->id,
-            'metadata' => $subscription,
-        ]);
-
-        Log::info('Polar subscription created', [
-            'transaction_id' => $transaction->id,
-            'subscription_id' => $subscription['id'] ?? null,
-        ]);
-
-        return $transaction;
-    }
-
-    /**
-     * Handle order.refunded event.
+     * Handle order.refunded event, which Polar sends for a full and for a partial refund.
+     *
+     * The payload is the order itself, so the order is `id`. Only a full refund ends the
+     * sale; a partial one keeps it, and the refunded sum stays with the order's data.
+     * Returns the sale when the delivery said something new about it: a refund that is
+     * already applied (a retry, a redelivery) returns null, so it is not announced twice.
+     * The refund is stored together with its ledger entry, so a failed one is no repeat.
      */
     public function handleOrderRefunded(array $eventData): ?PolarTransaction
     {
-        $refund = $eventData['data'] ?? [];
+        $order = $eventData['data'] ?? [];
 
-        $transaction = PolarTransaction::where('polar_order_id', $refund['order_id'] ?? null)->first();
+        $transaction = DB::transaction(function () use ($order) {
+            // Read here, not before: a repeated attempt must start from the stored row
+            $transaction = $this->findTransactionOfOrder($order['id'] ?? null, forUpdate: true);
 
-        if ($transaction) {
-            $transaction->update([
-                'status' => 'refunded',
-                'refunded_at' => now(),
-            ]);
+            // Every refund raises the order's refunded sum; the same sum again is a repeat
+            if (!$transaction
+                || ($transaction->metadata['refunded_amount'] ?? null) === ($order['refunded_amount'] ?? null)) {
+                return null;
+            }
 
-            Log::info('Polar order refunded', [
-                'transaction_id' => $transaction->id,
-                'order_id' => $refund['order_id'] ?? null,
-            ]);
+            $changes = ['metadata' => $order];
+
+            if (($order['status'] ?? null) === 'refunded') {
+                $changes['status'] = 'refunded';
+                $changes['refunded_at'] = now();
+            }
+
+            $transaction->update($changes);
+            app(SalesLedger::class)->syncTransaction($transaction);
+
+            return $transaction;
+        }, 3);
+
+        if (!$transaction) {
+            return null;
         }
 
+        Log::info('Polar order refunded', [
+            'transaction_id' => $transaction->id,
+            'order_id' => $order['id'],
+            'order_status' => $order['status'] ?? null,
+        ]);
+
         return $transaction;
+    }
+
+    /**
+     * The sale recorded for a Polar order. No order id finds nothing: a plain
+     * "where order id = null" would pick any sale that was stored without one.
+     */
+    private function findTransactionOfOrder(?string $polarOrderId, bool $forUpdate = false): ?PolarTransaction
+    {
+        if (empty($polarOrderId)) {
+            return null;
+        }
+
+        return PolarTransaction::where('polar_order_id', $polarOrderId)
+            ->when($forUpdate, fn ($query) => $query->lockForUpdate())
+            ->first();
     }
 
     /**

@@ -227,6 +227,7 @@ class DashboardStatsService
         }
 
         $messages = Message::with('contactLists:id,name')
+            ->withoutDirectMail()
             ->where('user_id', $user->id)
             ->orderByDesc('created_at')
             ->limit(6)
@@ -279,6 +280,7 @@ class DashboardStatsService
         }
 
         return Message::with('contactLists:id,name')
+            ->withoutDirectMail()
             ->where('user_id', $user->id)
             ->where('status', 'scheduled')
             ->where('type', 'broadcast')

@@ -32,7 +32,8 @@ class MessageController extends Controller
     public function index(Request $request)
     {
         // E-mail only: SMS messages have their own list (SmsController) and their own editor
-        $query = auth()->user()->messages()->email()->with(['contactLists', 'attachments', 'abTest']);
+        // One-to-one thread mails are read on the person's card, not here
+        $query = auth()->user()->messages()->email()->withoutDirectMail()->with(['contactLists', 'attachments', 'abTest']);
 
         // Filter by Type
         if ($request->filled('type')) {
@@ -190,6 +191,7 @@ class MessageController extends Controller
     private function indexCounts(): array
     {
         $rows = auth()->user()->messages()->email()
+            ->withoutDirectMail()
             ->selectRaw('type, status, COUNT(*) as total')
             ->groupBy('type', 'status')
             ->get();
@@ -374,7 +376,14 @@ class MessageController extends Controller
             'timezone' => 'nullable|string',
             'send_in_subscriber_timezone' => 'nullable|boolean',
             // New fields
-            'template_id' => 'nullable|exists:templates,id',
+            // The user's own template or a public system one, as in the API
+            'template_id' => [
+                'nullable',
+                'integer',
+                \Illuminate\Validation\Rule::exists('templates', 'id')->where(fn ($query) => $query
+                    ->where('user_id', auth()->id())
+                    ->orWhere(fn ($q) => $q->whereNull('user_id')->where('is_public', true))),
+            ],
             'mailbox_id' => 'nullable|exists:mailboxes,id',
             'ab_enabled' => 'nullable|boolean',
             'ab_variant_subject' => 'nullable|string|max:255',
@@ -393,9 +402,10 @@ class MessageController extends Controller
             'tracked_links.*.shared_fields' => 'nullable|array',
             'tracked_links.*.shared_fields.*' => 'string',
             'tracked_links.*.subscribe_to_list_ids' => 'nullable|array',
-            'tracked_links.*.subscribe_to_list_ids.*' => 'integer|exists:contact_lists,id',
+            // A click on the link changes these lists: only lists this user can reach
+            'tracked_links.*.subscribe_to_list_ids.*' => ['integer', auth()->user()->accessibleListRule()],
             'tracked_links.*.unsubscribe_from_list_ids' => 'nullable|array',
-            'tracked_links.*.unsubscribe_from_list_ids.*' => 'integer|exists:contact_lists,id',
+            'tracked_links.*.unsubscribe_from_list_ids.*' => ['integer', auth()->user()->accessibleListRule()],
             // A/B Test Configuration
             'ab_test_config' => 'nullable|array',
             'ab_test_config.enabled' => 'nullable|boolean',
@@ -412,12 +422,18 @@ class MessageController extends Controller
             'ab_test_config.variants.*.is_control' => 'nullable|boolean',
             // Campaign Tags
             'tag_ids' => 'nullable|array',
-            'tag_ids.*' => 'integer|exists:tags,id',
+            'tag_ids.*' => ['integer', \Illuminate\Validation\Rule::exists('tags', 'id')->where('user_id', auth()->id())],
             // CRM Contacts
             'crm_contact_ids' => 'nullable|array',
-            'crm_contact_ids.*' => 'integer|exists:crm_contacts,id',
+            'crm_contact_ids.*' => [
+                'integer',
+                \Illuminate\Validation\Rule::exists('crm_contacts', 'id')->where('user_id', auth()->user()->getAdminUserId())->whereNull('deleted_at'),
+            ],
             'excluded_crm_contact_ids' => 'nullable|array',
-            'excluded_crm_contact_ids.*' => 'integer|exists:crm_contacts,id',
+            'excluded_crm_contact_ids.*' => [
+                'integer',
+                \Illuminate\Validation\Rule::exists('crm_contacts', 'id')->where('user_id', auth()->user()->getAdminUserId())->whereNull('deleted_at'),
+            ],
             // Message Translations (multi-language)
             'translations' => 'nullable|array',
             'translations.*.language' => 'required|string|max:5',
@@ -793,7 +809,14 @@ class MessageController extends Controller
             'timezone' => 'nullable|string',
             'send_in_subscriber_timezone' => 'nullable|boolean',
             // New fields
-            'template_id' => 'nullable|exists:templates,id',
+            // The user's own template or a public system one, as in the API
+            'template_id' => [
+                'nullable',
+                'integer',
+                \Illuminate\Validation\Rule::exists('templates', 'id')->where(fn ($query) => $query
+                    ->where('user_id', auth()->id())
+                    ->orWhere(fn ($q) => $q->whereNull('user_id')->where('is_public', true))),
+            ],
             'mailbox_id' => 'nullable|exists:mailboxes,id',
             'ab_enabled' => 'nullable|boolean',
             'ab_variant_subject' => 'nullable|string|max:255',
@@ -814,9 +837,10 @@ class MessageController extends Controller
             'tracked_links.*.shared_fields' => 'nullable|array',
             'tracked_links.*.shared_fields.*' => 'string',
             'tracked_links.*.subscribe_to_list_ids' => 'nullable|array',
-            'tracked_links.*.subscribe_to_list_ids.*' => 'integer|exists:contact_lists,id',
+            // A click on the link changes these lists: only lists this user can reach
+            'tracked_links.*.subscribe_to_list_ids.*' => ['integer', auth()->user()->accessibleListRule()],
             'tracked_links.*.unsubscribe_from_list_ids' => 'nullable|array',
-            'tracked_links.*.unsubscribe_from_list_ids.*' => 'integer|exists:contact_lists,id',
+            'tracked_links.*.unsubscribe_from_list_ids.*' => ['integer', auth()->user()->accessibleListRule()],
             // A/B Test Configuration
             'ab_test_config' => 'nullable|array',
             'ab_test_config.enabled' => 'nullable|boolean',
@@ -833,12 +857,18 @@ class MessageController extends Controller
             'ab_test_config.variants.*.is_control' => 'nullable|boolean',
             // Campaign Tags
             'tag_ids' => 'nullable|array',
-            'tag_ids.*' => 'integer|exists:tags,id',
+            'tag_ids.*' => ['integer', \Illuminate\Validation\Rule::exists('tags', 'id')->where('user_id', auth()->id())],
             // CRM Contacts
             'crm_contact_ids' => 'nullable|array',
-            'crm_contact_ids.*' => 'integer|exists:crm_contacts,id',
+            'crm_contact_ids.*' => [
+                'integer',
+                \Illuminate\Validation\Rule::exists('crm_contacts', 'id')->where('user_id', auth()->user()->getAdminUserId())->whereNull('deleted_at'),
+            ],
             'excluded_crm_contact_ids' => 'nullable|array',
-            'excluded_crm_contact_ids.*' => 'integer|exists:crm_contacts,id',
+            'excluded_crm_contact_ids.*' => [
+                'integer',
+                \Illuminate\Validation\Rule::exists('crm_contacts', 'id')->where('user_id', auth()->user()->getAdminUserId())->whereNull('deleted_at'),
+            ],
             // Message Translations (multi-language)
             'translations' => 'nullable|array',
             'translations.*.language' => 'required|string|max:5',
@@ -1901,6 +1931,7 @@ class MessageController extends Controller
     public function searchSentMessages(Request $request)
     {
         $query = auth()->user()->messages()
+            ->withoutDirectMail()
             ->where('status', 'sent')
             ->select('id', 'subject', 'created_at', 'sent_count');
 

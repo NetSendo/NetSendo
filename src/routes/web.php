@@ -97,6 +97,9 @@ Route::middleware(['auth', '2fa'])->group(function () {
     // Quick add subscriber to CRM as lead
     Route::post('subscribers/{subscriber}/add-to-crm', [\App\Http\Controllers\SubscriberController::class, 'addToCrm'])->name('subscribers.add-to-crm');
 
+    // "Do not write" one-to-one flag; list subscriptions stay as they are
+    Route::post('subscribers/{subscriber}/do-not-contact', [\App\Http\Controllers\SubscriberController::class, 'setDoNotContact'])->name('subscribers.do-not-contact');
+
     // Groups & Tags
     Route::resource('groups', \App\Http\Controllers\ContactListGroupController::class);
     Route::resource('tags', \App\Http\Controllers\TagController::class)->except(['create', 'edit', 'show']);
@@ -307,6 +310,25 @@ Route::middleware(['auth', '2fa'])->group(function () {
 
         // KPI
         Route::get('/api/kpi', [\App\Http\Controllers\BrainController::class, 'kpi'])->name('api.kpi');
+
+        // Connections to outside tool servers. `brain.tools`: 404 while the switch is off, 403 for a
+        // team member. The page, reading a tool list and disconnecting are open on SILVER.
+        Route::prefix('tools')->name('tools.')->middleware('brain.tools')
+            ->controller(\App\Http\Controllers\BrainToolsController::class)->group(function () {
+                Route::get('/', 'index')->name('index');
+                Route::get('/connections/{connection}/tools', 'tools')->name('connections.tools')->whereNumber('connection');
+                Route::delete('/connections/{connection}', 'destroy')->name('connections.destroy')->whereNumber('connection');
+
+                Route::middleware('licensed:brain_external_tools')->group(function () {
+                    Route::post('/probe', 'probe')->name('probe');
+                    Route::get('/oauth/callback', 'callback')->name('callback');
+                    Route::post('/connections', 'store')->name('connections.store');
+                    Route::post('/connections/{connection}/reconnect', 'reconnect')->name('connections.reconnect')->whereNumber('connection');
+                    Route::post('/connections/{connection}/refresh', 'refresh')->name('connections.refresh')->whereNumber('connection');
+                    Route::put('/connections/{connection}/tools', 'updateTools')->name('connections.tools.update')->whereNumber('connection');
+                    Route::post('/connections/{connection}/tools/{tool}/try', 'try')->name('connections.tools.try')->whereNumber(['connection', 'tool']);
+                });
+            });
     });
 
     // AutoTag Pro - Segmentation Dashboard (GOLD)
@@ -738,6 +760,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::delete('/{salesFunnel}', [\App\Http\Controllers\SalesFunnelController::class, 'destroy'])->name('destroy');
         Route::get('/options', [\App\Http\Controllers\SalesFunnelController::class, 'getOptions'])->name('options');
         Route::post('/embed-code', [\App\Http\Controllers\SalesFunnelController::class, 'getEmbedCode'])->name('embed-code');
+        Route::post('/assign', [\App\Http\Controllers\SalesFunnelController::class, 'assign'])->name('assign');
     });
 
     // Name Database (Gender Personalization)

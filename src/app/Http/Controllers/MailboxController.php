@@ -136,7 +136,7 @@ class MailboxController extends Controller
              $defaultEmail = 'pending-auth@gmail.com';
 
              if (!empty($request->google_integration_id)) {
-                 $integration = \App\Models\GoogleIntegration::find($request->google_integration_id);
+                 $integration = \App\Models\GoogleIntegration::where('user_id', Auth::id())->find($request->google_integration_id);
                  if ($integration && filter_var($integration->name, FILTER_VALIDATE_EMAIL)) {
                      $defaultEmail = $integration->name;
                  }
@@ -160,7 +160,7 @@ class MailboxController extends Controller
             'dedicated_ip_id' => ['nullable', 'integer'],
             'daily_limit' => ['nullable', 'integer', 'min:1'],
             'time_restriction' => ['nullable', 'integer', 'min:0'],
-            'google_integration_id' => ['nullable', 'exists:google_integrations,id'],
+            'google_integration_id' => ['nullable', 'integer', Rule::exists('google_integrations', 'id')->where('user_id', Auth::id())],
             'tracking_enabled' => ['nullable', 'boolean'],
             'custom_headers' => ['nullable', 'array'],
             'custom_headers.*.key' => ['required_with:custom_headers', 'string', 'max:255'],
@@ -209,7 +209,7 @@ class MailboxController extends Controller
              $defaultEmail = 'pending-auth@gmail.com';
 
              if (!empty($request->google_integration_id)) {
-                 $integration = \App\Models\GoogleIntegration::find($request->google_integration_id);
+                 $integration = \App\Models\GoogleIntegration::where('user_id', Auth::id())->find($request->google_integration_id);
                  if ($integration && filter_var($integration->name, FILTER_VALIDATE_EMAIL)) {
                      $defaultEmail = $integration->name;
                  }
@@ -246,7 +246,7 @@ class MailboxController extends Controller
              // Let's check if we can fallback to `$mailbox->from_email` if it's already set and valid?
 
              if (!empty($request->google_integration_id)) {
-                 $integration = \App\Models\GoogleIntegration::find($request->google_integration_id);
+                 $integration = \App\Models\GoogleIntegration::where('user_id', Auth::id())->find($request->google_integration_id);
                  if ($integration && filter_var($integration->name, FILTER_VALIDATE_EMAIL)) {
                      $defaultEmail = $integration->name;
                  }
@@ -274,7 +274,7 @@ class MailboxController extends Controller
             'dedicated_ip_id' => ['sometimes', 'nullable', 'integer'],
             'daily_limit' => ['nullable', 'integer', 'min:1'],
             'time_restriction' => ['nullable', 'integer', 'min:0'],
-            'google_integration_id' => ['nullable', 'exists:google_integrations,id'],
+            'google_integration_id' => ['nullable', 'integer', Rule::exists('google_integrations', 'id')->where('user_id', Auth::id())],
             'tracking_enabled' => ['nullable', 'boolean'],
             'custom_headers' => ['nullable', 'array'],
             'custom_headers.*.key' => ['required_with:custom_headers', 'string', 'max:255'],

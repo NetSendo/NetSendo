@@ -7,4 +7,7 @@ return [
     'created' => 'Tunel został utworzony.',
     'updated' => 'Tunel został zaktualizowany.',
     'deleted' => 'Tunel został usunięty.',
+    'assigned' => 'Tunel został przypisany do produktu.',
+    'unassigned' => 'Tunel został odpięty od produktu.',
+    'invalid_funnel' => 'Tego tunelu nie ma na Twoim koncie.',
 ];

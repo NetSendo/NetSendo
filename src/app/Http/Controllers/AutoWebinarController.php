@@ -63,7 +63,13 @@ class AutoWebinarController extends Controller
         $this->authorize('update', $webinar);
 
         $validated = $request->validate([
-            'source_session_id' => 'required|exists:webinar_sessions,id',
+            // A session of one of the host's own webinars: its viewers' chat is copied
+            'source_session_id' => [
+                'required',
+                'integer',
+                \Illuminate\Validation\Rule::exists('webinar_sessions', 'id')
+                    ->whereIn('webinar_id', Webinar::forUser($webinar->user_id)->pluck('id')->all()),
+            ],
         ]);
 
         $session = \App\Models\WebinarSession::find($validated['source_session_id']);

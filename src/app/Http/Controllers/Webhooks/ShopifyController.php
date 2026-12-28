@@ -4,21 +4,39 @@ namespace App\Http\Controllers\Webhooks;
 
 use App\Http\Controllers\Controller;
 use App\Models\ContactList;
+use App\Models\RevenueEvent;
 use App\Models\Subscriber;
+use App\Models\User;
+use App\Services\Sales\SalesLedger;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
-class ShopifyController extends Controller
+class ShopifyController extends Controller implements HasMiddleware
 {
+    /**
+     * Authenticated like the REST API: a NetSendo API key as the bearer token
+     * (ApiKeyAuth: key hash, expiry, last use). The webhook creates contacts and
+     * adds them to a list, so the key needs subscribers:write, as
+     * POST /api/v1/subscribers does.
+     */
+    public static function middleware(): array
+    {
+        return ['api.key:subscribers:write'];
+    }
+
     /**
      * Handle Shopify webhook
      *
      * Shopify sends webhooks for various events. We support:
-     * - orders/paid: When an order payment is completed
-     * - orders/create: When an order is created
+     * - orders/paid: When an order payment is completed (contact and sale)
+     * - orders/create: When an order is created (contact only)
+     * - refunds/create: When money of an order is given back (needs no list)
      * - customers/create: When a new customer is created
      *
      * Expected headers:
+     * - Authorization: Bearer <NetSendo API key with subscribers:write>
      * - X-Shopify-Topic: The webhook topic (e.g., orders/paid)
      * - X-Shopify-Hmac-SHA256: HMAC signature for verification
      * - X-Shopify-Shop-Domain: The shop domain
@@ -32,23 +50,8 @@ class ShopifyController extends Controller
             return response()->json(['error' => 'Missing topic header'], 400);
         }
 
-        // Validate API key (Bearer token)
-        $apiKey = $request->bearerToken();
-        if (!$apiKey) {
-            return response()->json(['error' => 'Unauthorized'], 401);
-        }
-
-        $validKey = \App\Models\ApiKey::where('key', hash('sha256', $apiKey))
-            ->where('is_active', true)
-            ->first();
-
-        if (!$validKey) {
-            Log::warning('Shopify webhook: Invalid API key', [
-                'ip' => $request->ip(),
-                'topic' => $topic,
-            ]);
-            return response()->json(['error' => 'Invalid API key'], 401);
-        }
+        // The API key was checked by the middleware; the key owner is the request user
+        $userId = $request->user()->id;
 
         // Optional: Verify HMAC if webhook secret is configured
         $hmacHeader = $request->header('X-Shopify-Hmac-SHA256');
@@ -63,12 +66,46 @@ class ShopifyController extends Controller
             }
         }
 
-        $payload = $request->all();
+        // ApiKeyAuth merges the key model into the input as `api_key`; it is not
+        // part of the shop's payload and must not end up in the error log below
+        $payload = $request->except('api_key');
+
+        // The ledger comes first: a sale must not depend on the contact data being
+        // complete, and after a ledger failure Shopify has to send the event again
+        $saleRecorded = false;
+        if (in_array($topic, ['orders/paid', 'refunds/create'], true)) {
+            try {
+                if ($topic === 'refunds/create') {
+                    return response()->json([
+                        'success' => true,
+                        'topic' => $topic,
+                        'refund_recorded' => $this->handleRefund($payload, $request->user()),
+                    ]);
+                }
+
+                $saleRecorded = $this->recordSale($payload, $request->user());
+            } catch (Throwable $e) {
+                // Neither the message nor the payload: both can hold the buyer's address
+                Log::error('Shopify webhook: ledger entry not recorded', [
+                    'user_id' => $userId,
+                    'topic' => $topic,
+                    // Anything but a plain value could carry personal data
+                    'shopify_id' => is_scalar($payload['id'] ?? null) ? $payload['id'] : null,
+                    'exception' => $e::class,
+                    'code' => $e->getCode(),
+                ]);
+
+                return response()->json([
+                    'success' => false,
+                    'error' => 'The event could not be recorded',
+                ], 500);
+            }
+        }
 
         try {
             $result = match ($topic) {
-                'orders/paid', 'orders/create' => $this->handleOrder($payload, $validKey->user_id, $topic),
-                'customers/create' => $this->handleCustomer($payload, $validKey->user_id),
+                'orders/paid', 'orders/create' => $this->handleOrder($payload, $userId, $topic),
+                'customers/create' => $this->handleCustomer($payload, $userId),
                 default => ['message' => 'Topic not handled'],
             };
 
@@ -78,6 +115,24 @@ class ShopifyController extends Controller
                 ...$result,
             ]);
         } catch (\Exception $e) {
+            // A repeat could not mend it, and Shopify removes a webhook that keeps failing
+            if ($saleRecorded && $e instanceof UnusableOrderContact) {
+                Log::error('Shopify webhook error', [
+                    'error' => $e->getMessage(),
+                    'topic' => $topic,
+                    'user_id' => $userId,
+                    'order_id' => $payload['id'],
+                ]);
+
+                return response()->json([
+                    'success' => true,
+                    'topic' => $topic,
+                    'sale_recorded' => true,
+                    'contact_saved' => false,
+                    'message' => $e->getMessage(),
+                ]);
+            }
+
             Log::error('Shopify webhook error', [
                 'error' => $e->getMessage(),
                 'topic' => $topic,
@@ -101,6 +156,140 @@ class ShopifyController extends Controller
     }
 
     /**
+     * Find or create the contact in the key owner's account and put them on
+     * the list, as the WooCommerce webhook does. Contacts are account-scoped
+     * and list membership lives in the contact_list_subscriber pivot;
+     * addToList() also starts the list's autoresponders and automations.
+     *
+     * @return array{0: Subscriber, 1: bool} the subscriber and whether it is new
+     */
+    protected function saveSubscriber(int $userId, ContactList $list, string $email, ?string $firstName, ?string $lastName): array
+    {
+        $subscriber = Subscriber::withTrashed()
+            ->where('email', $email)
+            ->where('user_id', $userId)
+            ->first();
+
+        $isNew = false;
+
+        if ($subscriber) {
+            if ($subscriber->trashed()) {
+                $subscriber->restore();
+            }
+
+            $subscriber->update([
+                'first_name' => $firstName ?: $subscriber->first_name,
+                'last_name' => $lastName ?: $subscriber->last_name,
+                'is_active_global' => true,
+            ]);
+        } else {
+            $subscriber = Subscriber::create([
+                'user_id' => $userId,
+                'email' => $email,
+                'first_name' => $firstName ?? '',
+                'last_name' => $lastName ?? '',
+                'is_active_global' => true,
+                'source' => 'shopify',
+                'subscribed_at' => now(),
+            ]);
+            $isNew = true;
+        }
+
+        $subscriber->addToList($list->id, 'shopify');
+
+        return [$subscriber, $isNew];
+    }
+
+    /**
+     * Book a paid order in the sales ledger. Test orders moved no money.
+     *
+     * @return bool whether the ledger holds the sale, from now or from before
+     */
+    protected function recordSale(array $data, User $owner): bool
+    {
+        $orderId = $data['id'] ?? null;
+        $total = $data['total_price'] ?? null;
+
+        if (!is_scalar($orderId) || !is_scalar($total) || ($data['test'] ?? false) === true) {
+            return false;
+        }
+
+        // Repeats would not mend it, and the contact still has to be saved
+        $currency = $data['currency'] ?? null;
+        if ($currency !== null && !SalesLedger::isCurrencyCode($currency)) {
+            Log::warning('Shopify webhook: order in an unusable currency not booked', [
+                'user_id' => $owner->id,
+                'order_id' => $orderId,
+            ]);
+
+            return false;
+        }
+
+        return app(SalesLedger::class)->recordOrder(
+            $owner,
+            RevenueEvent::SOURCE_SHOPIFY,
+            (string) $orderId,
+            SalesLedger::toMinor($total),
+            (string) $currency,
+            $data['email'] ?? $data['customer']['email'] ?? null,
+        ) !== null;
+    }
+
+    /**
+     * Book a refund (refunds/create): the money of its successful refund
+     * transactions. A refund can also be of goods only, with no transaction.
+     * A payload that cannot be read books nothing: repeats would not mend it.
+     *
+     * @return bool whether an entry was added
+     */
+    protected function handleRefund(array $data, User $owner): bool
+    {
+        $orderId = $data['order_id'] ?? null;
+        $refundId = $data['id'] ?? null;
+        $isId = fn (mixed $id) => is_int($id) || is_string($id);
+
+        $transactions = collect($data['transactions'] ?? [])
+            ->where('kind', 'refund')
+            ->where('status', 'success');
+
+        $readable = $isId($orderId)
+            && ($refundId === null || $isId($refundId))
+            && $transactions->every(fn ($transaction) => is_numeric($transaction['amount'] ?? null)
+                && (($transaction['currency'] ?? null) === null || is_string($transaction['currency'])));
+        // Several large amounts can add up to more than an integer holds
+        $amount = $readable
+            ? $transactions->sum(fn ($transaction) => SalesLedger::toMinor($transaction['amount']))
+            : null;
+        $ids = [
+            'user_id' => $owner->id,
+            'order_id' => $isId($orderId) ? $orderId : null,
+            'refund_id' => $isId($refundId) ? $refundId : null,
+        ];
+
+        if (!is_int($amount)) {
+            Log::warning('Shopify webhook: unreadable refund not booked', $ids);
+
+            return false;
+        }
+
+        $currencies = $transactions->pluck('currency')->filter()->map(fn ($code) => strtoupper($code))->unique();
+        if ($currencies->count() > 1) {
+            Log::warning('Shopify webhook: refund in several currencies not booked', $ids);
+
+            return false;
+        }
+
+        return app(SalesLedger::class)->recordOrderRefund(
+            $owner,
+            RevenueEvent::SOURCE_SHOPIFY,
+            (string) $orderId,
+            $amount,
+            $refundId === null ? null : (string) $refundId,
+            currency: $currencies->first(),
+        ) !== null;
+    }
+
+    /**
      * Handle order events (orders/paid, orders/create)
      */
     protected function handleOrder(array $data, int $userId, string $topic): array
@@ -110,14 +299,14 @@ class ShopifyController extends Controller
         $email = $data['email'] ?? $customer['email'] ?? null;
 
         if (!$email) {
-            throw new \Exception('No email found in order data');
+            throw new UnusableOrderContact('No email found in order data');
         }
 
         // Get list_id from request meta or use default
         $listId = $data['netsendo_list_id'] ?? null;
 
         if (!$listId) {
-            throw new \Exception('No list_id provided. Include netsendo_list_id in webhook configuration.');
+            throw new UnusableOrderContact('No list_id provided. Include netsendo_list_id in webhook configuration.');
         }
 
         $list = ContactList::where('id', $listId)
@@ -125,7 +314,7 @@ class ShopifyController extends Controller
             ->first();
 
         if (!$list) {
-            throw new \Exception('List not found or access denied');
+            throw new UnusableOrderContact('List not found or access denied');
         }
 
         // Extract name
@@ -138,31 +327,7 @@ class ShopifyController extends Controller
             ?? $data['shipping_address']['last_name']
             ?? '';
 
-        // Check if subscriber exists
-        $subscriber = Subscriber::where('email', $email)
-            ->where('contact_list_id', $list->id)
-            ->first();
-
-        $isNew = false;
-
-        if ($subscriber) {
-            $subscriber->update([
-                'first_name' => $firstName ?: $subscriber->first_name,
-                'last_name' => $lastName ?: $subscriber->last_name,
-                'status' => 'active',
-            ]);
-        } else {
-            $subscriber = Subscriber::create([
-                'contact_list_id' => $list->id,
-                'email' => $email,
-                'first_name' => $firstName,
-                'last_name' => $lastName,
-                'status' => 'active',
-                'source' => 'shopify',
-                'subscribed_at' => now(),
-            ]);
-            $isNew = true;
-        }
+        [$subscriber, $isNew] = $this->saveSubscriber($userId, $list, $email, $firstName, $lastName);
 
         // Store Shopify-specific data in custom fields
         $customFields = [];
@@ -227,31 +392,13 @@ class ShopifyController extends Controller
             throw new \Exception('List not found or access denied');
         }
 
-        // Check if subscriber exists
-        $subscriber = Subscriber::where('email', $email)
-            ->where('contact_list_id', $list->id)
-            ->first();
-
-        $isNew = false;
-
-        if ($subscriber) {
-            $subscriber->update([
-                'first_name' => $data['first_name'] ?? $subscriber->first_name,
-                'last_name' => $data['last_name'] ?? $subscriber->last_name,
-                'status' => 'active',
-            ]);
-        } else {
-            $subscriber = Subscriber::create([
-                'contact_list_id' => $list->id,
-                'email' => $email,
-                'first_name' => $data['first_name'] ?? '',
-                'last_name' => $data['last_name'] ?? '',
-                'status' => 'active',
-                'source' => 'shopify',
-                'subscribed_at' => now(),
-            ]);
-            $isNew = true;
-        }
+        [$subscriber, $isNew] = $this->saveSubscriber(
+            $userId,
+            $list,
+            $email,
+            $data['first_name'] ?? '',
+            $data['last_name'] ?? ''
+        );
 
         // Store Shopify customer ID
         if (!empty($data['id']) && method_exists($subscriber, 'saveCustomFields')) {

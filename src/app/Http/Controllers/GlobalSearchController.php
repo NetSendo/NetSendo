@@ -179,6 +179,7 @@ class GlobalSearchController extends Controller
     {
         return Message::where('user_id', $userId)
             ->email()
+            ->withoutDirectMail()
             ->where('subject', 'like', "%{$query}%")
             ->limit($limit)
             ->get()

@@ -117,7 +117,7 @@ class WeeklyDigestService
         ];
 
         try {
-            $events = \App\Models\RevenueEvent::forUser($user->id)->between($from, $to);
+            $events = \App\Models\RevenueEvent::visibleTo($user)->money()->between($from, $to);
             $pnl['revenue_total'] = round(((int) (clone $events)->sum('amount')) / 100, 2);
             $pnl['revenue_attributed'] = round(((int) (clone $events)->attributed()->sum('amount')) / 100, 2);
             $pnl['revenue_by_source'] = (clone $events)

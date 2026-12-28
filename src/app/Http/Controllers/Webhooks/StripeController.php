@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Webhooks;
 
 use App\Http\Controllers\Controller;
+use App\Models\StripeTransaction;
 use App\Services\AffiliateConversionService;
 use App\Services\SalesFunnelService;
 use App\Services\StripeService;
@@ -54,12 +55,15 @@ class StripeController extends Controller
 
         try {
             $this->processEvent($event);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('Stripe webhook: processing failed', [
                 'type' => $event->type,
-                'error' => $e->getMessage(),
+                'id' => $event->id,
+                ...$this->describe($e),
             ]);
-            // Still return 200 to prevent Stripe from retrying
+
+            // Nothing was stored: an error makes Stripe deliver the event again
+            return response('Processing failed', 500);
         }
 
         return response('OK', 200);
@@ -73,50 +77,15 @@ class StripeController extends Controller
         switch ($event->type) {
             case 'checkout.session.completed':
                 $transaction = $this->stripeService->handleCheckoutCompleted($event);
-                if ($transaction) {
-                    $this->dispatchNetSendoWebhook('stripe.purchase_completed', $transaction);
-
-                    // Process sales funnel actions (subscribe to list, add tag)
-                    if ($transaction->product?->sales_funnel_id) {
-                        $this->salesFunnelService->processPurchase(
-                            $transaction->product->salesFunnel,
-                            $transaction->customer_email,
-                            $transaction->customer_name
-                        );
-                    }
-
-                    // Track affiliate conversion (purchase)
-                    try {
-                        $session = $event->data->object;
-                        $this->affiliateConversionService->processStripeCheckoutSession(
-                            $session,
-                            $transaction->user_id
-                        );
-                    } catch (\Exception $e) {
-                        Log::warning('Affiliate conversion tracking failed', [
-                            'error' => $e->getMessage(),
-                            'session_id' => $event->data->object->id ?? null,
-                        ]);
-                    }
+                if ($transaction?->wasRecentlyCreated) {
+                    $this->afterPurchase($transaction, $event->data->object);
                 }
                 break;
 
             case 'charge.refunded':
                 $transaction = $this->stripeService->handleChargeRefunded($event);
                 if ($transaction) {
-                    $this->dispatchNetSendoWebhook('stripe.payment_refunded', $transaction);
-
-                    // Record affiliate refund
-                    try {
-                        $this->affiliateConversionService->recordRefund(
-                            $transaction->stripe_session_id,
-                            $transaction->amount
-                        );
-                    } catch (\Exception $e) {
-                        Log::warning('Affiliate refund tracking failed', [
-                            'error' => $e->getMessage(),
-                        ]);
-                    }
+                    $this->afterRefund($transaction);
                 }
                 break;
 
@@ -135,6 +104,75 @@ class StripeController extends Controller
         }
     }
 
+    private function afterPurchase(StripeTransaction $transaction, object $session): void
+    {
+        $this->attempt('outgoing webhook', $transaction, fn () => $this->dispatchNetSendoWebhook(
+            'stripe.purchase_completed',
+            $transaction
+        ));
+
+        // Process sales funnel actions (subscribe to list, add tag)
+        $this->attempt('sales funnel', $transaction, function () use ($transaction) {
+            if ($funnel = $transaction->product?->salesFunnel) {
+                $this->salesFunnelService->processPurchase(
+                    $funnel,
+                    $transaction->customer_email,
+                    $transaction->customer_name
+                );
+            }
+        });
+
+        // Track affiliate conversion (purchase)
+        $this->attempt('affiliate conversion', $transaction, function () use ($transaction, $session) {
+            $this->affiliateConversionService->processStripeCheckoutSession($session, $transaction->user_id);
+        });
+    }
+
+    private function afterRefund(StripeTransaction $transaction): void
+    {
+        $this->attempt('outgoing webhook', $transaction, fn () => $this->dispatchNetSendoWebhook(
+            'stripe.payment_refunded',
+            $transaction
+        ));
+
+        // The commission is taken back once, when the whole payment is returned
+        if ($transaction->wasChanged('status') && $transaction->isRefunded()) {
+            $this->attempt('affiliate refund', $transaction, function () use ($transaction) {
+                $this->affiliateConversionService->recordRefund($transaction->stripe_session_id, $transaction->amount);
+            });
+        }
+    }
+
+    /**
+     * Run what follows a stored payment. The payment is booked already, so an
+     * error here is only logged and stops neither the other actions nor the answer.
+     */
+    private function attempt(string $action, StripeTransaction $transaction, \Closure $callback): void
+    {
+        try {
+            $callback();
+        } catch (\Throwable $e) {
+            Log::warning('Stripe webhook: side action failed', [
+                'action' => $action,
+                'transaction_id' => $transaction->id,
+                ...$this->describe($e),
+            ]);
+        }
+    }
+
+    /**
+     * An error for the log, without the message of a database error: it quotes
+     * the values, the buyer's address among them.
+     */
+    private function describe(\Throwable $e): array
+    {
+        return [
+            'exception' => $e::class,
+            'code' => $e->getCode(),
+            'error' => $e instanceof \PDOException ? null : $e->getMessage(),
+        ];
+    }
+
     /**
      * Dispatch event to NetSendo webhooks.
      */
@@ -150,6 +188,7 @@ class StripeController extends Controller
             'customer_email' => $transaction->customer_email,
             'customer_name' => $transaction->customer_name,
             'amount' => $transaction->amount,
+            'amount_refunded' => $transaction->amount_refunded,
             'formatted_amount' => $transaction->formatted_amount,
             'currency' => $transaction->currency,
             'status' => $transaction->status,

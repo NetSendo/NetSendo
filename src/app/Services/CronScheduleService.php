@@ -11,6 +11,7 @@ use App\Models\Message;
 use App\Models\MessageQueueEntry;
 use App\Jobs\SendEmailJob;
 use App\Jobs\SendSmsJob;
+use App\Services\Mail\DirectMail\DirectMailService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -231,7 +232,8 @@ class CronScheduleService
             }
 
             // 1b. Odzyskaj wpisy "zawieszone" w statusie queued
-            $stats['recovered'] = $this->recoverStuckQueuedEntries('email');
+            $stats['recovered'] = $this->recoverStuckQueuedEntries('email')
+                + app(DirectMailService::class)->redispatchStuck();
 
             // 2. Przetwórz kolejkę używając chunków, aby ominąć zablokowane listy
             // (Zapobiega "Head-of-Line Blocking")
@@ -568,7 +570,10 @@ class CronScheduleService
             })
             ->whereHas('message', function ($query) use ($channel) {
                 $query->where('channel', $channel)
-                    ->where('status', 'scheduled');
+                    ->where('status', 'scheduled')
+                    // One-to-one mails never enter the release loop, which drops
+                    // recipients a human may write to: DirectMailService re-sends them
+                    ->whereDoesntHave('directThreadMessage');
             })
             ->update([
                 'status' => MessageQueueEntry::STATUS_PLANNED,

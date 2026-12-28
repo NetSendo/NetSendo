@@ -77,6 +77,26 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Brain Tools
+    |--------------------------------------------------------------------------
+    |
+    | Connections from NetSendo Brain to tool servers (MCP). Off by default: while
+    | `enabled` is false the feature is not shown anywhere. `allow_private_hosts`
+    | additionally allows servers on private addresses, also over plain http.
+    |
+    */
+
+    'brain_tools' => [
+        'enabled' => (bool) env('BRAIN_TOOLS_ENABLED', false),
+        'allow_private_hosts' => (bool) env('BRAIN_TOOLS_ALLOW_PRIVATE_HOSTS', false),
+        'max_enabled_tools' => 40,
+        'max_result_chars' => 20000,
+        'max_tools_per_connection' => 200,
+        'max_definition_bytes' => 65536,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | License Plans
     |--------------------------------------------------------------------------
     |
@@ -108,7 +128,7 @@ return [
             'duration' => 'monthly',
             'sections' => [
                 'everything' => ['everything_silver'],
-                'ai' => ['unlimited_ai_campaigns', 'advanced_ai', 'brain_autonomy', 'semantic_knowledge', 'campaign_auditor'],
+                'ai' => ['unlimited_ai_campaigns', 'advanced_ai', 'brain_autonomy', 'semantic_knowledge', 'brain_external_tools', 'campaign_auditor'],
                 'growth' => ['ab_tests', 'funnel_ab_split', 'auto_webinars', 'hybrid_webinars', 'segmentation_dashboard'],
                 'deliverability' => ['deliverability_shield', 'mail_infrastructure'],
                 'team' => ['unlimited_team_members', 'priority_support'],
@@ -262,6 +282,23 @@ return [
         | Post header only when it carries NetSendo's own unsubscribe URL.
         */
         'list_unsubscribe' => env('EMAIL_LIST_UNSUBSCRIBE', true),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | One-to-one Mail
+    |--------------------------------------------------------------------------
+    |
+    | Threads with a single person. A reply that does not name a mail of ours
+    | still joins the thread written to within reply_match_days (0 turns this
+    | off). Thread content is kept retention_months after its newest mail
+    | (0 keeps it until the person is deleted).
+    |
+    */
+
+    'direct_mail' => [
+        'reply_match_days' => (int) env('DIRECT_MAIL_REPLY_MATCH_DAYS', 30),
+        'retention_months' => (int) env('DIRECT_MAIL_RETENTION_MONTHS', 12),
     ],
 
     /*

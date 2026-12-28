@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 use App\Traits\LogsActivity;
@@ -141,6 +142,22 @@ class Message extends Model
     public function webinar()
     {
         return $this->belongsTo(Webinar::class);
+    }
+
+    /**
+     * The one-to-one thread entry this message carries, if any.
+     */
+    public function directThreadMessage(): HasOne
+    {
+        return $this->hasOne(DirectThreadMessage::class);
+    }
+
+    /**
+     * Messages that are not part of a one-to-one thread.
+     */
+    public function scopeWithoutDirectMail($query)
+    {
+        return $query->whereDoesntHave('directThreadMessage');
     }
 
     /**

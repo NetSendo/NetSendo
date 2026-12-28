@@ -6151,6 +6151,7 @@
                 "funnel_ab_split": "Split A/B steps in funnels",
                 "brain_autonomy": "NetSendo Brain autonomy (automatic modes, cron, goals, digest, Telegram, research, voice)",
                 "semantic_knowledge": "Semantic Brain knowledge base (vector search)",
+                "brain_external_tools": "Brain external tools",
                 "campaign_auditor": "AI Campaign Auditor",
                 "deliverability_shield": "Deliverability Shield",
                 "mail_infrastructure": "NetSendo Mail Infrastructure (NMI)",
@@ -6163,7 +6164,8 @@
             "team_locked": "SILVER includes one team member besides the owner. Buy GOLD to invite more people.",
             "funnel_split_locked": "Split A/B steps in funnels are part of GOLD. Funnels themselves are in SILVER.",
             "brain_locked": "The NetSendo Brain chat works in manual mode in SILVER: Brain advises, you act. Automatic modes, the cron, goals, the weekly digest, Telegram, web research and voice input are part of GOLD.",
-            "semantic_knowledge_locked": "Semantic search in the knowledge base is in the GOLD plan. On SILVER Brain reads the knowledge base by category and an entry can have up to 10,000 characters."
+            "semantic_knowledge_locked": "Semantic search in the knowledge base is in the GOLD plan. On SILVER Brain reads the knowledge base by category and an entry can have up to 10,000 characters.",
+            "brain_external_tools_locked": "Connecting external tools to NetSendo Brain is in the GOLD plan. This page stays open and you can still disconnect what you connected."
         },
         "plan_features": {
             "email_sms": "Email and SMS campaigns, autoresponders and system messages",
@@ -6185,6 +6187,7 @@
             "advanced_ai": "Advanced AI: OpenRouter and local Ollama models",
             "brain_autonomy": "Autonomous NetSendo Brain: automatic modes, cron, goals, weekly digest, Telegram, web research, voice",
             "semantic_knowledge": "Semantic Brain knowledge base: vector search and entries up to 100,000 characters",
+            "brain_external_tools": "Brain external tools: connect NetSendo Brain to tools from other services",
             "campaign_auditor": "AI Campaign Auditor and AI analysis of results",
             "ab_tests": "A/B tests of campaigns",
             "funnel_ab_split": "Split A/B steps in funnels",
@@ -6774,6 +6777,7 @@
         "get_embed_code": "Get Code",
         "select_funnel_first": "Select funnel first",
         "assign_first": "First assign a funnel to the product.",
+        "assign_failed": "The funnel could not be saved for this product. Try again.",
         "confirm_delete": "Are you sure you want to delete this funnel?",
         "purchase_tag": "Purchase Tag",
         "thank_you_page": "Thank You Page",
@@ -8735,6 +8739,52 @@
                 }
             }
         },
+        "direct_mail": {
+            "title": "Correspondence",
+            "new_message": "New message",
+            "reply": "Reply",
+            "empty": "There is no correspondence with this person yet.",
+            "messages_count": "Messages: {count}",
+            "you": "You",
+            "sending": "Sending...",
+            "queued": "The message is on its way. You can follow its status in the correspondence.",
+            "status": {
+                "queued": "Queued",
+                "sent": "Sent",
+                "failed": "Not sent: {reason}",
+                "blocked": "Blocked: {reason}"
+            },
+            "blocked": {
+                "bounced": "This address bounces mail. Sending is blocked.",
+                "suppressed": "This address is on the suppression list. Sending is blocked.",
+                "deleted": "This person has been deleted. Sending is blocked.",
+                "generic": "Sending to this person is blocked."
+            },
+            "reason": {
+                "bounced": "the address bounces mail",
+                "suppressed": "the address is on the suppression list",
+                "deleted": "the person was deleted",
+                "not_active": "the person is not active",
+                "do_not_contact": "“do not write” flag",
+                "crm_contact_deleted": "the CRM contact was deleted"
+            },
+            "warning": {
+                "not_active": "This person is inactive or unsubscribed.",
+                "no_active_subscription": "This person has no active subscription.",
+                "do_not_contact": "This person has the “do not write” flag."
+            },
+            "confirm": "Send anyway (for example, a reply to a complaint).",
+            "body_removed": "The content has been removed.",
+            "show_full": "Show whole message",
+            "hide_full": "Hide quoted text",
+            "no_reply_inbox": "Replies to this mailbox will not appear here — it has no reply inbox set up.",
+            "dnc": {
+                "label": "Do not write 1:1",
+                "hint": "You will see a warning when sending by hand. List subscriptions do not change.",
+                "since": "Turned on {date}",
+                "failed": "Could not save. Please try again."
+            }
+        },
         "cardintel": {
             "title": "CardIntel Agent",
             "subtitle": "AI-powered business card scanner",
@@ -9621,7 +9671,8 @@
                 "cron_error": "CRON task error",
                 "cron_run": "CRON run",
                 "cron_task_pending_approval": "CRON task awaiting approval",
-                "cron_task_skipped": "CRON task skipped"
+                "cron_task_skipped": "CRON task skipped",
+                "brain_tool_call": "External tool call"
             },
             "statuses": {
                 "started": "started",
@@ -9784,7 +9835,178 @@
         "delete_conversation": "Delete conversation",
         "delete_conversation_title": "Delete this conversation?",
         "delete_conversation_confirm": "The conversation and all its messages will be deleted. This cannot be undone. Plans and goals started in it are kept.",
-        "delete_conversation_failed": "The conversation could not be deleted. Try again."
+        "delete_conversation_failed": "The conversation could not be deleted. Try again.",
+        "tools": {
+            "nav": "Tools",
+            "title": "External tools",
+            "subtitle": "Connections to other programs and what you allow them to do.",
+            "open": "Open tools",
+            "enabled_account": "On in the whole account: {count} of {max}",
+            "status": {
+                "connected": "connected",
+                "needs_reauth": "needs to be connected again",
+                "error": "not working",
+                "pending": "sign-in not finished"
+            },
+            "list": {
+                "title": "Connections",
+                "empty_title": "You have no connections yet",
+                "empty_text": "Connect a program that offers a tool server, then choose which of its tools may be used.",
+                "changed": "changed tools: {count}",
+                "pending": "Sign in on the server's page to finish connecting.",
+                "enabled": "Tools switched on: {count} of {total}",
+                "unread": "The tool list has not been read yet.",
+                "last_used": "Last used: {when}",
+                "never_used": "Not used yet",
+                "needs_reauth_text": "The server no longer accepts the stored sign-in. It has to be connected again.",
+                "error_text": "The server does not answer, or does not answer as a tool server should. Check whether it is working and refresh the connection.",
+                "details": "Details:",
+                "permissions": "Granted permissions: {count}"
+            },
+            "actions": {
+                "tools": "Tools",
+                "refreshing": "Refreshing…",
+                "connect": "Connect",
+                "connecting": "Connecting…",
+                "connect_again": "Connect again",
+                "finish_login": "Finish signing in",
+                "disconnect": "Disconnect",
+                "remove": "Remove"
+            },
+            "add": {
+                "button": "Add connection",
+                "title": "Add connection",
+                "check": "Check",
+                "url_label": "Tool server address",
+                "url_hint": "You will find it in the settings or the help pages of the program you want to connect, usually as “MCP server URL”.",
+                "change_address": "Change address",
+                "manual_title": "This server needs client details of your own",
+                "manual_text": "In the server's settings, add an application with the return address shown below. The server will then show its ID and sometimes a secret. Enter them here.",
+                "scopes_label": "Permissions to ask the server for",
+                "scopes_hint": "Tick only the ones you need. If you tick none, the server decides how much access to give.",
+                "scopes_none": "The server did not list its permissions. You will see them on its sign-in page.",
+                "own_client": "I have my own client details",
+                "own_client_hint": "Only needed when the server asks you to register an application there first.",
+                "callback_label": "Return address",
+                "callback_hint": "Paste it on the server as the “Redirect URI” or “Callback URL”.",
+                "client_id": "Client ID",
+                "client_secret": "Client secret",
+                "client_secret_hint": "Leave empty if the server did not give you one.",
+                "token_label": "Access token",
+                "token_hint": "You can create one in your account settings in the program you are connecting. We store it encrypted and will not show it again.",
+                "no_login": "This server does not ask you to sign in. You can connect right away.",
+                "leave_note": "You will go to the server's sign-in page and then come back here."
+            },
+            "disconnect": {
+                "title": "Disconnect this server?",
+                "text": "We will delete the saved sign-in details and switch off all tools of this connection. To use it again, you will have to add it anew.",
+                "remove_title": "Remove this connection?",
+                "remove_text": "The sign-in was never finished, so nothing will stop working. You can add the connection again later."
+            },
+            "leave": {
+                "title": "You have unsaved changes",
+                "text": "If you go on, what you changed in the tool list will be lost.",
+                "drop": "Discard changes",
+                "stay": "Back to the list"
+            },
+            "notes": {
+                "connected": "The server “{name}” is connected. Now choose which of its tools may be used.",
+                "login_again": "To sign in to “{name}”, press “{action}” once more.",
+                "disconnected": "The server “{name}” has been disconnected.",
+                "removed": "The connection “{name}” has been removed."
+            },
+            "report": {
+                "added": "New tools: {count}",
+                "changed": "Changed: {count}",
+                "missing": "Gone from the server: {count}",
+                "switched_off": "Switched off for you to check: {count}",
+                "skipped": "Skipped: {count}",
+                "nothing_new": "The tool list is up to date."
+            },
+            "failures": {
+                "network": "Could not reach NetSendo. Check your internet connection and try again.",
+                "session": "Your session has expired. Reload the page and sign in again.",
+                "gone": "This connection or tool no longer exists.",
+                "login_address": "The server gave an invalid address for its sign-in page, so we are not opening it."
+            },
+            "levels": {
+                "off": "Off",
+                "read": "Reads",
+                "read_text": "Only looks up data and changes nothing.",
+                "write": "Changes",
+                "write_text": "Adds or changes data, for example creates a task or edits an entry.",
+                "send": "Sends",
+                "send_text": "Sends something to other people, for example an e-mail or a message.",
+                "destructive": "Irreversible",
+                "destructive_text": "Does something that cannot be undone, for example deletes data or buys something."
+            },
+            "review": {
+                "title": "Tools: {name}",
+                "intro": "Every new tool is off. To switch it on, choose what it does. The hint is only a suggestion, so compare it with the tool's description.",
+                "empty": "This server does not offer any tools right now.",
+                "search": "Search for a tool",
+                "not_found": "No tool matches your search.",
+                "bulk": "Switch on all reading tools",
+                "bulk_done": "Set to “Reads”: {on}. The changes still have to be saved.",
+                "bulk_limit": "Set to “Reads”: {on}. The account may have {max} tools switched on, so these stayed off: {left}.",
+                "level": "What the tool does",
+                "hint": "hint: {level}",
+                "changed": "changed",
+                "missing": "not available",
+                "unsaved": "not saved",
+                "no_description": "The server gave no description.",
+                "more": "Show the whole description",
+                "more_part": "Show more of the description",
+                "description_cut": "This is only the beginning. The server's description is longer.",
+                "less": "Show less",
+                "missing_text": "The server no longer offers this tool.",
+                "missing_counts": "It counts towards the account limit until you switch it off.",
+                "show_change": "See what has changed",
+                "hide_change": "Hide the changes",
+                "switch_off": "Switch off",
+                "keep": "Keep as it is",
+                "description_before": "Previous description",
+                "description_now": "Current description",
+                "description_further": "A later part of the description has changed",
+                "description_further_text": "The beginning shown here is the same. The difference is further on, in the part that is not shown. Check the description with the server's provider before you leave this tool switched on.",
+                "fields_added": "Added fields",
+                "fields_removed": "Removed fields",
+                "details_changed": "Details have changed",
+                "details_changed_text": "The server changed something this comparison does not show, for example the kind of data in a field, the description of a field or which fields are required.",
+                "try": "Try it",
+                "reload": "Load the list again",
+                "over_limit": "That is {count} too many. Switch some tools off before you save.",
+                "unsaved_count": "Unsaved changes: {count}. They start to work after you save.",
+                "save_note": "Changes start to work after you save.",
+                "saved": "Saved.",
+                "not_saved": "Nothing has been saved. Correct the marked tools and save again."
+            },
+            "send": {
+                "intro": "Point out which fields of the tool take the recipient and the content of the message.",
+                "recipients": "Fields with the recipient's address",
+                "no_email": "No e-mail recipient",
+                "no_email_hint": "Tick this if the tool does not write to an e-mail address but, for example, to a chat channel.",
+                "subject": "Subject",
+                "text": "Content as plain text",
+                "html": "Formatted content (HTML)",
+                "reply_to": "Message it replies to",
+                "no_field": "No such field"
+            },
+            "try": {
+                "title": "Try the tool",
+                "intro": "The tool will run once, on real data from the server.",
+                "arguments": "Data for the tool (JSON)",
+                "arguments_hint": "The required fields are already there, fill in their values. Put text in quotation marks and leave numbers without them.",
+                "fields": "All fields:",
+                "invalid": "This is not valid JSON. Check the commas, the quotation marks and the curly brackets at the beginning and the end.",
+                "run": "Run",
+                "running": "Running…",
+                "result": "Answer from the server",
+                "tool_error": "The tool answered with an error.",
+                "empty": "The server answered, but sent no content.",
+                "truncated": "The answer was too long and has been shortened."
+            }
+        }
     },
     "telemetry": {
         "title": "Telemetry",

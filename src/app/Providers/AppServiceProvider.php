@@ -16,6 +16,9 @@ class AppServiceProvider extends ServiceProvider
 
         // NetSendo connector: tools are run by the @netsendo/mcp-client package (mcp/)
         $this->app->singleton(\App\Services\Connector\ToolEngine::class, \App\Services\Connector\NodeToolEngine::class);
+
+        // Brain tools: the one layer that talks to an outside tool server
+        $this->app->bind(\App\Services\Brain\Tools\Contracts\McpGateway::class, \App\Services\Brain\Tools\LaravelMcpGateway::class);
     }
 
     /**

@@ -359,7 +359,7 @@ class AffiliateController extends Controller
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'type' => 'required|in:funnel,landing,stripe_product,polar_product,external',
-            'entity_id' => 'nullable|integer',
+            'entity_id' => $this->offerEntityRule((string) $request->input('type')),
             'external_url' => 'nullable|url',
             'commission_type' => 'required|in:percent,fixed',
             'commission_value' => 'required|numeric|min:0',
@@ -369,11 +369,43 @@ class AffiliateController extends Controller
 
         AffiliateOffer::create([
             'program_id' => $program->id,
-            ...$validated,
+            ...$this->withoutUnusedEntity($validated),
         ]);
 
         return redirect()->route('affiliate.offers.index')
             ->with('success', __('affiliate.offer_created'));
+    }
+
+    /** The table an offer of the given type links to; an "external" offer links to none. */
+    private const OFFER_ENTITY_TABLES = [
+        'funnel' => 'sales_funnels',
+        'landing' => 'external_pages',
+        'stripe_product' => 'stripe_products',
+        'polar_product' => 'polar_products',
+    ];
+
+    /**
+     * The row an offer links to must be the user's own, as the form offers it: the
+     * offer's link is built from that row, and a sale of that product is credited to
+     * the offer.
+     */
+    private function offerEntityRule(string $type): array
+    {
+        $table = self::OFFER_ENTITY_TABLES[$type] ?? null;
+
+        return $table === null
+            ? ['nullable', 'integer']
+            : ['nullable', 'integer', \Illuminate\Validation\Rule::exists($table, 'id')->where('user_id', Auth::id())];
+    }
+
+    /** An offer type that links to no row keeps none, whatever the form still holds. */
+    private function withoutUnusedEntity(array $validated): array
+    {
+        if (!isset(self::OFFER_ENTITY_TABLES[$validated['type']])) {
+            $validated['entity_id'] = null;
+        }
+
+        return $validated;
     }
 
     public function offersEdit(AffiliateOffer $offer)
@@ -403,7 +435,7 @@ class AffiliateController extends Controller
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'type' => 'required|in:funnel,landing,stripe_product,polar_product,external',
-            'entity_id' => 'nullable|integer',
+            'entity_id' => $this->offerEntityRule((string) $request->input('type')),
             'external_url' => 'nullable|url',
             'commission_type' => 'required|in:percent,fixed',
             'commission_value' => 'required|numeric|min:0',
@@ -411,7 +443,7 @@ class AffiliateController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $offer->update($validated);
+        $offer->update($this->withoutUnusedEntity($validated));
 
         return redirect()->route('affiliate.offers.index')
             ->with('success', __('affiliate.offer_updated'));
@@ -594,7 +626,10 @@ class AffiliateController extends Controller
     public function commissionsBulkApprove(Request $request)
     {
         $validated = $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
-        $count = $this->commissionService->bulkApprove($validated['ids']);
+
+        // Only commissions of the user's own programs: the ids come from the client
+        $programIds = AffiliateProgram::forUser(Auth::id())->pluck('id')->all();
+        $count = $this->commissionService->bulkApprove($validated['ids'], $programIds);
 
         return back()->with('success', __('affiliate.commissions_approved', ['count' => $count]));
     }

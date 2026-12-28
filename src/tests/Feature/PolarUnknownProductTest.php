@@ -5,16 +5,14 @@ namespace Tests\Feature;
 use App\Jobs\DispatchWebhookJob;
 use App\Models\PolarProduct;
 use App\Models\PolarTransaction;
-use App\Models\Setting;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Models\Webhook;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\PolarWebhooks;
 use Tests\TestCase;
 
 /**
@@ -22,14 +20,19 @@ use Tests\TestCase;
  * account here has. Such a payment belongs to nobody: it must not land on any account.
  * The other account is created first, and it holds a product, the buyer's address and a
  * webhook for every Polar event, so anything booked "on the first account" shows up there.
+ *
+ * A payment is a paid order (order.paid): a one-time purchase, the first payment of a
+ * subscription or a renewal. The checkout and subscription events that come with a purchase
+ * are delivered here too, because they used to be booked as payments.
  */
 class PolarUnknownProductTest extends TestCase
 {
+    use PolarWebhooks;
     use RefreshDatabase;
 
-    private const SECRET = 'polar-test-secret';
+    private const KNOWN = 'b8d0f2a4-6c1e-4b3d-9f5a-7c9e1b3d5f06';
 
-    private const BUYER = 'buyer@example.com';
+    private const UNKNOWN = 'e2a4c6e8-0b1d-4f3a-8c5e-9a1c3e5a7c08';
 
     private User $other;
 
@@ -41,25 +44,22 @@ class PolarUnknownProductTest extends TestCase
     {
         parent::setUp();
 
-        Setting::updateOrCreate(
-            ['key' => 'polar_webhook_secret'],
-            ['value' => Crypt::encryptString(self::SECRET)],
-        );
+        $this->savePolarWebhookSecret();
 
         $this->other = User::factory()->create();
-        $this->productOf($this->other, 'prod_other', 'price_other');
-        Subscriber::factory()->create(['user_id' => $this->other->id, 'email' => self::BUYER]);
+        $this->productOf($this->other, 'f1b3d5f7-9a0c-4e2b-8d4f-6b8d0f2a4c09', 'a3c5e7a9-1b2d-4f4c-9e6a-8c0e2a4c6e0a');
+        Subscriber::factory()->create(['user_id' => $this->other->id, 'email' => self::POLAR_BUYER]);
         Webhook::create([
             'user_id' => $this->other->id,
             'name' => 'Sales',
             'url' => 'https://example.com/hook',
             'secret' => 'hook-secret',
-            'events' => ['polar.checkout_completed', 'polar.order_paid', 'polar.subscription_created'],
+            'events' => ['polar.order_paid', 'polar.order_refunded', 'polar.checkout_completed', 'polar.subscription_created'],
             'is_active' => true,
         ]);
 
         $this->owner = User::factory()->create();
-        $this->product = $this->productOf($this->owner, 'prod_known', 'price_known');
+        $this->product = $this->productOf($this->owner, self::KNOWN, self::POLAR_PRICE);
     }
 
     private function productOf(User $user, ?string $polarProductId, ?string $polarPriceId): PolarProduct
@@ -69,85 +69,74 @@ class PolarUnknownProductTest extends TestCase
             'polar_product_id' => $polarProductId,
             'polar_price_id' => $polarPriceId,
             'name' => 'Course',
-            'price' => 9900,
+            'price' => 10000,
             'currency' => 'USD',
             'type' => 'one_time',
         ]);
     }
 
-    /** The event as Polar sends it, for the given product and price (null leaves the field out). */
-    private function event(string $type, ?string $polarProductId, ?string $polarPriceId): array
+    /** The event as Polar sends it, about the given product (null: the event names none). */
+    private function event(string $kind, ?string $polarProductId): array
     {
-        $data = match ($type) {
-            'checkout.updated' => [
-                'id' => 'co_1',
-                'product_id' => $polarProductId,
-                'product_price_id' => $polarPriceId,
-                'customer_id' => 'cus_1',
-                'customer_email' => self::BUYER,
-                'customer_name' => 'Anna Buyer',
-                'amount' => 9900,
-                'currency' => 'usd',
-            ],
-            'order.paid' => [
-                'id' => 'ord_1',
-                'product_id' => $polarProductId,
-                'customer_id' => 'cus_1',
-                'customer' => ['email' => self::BUYER, 'name' => 'Anna Buyer'],
-                'amount' => 9900,
-                'currency' => 'usd',
-            ],
-            'subscription.created' => [
-                'id' => 'sub_1',
-                'product_id' => $polarProductId,
-                'customer_id' => 'cus_1',
-                'customer' => ['email' => self::BUYER, 'name' => 'Anna Buyer'],
-                'amount' => 9900,
-                'currency' => 'usd',
-            ],
+        $subscriptionInvoice = ['subscription_id' => self::POLAR_SUBSCRIPTION];
+
+        return match ($kind) {
+            'purchase' => $this->polarEvent('order.paid', $this->polarOrder($polarProductId)),
+            'first subscription payment' => $this->polarEvent('order.paid', $this->polarOrder(
+                $polarProductId, ['billing_reason' => 'subscription_create'] + $subscriptionInvoice
+            )),
+            'renewal' => $this->polarEvent('order.paid', $this->polarOrder(
+                $polarProductId, ['billing_reason' => 'subscription_cycle'] + $subscriptionInvoice
+            )),
+            'paid checkout' => $this->polarEvent('checkout.updated', $this->polarCheckout($polarProductId, 'succeeded')),
+            'new subscription' => $this->polarEvent('subscription.created', $this->polarSubscriptionObject($polarProductId, 'active')),
         };
-
-        return ['type' => $type, 'id' => 'evt_1', 'data' => array_filter($data, fn ($value) => $value !== null)];
     }
 
-    private function deliver(array $event): TestResponse
-    {
-        $payload = json_encode($event);
-
-        return $this->call('POST', '/webhooks/polar', [], [], [], [
-            'CONTENT_TYPE' => 'application/json',
-            'HTTP_POLAR_SIGNATURE' => hash_hmac('sha256', $payload, self::SECRET),
-        ], $payload);
-    }
-
-    public static function paymentEvents(): array
+    public static function paidOrders(): array
     {
         return [
-            'checkout' => ['checkout.updated'],
-            'paid order' => ['order.paid'],
-            'new subscription' => ['subscription.created'],
+            'one-time purchase' => ['purchase'],
+            'first payment of a subscription' => ['first subscription payment'],
+            'renewal' => ['renewal'],
         ];
     }
 
-    #[DataProvider('paymentEvents')]
-    public function test_a_payment_for_an_unknown_product_is_booked_on_no_account(string $type): void
+    public static function everythingAboutAPurchase(): array
+    {
+        return self::paidOrders() + [
+            'paid checkout' => ['paid checkout'],
+            'new subscription' => ['new subscription'],
+        ];
+    }
+
+    #[DataProvider('everythingAboutAPurchase')]
+    public function test_a_payment_for_an_unknown_product_is_booked_on_no_account(string $kind): void
     {
         Queue::fake();
-        Log::spy();
 
-        $this->deliver($this->event($type, 'prod_unknown', 'price_unknown'))->assertOk();
+        $this->deliverPolar($this->event($kind, self::UNKNOWN))->assertOk();
 
         $this->assertSame(0, PolarTransaction::count());
         Queue::assertNotPushed(DispatchWebhookJob::class);
+    }
+
+    #[DataProvider('paidOrders')]
+    public function test_a_payment_for_an_unknown_product_is_logged_as_skipped(string $kind): void
+    {
+        Log::spy();
+
+        $this->deliverPolar($this->event($kind, self::UNKNOWN))->assertOk();
+
         Log::shouldHaveReceived('warning')
             ->withArgs(fn ($message, $context = []) => str_contains($message, 'unknown product')
-                && ($context['event'] ?? null) === $type
-                && in_array('prod_unknown', $context, true))
+                && ($context['event'] ?? null) === 'order.paid'
+                && in_array(self::UNKNOWN, $context, true))
             ->once();
     }
 
-    #[DataProvider('paymentEvents')]
-    public function test_a_payment_that_names_no_product_is_not_booked_on_a_product_without_a_polar_id(string $type): void
+    #[DataProvider('paidOrders')]
+    public function test_a_payment_that_names_no_product_is_not_booked_on_a_product_without_a_polar_id(string $kind): void
     {
         // A product whose Polar ids were never saved: "where id = null" would find it
         PolarProduct::where('user_id', $this->other->id)
@@ -155,38 +144,40 @@ class PolarUnknownProductTest extends TestCase
         Queue::fake();
         Log::spy();
 
-        $this->deliver($this->event($type, null, null))->assertOk();
+        $this->deliverPolar($this->event($kind, null))->assertOk();
 
         $this->assertSame(0, PolarTransaction::count());
         Queue::assertNotPushed(DispatchWebhookJob::class);
         Log::shouldHaveReceived('warning')
             ->withArgs(fn ($message, $context = []) => str_contains($message, 'unknown product')
-                && ($context['event'] ?? null) === $type)
+                && ($context['event'] ?? null) === 'order.paid')
             ->once();
     }
 
-    #[DataProvider('paymentEvents')]
-    public function test_the_log_of_a_skipped_payment_does_not_name_the_buyer(string $type): void
+    #[DataProvider('everythingAboutAPurchase')]
+    public function test_the_log_of_a_skipped_payment_does_not_name_the_buyer(string $kind): void
     {
         Log::spy();
 
-        $this->deliver($this->event($type, 'prod_unknown', 'price_unknown'))->assertOk();
+        $this->deliverPolar($this->event($kind, self::UNKNOWN))->assertOk();
 
-        Log::shouldNotHaveReceived('warning', [
-            \Mockery::any(),
-            \Mockery::on(fn ($context) => str_contains(json_encode($context), self::BUYER)
-                || str_contains(json_encode($context), 'Anna Buyer')),
-        ]);
+        foreach (['info', 'warning', 'error'] as $level) {
+            Log::shouldNotHaveReceived($level, [
+                \Mockery::any(),
+                \Mockery::on(fn ($context) => str_contains(json_encode($context), self::POLAR_BUYER)
+                    || str_contains(json_encode($context), self::POLAR_BUYER_NAME)),
+            ]);
+        }
     }
 
-    #[DataProvider('paymentEvents')]
-    public function test_a_payment_for_a_known_product_is_booked_on_the_account_that_owns_it(string $type): void
+    #[DataProvider('paidOrders')]
+    public function test_a_payment_for_a_known_product_is_booked_on_the_account_that_owns_it(string $kind): void
     {
-        $this->deliver($this->event($type, 'prod_known', 'price_known'))->assertOk();
+        $this->deliverPolar($this->event($kind, self::KNOWN))->assertOk();
 
         $transaction = PolarTransaction::sole();
         $this->assertSame($this->owner->id, $transaction->user_id);
         $this->assertSame($this->product->id, $transaction->polar_product_id);
-        $this->assertSame(9900, $transaction->amount);
+        $this->assertSame(11070, $transaction->amount);
     }
 }

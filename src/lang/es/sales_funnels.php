@@ -7,4 +7,7 @@ return [
     'created' => 'Embudo creado.',
     'updated' => 'Embudo actualizado.',
     'deleted' => 'Embudo eliminado.',
+    'assigned' => 'Embudo asignado al producto.',
+    'unassigned' => 'Embudo quitado del producto.',
+    'invalid_funnel' => 'Este embudo no existe en tu cuenta.',
 ];

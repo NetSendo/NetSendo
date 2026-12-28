@@ -105,8 +105,9 @@ class FunnelController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'trigger_type' => 'required|in:list_signup,tag_added,form_submit,manual',
-            'trigger_list_id' => 'nullable|exists:contact_lists,id',
-            'trigger_form_id' => 'nullable|exists:subscription_forms,id',
+            // The builder offers the user's own lists and forms only
+            'trigger_list_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where('user_id', Auth::id())],
+            'trigger_form_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('subscription_forms', 'id')->where('user_id', Auth::id())],
             'trigger_tag' => 'nullable|string|max:100',
             'settings' => 'nullable|array',
             'nodes' => 'nullable|array',
@@ -115,6 +116,7 @@ class FunnelController extends Controller
 
         // Split A/B steps are GOLD: refuse before the funnel is created
         $this->funnelService->ensureSplitStepsAllowed(null, $validated['nodes'] ?? []);
+        $this->funnelService->ensureStepsUseOwnMessages(Auth::id(), $validated['nodes'] ?? []);
 
         $validated['user_id'] = Auth::id();
 
@@ -171,8 +173,9 @@ class FunnelController extends Controller
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:255',
             'trigger_type' => 'sometimes|required|in:list_signup,tag_added,form_submit,manual',
-            'trigger_list_id' => 'nullable|exists:contact_lists,id',
-            'trigger_form_id' => 'nullable|exists:subscription_forms,id',
+            // The builder offers the user's own lists and forms only
+            'trigger_list_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where('user_id', Auth::id())],
+            'trigger_form_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('subscription_forms', 'id')->where('user_id', Auth::id())],
             'trigger_tag' => 'nullable|string|max:100',
             'settings' => 'nullable|array',
             'nodes' => 'nullable|array',
@@ -181,6 +184,7 @@ class FunnelController extends Controller
 
         // Split A/B steps are GOLD: refuse before anything is saved
         $this->funnelService->ensureSplitStepsAllowed($funnel, $validated['nodes'] ?? []);
+        $this->funnelService->ensureStepsUseOwnMessages($funnel->user_id, $validated['nodes'] ?? []);
 
         $this->funnelService->update($funnel, $validated);
 

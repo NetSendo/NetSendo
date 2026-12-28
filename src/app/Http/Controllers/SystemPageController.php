@@ -16,7 +16,8 @@ class SystemPageController extends Controller
     public function index(Request $request)
     {
         $lists = auth()->user()->contactLists()->select('id', 'name')->get();
-        $selectedListId = $request->list_id;
+        // One of the user's own lists: any other id in the address selects none
+        $selectedListId = $lists->firstWhere('id', (int) $request->list_id)?->id;
 
         // Get Global Defaults
         $globalPages = SystemPage::whereNull('contact_list_id')->get()->keyBy('slug');

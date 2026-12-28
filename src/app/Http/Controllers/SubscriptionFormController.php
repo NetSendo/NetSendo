@@ -114,6 +114,8 @@ class SubscriptionFormController extends Controller
             'success_message' => 'nullable|string',
             'error_message' => 'nullable|string',
             'coregister_lists' => 'nullable|array',
+            // A sign-up lands on these lists too: the user's own only, as in the API
+            'coregister_lists.*' => ['integer', \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where('user_id', auth()->id())->whereNull('deleted_at')],
             'coregister_optional' => 'nullable|boolean',
             'captcha_enabled' => 'nullable|boolean',
             'captcha_provider' => 'nullable|in:recaptcha_v2,recaptcha_v3,hcaptcha,turnstile',
@@ -204,6 +206,8 @@ class SubscriptionFormController extends Controller
             'success_message' => 'nullable|string',
             'error_message' => 'nullable|string',
             'coregister_lists' => 'nullable|array',
+            // A sign-up lands on these lists too: the user's own only, as in the API
+            'coregister_lists.*' => ['integer', \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where('user_id', auth()->id())->whereNull('deleted_at')],
             'coregister_optional' => 'nullable|boolean',
             'captcha_enabled' => 'nullable|boolean',
             'captcha_provider' => 'nullable|in:recaptcha_v2,recaptcha_v3,hcaptcha,turnstile',

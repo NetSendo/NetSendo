@@ -329,7 +329,9 @@ class CalendlyWebhookHandler
         $tagIds = $integration->getTagIdsForEventType($event->event_type_uri ?? '');
 
         foreach ($tagIds as $tagId) {
-            $tag = Tag::find($tagId);
+            // A tag of the integration's own account, as for the lists above: the ids
+            // are stored as the settings page sent them
+            $tag = Tag::where('user_id', $integration->user_id)->find($tagId);
 
             if ($tag) {
                 $subscriber->addTag($tag);

@@ -7,6 +7,7 @@ use App\Models\BrandPalette;
 use App\Models\Media;
 use App\Services\ColorExtractionService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class BrandController extends Controller
@@ -62,7 +63,7 @@ class BrandController extends Controller
             'description' => 'nullable|string',
             'primary_color' => 'nullable|string|max:7|regex:/^#[0-9A-Fa-f]{6}$/',
             'secondary_color' => 'nullable|string|max:7|regex:/^#[0-9A-Fa-f]{6}$/',
-            'logo_media_id' => 'nullable|exists:media,id',
+            'logo_media_id' => ['nullable', Rule::exists('media', 'id')->where('user_id', auth()->id())],
         ]);
 
         $brand = Brand::create([
@@ -145,7 +146,7 @@ class BrandController extends Controller
             'description' => 'nullable|string',
             'primary_color' => 'nullable|string|max:7|regex:/^#[0-9A-Fa-f]{6}$/',
             'secondary_color' => 'nullable|string|max:7|regex:/^#[0-9A-Fa-f]{6}$/',
-            'logo_media_id' => 'nullable|exists:media,id',
+            'logo_media_id' => ['nullable', Rule::exists('media', 'id')->where('user_id', auth()->id())],
         ]);
 
         $brand->update($validated);

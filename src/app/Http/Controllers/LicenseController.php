@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Licensing\Feature;
 use App\Models\Setting;
 use App\Services\GoldPurchaseService;
 use App\Services\LicenseVerificationService;
@@ -32,7 +33,7 @@ class LicenseController extends Controller
             'licenseEmail' => $licenseEmail?->value,
             'licenseDomain' => $licenseDomain?->value,
             'appVersion' => config('netsendo.version'),
-            'plans' => config('netsendo.plans'),
+            'plans' => $this->plans(),
             // GOLD is bought through the NetSendo store and activated here automatically
             'goldPurchaseAvailable' => $goldPurchase->available(),
             // A purchase started before GOLD came another way (a key entered here or sent to
@@ -40,6 +41,23 @@ class LicenseController extends Controller
             'goldPurchasePending' => $goldPurchase->hasPendingPurchase()
                 && app(\App\Services\LicenseService::class)->getCurrentPlan() !== 'GOLD',
         ]);
+    }
+
+    /**
+     * The plans as listed on the page. Brain tools are left out while they are switched off.
+     */
+    private function plans(): array
+    {
+        $plans = config('netsendo.plans');
+
+        if (! config('netsendo.brain_tools.enabled')) {
+            $plans['GOLD']['sections']['ai'] = array_values(array_diff(
+                $plans['GOLD']['sections']['ai'],
+                [Feature::BrainExternalTools->value],
+            ));
+        }
+
+        return $plans;
     }
 
     /**

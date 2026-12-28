@@ -92,7 +92,7 @@ class FunnelExecutionService
      */
     protected function executeEmailStep(FunnelSubscriber $enrollment, FunnelStep $step): void
     {
-        $message = $step->message;
+        $message = $this->ownMessage($enrollment->funnel, $step->message);
         $subscriber = $enrollment->subscriber;
 
         if (!$message) {
@@ -332,7 +332,26 @@ class FunnelExecutionService
     {
         $messageId = $this->conditionMessageId($enrollment, $step->condition_config ?? []);
 
-        return $messageId ? Message::find($messageId) : null;
+        return $messageId ? Message::where('user_id', $enrollment->funnel->user_id)->find($messageId) : null;
+    }
+
+    /**
+     * The email a step names, when it is the funnel owner's own. A step keeps the id
+     * as the builder, the API or a template stored it; another account's email is
+     * never sent (it would go out through that account's mailbox).
+     */
+    public function ownMessage(Funnel $funnel, ?Message $message): ?Message
+    {
+        return $message && (int) $message->user_id === (int) $funnel->user_id ? $message : null;
+    }
+
+    /**
+     * A list a step names, when it is the funnel owner's own, as the builder offers
+     * them: a step never puts a subscriber on another account's list.
+     */
+    protected function ownList(Funnel $funnel, mixed $listId): ?ContactList
+    {
+        return $listId ? ContactList::where('user_id', $funnel->user_id)->find($listId) : null;
     }
 
     /**
@@ -411,7 +430,7 @@ class FunnelExecutionService
             FunnelStep::ACTION_ADD_TAG => $this->actionAddTag($enrollment, $config),
             FunnelStep::ACTION_REMOVE_TAG => $this->actionRemoveTag($enrollment, $config),
             FunnelStep::ACTION_MOVE_TO_LIST => $this->actionMoveToList($enrollment, $config),
-            FunnelStep::ACTION_COPY_TO_LIST => $this->actionCopyToList($subscriber, $config),
+            FunnelStep::ACTION_COPY_TO_LIST => $this->actionCopyToList($enrollment, $config),
             FunnelStep::ACTION_WEBHOOK => $this->actionWebhook($enrollment, $config),
             FunnelStep::ACTION_UNSUBSCRIBE => $this->actionUnsubscribe($enrollment, $config),
             FunnelStep::ACTION_NOTIFY => $this->actionNotify($enrollment, $config),
@@ -479,7 +498,7 @@ class FunnelExecutionService
 
         $reason = null;
 
-        if (!$toListId || !ContactList::whereKey($toListId)->exists()) {
+        if (!$toListId || !$this->ownList($enrollment->funnel, $toListId)) {
             $reason = 'Target list not found';
         } elseif (!$fromListId) {
             $reason = 'No source list: the step names none and the funnel is not triggered by a list signup';
@@ -515,11 +534,12 @@ class FunnelExecutionService
         return $funnel->trigger_type === Funnel::TRIGGER_LIST_SIGNUP ? $funnel->trigger_list_id : null;
     }
 
-    protected function actionCopyToList(Subscriber $subscriber, array $config): void
+    protected function actionCopyToList(FunnelSubscriber $enrollment, array $config): void
     {
-        $listId = $config['list_id'] ?? null;
-        if ($listId) {
-            $subscriber->addToList($listId, 'funnel_copy');
+        $list = $this->ownList($enrollment->funnel, $config['list_id'] ?? null);
+
+        if ($list) {
+            $enrollment->subscriber->addToList($list->id, 'funnel_copy');
         }
     }
 

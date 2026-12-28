@@ -2,6 +2,9 @@
 /**
  * A state in two words at most. The dot and the tint repeat what the text says; the tones
  * differ in lightness as well as hue, so they also read in greyscale.
+ *
+ * `wrap` is for a state that carries its reason (a mail server's answer): the text breaks
+ * into lines inside its container instead of running out of it.
  */
 defineProps({
     tone: {
@@ -9,6 +12,7 @@ defineProps({
         default: "neutral",
         validator: (value) => ["success", "info", "warning", "danger", "neutral"].includes(value),
     },
+    wrap: { type: Boolean, default: false },
 });
 
 const TONES = {
@@ -22,10 +26,18 @@ const TONES = {
 
 <template>
     <span
-        class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold"
-        :class="TONES[tone]"
+        class="inline-flex gap-1.5 px-2.5 py-1 text-xs font-semibold"
+        :class="[
+            TONES[tone],
+            wrap ? 'max-w-full items-start rounded-2xl' : 'items-center whitespace-nowrap rounded-full',
+        ]"
     >
-        <span aria-hidden="true" class="h-1.5 w-1.5 rounded-full bg-current"></span>
-        <slot />
+        <span
+            aria-hidden="true"
+            class="h-1.5 w-1.5 shrink-0 rounded-full bg-current"
+            :class="wrap ? 'mt-[5px]' : ''"
+        ></span>
+        <span v-if="wrap" class="min-w-0 break-words"><slot /></span>
+        <slot v-else />
     </span>
 </template>
