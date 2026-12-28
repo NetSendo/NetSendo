@@ -33,6 +33,8 @@ return [
         'text' => 'When you press the button, we will permanently delete all your data. This cannot be undone.',
         'button' => 'Yes, delete my data',
         'note' => 'Nothing is deleted until you press the button.',
+        'registered_title' => 'Your request has been received',
+        'registered_text' => 'We have recorded your request to delete your data. The confirmation email could not be sent, so the person who runs this database will handle it. You do not need to do anything else.',
     ],
     'email' => [
         'subject' => 'Confirm the changes to your subscriptions',

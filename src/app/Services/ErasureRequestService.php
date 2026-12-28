@@ -59,6 +59,28 @@ class ErasureRequestService
     }
 
     /**
+     * The confirmation email could not be sent, so the person has nothing to confirm with: the
+     * request now waits for the owner. A finished request comes back as it is.
+     * Do not call it inside a transaction: see underOwnerLock().
+     */
+    public function confirmationNotSent(ErasureRequest $request): ErasureRequest
+    {
+        return $this->underOwnerLock($request->user_id, function () use ($request) {
+            // The caller's copy may be old: sending takes time, and the owner can act meanwhile
+            $request->refresh();
+
+            if ($request->isUnfinished()) {
+                $request->update([
+                    'status' => ErasureRequest::STATUS_OPEN,
+                    'confirmation_sent_at' => null,
+                ]);
+            }
+
+            return $request;
+        });
+    }
+
+    /**
      * A request that reached the account another way (mail, phone) and was added by hand.
      * Do not call it inside a transaction: see underOwnerLock().
      */

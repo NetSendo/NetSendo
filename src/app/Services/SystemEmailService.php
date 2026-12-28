@@ -194,7 +194,7 @@ class SystemEmailService
                 // Render content and send via provider
                 $htmlContent = $mailable->render();
 
-                $provider->send(
+                $sent = $provider->send(
                     $recipient,
                     $recipient, // Use email as name
                     $subject,
@@ -204,6 +204,16 @@ class SystemEmailService
                     null,
                     $mailbox->tracking_enabled === false ? false : null
                 );
+
+                if (!$sent) {
+                    Log::error("Mail provider did not send custom email", [
+                        'subscriber_id' => $subscriber->id,
+                        'list_id' => $list->id,
+                        'mailbox_id' => $mailbox->id,
+                    ]);
+
+                    return false;
+                }
             } else {
                 Mail::to($recipient)->send($mailable);
             }

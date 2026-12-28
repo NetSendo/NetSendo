@@ -33,6 +33,8 @@ return [
         'text' => 'Wenn Sie auf die Schaltfläche klicken, löschen wir alle Ihre Daten endgültig. Das kann nicht rückgängig gemacht werden.',
         'button' => 'Ja, meine Daten löschen',
         'note' => 'Nichts wird gelöscht, bevor Sie auf die Schaltfläche klicken.',
+        'registered_title' => 'Ihre Anfrage ist eingegangen',
+        'registered_text' => 'Wir haben Ihre Anfrage zur Löschung Ihrer Daten gespeichert. Die Bestätigungs-E-Mail konnte nicht gesendet werden, deshalb kümmert sich die Person darum, die diese Datenbank betreibt. Sie müssen nichts weiter tun.',
     ],
     'email' => [
         'subject' => 'Bestätigen Sie die Änderungen Ihrer Abonnements',

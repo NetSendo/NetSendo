@@ -33,6 +33,8 @@ return [
         'text' => 'Cuando pulses el botón, eliminaremos definitivamente todos tus datos. No se puede deshacer.',
         'button' => 'Sí, eliminar mis datos',
         'note' => 'No se eliminará nada hasta que pulses el botón.',
+        'registered_title' => 'Hemos recibido tu solicitud',
+        'registered_text' => 'Hemos registrado tu solicitud de eliminación de datos. No se ha podido enviar el correo de confirmación, así que se ocupará de ella la persona que gestiona esta base de datos. No tienes que hacer nada más.',
     ],
     'email' => [
         'subject' => 'Confirma los cambios en tus suscripciones',

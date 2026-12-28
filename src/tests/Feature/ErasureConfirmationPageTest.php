@@ -11,6 +11,8 @@ use App\Models\SuppressionList;
 use App\Models\SystemPage;
 use App\Models\User;
 use App\Services\ErasureRequestService;
+use App\Services\Mail\MailProviderInterface;
+use App\Services\Mail\MailProviderService;
 use App\Services\PlaceholderService;
 use App\Services\SubscriberErasureService;
 use App\Services\SystemEmailService;
@@ -182,21 +184,86 @@ class ErasureConfirmationPageTest extends TestCase
         $this->assertSame(self::EMAIL, $this->sentMail[0]['to']);
     }
 
-    public function test_the_request_is_registered_even_when_the_mail_fails(): void
+    /** The person is told the truth, and the owner gets a request to handle */
+    private function assertHandedToTheOwner(TestResponse $answer): void
     {
+        $answer->assertOk()
+            ->assertSee(__('preferences.delete_page.registered_title'))
+            ->assertSee(__('preferences.delete_page.registered_text'))
+            ->assertDontSee('Check Your Email')
+            ->assertDontSee('Look in your inbox');
+
+        $request = ErasureRequest::sole();
+        $this->assertSame($this->owner->id, $request->user_id);
+        $this->assertSame(ErasureRequest::STATUS_OPEN, $request->status);
+        $this->assertNull($request->confirmation_sent_at);
+        $this->assertSame($this->owner->id, Notification::sole()->user_id);
+        $this->assertKept($this->members);
+    }
+
+    public function test_when_the_mail_fails_the_request_goes_to_the_owner_and_the_person_is_told(): void
+    {
+        SystemPage::create([
+            'slug' => 'deletion_confirm_sent',
+            'name' => 'Sent',
+            'title' => 'Sent',
+            'content' => '<p>Look in your inbox.</p>',
+        ]);
         $this->mock(SystemEmailService::class)
             ->shouldReceive('sendToSubscriber')
             ->once()
             // How it reports a sending error: it logs the exception and does not pass it on
             ->andReturn(false);
 
-        // The person gets the same page as after a sent mail
-        $this->askForDeletion()->assertOk()->assertSee('Check Your Email');
+        $this->assertHandedToTheOwner($this->askForDeletion());
+    }
 
-        $request = ErasureRequest::sole();
-        $this->assertSame($this->owner->id, $request->user_id);
-        $this->assertSame(ErasureRequest::STATUS_AWAITING, $request->status);
-        $this->assertKept($this->members);
+    public function test_a_provider_that_reports_a_failure_counts_as_a_mail_not_sent(): void
+    {
+        $provider = \Mockery::mock(MailProviderInterface::class);
+        $provider->shouldReceive('send')->once()->andReturn(false);
+        $this->mock(MailProviderService::class)->shouldReceive('getProvider')->andReturn($provider);
+
+        $this->assertHandedToTheOwner($this->askForDeletion());
+    }
+
+    public function test_an_error_while_sending_hands_the_request_over_and_logs_no_address(): void
+    {
+        $this->members->update(['email' => 'Anna@Example.com']);
+        $this->mock(SystemEmailService::class)
+            ->shouldReceive('sendToSubscriber')
+            ->once()
+            ->andThrow(new \TypeError('No route to Anna@Example.com'));
+        $lines = $this->recordLog();
+
+        $this->assertHandedToTheOwner($this->askForDeletion());
+
+        $this->assertSame(
+            ['subscriber_id' => $this->members->id, 'error' => 'No route to [address]'],
+            $this->lineNamed($lines, 'GDPR deletion confirmation email failed')->context,
+        );
+        $this->assertNoAddressIn($lines->getArrayCopy());
+    }
+
+    public function test_without_a_list_to_send_from_the_request_goes_to_the_owner(): void
+    {
+        ContactList::where('user_id', $this->member->id)->delete();
+        $this->assertNotNull(ContactList::where('user_id', $this->other->id)->first());
+
+        $this->assertHandedToTheOwner($this->askForDeletion());
+
+        $this->assertSame([], $this->sentMail);
+    }
+
+    public function test_the_page_after_a_failed_mail_speaks_the_persons_language(): void
+    {
+        $this->members->update(['language' => 'pl']);
+        $this->mock(SystemEmailService::class)->shouldReceive('sendToSubscriber')->andReturn(false);
+
+        $this->askForDeletion()
+            ->assertSee('<html lang="pl">', false)
+            ->assertSee('Prośba została przyjęta')
+            ->assertSee('Zapisaliśmy Twoją prośbę o usunięcie danych. Nie udało się wysłać e-maila z potwierdzeniem, więc zajmie się nią osoba, która prowadzi tę bazę. Nie musisz robić nic więcej.');
     }
 
     public function test_asking_without_a_valid_page_link_registers_nothing(): void
@@ -277,7 +344,7 @@ class ErasureConfirmationPageTest extends TestCase
 
     public function test_the_page_texts_exist_in_every_language(): void
     {
-        foreach (['title', 'text', 'button', 'note'] as $name) {
+        foreach (['title', 'text', 'button', 'note', 'registered_title', 'registered_text'] as $name) {
             $key = "preferences.delete_page.{$name}";
             $texts = array_map(fn (string $locale) => trans()->get($key, [], $locale, false), ['pl', 'en', 'de', 'es']);
 

@@ -410,6 +410,8 @@ class SubscriberPreferencesController extends Controller
             return back()->withErrors(['error' => 'Invalid or expired link.']);
         }
 
+        $this->useSubscriberLocale($subscriber);
+
         // Before the email: the account owner has to see the request even when sending fails
         $erasureRequest = $this->erasureRequests->recordRequest($subscriber);
 
@@ -419,14 +421,36 @@ class SubscriberPreferencesController extends Controller
             'request' => $erasureRequest->id,
         ], now()->addHours(24));
 
-        // Send confirmation email
-        $this->sendDeletionConfirmationEmail($subscriber, $confirmUrl);
+        $sent = $this->sendDeletionConfirmationEmail($subscriber, $confirmUrl);
 
         Log::info('GDPR deletion request initiated', [
             'erasure_request_id' => $erasureRequest->id,
+            'confirmation_sent' => $sent,
         ]);
 
+        if (!$sent) {
+            $this->erasureRequests->confirmationNotSent($erasureRequest);
+
+            return $this->renderDeletionRegistered();
+        }
+
         return $this->renderSystemPage('deletion_confirm_sent', $subscriber, null);
+    }
+
+    /**
+     * The request is recorded, but there is no email to confirm it with. A page of
+     * its own: a customised "check your inbox" page would send the person looking
+     * for an email that never comes.
+     */
+    private function renderDeletionRegistered()
+    {
+        $title = __('preferences.delete_page.registered_title');
+
+        return view('forms.system-page', [
+            'title' => $title,
+            'content' => '<h1>' . e($title) . '</h1><p>' . e(__('preferences.delete_page.registered_text')) . '</p>',
+            'icon' => 'info',
+        ]);
     }
 
     /**
@@ -532,10 +556,32 @@ class SubscriberPreferencesController extends Controller
 
     /**
      * Send deletion confirmation email.
+     *
+     * @return bool false when it did not go out: the sending failed, or the account has no list to send from
      */
-    protected function sendDeletionConfirmationEmail(Subscriber $subscriber, string $confirmUrl): void
+    protected function sendDeletionConfirmationEmail(Subscriber $subscriber, string $confirmUrl): bool
+    {
+        try {
+            return $this->deliverDeletionConfirmationEmail($subscriber, $confirmUrl);
+        } catch (\Throwable $e) {
+            Log::error('GDPR deletion confirmation email failed', [
+                'subscriber_id' => $subscriber->id,
+                'error' => $this->errorWithoutAddress($e, $subscriber->email),
+            ]);
+
+            return false;
+        }
+    }
+
+    private function deliverDeletionConfirmationEmail(Subscriber $subscriber, string $confirmUrl): bool
     {
         $list = $subscriber->contactLists()->first();
+        // Without a list of their own, any list of the user: it leads to a mailbox
+        $sendingList = $list ?? ContactList::where('user_id', $subscriber->user_id)->first();
+
+        if (!$sendingList) {
+            return false;
+        }
 
         // Use system email template or fallback
         $systemEmail = SystemEmail::getBySlug('deletion_confirm', $list?->id);
@@ -558,16 +604,6 @@ class SubscriberPreferencesController extends Controller
         $content = $this->placeholderService->replacePlaceholders($content, $subscriber);
         $content = str_replace('[[confirm-link]]', $confirmUrl, $content);
 
-        // Send the email
-        if ($list) {
-            $this->systemEmailService->sendToSubscriber($subscriber, $list, $subject, $content);
-        } else {
-            // Fallback: find any mailbox from user
-            $userId = $subscriber->user_id;
-            $firstList = ContactList::where('user_id', $userId)->first();
-            if ($firstList) {
-                $this->systemEmailService->sendToSubscriber($subscriber, $firstList, $subject, $content);
-            }
-        }
+        return $this->systemEmailService->sendToSubscriber($subscriber, $sendingList, $subject, $content);
     }
 }

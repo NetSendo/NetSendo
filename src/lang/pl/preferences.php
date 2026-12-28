@@ -33,6 +33,8 @@ return [
         'text' => 'Po kliknięciu przycisku trwale usuniemy wszystkie Twoje dane. Tego nie da się cofnąć.',
         'button' => 'Tak, usuń moje dane',
         'note' => 'Nic nie zostanie usunięte, dopóki nie klikniesz przycisku.',
+        'registered_title' => 'Prośba została przyjęta',
+        'registered_text' => 'Zapisaliśmy Twoją prośbę o usunięcie danych. Nie udało się wysłać e-maila z potwierdzeniem, więc zajmie się nią osoba, która prowadzi tę bazę. Nie musisz robić nic więcej.',
     ],
     'email' => [
         'subject' => 'Potwierdź zmiany w subskrypcjach',

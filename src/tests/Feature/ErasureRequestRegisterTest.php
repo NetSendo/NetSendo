@@ -101,7 +101,7 @@ class ErasureRequestRegisterTest extends TestCase
         $notification = Notification::sole();
         $this->assertSame('Nowa prośba o usunięcie danych', $notification->title);
         $this->assertSame(
-            'Osoba z Twojej bazy poprosiła o usunięcie danych i czeka na potwierdzenie z maila. Szczegóły są w zakładce Prośby o usunięcie.',
+            'Osoba z Twojej bazy poprosiła o usunięcie danych. Szczegóły są w zakładce Prośby o usunięcie.',
             $notification->message
         );
         $this->assertSame('en', app()->getLocale());
@@ -131,6 +131,33 @@ class ErasureRequestRegisterTest extends TestCase
         $this->assertEquals($first->requested_at, $again->requested_at);
         $this->assertEquals(now(), $again->confirmation_sent_at);
         $this->assertSame(1, Notification::count());
+    }
+
+    public function test_a_request_whose_mail_was_not_sent_waits_for_the_owner(): void
+    {
+        $their = $this->service()->recordRequest($this->theirs);
+        $request = $this->service()->recordRequest($this->members);
+
+        $returned = $this->service()->confirmationNotSent($request);
+
+        $this->assertSame($request->id, $returned->id);
+        $this->assertSame(ErasureRequest::STATUS_OPEN, $request->fresh()->status);
+        $this->assertNull($request->fresh()->confirmation_sent_at);
+        $this->assertSame(1, $this->service()->unfinishedCount($this->owner->id));
+        $this->assertSame(ErasureRequest::STATUS_AWAITING, $their->fresh()->status);
+    }
+
+    public function test_a_request_finished_before_its_mail_failed_stays_finished(): void
+    {
+        $stale = $this->service()->recordRequest($this->members);
+        $this->service()->completeByPerson(ErasureRequest::findOrFail($stale->id));
+        $before = $stale->fresh()->getAttributes();
+        $this->assertTrue($stale->isUnfinished());
+
+        $returned = $this->service()->confirmationNotSent($stale);
+
+        $this->assertSame(ErasureRequest::STATUS_COMPLETED, $returned->status);
+        $this->assertSame($before, $stale->fresh()->getAttributes());
     }
 
     public function test_the_same_address_in_another_letter_case_is_the_same_request(): void
