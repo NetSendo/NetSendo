@@ -5,10 +5,14 @@ namespace App\Http\Controllers\Webhooks;
 use App\Services\Erasure\AddressMatcher;
 use App\Http\Controllers\Controller;
 use App\Models\ContactList;
+use App\Models\Funnel;
+use App\Models\FunnelSubscriber;
 use App\Models\RevenueEvent;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
+use App\Models\WooCommerceSettings;
 use App\Services\Sales\SalesLedger;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Log;
@@ -17,6 +21,9 @@ use Throwable;
 
 class WooCommerceController extends Controller implements HasMiddleware
 {
+    /** Source of a membership that an unpaid order began; paying ends it */
+    private const SOURCE_UNPAID = 'woocommerce_unpaid';
+
     /**
      * Authenticated like the REST API: a NetSendo API key as the bearer token
      * (ApiKeyAuth: key hash, expiry, last use). The webhook creates contacts and
@@ -46,6 +53,8 @@ class WooCommerceController extends Controller implements HasMiddleware
      *   "order_total": "99.00",
      *   "currency": "EUR" (optional, PLN without it),
      *   "order_date": "2026-12-28T10:15:00+01:00" (optional, UTC without an offset),
+     *   "shop_url": "https://shop.example" (optional; for accounts with more than one shop),
+     *   "unpaid_list_ids": [124] (optional, order_completed only),
      *   "redirect_url": "https://example.com/thank-you" (optional)
      * }
      *
@@ -53,12 +62,16 @@ class WooCommerceController extends Controller implements HasMiddleware
      * their address off the account's blocklist, except one placed before the block; without
      * order_date it counts as placed now.
      *
+     * A buyer who has paid leaves the lists in unpaid_list_ids that an order_pending put them on,
+     * and the funnels those lists started.
+     *
      * A refund of a completed order:
      * {
      *   "event": "order_refunded",
      *   "order_id": 456,
      *   "refund_total": "10.00",
-     *   "refund_id": 57 (optional; without it equal amounts count as one refund)
+     *   "refund_id": 57 (optional; without it equal amounts count as one refund),
+     *   "shop_url": "https://shop.example" (if the order came with one)
      * }
      */
     public function handle(Request $request)
@@ -81,6 +94,9 @@ class WooCommerceController extends Controller implements HasMiddleware
             'order_total' => 'nullable|string|max:50',
             'order_status' => 'nullable|string|max:50',
             'order_date' => 'nullable|string|date',
+            'shop_url' => 'nullable|string|max:500',
+            'unpaid_list_ids' => 'nullable|array',
+            'unpaid_list_ids.*' => 'integer',
             // Not checked here: an order must not lose its contact over this field
             'currency' => 'nullable',
         ]);
@@ -109,6 +125,55 @@ class WooCommerceController extends Controller implements HasMiddleware
     }
 
     /**
+     * A paid order from a shop with the NetSendo for WooCommerce plugin up to 1.1.1. That one
+     * reports orders to POST /api/v1/subscribers, with `list_id` where the endpoint asks for
+     * `contact_list_id` and the order among the custom fields. Null for any other request.
+     *
+     * Its unpaid orders are not taken: it reports every order as unpaid, just before the payment.
+     */
+    public function handleOldPlugin(Request $request): ?JsonResponse
+    {
+        $order = $request->input('custom_fields');
+
+        if ($request->has('contact_list_id')
+            || !$request->filled('list_id')
+            || !is_array($order)
+            || ($order['source'] ?? null) !== 'woocommerce'
+            || !isset($order['order_id'], $order['order_total'])
+            || !is_scalar($order['order_total'])) {
+            return null;
+        }
+
+        // WordPress introduces itself as "WordPress/6.8; https://shop.example"
+        $shopUrl = preg_match('~^WordPress/[^;]*; (https?://\S+)$~', (string) $request->userAgent(), $match) ? $match[1] : null;
+        $productName = $order['product_name'] ?? null;
+
+        $request->replace([
+            'event' => 'order_completed',
+            'email' => $request->input('email'),
+            'first_name' => $request->input('first_name'),
+            'last_name' => $request->input('last_name'),
+            'list_id' => $request->input('list_id'),
+            'order_id' => $order['order_id'],
+            'product_id' => $order['product_id'] ?? null,
+            'product_name' => is_string($productName) ? mb_substr($productName, 0, 255) : null,
+            'order_total' => (string) $order['order_total'],
+            'currency' => $this->currencyOfShop($request->user()->id, $shopUrl),
+            'shop_url' => $shopUrl,
+        ]);
+
+        return $this->handle($request);
+    }
+
+    /** The currency of a shop connected in the settings of the account, if this is one. */
+    private function currencyOfShop(int $userId, ?string $shopUrl): ?string
+    {
+        return $shopUrl === null ? null : WooCommerceSettings::forUser($userId)
+            ->first(fn (WooCommerceSettings $store) => $this->shopAddress($store->store_url) === $this->shopAddress($shopUrl))
+            ?->store_info['currency'] ?? null;
+    }
+
+    /**
      * Book a refund of an order in the sales ledger.
      */
     protected function handleRefund(Request $request)
@@ -116,6 +181,7 @@ class WooCommerceController extends Controller implements HasMiddleware
         $validated = $request->validate([
             'order_id' => 'required|integer',
             'refund_total' => 'required|string|max:50',
+            'shop_url' => 'nullable|string|max:500',
             // WooCommerce sends refund ids as numbers
             'refund_id' => ['nullable', function (string $attribute, mixed $value, \Closure $fail) {
                 if (!(is_int($value) || is_string($value)) || mb_strlen((string) $value) > 100) {
@@ -136,7 +202,7 @@ class WooCommerceController extends Controller implements HasMiddleware
             $refund = app(SalesLedger::class)->recordOrderRefund(
                 $request->user(),
                 RevenueEvent::SOURCE_WOOCOMMERCE,
-                (string) $validated['order_id'],
+                $this->orderNumber($validated),
                 $refundMinor,
                 isset($validated['refund_id']) ? (string) $validated['refund_id'] : null,
             );
@@ -159,6 +225,55 @@ class WooCommerceController extends Controller implements HasMiddleware
             'success' => true,
             'refund_recorded' => $refund !== null,
         ]);
+    }
+
+    /**
+     * The order's number in the ledger. Every shop counts its orders from one, so two shops of
+     * an account are told apart by their address.
+     */
+    private function orderNumber(array $data): string
+    {
+        if (empty($data['shop_url'])) {
+            return (string) $data['order_id'];
+        }
+
+        return "{$this->shopAddress($data['shop_url'])}#{$data['order_id']}";
+    }
+
+    /** An address of a shop without what may differ between two ways of writing it. */
+    private function shopAddress(string $url): string
+    {
+        return preg_replace('~^https?://(www\.)?~', '', strtolower(rtrim($url, '/')));
+    }
+
+    /**
+     * Take a buyer who has paid off the lists of unpaid orders. Only an active membership that an
+     * unpaid order began ends: who signed up to the list stays, who unsubscribed keeps the record.
+     * Mail planned for the list is not sent to people no longer on it; a funnel does not look at
+     * the list that started it, so it is ended here.
+     */
+    private function leaveUnpaidLists(Subscriber $subscriber, array $listIds): void
+    {
+        $lists = $subscriber->contactLists()
+            ->where('contact_lists.user_id', $subscriber->user_id)
+            ->whereKey($listIds)
+            ->wherePivot('status', Subscriber::STATUS_ACTIVE)
+            ->wherePivot('source', self::SOURCE_UNPAID)
+            ->pluck('contact_lists.id');
+
+        if ($lists->isEmpty()) {
+            return;
+        }
+
+        $subscriber->contactLists()->detach($lists);
+
+        FunnelSubscriber::where('subscriber_id', $subscriber->id)
+            ->whereNotIn('status', [FunnelSubscriber::STATUS_COMPLETED, FunnelSubscriber::STATUS_EXITED])
+            ->whereHas('funnel', fn ($funnel) => $funnel
+                ->where('trigger_type', Funnel::TRIGGER_LIST_SIGNUP)
+                ->whereIn('trigger_list_id', $lists))
+            ->get()
+            ->each->markExited('order_paid');
     }
 
     /**
@@ -210,8 +325,13 @@ class WooCommerceController extends Controller implements HasMiddleware
 
         SuppressionList::liftIfOlderThan($data['order_date'] ?? null, $userId, $data['email'], 'woocommerce');
 
+        $paid = $data['event'] === 'order_completed';
+        if ($paid) {
+            $this->leaveUnpaidLists($subscriber, array_diff($data['unpaid_list_ids'] ?? [], [$list->id]));
+        }
+
         // Put them on the target list and start autoresponder sequences
-        $subscriber->addBuyerToList($list, 'woocommerce');
+        $subscriber->addBuyerToList($list, $paid ? 'woocommerce' : self::SOURCE_UNPAID);
 
         // Store WooCommerce-specific data in custom fields if available
         $customFields = [];
@@ -239,7 +359,7 @@ class WooCommerceController extends Controller implements HasMiddleware
         // Brain 2.0: record completed orders in the unified revenue ledger
         // (previously the order total only landed in subscriber custom fields)
         $currency = $data['currency'] ?? null;
-        $isSale = $data['event'] === 'order_completed' && !empty($data['order_id']) && !empty($data['order_total']);
+        $isSale = $paid && !empty($data['order_id']) && !empty($data['order_total']);
         if ($isSale && $currency !== null && !SalesLedger::isCurrencyCode($currency)) {
             Log::warning('WooCommerce webhook: order in an unusable currency not booked', [
                 'user_id' => $userId,
@@ -253,7 +373,7 @@ class WooCommerceController extends Controller implements HasMiddleware
                     app(\App\Services\Brain\RevenueEventService::class)->recordWebhookRevenue(
                         $user,
                         \App\Models\RevenueEvent::SOURCE_WOOCOMMERCE,
-                        (string) $data['order_id'],
+                        $this->orderNumber($data),
                         (float) str_replace(',', '.', $data['order_total']),
                         strtoupper($currency ?? 'PLN'),
                         $data['email'],

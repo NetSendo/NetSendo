@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Webhooks\WooCommerceController;
 use App\Http\Resources\Api\V1\SubscriberResource;
 use App\Models\ContactList;
 use App\Models\MessageQueueEntry;
@@ -98,6 +99,10 @@ class SubscriberController extends Controller
                 'error' => 'Forbidden',
                 'message' => 'API key does not have subscribers:write permission',
             ], 403);
+        }
+
+        if ($answer = app(WooCommerceController::class)->handleOldPlugin($request)) {
+            return $answer;
         }
 
         // First validate contact_list_id to check list type

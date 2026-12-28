@@ -54,61 +54,48 @@ class NetSendo_WC_API {
     }
 
     /**
-     * Add subscriber to a list
+     * Report an order to NetSendo
      *
-     * @param string $list_id List ID
-     * @param string $email Subscriber email
-     * @param string $name Subscriber name
-     * @param array $custom_fields Additional custom fields
-     * @return bool|array Success or error
+     * NetSendo saves the buyer, puts them on the list and books the sale of a paid order. A
+     * refund lowers the sale.
+     *
+     * @param string $event 'order_completed', 'order_pending' or 'order_refunded'
+     * @param array $data See netsendo_wc_get_reports()
+     * @return true|string True when NetSendo took it, otherwise the reason it did not
      */
-    public function add_subscriber($list_id, $email, $name = '', $custom_fields = []) {
+    public function send_order_event($event, array $data) {
         if (!$this->is_configured()) {
-            $this->log('API not configured');
-            return false;
+            return __('the NetSendo URL or API Key is missing', 'netsendo-woocommerce');
         }
 
-        $endpoint = $this->api_url . '/api/v1/subscribers';
-
-        // Parse name into first and last name
-        $name_parts = explode(' ', $name, 2);
-        $first_name = $name_parts[0] ?? '';
-        $last_name = $name_parts[1] ?? '';
-
-        $body = [
-            'email' => $email,
-            'first_name' => $first_name,
-            'last_name' => $last_name,
-            'list_id' => $list_id,
-            'status' => 'active',
-            'custom_fields' => $custom_fields,
-        ];
-
-        $response = wp_remote_post($endpoint, [
+        $response = wp_remote_post($this->api_url . '/webhooks/woocommerce', [
             'headers' => [
                 'Authorization' => 'Bearer ' . $this->api_key,
                 'Content-Type' => 'application/json',
                 'Accept' => 'application/json',
             ],
-            'body' => json_encode($body),
+            'body' => wp_json_encode(['event' => $event] + $data),
             'timeout' => 30,
         ]);
 
         if (is_wp_error($response)) {
-            $this->log('API Error: ' . $response->get_error_message());
-            return false;
+            $reason = $response->get_error_message();
+        } else {
+            $code = wp_remote_retrieve_response_code($response);
+            $body = json_decode(wp_remote_retrieve_body($response), true);
+
+            // The answer of NetSendo itself, not of a page it was redirected to
+            if ($code >= 200 && $code < 300 && !empty($body['success'])) {
+                return true;
+            }
+
+            $reason = $body['message'] ?? $body['error'] ?? '';
+            $reason = ($reason && is_string($reason) ? $reason : __('unexpected answer', 'netsendo-woocommerce')) . ' (HTTP ' . $code . ')';
         }
 
-        $code = wp_remote_retrieve_response_code($response);
-        $body = json_decode(wp_remote_retrieve_body($response), true);
+        $this->log('Order event ' . $event . ' refused: ' . $reason);
 
-        if ($code >= 200 && $code < 300) {
-            $this->log('Subscriber added successfully: ' . $email . ' to list ' . $list_id);
-            return $body;
-        }
-
-        $this->log('API Error: ' . ($body['message'] ?? 'Unknown error') . ' (Code: ' . $code . ')');
-        return false;
+        return $reason;
     }
 
     /**
