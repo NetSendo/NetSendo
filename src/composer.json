@@ -2,7 +2,7 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "laravel/laravel",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
+    "description": "NetSendo - self-hosted AI sales bots for email and SMS marketing.",
     "keywords": [
         "laravel",
         "framework"
