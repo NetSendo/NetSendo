@@ -10077,7 +10077,8 @@
     },
     "erasure_requests": {
         "title": "Prośby o usunięcie danych",
-        "subtitle": "Prośby osób z Twojej bazy o usunięcie ich danych (RODO). Na załatwienie prośby masz miesiąc.",
+        "menu": "Prośby o usunięcie",
+        "subtitle": "Na załatwienie każdej prośby masz miesiąc (RODO).",
         "add": "Dodaj prośbę",
         "tabs": {
             "open": "Do załatwienia",
@@ -10115,6 +10116,8 @@
         "dismiss": "Odrzuć",
         "completed_by": "Usunął: {name}",
         "completed_by_person": "Osoba potwierdziła sama",
+        "completed_by_removed_user": "Usunął użytkownik, którego konta już nie ma",
+        "connection_lost": "Brak połączenia z serwerem. Sprawdź listę i spróbuj ponownie.",
         "note_line": "Notatka: {note}",
         "reason_line": "Powód odrzucenia: {reason}",
         "removed": {
@@ -10157,7 +10160,8 @@
                 "title": "Brak próśb"
             },
             "search": {
-                "title": "Brak próśb z takim adresem"
+                "title": "Brak próśb z takim adresem",
+                "clear": "Wyczyść szukanie"
             }
         }
     },

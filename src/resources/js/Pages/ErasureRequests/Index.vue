@@ -38,12 +38,13 @@ const { formatDate: formatDateBase } = useDateTime();
 const page = usePage();
 const { toast, showToast, dismiss: dismissToast } = useToast({ flash: true });
 
-// "Nothing to do" answers (the request already waits, or is already finished). The whole
-// flash is watched, not the text: the same answer twice in a row has to show twice.
+// "Nothing to do" answers (the request already waits, or is already finished). Deep, as in
+// useToast: Inertia keeps the flash object when the next one is equal, and the same answer
+// twice in a row has to show twice.
 watch(
     () => page.props.flash,
     (flash) => showToast(flash?.info),
-    { immediate: true },
+    { immediate: true, deep: true },
 );
 
 /* The list: tab and search ---------------------------------------------------------------- */
@@ -106,10 +107,12 @@ const number = (value) => new Intl.NumberFormat(locale.value).format(value ?? 0)
 const formatDate = (date) =>
     formatDateBase(date, null, { day: "2-digit", month: "2-digit", year: "numeric" });
 
-const completedBy = (request) =>
-    request.completed_by
-        ? t("erasure_requests.completed_by", { name: request.completed_by })
-        : t("erasure_requests.completed_by_person");
+// Empty when nobody knows: entries from before the register do not say who erased
+const completedBy = (request) => {
+    if (request.completed_by) return t("erasure_requests.completed_by", { name: request.completed_by });
+    if (request.confirmed_by_person) return t("erasure_requests.completed_by_person");
+    return request.source === "earlier" ? "" : t("erasure_requests.completed_by_removed_user");
+};
 
 /* The dialogs: one open at a time ---------------------------------------------------------- */
 
@@ -122,6 +125,12 @@ const eraseForm = useForm({});
 const dismissForm = useForm({ reason: "" });
 
 const processing = computed(() => addForm.processing || eraseForm.processing || dismissForm.processing);
+
+const openDialog = (name) => {
+    // What the previous action said would stand beside this dialog's buttons
+    dismissToast();
+    dialog.value = name;
+};
 
 const closeDialog = () => {
     if (!processing.value) dialog.value = null;
@@ -137,6 +146,11 @@ const submit = (form, url) => {
         onSuccess: () => {
             if (!page.props.flash?.error) dialog.value = null;
         },
+        // The server may have done it before the connection broke, hence "check the list"
+        onNetworkError: () => {
+            showToast(t("erasure_requests.connection_lost"), false);
+            return false;
+        },
     });
 };
 
@@ -145,7 +159,7 @@ const openAdd = () => {
     addForm.clearErrors();
     addForm.email = "";
     addForm.note = "";
-    dialog.value = "add";
+    openDialog("add");
 };
 
 const add = () => submit(addForm, route("erasure-requests.store"));
@@ -154,7 +168,7 @@ const openDismiss = (request) => {
     dismissForm.clearErrors();
     dismissForm.reason = "";
     target.value = request;
-    dialog.value = "dismiss";
+    openDialog("dismiss");
 };
 
 const dismissRequest = () => submit(dismissForm, route("erasure-requests.dismiss", target.value.id));
@@ -177,7 +191,7 @@ const loadPreview = async () => {
         // Told apart below, together with an answer that is not a count
     }
 
-    // Another dialog was opened, or this one again, while the server was answering
+    // The dialog was opened again, or the count asked for again, while the server was answering
     if (preview !== lastPreview) return;
 
     if (Number.isInteger(subscribers)) found.value = subscribers;
@@ -186,7 +200,7 @@ const loadPreview = async () => {
 
 const openErase = (request) => {
     target.value = request;
-    dialog.value = "erase";
+    openDialog("erase");
     loadPreview();
 };
 
@@ -197,7 +211,7 @@ const erase = () => {
 
 const rowButton =
     "inline-flex min-h-9 items-center whitespace-nowrap rounded-lg border border-slate-300 px-2.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-600";
-const cell = "px-3 py-3 max-md:block max-md:px-0 max-md:py-1";
+const cell = "px-3 py-3 max-xl:block max-xl:px-0 max-xl:py-1";
 const detail = "mt-1 whitespace-pre-line text-xs text-slate-600 [overflow-wrap:anywhere] dark:text-slate-400";
 const address =
     "rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-900 [overflow-wrap:anywhere] dark:bg-slate-700/60 dark:text-white";
@@ -233,7 +247,7 @@ const address =
                             class="text-sm font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
                             @click="search = ''"
                         >
-                            {{ t("common.clear") }}
+                            {{ t("erasure_requests.empty.search.clear") }}
                         </button>
                     </EmptyState>
                     <EmptyState
@@ -248,11 +262,11 @@ const address =
                     <EmptyState v-else :title="t('erasure_requests.empty.all.title')" />
                 </template>
 
-                <!-- On a phone the rows and cells become blocks: each request is a stack, with the
-                     column names it needs beside the values -->
+                <!-- Where six columns do not fit, the rows and cells become blocks: each request is a
+                     stack, with the column names it needs beside the values -->
                 <div v-else class="relative overflow-x-auto border-t border-slate-200 dark:border-slate-700/60">
-                    <table class="w-full text-sm max-md:block">
-                        <thead class="max-md:hidden">
+                    <table class="w-full text-sm max-xl:block">
+                        <thead class="max-xl:hidden">
                             <tr
                                 class="border-b border-slate-200 text-left text-xs text-slate-600 dark:border-slate-700/60 dark:text-slate-400"
                             >
@@ -266,13 +280,13 @@ const address =
                                 </th>
                             </tr>
                         </thead>
-                        <tbody class="max-md:block">
+                        <tbody class="max-xl:block">
                             <tr
                                 v-for="request in requests.data"
                                 :key="request.id"
-                                class="border-b border-slate-100 align-top transition-colors last:border-0 hover:bg-slate-50 max-md:block max-md:px-5 max-md:py-3 dark:border-slate-700/40 dark:hover:bg-slate-700/20"
+                                class="border-b border-slate-100 align-top transition-colors last:border-0 hover:bg-slate-50 max-xl:block max-xl:px-5 max-xl:py-3 dark:border-slate-700/40 dark:hover:bg-slate-700/20"
                             >
-                                <td :class="cell" class="md:min-w-48 md:pl-5">
+                                <td :class="cell" class="xl:min-w-36 xl:pl-5">
                                     <p class="font-medium text-slate-900 [overflow-wrap:anywhere] dark:text-white">
                                         {{ request.email }}
                                     </p>
@@ -282,13 +296,13 @@ const address =
                                 </td>
 
                                 <td :class="cell" class="text-slate-900 dark:text-slate-100">
-                                    <span class="text-slate-600 md:hidden dark:text-slate-400">
+                                    <span class="text-slate-600 xl:hidden dark:text-slate-400">
                                         {{ t("erasure_requests.columns.source") }}:
                                     </span>
                                     {{ t(SOURCES[request.source]) }}
                                 </td>
 
-                                <td :class="cell" class="md:max-w-72">
+                                <td :class="cell" class="xl:max-w-72">
                                     <StatusPill :tone="statusOf(request).tone">{{ t(statusOf(request).key) }}</StatusPill>
                                     <p v-if="request.link_expired" :class="detail">
                                         {{ t("erasure_requests.unconfirmed_hint") }}
@@ -296,7 +310,7 @@ const address =
 
                                     <template v-if="isFinished(request)">
                                         <p :class="detail">{{ formatDate(request.completed_at || request.dismissed_at) }}</p>
-                                        <p v-if="request.status === 'completed'" :class="detail">
+                                        <p v-if="request.status === 'completed' && completedBy(request)" :class="detail">
                                             {{ completedBy(request) }}
                                         </p>
                                         <p v-if="request.dismiss_reason" :class="detail">
@@ -327,16 +341,16 @@ const address =
                                 </td>
 
                                 <td :class="cell" class="whitespace-nowrap tabular-nums text-slate-900 dark:text-slate-100">
-                                    <span class="text-slate-600 md:hidden dark:text-slate-400">
+                                    <span class="text-slate-600 xl:hidden dark:text-slate-400">
                                         {{ t("erasure_requests.columns.requested") }}:
                                     </span>
                                     {{ formatDate(request.requested_at) }}
                                 </td>
 
-                                <td :class="[cell, { 'max-md:hidden': isFinished(request) }]">
+                                <td :class="[cell, { 'max-xl:hidden': isFinished(request) }]">
                                     <template v-if="!isFinished(request)">
                                         <p class="whitespace-nowrap tabular-nums text-slate-900 dark:text-slate-100">
-                                            <span class="text-slate-600 md:hidden dark:text-slate-400">
+                                            <span class="text-slate-600 xl:hidden dark:text-slate-400">
                                                 {{ t("erasure_requests.columns.deadline") }}:
                                             </span>
                                             {{ formatDate(request.due_at) }}
@@ -345,7 +359,7 @@ const address =
                                         <StatusPill v-if="request.overdue" tone="danger" class="mt-1">
                                             {{ t("erasure_requests.deadline.overdue") }}
                                         </StatusPill>
-                                        <p v-else :class="detail">
+                                        <p v-else :class="detail" class="xl:whitespace-nowrap">
                                             {{
                                                 request.days_left === 0
                                                     ? t("erasure_requests.deadline.today")
@@ -357,10 +371,10 @@ const address =
                                     </template>
                                 </td>
 
-                                <td :class="[cell, { 'max-md:hidden': isFinished(request) }]" class="md:pr-5">
+                                <td :class="[cell, { 'max-xl:hidden': isFinished(request) }]" class="xl:pr-5">
                                     <div
                                         v-if="!isFinished(request)"
-                                        class="flex flex-wrap gap-2 max-md:pt-1 md:justify-end"
+                                        class="flex gap-2 max-xl:flex-wrap max-xl:pt-1 xl:justify-end"
                                     >
                                         <button
                                             type="button"
@@ -460,7 +474,9 @@ const address =
         <FormDialog
             :show="dialog === 'erase'"
             :title="t('erasure_requests.erase_dialog.title')"
-            :processing="eraseForm.processing || found === null"
+            :processing="eraseForm.processing"
+            :submit-disabled="found === null"
+            danger
             :submit-label="t('erasure_requests.erase_dialog.confirm')"
             :toast="toast"
             @close="closeDialog"

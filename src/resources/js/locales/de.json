@@ -10077,7 +10077,8 @@
     },
     "erasure_requests": {
         "title": "Anfragen zur Datenlöschung",
-        "subtitle": "Anfragen von Personen aus Ihrem Bestand zur Löschung ihrer Daten (DSGVO). Für die Bearbeitung haben Sie einen Monat Zeit.",
+        "menu": "Löschanfragen",
+        "subtitle": "Für jede Anfrage haben Sie einen Monat Zeit (DSGVO).",
         "add": "Anfrage hinzufügen",
         "tabs": {
             "open": "Zu bearbeiten",
@@ -10115,6 +10116,8 @@
         "dismiss": "Ablehnen",
         "completed_by": "Gelöscht von: {name}",
         "completed_by_person": "Von der Person selbst bestätigt",
+        "completed_by_removed_user": "Gelöscht von einem Benutzer, dessen Konto nicht mehr existiert",
+        "connection_lost": "Keine Verbindung zum Server. Prüfen Sie die Liste und versuchen Sie es erneut.",
         "note_line": "Notiz: {note}",
         "reason_line": "Ablehnungsgrund: {reason}",
         "removed": {
@@ -10157,7 +10160,8 @@
                 "title": "Keine Anfragen"
             },
             "search": {
-                "title": "Keine Anfragen mit dieser Adresse"
+                "title": "Keine Anfragen mit dieser Adresse",
+                "clear": "Suche zurücksetzen"
             }
         }
     },

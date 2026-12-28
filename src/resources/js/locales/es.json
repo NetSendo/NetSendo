@@ -10077,7 +10077,8 @@
     },
     "erasure_requests": {
         "title": "Solicitudes de eliminación de datos",
-        "subtitle": "Solicitudes de personas de tu base de datos para que se eliminen sus datos (RGPD). Tienes un mes para atender cada solicitud.",
+        "menu": "Borrado de datos",
+        "subtitle": "Tienes un mes para atender cada solicitud (RGPD).",
         "add": "Añadir solicitud",
         "tabs": {
             "open": "Por atender",
@@ -10115,6 +10116,8 @@
         "dismiss": "Rechazar",
         "completed_by": "Eliminado por: {name}",
         "completed_by_person": "Confirmado por la propia persona",
+        "completed_by_removed_user": "Eliminado por un usuario cuya cuenta ya no existe",
+        "connection_lost": "Sin conexión con el servidor. Revisa la lista e inténtalo de nuevo.",
         "note_line": "Nota: {note}",
         "reason_line": "Motivo del rechazo: {reason}",
         "removed": {
@@ -10129,7 +10132,7 @@
             "retry": "Intentar de nuevo",
             "found": "Entradas de suscriptor encontradas en la cuenta: {count}. Se eliminarán junto con sus listas, etiquetas, campos e historial.",
             "not_found": "Esta dirección no está en la base de datos. Se añadirá a la lista de supresión para que no vuelva con una importación.",
-            "kept": "Se conservan los pagos (contabilidad) y las oportunidades de venta. La dirección permanece en la lista de supresión y en este registro.",
+            "kept": "Se conservan los pagos (contabilidad) y los tratos. La dirección permanece en la lista de supresión y en este registro.",
             "still_kept": "En esta versión también se conservan los envíos de formularios, las inscripciones a webinars, las reservas de Calendly, los datos de visitas, las tareas de CRM y las entradas de los registros.",
             "external": "Elimina por separado los datos en servicios externos y en copias de seguridad.",
             "confirm": "Eliminar definitivamente"
@@ -10157,7 +10160,8 @@
                 "title": "No hay solicitudes"
             },
             "search": {
-                "title": "No hay solicitudes con esta dirección"
+                "title": "No hay solicitudes con esta dirección",
+                "clear": "Limpiar búsqueda"
             }
         }
     },

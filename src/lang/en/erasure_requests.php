@@ -10,4 +10,10 @@ return [
         'not_waiting' => 'This request is already closed.',
         'failed' => 'The data could not be erased. Please try again.',
     ],
+    // What a validation message calls the fields
+    'fields' => [
+        'email' => 'email address',
+        'note' => 'note',
+        'reason' => 'reason',
+    ],
 ];

@@ -10077,7 +10077,8 @@
     },
     "erasure_requests": {
         "title": "Data erasure requests",
-        "subtitle": "Requests from people in your database to erase their data (GDPR). You have one month to handle a request.",
+        "menu": "Erasure requests",
+        "subtitle": "You have one month to handle each request (GDPR).",
         "add": "Add request",
         "tabs": {
             "open": "To handle",
@@ -10115,6 +10116,8 @@
         "dismiss": "Dismiss",
         "completed_by": "Erased by: {name}",
         "completed_by_person": "Confirmed by the person",
+        "completed_by_removed_user": "Erased by a user whose account no longer exists",
+        "connection_lost": "No connection to the server. Check the list and try again.",
         "note_line": "Note: {note}",
         "reason_line": "Reason for dismissal: {reason}",
         "removed": {
@@ -10157,7 +10160,8 @@
                 "title": "No requests"
             },
             "search": {
-                "title": "No requests with this address"
+                "title": "No requests with this address",
+                "clear": "Clear search"
             }
         }
     },

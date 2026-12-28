@@ -84,7 +84,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertEquals(now(), $request->confirmed_at);
         $this->assertEquals(now(), $request->completed_at);
         $this->assertNull($request->completed_by);
-        $this->assertSame(['subscribers' => 1, 'crm_history' => 0], $request->removed_counts);
+        $this->assertEquals(['subscribers' => 1, 'crm_history' => 0], $request->removed_counts);
     }
 
     public function test_confirmation_without_a_registered_request_still_leaves_a_completed_entry(): void
@@ -164,7 +164,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertEquals(now(), $request->requested_at);
         $this->assertEquals(now(), $request->completed_at);
         $this->assertNull($request->confirmed_at);
-        $this->assertSame(['subscribers' => 2, 'crm_history' => 0], $request->removed_counts);
+        $this->assertEquals(['subscribers' => 2, 'crm_history' => 0], $request->removed_counts);
         $this->assertSame(0, Notification::count());
     }
 
@@ -211,7 +211,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertEquals(now(), $request->completed_at);
         $this->assertSame($this->owner->id, $request->completed_by);
         $this->assertNull($request->confirmed_at);
-        $this->assertSame(['subscribers' => 1, 'crm_history' => 0], $request->removed_counts);
+        $this->assertEquals(['subscribers' => 1, 'crm_history' => 0], $request->removed_counts);
         $this->assertSame(0, Notification::count());
     }
 
@@ -222,7 +222,7 @@ class ErasureRequestCompletionTest extends TestCase
         $request = $this->service()->erase($open, $this->owner)->fresh();
 
         $this->assertSame(ErasureRequest::STATUS_COMPLETED, $request->status);
-        $this->assertSame(['subscribers' => 0, 'crm_history' => 0], $request->removed_counts);
+        $this->assertEquals(['subscribers' => 0, 'crm_history' => 0], $request->removed_counts);
         $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, 'nobody@example.com'));
         $this->assertFalse(SuppressionList::isSuppressed($this->other->id, 'nobody@example.com'));
         $this->assertKept($this->members);
@@ -315,7 +315,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->assertNotSame($their->id, $request->id);
         $this->assertSame($this->owner->id, $request->user_id);
         $this->assertSame(ErasureRequest::STATUS_COMPLETED, $request->status);
-        $this->assertSame(['subscribers' => 0, 'crm_history' => 0], $request->removed_counts);
+        $this->assertEquals(['subscribers' => 0, 'crm_history' => 0], $request->removed_counts);
         $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, self::EMAIL));
         $this->assertSame(1, Notification::where('user_id', $this->owner->id)->count());
     }

@@ -145,12 +145,19 @@ class ErasureRequestPanelTest extends TestCase
 
     public function test_the_owner_sees_the_requests_of_their_account_only(): void
     {
-        $mine = $this->request();
+        $this->request(['user_id' => $this->other->id, 'status' => ErasureRequest::STATUS_COMPLETED]);
+        $waiting = $this->request();
+        $finished = $this->request(['status' => ErasureRequest::STATUS_DISMISSED]);
 
-        foreach (['open', 'all'] as $tab) {
+        $expected = [
+            'open' => [$waiting->id],
+            'done' => [$finished->id],
+            'all' => [$finished->id, $waiting->id],
+        ];
+        foreach ($expected as $tab => $ids) {
             $props = $this->tab(['tab' => $tab, 'search' => 'anna']);
-            $this->assertSame([$mine->id], array_column($props['requests']['data'], 'id'));
-            $this->assertSame(['open' => 1, 'done' => 0, 'all' => 1], $props['counts']);
+            $this->assertSame($ids, array_column($props['requests']['data'], 'id'));
+            $this->assertSame(['open' => 1, 'done' => 1, 'all' => 2], $props['counts']);
         }
     }
 
@@ -245,6 +252,40 @@ class ErasureRequestPanelTest extends TestCase
         $this->assertCount(1, $this->addresses(['tab' => 'all', 'search' => 'person', 'page' => 2]));
     }
 
+    public function test_closing_the_only_request_of_the_last_page_leads_to_the_page_before(): void
+    {
+        foreach (range(1, 31) as $number) {
+            $last = $this->request(['email' => "person{$number}@example.com"]);
+        }
+
+        $this->actingAs($this->owner)
+            ->from(route('erasure-requests.index', ['tab' => 'open', 'search' => 'person', 'page' => 2]))
+            ->followingRedirects()
+            ->post(route('erasure-requests.dismiss', $last), ['reason' => 'A mail scanner'])
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('requests.current_page', 1)
+                ->has('requests.data', 30)
+                ->where('filters', ['tab' => 'open', 'search' => 'person'])
+                ->where('flash.success', __('erasure_requests.flash.dismissed')));
+    }
+
+    public function test_a_page_past_the_end_leads_to_the_last_one(): void
+    {
+        foreach (range(1, 31) as $number) {
+            $this->request(['email' => "person{$number}@example.com"]);
+        }
+        $this->actingAs($this->owner);
+
+        $this->get(route('erasure-requests.index', ['tab' => 'all', 'search' => 'person', 'page' => 9]))
+            ->assertRedirect(route('erasure-requests.index', ['tab' => 'all', 'search' => 'person', 'page' => 2]));
+
+        // An empty tab has a first page and stays on it
+        $this->get(route('erasure-requests.index', ['tab' => 'done', 'page' => 2]))
+            ->assertRedirect(route('erasure-requests.index', ['tab' => 'done', 'page' => 1]));
+        $this->assertSame([], $this->addresses(['tab' => 'done', 'page' => 1]));
+    }
+
     public function test_search_finds_a_request_by_part_of_the_address(): void
     {
         $this->request(['email' => 'jan_nowak@example.com']);
@@ -307,6 +348,7 @@ class ErasureRequestPanelTest extends TestCase
             'completed_at' => null,
             'dismissed_at' => null,
             'completed_by' => null,
+            'confirmed_by_person' => false,
             'note' => null,
             'dismiss_reason' => null,
             'removed_counts' => null,
@@ -324,12 +366,45 @@ class ErasureRequestPanelTest extends TestCase
         $this->assertFalse($rows[$completed->id]['overdue']);
         $this->assertSame('2026-10-02T09:00:00+00:00', $rows[$completed->id]['completed_at']);
         $this->assertSame($this->member->name, $rows[$completed->id]['completed_by']);
-        $this->assertSame(['subscribers' => 2, 'crm_history' => 1], $rows[$completed->id]['removed_counts']);
+        $this->assertEquals(['subscribers' => 2, 'crm_history' => 1], $rows[$completed->id]['removed_counts']);
 
         $this->assertNull($rows[$dismissed->id]['days_left']);
         $this->assertSame('2026-12-02T09:00:00+00:00', $rows[$dismissed->id]['dismissed_at']);
         $this->assertSame('By mail', $rows[$dismissed->id]['note']);
         $this->assertSame('Not our client', $rows[$dismissed->id]['dismiss_reason']);
+    }
+
+    public function test_an_erasure_by_a_removed_user_is_not_put_down_to_the_person(): void
+    {
+        $service = app(ErasureRequestService::class);
+        $byMember = $service->completeFromPanel($this->members, $this->member);
+        $this->member->delete();
+
+        $person = Subscriber::factory()->create(['user_id' => $this->owner->id, 'email' => 'jan@example.com']);
+        $byPerson = $service->completeByPerson($person);
+
+        $rows = array_column($this->tab(['tab' => 'done'])['requests']['data'], null, 'id');
+
+        $this->assertNull($rows[$byMember->id]['completed_by']);
+        $this->assertFalse($rows[$byMember->id]['confirmed_by_person']);
+        $this->assertNull($rows[$byPerson->id]['completed_by']);
+        $this->assertTrue($rows[$byPerson->id]['confirmed_by_person']);
+    }
+
+    public function test_the_days_left_are_counted_in_the_owners_time_zone(): void
+    {
+        // 23:30 UTC on the 27th is already the 28th in Warsaw, where it is still the 27th now
+        $this->travelTo('2026-12-27 10:00:00');
+        $request = $this->request(['requested_at' => '2026-11-27 23:30:00']);
+
+        $daysLeft = fn () => array_column($this->tab()['requests']['data'], 'days_left', 'id')[$request->id];
+
+        $this->owner->update(['timezone' => 'Europe/Warsaw']);
+        $this->assertSame(1, $daysLeft());
+
+        // Without a time zone of their own, the application's
+        $this->owner->update(['timezone' => null]);
+        $this->assertSame(0, $daysLeft());
     }
 
     public function test_the_owner_adds_a_request_by_hand(): void
@@ -480,7 +555,12 @@ class ErasureRequestPanelTest extends TestCase
     public function test_dismissing_needs_a_reason(): void
     {
         $request = $this->request(['note' => 'By phone']);
+        $this->owner->update(['locale' => 'pl']);
         $this->actingAs($this->owner);
+
+        // The field is called what the dialog calls it
+        $this->post(route('erasure-requests.dismiss', $request))
+            ->assertSessionHasErrors(['reason' => 'Pole powód jest wymagane.']);
 
         foreach ([[], ['note' => 'Wrong field'], ['reason' => str_repeat('a', 1001)]] as $input) {
             $this->post(route('erasure-requests.dismiss', $request), $input)->assertSessionHasErrors('reason');
@@ -489,7 +569,7 @@ class ErasureRequestPanelTest extends TestCase
 
         $this->post(route('erasure-requests.dismiss', $request), ['reason' => 'A mail scanner'])
             ->assertRedirect()
-            ->assertSessionHas('success', __('erasure_requests.flash.dismissed'));
+            ->assertSessionHas('success', __('erasure_requests.flash.dismissed', [], 'pl'));
 
         $request->refresh();
         $this->assertSame(ErasureRequest::STATUS_DISMISSED, $request->status);
@@ -549,11 +629,16 @@ class ErasureRequestPanelTest extends TestCase
         $this->assertSame(0, $this->sharedCount(route('profile.edit')));
     }
 
-    public function test_the_flash_texts_exist_in_every_language(): void
+    public function test_the_flash_texts_and_field_names_exist_in_every_language(): void
     {
+        $keys = [
+            'flash.added', 'flash.already_waiting', 'flash.erased', 'flash.dismissed', 'flash.not_waiting', 'flash.failed',
+            'fields.email', 'fields.note', 'fields.reason',
+        ];
+
         foreach (['pl', 'en', 'de', 'es'] as $locale) {
-            foreach (['added', 'already_waiting', 'erased', 'dismissed', 'not_waiting', 'failed'] as $key) {
-                $this->assertTrue(app('translator')->hasForLocale("erasure_requests.flash.{$key}", $locale), "{$locale}: {$key}");
+            foreach ($keys as $key) {
+                $this->assertTrue(app('translator')->hasForLocale("erasure_requests.{$key}", $locale), "{$locale}: {$key}");
             }
         }
     }

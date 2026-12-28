@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -31,13 +32,23 @@ class ErasureRequestController extends Controller
     {
     }
 
-    public function index(Request $request): Response
+    public function index(Request $request): Response|RedirectResponse
     {
         $this->authorizeOwner($request);
 
         $tab = in_array($request->query('tab'), self::TABS, true) ? $request->query('tab') : 'open';
         $search = is_string($request->query('search')) ? $request->query('search') : '';
         $ownerId = $request->user()->id;
+        $timezone = $request->user()->timezone ?: config('app.timezone');
+
+        $requests = $this->listQuery($ownerId, $tab, $search)->paginate(self::PER_PAGE)->withQueryString();
+
+        // The page may have just lost its only request; what was said about that is still to be shown
+        if ($requests->currentPage() > $requests->lastPage()) {
+            $request->session()->reflash();
+
+            return redirect($requests->url($requests->lastPage()));
+        }
 
         return Inertia::render('ErasureRequests/Index', [
             'filters' => ['tab' => $tab, 'search' => $search],
@@ -46,10 +57,7 @@ class ErasureRequestController extends Controller
                 'done' => ErasureRequest::where('user_id', $ownerId)->finished()->count(),
                 'all' => ErasureRequest::where('user_id', $ownerId)->count(),
             ],
-            'requests' => $this->listQuery($ownerId, $tab, $search)
-                ->paginate(self::PER_PAGE)
-                ->withQueryString()
-                ->through(fn (ErasureRequest $entry) => $this->row($entry)),
+            'requests' => $requests->through(fn (ErasureRequest $entry) => $this->row($entry, $timezone)),
         ]);
     }
 
@@ -60,6 +68,9 @@ class ErasureRequestController extends Controller
         $validated = $request->validate([
             'email' => 'required|email|max:255',
             'note' => 'nullable|string|max:1000',
+        ], [], [
+            'email' => __('erasure_requests.fields.email'),
+            'note' => __('erasure_requests.fields.note'),
         ]);
 
         $entry = $this->erasureRequests->addManual($request->user(), $validated['email'], $validated['note'] ?? null);
@@ -109,7 +120,11 @@ class ErasureRequestController extends Controller
     {
         $this->authorizeRequest($request, $erasureRequest);
 
-        $validated = $request->validate(['reason' => 'required|string|max:1000']);
+        $validated = $request->validate(
+            ['reason' => 'required|string|max:1000'],
+            [],
+            ['reason' => __('erasure_requests.fields.reason')],
+        );
 
         $entry = $this->erasureRequests->dismiss($erasureRequest, $validated['reason']);
 
@@ -155,7 +170,7 @@ class ErasureRequestController extends Controller
     }
 
     /** @return array<string, mixed> one row of the list, as the page receives it */
-    private function row(ErasureRequest $entry): array
+    private function row(ErasureRequest $entry, string $timezone): array
     {
         return [
             'id' => $entry->id,
@@ -165,22 +180,32 @@ class ErasureRequestController extends Controller
             'link_expired' => $entry->linkExpired(),
             'requested_at' => $entry->requested_at->toIso8601String(),
             'due_at' => $entry->dueAt()->toIso8601String(),
-            'days_left' => $this->daysLeft($entry),
+            'days_left' => $this->daysLeft($entry, $timezone),
             'overdue' => $entry->isOverdue(),
             'completed_at' => $entry->completed_at?->toIso8601String(),
             'dismissed_at' => $entry->dismissed_at?->toIso8601String(),
+            // Null for a person who confirmed, and for a user who has been deleted since
             'completed_by' => $entry->completedBy?->name,
+            'confirmed_by_person' => $entry->confirmed_at !== null,
             'note' => $entry->note,
             'dismiss_reason' => $entry->dismiss_reason,
             'removed_counts' => $entry->removed_counts,
         ];
     }
 
-    /** Calendar days: 0 on the day of the deadline, negative after it. Null once finished. */
-    private function daysLeft(ErasureRequest $entry): ?int
+    /**
+     * Calendar days in the given time zone, the one the page shows the deadline in: 0 on the
+     * day of the deadline, negative after it. Null once finished.
+     */
+    private function daysLeft(ErasureRequest $entry, string $timezone): ?int
     {
-        return $entry->isUnfinished()
-            ? (int) today()->diffInDays($entry->dueAt()->startOfDay())
-            : null;
+        if (! $entry->isUnfinished()) {
+            return null;
+        }
+
+        // The dates are compared in UTC, where every day has 24 hours
+        $day = fn (Carbon $moment) => Carbon::parse($moment->copy()->setTimezone($timezone)->toDateString(), 'UTC');
+
+        return (int) $day(now())->diffInDays($day($entry->dueAt()));
     }
 }

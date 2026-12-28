@@ -10,4 +10,10 @@ return [
         'not_waiting' => 'Esta solicitud ya está cerrada.',
         'failed' => 'No se han podido eliminar los datos. Inténtalo de nuevo.',
     ],
+    // What a validation message calls the fields
+    'fields' => [
+        'email' => 'correo electrónico',
+        'note' => 'nota',
+        'reason' => 'motivo',
+    ],
 ];

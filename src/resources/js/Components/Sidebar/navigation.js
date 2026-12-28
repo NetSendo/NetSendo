@@ -77,7 +77,7 @@ export function buildNavigation(t, { isAdmin = false, counts = {} } = {}) {
                 { label: t("navigation.forms"), href: route("forms.index"), match: ["forms.*"] },
                 { label: t("navigation.field_management"), href: route("settings.fields.index"), match: ["settings.fields.*"] },
                 { label: t("navigation.import"), href: route("subscribers.import"), match: ["subscribers.import*"] },
-                { label: t("erasure_requests.title"), href: route("erasure-requests.index"), match: ["erasure-requests.*"], adminOnly: true, count: counts.erasureRequests },
+                { label: t("erasure_requests.menu"), href: route("erasure-requests.index"), match: ["erasure-requests.*"], adminOnly: true, count: counts.erasureRequests },
             ],
         },
         {
