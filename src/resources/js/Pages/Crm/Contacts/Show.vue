@@ -3,6 +3,8 @@ import { ref, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import { Head, Link, router, useForm } from "@inertiajs/vue3";
+import DirectThreads from "@/Components/Crm/DirectThreads.vue";
+import DoNotContactSwitch from "@/Components/Crm/DoNotContactSwitch.vue";
 import SendEmailModal from "@/Components/Crm/SendEmailModal.vue";
 import TaskModal from "@/Components/Crm/TaskModal.vue";
 import EditContactModal from "@/Components/Crm/EditContactModal.vue";
@@ -23,6 +25,15 @@ const showToast = (message, success = true) => {
 const props = defineProps({
     contact: Object,
     activities: Array,
+    threads: {
+        type: Array,
+        default: () => [],
+    },
+    // null when the contact has no person on this account to write to
+    emailCheck: {
+        type: Object,
+        default: null,
+    },
     campaignEvents: Object,
     owners: Array,
     companies: Array,
@@ -66,11 +77,28 @@ const addActivity = () => {
 
 // Email modal state
 const showEmailModal = ref(false);
+// The thread being answered; null for a new message
+const replyThread = ref(null);
 
-const onEmailSent = () => {
-    // Reload the page to refresh activities
-    router.reload({ only: ["activities"] });
+const openEmailModal = (thread = null) => {
+    replyThread.value = thread;
+    showEmailModal.value = true;
 };
+
+const onEmailSent = (data) => {
+    showToast(data.message);
+    router.reload({ only: ["activities", "threads", "emailCheck"] });
+};
+
+const onDoNotContactChanged = () => {
+    // The contact carries the flag: Back must show the saved position
+    router.reload({ only: ["contact", "emailCheck"] });
+};
+
+const contactName = computed(() => {
+    const { first_name, last_name, email } = props.contact.subscriber || {};
+    return `${first_name || ""} ${last_name || ""}`.trim() || email || "";
+});
 
 // Task modal state
 const showTaskModal = ref(false);
@@ -183,8 +211,8 @@ const getActivityIcon = (type) => {
 
     <AuthenticatedLayout>
         <template #header>
-            <div class="flex items-center justify-between">
-                <div class="flex items-center gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="flex min-w-0 items-center gap-4">
                     <Link
                         href="/crm/contacts"
                         class="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-700"
@@ -203,9 +231,9 @@ const getActivityIcon = (type) => {
                             />
                         </svg>
                     </Link>
-                    <div class="flex items-center gap-3">
+                    <div class="flex min-w-0 items-center gap-3">
                         <div
-                            class="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 text-xl font-semibold text-white"
+                            class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 text-xl font-semibold text-white"
                         >
                             {{
                                 (
@@ -215,7 +243,7 @@ const getActivityIcon = (type) => {
                                 ).toUpperCase()
                             }}
                         </div>
-                        <div>
+                        <div class="min-w-0 break-words">
                             <h1
                                 class="text-2xl font-bold text-slate-900 dark:text-white"
                             >
@@ -239,7 +267,7 @@ const getActivityIcon = (type) => {
                         </div>
                     </div>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <button
                         @click="showEditModal = true"
                         class="inline-flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-300"
@@ -297,7 +325,7 @@ const getActivityIcon = (type) => {
                         {{ $t("crm.contacts.actions.add_task", "Zadanie") }}
                     </button>
                     <button
-                        @click="showEmailModal = true"
+                        @click="openEmailModal()"
                         class="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
                     >
                         <svg
@@ -338,7 +366,7 @@ const getActivityIcon = (type) => {
             </div>
         </template>
 
-        <div class="grid gap-6 lg:grid-cols-3">
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <!-- Left Column: Contact Info -->
             <div class="space-y-6">
                 <!-- Contact Details -->
@@ -362,8 +390,14 @@ const getActivityIcon = (type) => {
                             >
                                 {{ $t("crm.contacts.fields.email", "Email") }}
                             </dt>
-                            <dd class="mt-1 text-slate-900 dark:text-white">
+                            <dd class="mt-1 break-words text-slate-900 dark:text-white">
                                 {{ contact.subscriber?.email || "-" }}
+                            </dd>
+                            <dd v-if="contact.subscriber && emailCheck" class="mt-3">
+                                <DoNotContactSwitch
+                                    :subscriber="contact.subscriber"
+                                    @changed="onDoNotContactChanged"
+                                />
                             </dd>
                         </div>
                         <div>
@@ -602,6 +636,15 @@ const getActivityIcon = (type) => {
 
             <!-- Right Column: Timeline -->
             <div class="lg:col-span-2 space-y-6">
+                <!-- One-to-one correspondence -->
+                <DirectThreads
+                    :threads="threads"
+                    :contact-name="contactName"
+                    :can-send="emailCheck !== null"
+                    @compose="openEmailModal()"
+                    @reply="openEmailModal"
+                />
+
                 <!-- Quick Add Activity -->
                 <div
                     class="rounded-2xl bg-white p-6 shadow-sm dark:bg-slate-800"
@@ -614,7 +657,7 @@ const getActivityIcon = (type) => {
                         }}
                     </h2>
                     <div class="space-y-4">
-                        <div class="flex gap-2">
+                        <div class="flex flex-wrap gap-2">
                             <button
                                 v-for="type in activityTypes"
                                 :key="type.value"
@@ -925,6 +968,8 @@ const getActivityIcon = (type) => {
             :show="showEmailModal"
             :contact="contact"
             :mailboxes="mailboxes"
+            :thread="replyThread"
+            :email-check="emailCheck"
             @close="showEmailModal = false"
             @sent="onEmailSent"
         />

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Helpers\DateHelper;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 use App\Models\ContactList;
@@ -408,6 +409,7 @@ class SubscriberController extends Controller
                 'gender' => $subscriber->gender,
                 'language' => $subscriber->language,
                 'status' => $subscriber->display_status,
+                'do_not_contact_at' => $subscriber->do_not_contact_at?->toIso8601String(),
                 'source' => $subscriber->source,
                 'device' => $subscriber->device,
                 'ip_address' => $subscriber->ip_address,
@@ -1028,6 +1030,28 @@ class SubscriberController extends Controller
                 'max_rows' => \App\Services\Lists\SubscriberFileImportService::MAX_ROWS,
                 'max_file_mb' => 20,
             ],
+        ]);
+    }
+
+    /**
+     * Turn the "do not write" one-to-one flag on or off. Shared with the CRM
+     * contact card, so the whole team of the account may use it.
+     */
+    public function setDoNotContact(Request $request, Subscriber $subscriber): JsonResponse
+    {
+        $accountId = auth()->user()->admin_user_id ?? auth()->id();
+
+        if ((int) $subscriber->user_id !== (int) $accountId) {
+            abort(403);
+        }
+
+        $validated = $request->validate(['enabled' => 'required|boolean']);
+
+        $subscriber->setDoNotContact((bool) $validated['enabled']);
+
+        return response()->json([
+            'do_not_contact' => $subscriber->isDoNotContact(),
+            'do_not_contact_at' => $subscriber->do_not_contact_at?->toIso8601String(),
         ]);
     }
 

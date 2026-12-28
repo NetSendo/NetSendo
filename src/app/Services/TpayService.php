@@ -482,7 +482,9 @@ class TpayService
 
         // Link to subscriber if possible
         if ($trEmail && !$transaction->subscriber_id) {
-            $subscriber = Subscriber::where('email', $trEmail)->first();
+            $subscriber = Subscriber::where('user_id', $transaction->user_id)
+                ->where('email', $trEmail)
+                ->first();
             if ($subscriber) {
                 $transaction->update(['subscriber_id' => $subscriber->id]);
             }

@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from "vue";
 import { router } from "@inertiajs/vue3";
+import DoNotContactSwitch from "@/Components/Crm/DoNotContactSwitch.vue";
 import { useDateTime } from "@/Composables/useDateTime";
 
 const { formatDate: formatDateBase } = useDateTime();
@@ -130,6 +131,12 @@ const { t } = useI18n();
                         </span>
                     </div>
                 </div>
+
+                <DoNotContactSwitch
+                    class="mt-6 border-t border-slate-100 pt-6 dark:border-slate-800"
+                    :subscriber="subscriber"
+                    @changed="router.reload({ only: ['subscriber'] })"
+                />
 
                 <!-- Profile Details -->
                 <div

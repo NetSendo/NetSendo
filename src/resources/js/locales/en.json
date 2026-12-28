@@ -8734,6 +8734,52 @@
                 }
             }
         },
+        "direct_mail": {
+            "title": "Correspondence",
+            "new_message": "New message",
+            "reply": "Reply",
+            "empty": "There is no correspondence with this person yet.",
+            "messages_count": "Messages: {count}",
+            "you": "You",
+            "sending": "Sending...",
+            "queued": "The message is on its way. You can follow its status in the correspondence.",
+            "status": {
+                "queued": "Queued",
+                "sent": "Sent",
+                "failed": "Not sent: {reason}",
+                "blocked": "Blocked: {reason}"
+            },
+            "blocked": {
+                "bounced": "This address bounces mail. Sending is blocked.",
+                "suppressed": "This address is on the suppression list. Sending is blocked.",
+                "deleted": "This person has been deleted. Sending is blocked.",
+                "generic": "Sending to this person is blocked."
+            },
+            "reason": {
+                "bounced": "the address bounces mail",
+                "suppressed": "the address is on the suppression list",
+                "deleted": "the person was deleted",
+                "not_active": "the person is not active",
+                "do_not_contact": "“do not write” flag",
+                "crm_contact_deleted": "the CRM contact was deleted"
+            },
+            "warning": {
+                "not_active": "This person is inactive or unsubscribed.",
+                "no_active_subscription": "This person has no active subscription.",
+                "do_not_contact": "This person has the “do not write” flag."
+            },
+            "confirm": "Send anyway (for example, a reply to a complaint).",
+            "body_removed": "The content has been removed.",
+            "show_full": "Show whole message",
+            "hide_full": "Hide quoted text",
+            "no_reply_inbox": "Replies to this mailbox will not appear here — it has no reply inbox set up.",
+            "dnc": {
+                "label": "Do not write 1:1",
+                "hint": "You will see a warning when sending by hand. List subscriptions do not change.",
+                "since": "Turned on {date}",
+                "failed": "Could not save. Please try again."
+            }
+        },
         "cardintel": {
             "title": "CardIntel Agent",
             "subtitle": "AI-powered business card scanner",

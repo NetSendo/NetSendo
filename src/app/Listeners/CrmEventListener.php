@@ -5,6 +5,7 @@ namespace App\Listeners;
 use App\Events\CrmDealStageChanged;
 use App\Events\CrmTaskOverdue;
 use App\Events\CrmContactReplied;
+use App\Models\DirectThreadMessage;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use App\Notifications\DealStageChangedNotification;
@@ -75,6 +76,12 @@ class CrmEventListener
             'last_activity_at' => now(),
         ]);
 
+        // A reply stored in a one-to-one thread: point the history line at it
+        $thread = $event->directThreadMessageId === null ? [] : [
+            'direct_thread_id' => DirectThreadMessage::whereKey($event->directThreadMessageId)->value('direct_thread_id'),
+            'direct_thread_message_id' => $event->directThreadMessageId,
+        ];
+
         // Create activity record
         $event->contact->activities()->create([
             'user_id' => $event->contact->user_id,
@@ -86,7 +93,7 @@ class CrmEventListener
                 'channel' => $event->channel,
                 'message_id' => $event->messageId,
                 'subject' => $event->subject,
-            ],
+            ] + $thread,
         ]);
     }
 

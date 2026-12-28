@@ -93,6 +93,7 @@ class MessageController extends Controller
         $user = $request->user();
 
         $query = Message::where('user_id', $user->id)
+            ->withoutDirectMail()
             ->with(['mailbox', 'contactLists', 'excludedLists', 'tags']);
 
         // Filter by channel (email/sms)

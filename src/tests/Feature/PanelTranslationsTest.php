@@ -43,6 +43,10 @@ class PanelTranslationsTest extends TestCase
         'js/Pages/Deliverability/InboxPassport.vue',
         'js/Components/Deliverability/DnsRecordGenerator.vue',
         'js/Pages/MailingList/Create.vue',
+        // CRM correspondence
+        'js/Components/Crm/DirectThreads.vue',
+        'js/Components/Crm/DoNotContactSwitch.vue',
+        'js/Components/Crm/SendEmailModal.vue',
     ];
 
     public function test_the_listed_php_files_have_no_polish_texts_in_string_literals(): void

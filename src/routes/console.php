@@ -45,6 +45,13 @@ Schedule::command('cron:daily-maintenance')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/cron-daily.log'));
 
+// One-to-one threads: removed 12 months after the last message, and when their person was deleted
+// without model events (bulk delete)
+Schedule::command('direct-mail:prune')
+    ->dailyAt('03:40')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/direct-mail-prune.log'));
+
 // Czyszczenie starych kolejek Laravel (opcjonalne)
 Schedule::command('queue:prune-batches --hours=48')
     ->dailyAt('04:30');

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CrmContact;
 use App\Models\CrmCompany;
 use App\Models\CrmActivity;
+use App\Models\DirectThread;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Models\Tag;
@@ -12,10 +13,13 @@ use App\Models\Mailbox;
 use App\Models\UserCalendarConnection;
 use App\Models\UserZoomConnection;
 use App\Services\GoogleCalendarService;
-use App\Services\Mail\MailProviderService;
+use App\Services\Mail\DirectMail\DirectMailRefused;
+use App\Services\Mail\DirectMail\DirectMailService;
+use App\Services\Mail\DirectMail\RecipientPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Lang;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -270,7 +274,7 @@ class CrmContactController extends Controller
     /**
      * Display the specified contact.
      */
-    public function show(CrmContact $contact): Response
+    public function show(CrmContact $contact, DirectMailService $directMail, RecipientPolicy $recipientPolicy): Response
     {
         $userId = auth()->user()->admin_user_id ?? auth()->id();
 
@@ -306,7 +310,21 @@ class CrmContactController extends Controller
         $companies = CrmCompany::forUser($userId)->orderBy('name')->get(['id', 'name']);
 
         // Get mailboxes for email sending
-        $mailboxes = Mailbox::forUser($userId)->active()->get(['id', 'name', 'from_email', 'is_default']);
+        $withReplyInbox = Mailbox::forUser($userId)->replyEnabled()->pluck('id');
+        $mailboxes = Mailbox::forUser($userId)->active()->canSendIndividual()
+            ->get(['id', 'name', 'from_email', 'is_default'])
+            ->map(fn (Mailbox $mailbox) => [
+                ...$mailbox->only(['id', 'name', 'from_email', 'is_default']),
+                // Whether replies to it are read, and so can appear in a thread
+                'reply_enabled' => $withReplyInbox->contains($mailbox->id),
+            ]);
+
+        // One-to-one correspondence with this person
+        $subscriber = $this->accountSubscriber($contact, $userId);
+        $threads = $subscriber ? $directMail->threadsFor($subscriber) : [];
+        $emailCheck = $subscriber
+            ? $recipientPolicy->check($subscriber, RecipientPolicy::MODE_MANUAL)->toArray()
+            : null;
 
         // Get calendar connection for sync UI (needed for TaskModal integrations)
         $calendarConnection = UserCalendarConnection::where('user_id', $userId)
@@ -331,6 +349,8 @@ class CrmContactController extends Controller
         return Inertia::render('Crm/Contacts/Show', [
             'contact' => $contact,
             'activities' => $activities,
+            'threads' => $threads,
+            'emailCheck' => $emailCheck,
             'campaignEvents' => $campaignEvents,
             'owners' => $owners,
             'companies' => $companies,
@@ -445,9 +465,9 @@ class CrmContactController extends Controller
     }
 
     /**
-     * Send an email to the contact.
+     * Send a one-to-one email to the contact, in a new thread or in one of theirs.
      */
-    public function sendEmail(Request $request, CrmContact $contact, MailProviderService $mailProviderService): JsonResponse
+    public function sendEmail(Request $request, CrmContact $contact, DirectMailService $directMail): JsonResponse
     {
         $userId = auth()->user()->admin_user_id ?? auth()->id();
 
@@ -456,91 +476,92 @@ class CrmContactController extends Controller
         }
 
         $validated = $request->validate([
-            'subject' => 'required|string|max:255',
+            'subject' => 'required_without:thread_id|nullable|string|max:255',
             'body' => 'required|string|max:50000',
             'mailbox_id' => 'nullable|exists:mailboxes,id',
+            'thread_id' => 'nullable|integer|min:1',
+            'confirm_warnings' => 'boolean',
         ]);
 
-        // Get recipient email from contact's subscriber
-        $recipientEmail = $contact->subscriber?->email;
-        if (!$recipientEmail) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Kontakt nie ma przypisanego adresu email.',
-            ], 422);
+        $subscriber = $this->accountSubscriber($contact, $userId);
+
+        if (!$subscriber?->email) {
+            return $this->refusedEmail('no_email', __('crm.direct_mail.errors.no_email'));
         }
 
-        // Get mailbox
+        $thread = empty($validated['thread_id'])
+            ? null
+            : DirectThread::where('user_id', $userId)
+                ->where('subscriber_id', $subscriber->id)
+                ->findOrFail($validated['thread_id']);
+
         $mailbox = null;
         if (!empty($validated['mailbox_id'])) {
-            $mailbox = Mailbox::forUser($userId)
-                ->active()
-                ->find($validated['mailbox_id']);
-        }
+            // A deleted mailbox passes the rule above; it must not fall back to another one
+            $mailbox = Mailbox::find($validated['mailbox_id']);
 
-        if (!$mailbox) {
-            $mailbox = $mailProviderService->getBestMailbox($userId, 'system');
-        }
-
-        if (!$mailbox) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Brak skonfigurowanej skrzynki pocztowej. Przejdź do Ustawień > Skrzynki pocztowe.',
-            ], 422);
+            if (!$mailbox) {
+                return $this->refusedEmail('mailbox_not_allowed', __('crm.direct_mail.errors.mailbox_not_allowed'));
+            }
         }
 
         try {
-            $provider = $mailProviderService->getProvider($mailbox);
-
-            // Prepare HTML body with basic formatting
-            $htmlBody = '<div style="font-family: sans-serif; line-height: 1.6;">'
-                . nl2br(e($validated['body']))
-                . '</div>';
-
-            $result = $provider->send(
-                to: $recipientEmail,
-                subject: $validated['subject'],
-                html: $htmlBody,
-                text: $validated['body']
+            $threadMessage = $directMail->send(
+                $subscriber,
+                $validated['subject'] ?? '',
+                $validated['body'],
+                thread: $thread,
+                mailbox: $mailbox,
+                sentById: auth()->id(),
+                contact: $contact,
+                warningsConfirmed: (bool) ($validated['confirm_warnings'] ?? false),
             );
-
-            if (!$result['success']) {
-                return response()->json([
-                    'success' => false,
-                    'message' => $result['error'] ?? 'Wystąpił błąd podczas wysyłania emaila.',
-                ], 500);
-            }
-
-            // Increment mailbox sent count
-            $mailbox->incrementSentCount();
-
-            $recipientName = trim(($contact->subscriber?->first_name ?? '') . ' ' . ($contact->subscriber?->last_name ?? ''));
-            // Log activity to CRM contact
-            $contact->logActivity('email', __('crm.activities.log.email_sent', ['subject' => $validated['subject']]), [
-                'subject' => $validated['subject'],
-                'mailbox_name' => $mailbox->name,
-                'mailbox_id' => $mailbox->id,
-                'recipient_email' => $recipientEmail,
-                'recipient_name' => $recipientName ?: null,
-            ]);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Email został wysłany pomyślnie.',
-            ]);
-
-        } catch (\Exception $e) {
-            \Log::error('CRM email send failed', [
-                'contact_id' => $contact->id,
-                'mailbox_id' => $mailbox->id,
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Wystąpił błąd podczas wysyłania emaila: ' . $e->getMessage(),
-            ], 500);
+        } catch (DirectMailRefused $e) {
+            return match ($e->reasonCode) {
+                DirectMailRefused::RECIPIENT_BLOCKED => $this->refusedEmail(
+                    $e->reasonCode,
+                    $this->blockedMessage($e->check->reason),
+                    ['reason' => $e->check->reason],
+                ),
+                DirectMailRefused::WARNINGS_NOT_CONFIRMED => $this->refusedEmail(
+                    $e->reasonCode,
+                    __('crm.direct_mail.errors.warnings_not_confirmed'),
+                    ['warnings' => $e->check->warnings],
+                ),
+                DirectMailRefused::THREAD_MISMATCH => abort(404),
+                default => $this->refusedEmail($e->reasonCode, __("crm.direct_mail.errors.{$e->reasonCode}")),
+            };
         }
+
+        return response()->json([
+            'success' => true,
+            'message' => __('crm.direct_mail.queued'),
+            'thread_id' => $threadMessage->direct_thread_id,
+            'thread_message_id' => $threadMessage->id,
+            'status' => $threadMessage->status,
+        ]);
+    }
+
+    /**
+     * The contact's person, unless they belong to another account.
+     */
+    private function accountSubscriber(CrmContact $contact, int $userId): ?Subscriber
+    {
+        $subscriber = $contact->subscriber;
+
+        return $subscriber && (int) $subscriber->user_id === $userId ? $subscriber : null;
+    }
+
+    private function refusedEmail(string $code, string $message, array $extra = []): JsonResponse
+    {
+        return response()->json(['success' => false, 'code' => $code] + $extra + ['message' => $message], 422);
+    }
+
+    private function blockedMessage(string $reason): string
+    {
+        $key = "crm.direct_mail.blocked.{$reason}";
+
+        return Lang::has($key) ? __($key) : __('crm.direct_mail.blocked.generic');
     }
 
     /**

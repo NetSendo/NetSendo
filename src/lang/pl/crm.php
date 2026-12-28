@@ -384,6 +384,21 @@ return [
             'task_completed' => 'Zadanie wykonane: :title',
         ],
     ],
+    'direct_mail' => [
+        'queued' => 'Wiadomość trafiła do wysyłki. Jej stan zobaczysz w korespondencji.',
+        'blocked' => [
+            'bounced' => 'Ten adres odbija pocztę. Wysyłka jest zablokowana.',
+            'suppressed' => 'Ten adres jest na liście wykluczeń. Wysyłka jest zablokowana.',
+            'deleted' => 'Ta osoba została usunięta. Wysyłka jest zablokowana.',
+            'generic' => 'Wysyłka do tej osoby jest zablokowana.',
+        ],
+        'errors' => [
+            'no_email' => 'Kontakt nie ma adresu e-mail.',
+            'no_mailbox' => 'Brak aktywnej skrzynki, która może wysyłać pojedyncze wiadomości.',
+            'mailbox_not_allowed' => 'Ta skrzynka nie może wysyłać pojedynczych wiadomości.',
+            'warnings_not_confirmed' => 'Potwierdź, że chcesz wysłać mimo ostrzeżeń.',
+        ],
+    ],
     'notifications' => [
         'contact_replied' => [
             'subject' => 'Nowa odpowiedź od :name',

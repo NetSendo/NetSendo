@@ -222,6 +222,7 @@ class DashboardStatsService
     private function recentCampaigns(): Collection
     {
         $messages = Message::with('contactLists:id,name')
+            ->withoutDirectMail()
             ->orderByDesc('created_at')
             ->limit(6)
             ->get();
@@ -269,6 +270,7 @@ class DashboardStatsService
     private function scheduled(): Collection
     {
         return Message::with('contactLists:id,name')
+            ->withoutDirectMail()
             ->where('status', 'scheduled')
             ->where('type', 'broadcast')
             ->where('scheduled_at', '>', now())

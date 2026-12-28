@@ -32,7 +32,8 @@ class MessageController extends Controller
     public function index(Request $request)
     {
         // E-mail only: SMS messages have their own list (SmsController) and their own editor
-        $query = auth()->user()->messages()->email()->with(['contactLists', 'attachments', 'abTest']);
+        // One-to-one thread mails are read on the person's card, not here
+        $query = auth()->user()->messages()->email()->withoutDirectMail()->with(['contactLists', 'attachments', 'abTest']);
 
         // Filter by Type
         if ($request->filled('type')) {
@@ -190,6 +191,7 @@ class MessageController extends Controller
     private function indexCounts(): array
     {
         $rows = auth()->user()->messages()->email()
+            ->withoutDirectMail()
             ->selectRaw('type, status, COUNT(*) as total')
             ->groupBy('type', 'status')
             ->get();
@@ -1901,6 +1903,7 @@ class MessageController extends Controller
     public function searchSentMessages(Request $request)
     {
         $query = auth()->user()->messages()
+            ->withoutDirectMail()
             ->where('status', 'sent')
             ->select('id', 'subject', 'created_at', 'sent_count');
 

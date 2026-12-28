@@ -60,6 +60,9 @@ class SendGridProvider implements MailProviderInterface
             // (its own bounce domain); a Return-Path header would not be honoured.
             unset($headers['Return-Path']);
 
+            // SendGrid gives every mail its own identifier
+            $headers = array_filter($headers, fn ($name) => strcasecmp($name, 'Message-ID') !== 0, ARRAY_FILTER_USE_KEY);
+
             if (!empty($headers)) {
                 $payload['headers'] = $headers;
             }

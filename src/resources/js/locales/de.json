@@ -7964,6 +7964,52 @@
                 }
             }
         },
+        "direct_mail": {
+            "title": "Korrespondenz",
+            "new_message": "Neue Nachricht",
+            "reply": "Antworten",
+            "empty": "Es gibt noch keine Korrespondenz mit dieser Person.",
+            "messages_count": "Nachrichten: {count}",
+            "you": "Sie",
+            "sending": "Senden...",
+            "queued": "Die Nachricht ist im Versand. Ihren Status sehen Sie in der Korrespondenz.",
+            "status": {
+                "queued": "In der Warteschlange",
+                "sent": "Gesendet",
+                "failed": "Nicht gesendet: {reason}",
+                "blocked": "Gesperrt: {reason}"
+            },
+            "blocked": {
+                "bounced": "Diese Adresse weist E-Mails zurück. Der Versand ist gesperrt.",
+                "suppressed": "Diese Adresse steht auf der Sperrliste. Der Versand ist gesperrt.",
+                "deleted": "Diese Person wurde gelöscht. Der Versand ist gesperrt.",
+                "generic": "Der Versand an diese Person ist gesperrt."
+            },
+            "reason": {
+                "bounced": "Adresse weist E-Mails zurück",
+                "suppressed": "Adresse auf der Sperrliste",
+                "deleted": "Person gelöscht",
+                "not_active": "Person nicht aktiv",
+                "do_not_contact": "Kennzeichen „nicht anschreiben“",
+                "crm_contact_deleted": "CRM-Kontakt gelöscht"
+            },
+            "warning": {
+                "not_active": "Diese Person ist inaktiv oder abgemeldet.",
+                "no_active_subscription": "Diese Person hat kein aktives Abonnement.",
+                "do_not_contact": "Diese Person hat das Kennzeichen „nicht anschreiben“."
+            },
+            "confirm": "Trotzdem senden (zum Beispiel eine Antwort auf eine Reklamation).",
+            "body_removed": "Der Inhalt wurde entfernt.",
+            "show_full": "Ganze Nachricht anzeigen",
+            "hide_full": "Zitierten Text ausblenden",
+            "no_reply_inbox": "Antworten an dieses Postfach erscheinen hier nicht – es hat keinen eingerichteten Posteingang für Antworten.",
+            "dnc": {
+                "label": "Nicht 1:1 anschreiben",
+                "hint": "Beim manuellen Versand sehen Sie eine Warnung. Listenabonnements ändern sich nicht.",
+                "since": "Eingeschaltet am {date}",
+                "failed": "Speichern fehlgeschlagen. Bitte versuchen Sie es erneut."
+            }
+        },
         "cardintel": {
             "title": "CardIntel Agent",
             "subtitle": "KI-gesteuerter Visitenkartenscanner",

@@ -8315,6 +8315,52 @@
                 }
             }
         },
+        "direct_mail": {
+            "title": "Correspondencia",
+            "new_message": "Nuevo mensaje",
+            "reply": "Responder",
+            "empty": "Todavía no hay correspondencia con esta persona.",
+            "messages_count": "Mensajes: {count}",
+            "you": "Tú",
+            "sending": "Enviando...",
+            "queued": "El mensaje está en camino. Verás su estado en la correspondencia.",
+            "status": {
+                "queued": "En cola",
+                "sent": "Enviado",
+                "failed": "No enviado: {reason}",
+                "blocked": "Bloqueado: {reason}"
+            },
+            "blocked": {
+                "bounced": "Esta dirección rebota el correo. El envío está bloqueado.",
+                "suppressed": "Esta dirección está en la lista de exclusión. El envío está bloqueado.",
+                "deleted": "Esta persona ha sido eliminada. El envío está bloqueado.",
+                "generic": "El envío a esta persona está bloqueado."
+            },
+            "reason": {
+                "bounced": "la dirección rebota el correo",
+                "suppressed": "la dirección está en la lista de exclusión",
+                "deleted": "persona eliminada",
+                "not_active": "persona no activa",
+                "do_not_contact": "marca «no escribir»",
+                "crm_contact_deleted": "contacto CRM eliminado"
+            },
+            "warning": {
+                "not_active": "Esta persona está inactiva o dada de baja.",
+                "no_active_subscription": "Esta persona no tiene ninguna suscripción activa.",
+                "do_not_contact": "Esta persona tiene la marca «no escribir»."
+            },
+            "confirm": "Enviar de todos modos (por ejemplo, la respuesta a una reclamación).",
+            "body_removed": "El contenido se ha eliminado.",
+            "show_full": "Mostrar el mensaje completo",
+            "hide_full": "Ocultar el texto citado",
+            "no_reply_inbox": "Las respuestas a este buzón no aparecerán aquí: no tiene configurada una bandeja de entrada de respuestas.",
+            "dnc": {
+                "label": "No escribir 1:1",
+                "hint": "Verás una advertencia al enviar a mano. No cambia las suscripciones a listas.",
+                "since": "Activado el {date}",
+                "failed": "No se pudo guardar. Inténtalo de nuevo."
+            }
+        },
         "cardintel": {
             "title": "CardIntel Agent",
             "subtitle": "Escáner de tarjetas de visita con IA",

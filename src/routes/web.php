@@ -90,6 +90,9 @@ Route::middleware(['auth', '2fa'])->group(function () {
     // Quick add subscriber to CRM as lead
     Route::post('subscribers/{subscriber}/add-to-crm', [\App\Http\Controllers\SubscriberController::class, 'addToCrm'])->name('subscribers.add-to-crm');
 
+    // "Do not write" one-to-one flag; list subscriptions stay as they are
+    Route::post('subscribers/{subscriber}/do-not-contact', [\App\Http\Controllers\SubscriberController::class, 'setDoNotContact'])->name('subscribers.do-not-contact');
+
     // Groups & Tags
     Route::resource('groups', \App\Http\Controllers\ContactListGroupController::class);
     Route::resource('tags', \App\Http\Controllers\TagController::class)->except(['create', 'edit', 'show']);
