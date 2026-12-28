@@ -518,8 +518,8 @@ class ContentSweep
                     return false;
                 }
 
-                // No classes are built from what is stored
-                $job = (array) unserialize($command, ['allowed_classes' => false]);
+                // No classes are built from what is stored. A damaged command only warns, and reads as nothing
+                $job = (array) @unserialize($command, ['allowed_classes' => false]);
 
                 if (! in_array($job[$property] ?? null, $own)) {
                     return false;

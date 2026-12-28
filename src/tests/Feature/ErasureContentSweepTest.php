@@ -620,6 +620,29 @@ class ErasureContentSweepTest extends TestCase
         $this->assertSame([$later], $this->failedJobIds());
     }
 
+    public function test_a_damaged_failed_job_does_not_hold_up_the_clean_up(): void
+    {
+        $damaged = function (array $data) {
+            $id = $this->failedJob(new DispatchWebhookJob($this->webhook($this->owner), 'sms.sent', $data));
+            $payload = json_decode(DB::table('failed_jobs')->where('id', $id)->value('payload'), true);
+            $payload['data']['command'] = substr($payload['data']['command'], 0, -20);
+            DB::table('failed_jobs')->where('id', $id)->update(['payload' => json_encode($payload)]);
+
+            return $id;
+        };
+        $unreadable = $damaged(['email' => self::EMAIL]);
+        $this->failedJob(new DispatchWebhookJob($this->webhook($this->owner), 'sms.sent', ['email' => self::EMAIL]));
+        $byModel = $this->failedJob(new SendFunnelSmsJob($this->person, 'Hi', $this->owner->id));
+        $payload = json_decode(DB::table('failed_jobs')->where('id', $byModel)->value('payload'), true);
+        $payload['data']['command'] = substr($payload['data']['command'], 0, -5);
+        DB::table('failed_jobs')->where('id', $byModel)->update(['payload' => json_encode($payload)]);
+
+        $request = $this->sweep($this->erase());
+
+        $this->assertSame([$unreadable], $this->failedJobIds());
+        $this->assertNotNull($request->logs_cleaned_at);
+    }
+
     /** @return array<int, int> */
     private function failedJobIds(): array
     {
