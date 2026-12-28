@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Fixed
+
+- **The WooCommerce and Shopify webhooks accept an API key.** `POST /webhooks/woocommerce` and `POST /webhooks/shopify` looked the bearer key up in columns the API key table never had, so since they were added every call that carried a key ended in a server error and no order reached the list or the revenue records. Both now check the key the way the REST API does: it must exist and must not be expired, and it shows as used in the key list. The key needs the `subscribers:write` permission, as `POST /api/v1/subscribers` does; a key without it answers 403. Refusals have the REST API's shape (`error` and `message`).
+- **The Shopify webhook saves the buyer.** Behind the key check it searched contacts by a list column that was removed when a contact could join several lists, so orders and new customers would still have failed. The buyer is now saved as a contact of the key owner's account and added to the list, which starts the list's autoresponders and automations; a contact the account already has is reused instead of duplicated.
+
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 
 **Release date:** 2026-12-04
