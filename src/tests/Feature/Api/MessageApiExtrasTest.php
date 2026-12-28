@@ -428,4 +428,20 @@ class MessageApiExtrasTest extends TestCase
 
         $this->assertSame(MessageQueueEntry::STATUS_PLANNED, $message->queueEntries()->first()->status);
     }
+
+    public function test_a_one_off_sms_has_nothing_to_resend(): void
+    {
+        $subscriber = $this->subscribe('a@example.com');
+        $sms = $this->createMessage(['type' => 'sms', 'day' => null, 'status' => 'queued', 'is_individual' => true]);
+        $sms->queueEntries()->create(['subscriber_id' => $subscriber->id, 'status' => MessageQueueEntry::STATUS_FAILED]);
+
+        foreach ([[], ['confirm' => true]] as $payload) {
+            $this->api()->postJson("/api/v1/messages/{$sms->id}/resend-failed", $payload)
+                ->assertStatus(422)
+                ->assertJsonPath('message', 'The campaign has no failed recipients');
+        }
+
+        $this->assertSame(MessageQueueEntry::STATUS_FAILED, $sms->queueEntries()->sole()->status);
+        $this->assertSame('queued', $sms->fresh()->status);
+    }
 }

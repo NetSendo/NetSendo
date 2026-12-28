@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\ContactList;
 use App\Models\Subscriber;
 use App\Models\SystemPage;
@@ -86,7 +87,7 @@ class ActivationController extends Controller
             Log::error('Activation failed', [
                 'subscriber_id' => $subscriber->id,
                 'list_id' => $list->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
             ]);
             return $this->renderSystemPage('activation_error', $subscriber, $list);
         }
@@ -150,7 +151,7 @@ class ActivationController extends Controller
             Log::error('Resubscribe failed', [
                 'subscriber_id' => $subscriber->id,
                 'list_id' => $list->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
             ]);
             return $this->renderSystemPage('signup_error', $subscriber, $list);
         }

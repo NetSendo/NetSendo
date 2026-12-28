@@ -47,6 +47,8 @@ class Subscriber extends Model
         'clicks_count',
         'source',
         'timezone',
+        'do_not_contact_at',
+        'do_not_contact_source',
         // 'tags',
     ];
 
@@ -58,6 +60,7 @@ class Subscriber extends Model
         'opens_count' => 'integer',
         'clicks_count' => 'integer',
         'is_active_global' => 'boolean',
+        'do_not_contact_at' => 'datetime',
         // 'tags' => 'array',
     ];
 
@@ -73,6 +76,11 @@ class Subscriber extends Model
     public const STATUS_UNSUBSCRIBED = 'unsubscribed';
     public const STATUS_BOUNCED = 'bounced';
 
+    /** Who set the "do not write" flag (do_not_contact_source) */
+    public const DNC_SOURCE_OWNER = 'owner';
+    public const DNC_SOURCE_FOOTER = 'footer';
+    public const DNC_SOURCE_AGENT = 'agent';
+
     /**
      * Statuses the admin interface shows and filters by.
      */
@@ -87,6 +95,15 @@ class Subscriber extends Model
     {
         // "field_updated" automations (FieldChangeNotifier decides if any listen)
         static::updated(fn (Subscriber $subscriber) => \App\Services\Automation\FieldChangeNotifier::subscriberUpdated($subscriber));
+
+        // One-to-one threads go with the person, on an ordinary delete and on
+        // erasure alike. Query-builder deletes raise no event: direct-mail:prune.
+        static::deleting(function (Subscriber $subscriber) {
+            DirectThread::where('user_id', $subscriber->user_id)
+                ->where('subscriber_id', $subscriber->id)
+                ->get()
+                ->each->purge();
+        });
     }
 
     /**
@@ -146,6 +163,23 @@ class Subscriber extends Model
     public function isDeliverable(): bool
     {
         return $this->display_status === self::STATUS_ACTIVE;
+    }
+
+    /**
+     * Whether this person asked, or was marked, not to be written to
+     * one-to-one. List subscriptions and campaigns are not affected.
+     */
+    public function isDoNotContact(): bool
+    {
+        return $this->do_not_contact_at !== null;
+    }
+
+    public function setDoNotContact(bool $on, string $source = self::DNC_SOURCE_OWNER): void
+    {
+        $this->update([
+            'do_not_contact_at' => $on ? now() : null,
+            'do_not_contact_source' => $on ? $source : null,
+        ]);
     }
 
     /**
@@ -317,6 +351,23 @@ class Subscriber extends Model
     }
 
     /**
+     * Put a buyer on the list of their shop. An order is not a new consent: somebody who
+     * unsubscribed from the list or bounced on it stays so, and an address on the blocklist
+     * joins nothing.
+     */
+    public function addBuyerToList(ContactList $list, string $shop): void
+    {
+        $status = $this->contactLists()->whereKey($list->id)->first()?->pivot->status;
+
+        if (in_array($status, [self::STATUS_UNSUBSCRIBED, self::STATUS_BOUNCED], true)
+            || SuppressionList::isSuppressed($this->user_id, $this->email)) {
+            return;
+        }
+
+        $this->addToList($list->id, $shop);
+    }
+
+    /**
      * Unsubscribe this subscriber from a list, as the unsubscribe link does:
      * the membership keeps its row with status `unsubscribed`, what is still
      * planned for the list's messages is dropped, and SubscriberUnsubscribed
@@ -356,6 +407,34 @@ class Subscriber extends Model
         return true;
     }
 
+    /**
+     * Restore a deleted person who comes back without signing up: by a booking, an order or an
+     * entry in the CRM. The mail from before stays behind: they leave the lists they were active
+     * on, what was planned for them is dropped and unfinished funnels end. The lists they
+     * unsubscribed from, bounced on or never confirmed keep their record, and so do the global
+     * status and the inactive flag.
+     */
+    public function restoreWithoutOldMail(): void
+    {
+        DB::transaction(function () {
+            // Two notifications about one order can both have read the person as deleted: the
+            // later one must not drop what the first has started since
+            if (!static::onlyTrashed()->whereKey($this->id)->lockForUpdate()->exists()) {
+                $this->refresh();
+
+                return;
+            }
+
+            $this->restore();
+
+            $this->contactLists()->wherePivot('status', self::STATUS_ACTIVE)->detach();
+            MessageQueueEntry::where('subscriber_id', $this->id)->delete();
+            FunnelSubscriber::where('subscriber_id', $this->id)
+                ->whereNotIn('status', [FunnelSubscriber::STATUS_COMPLETED, FunnelSubscriber::STATUS_EXITED])
+                ->get()
+                ->each->markExited('subscriber_deleted');
+        });
+    }
 
     /**
      * Get all custom field values for this subscriber

@@ -154,6 +154,38 @@ class CalendlyIntegration extends Model
     }
 
     /**
+     * Encrypt the webhook signing key before saving.
+     */
+    public function setWebhookSigningKeyAttribute($value): void
+    {
+        $this->attributes['webhook_signing_key'] = $value ? Crypt::encryptString($value) : null;
+    }
+
+    /**
+     * Decrypt the webhook signing key when retrieving.
+     */
+    public function getWebhookSigningKeyAttribute($value): ?string
+    {
+        if (!$value) {
+            return null;
+        }
+        try {
+            return Crypt::decryptString($value);
+        } catch (\Exception $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Whether Calendly can deliver bookings here: there is a subscription, and the key that proves
+     * its deliveries is known. Connections made before the key was kept have none.
+     */
+    public function isWebhookReady(): bool
+    {
+        return $this->webhook_id && $this->webhook_signing_key;
+    }
+
+    /**
      * Check if the access token is expired or about to expire.
      */
     public function isTokenExpired(): bool

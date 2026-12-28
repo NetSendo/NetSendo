@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Helpers\DatabaseText;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -195,7 +196,7 @@ class FormIntegration extends Model
             $this->increment('error_count');
             $this->update([
                 'last_triggered_at' => now(),
-                'last_error' => $error,
+                'last_error' => DatabaseText::fit($error, 1000), // may quote the endpoint's answer
                 'status' => $this->error_count >= 5 ? 'error' : 'active', // Auto-disable after 5 errors
             ]);
         }

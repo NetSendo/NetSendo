@@ -80,7 +80,7 @@ class WebinarHostController extends Controller
         $validated = $request->validate([
             'message' => 'required|string|max:500',
             'type' => 'sometimes|string|in:info,warning,success,promo',
-            'session_id' => 'nullable|exists:webinar_sessions,id',
+            'session_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('webinar_sessions', 'id')->where('webinar_id', $webinar->id)],
         ]);
 
         $session = $validated['session_id'] ?? null
@@ -138,6 +138,8 @@ class WebinarHostController extends Controller
      */
     public function viewersCount(Webinar $webinar): JsonResponse
     {
+        $this->authorize('view', $webinar);
+
         // In real implementation, this would count active WebSocket connections
         // For now, we use fake viewers + any real tracking
         return response()->json([

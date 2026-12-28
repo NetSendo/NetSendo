@@ -1418,16 +1418,20 @@ class BrainController extends Controller
             $attributedShare = null;
             $rpm30d = null;
             try {
-                $revenue30d = (int) \App\Models\RevenueEvent::forUser($user->id)->recent(30)->sum('amount');
-                $revenue7d = (int) \App\Models\RevenueEvent::forUser($user->id)->recent(7)->sum('amount');
-                $revenuePrev30d = (int) \App\Models\RevenueEvent::forUser($user->id)
+                $revenue30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->sum('amount');
+                $revenue7d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(7)->sum('amount');
+                $revenuePrev30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()
                     ->whereBetween('occurred_at', [$now->copy()->subDays(60), $now->copy()->subDays(30)])
                     ->sum('amount');
-                $attributed30d = (int) \App\Models\RevenueEvent::forUser($user->id)->recent(30)->attributed()->sum('amount');
-                $attributedShare = $revenue30d > 0 ? round(($attributed30d / $revenue30d) * 100, 1) : null;
+                $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->attributed()->sum('amount');
+                // The refund of a sale from before these 30 days can push the share outside 0–100
+                $attributedShare = $revenue30d > 0 ? round(max(0, min(100, $attributed30d / $revenue30d * 100)), 1) : null;
 
-                $delivered30d = \App\Models\MessageQueueEntry::whereHas('message', fn ($q) => $q->where('user_id', $user->id))
+                // Sends of the same people whose revenue is divided by them
+                $senderIds = $user->isAdmin() ? $user->accountUserIds() : [$user->id];
+                $delivered30d = \App\Models\MessageQueueEntry::whereHas('message', fn ($q) => $q->whereIn('user_id', $senderIds))
                     ->where('status', \App\Models\MessageQueueEntry::STATUS_SENT)
+                    ->withoutOneOffSms()
                     ->where('sent_at', '>=', $monthAgo)
                     ->count();
                 $rpm30d = $delivered30d > 0 ? round(($attributed30d / 100) / $delivered30d * 1000, 2) : null;

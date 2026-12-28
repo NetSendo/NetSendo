@@ -197,6 +197,38 @@ class DashboardStatsTest extends TestCase
         $this->assertSame('email', $scheduled[0]['channel']);
     }
 
+    public function test_recent_campaigns_list_only_the_signed_in_accounts_messages(): void
+    {
+        $other = User::factory()->create();
+        // The other account's messages are both older and newer than ours
+        $this->message(['user_id' => $other->id, 'subject' => 'Other account, older']);
+        $mine = $this->message(['subject' => 'Mine']);
+        $this->message(['user_id' => $other->id, 'subject' => 'Other account, newer']);
+
+        $this->assertSame(['Mine'], array_column($this->stats()->json('recent_campaigns'), 'name'));
+
+        $this->user = $other;
+        $this->assertEqualsCanonicalizing(
+            ['Other account, older', 'Other account, newer'],
+            array_column($this->stats()->json('recent_campaigns'), 'name')
+        );
+        $this->assertNotContains($mine->id, array_column($this->stats()->json('recent_campaigns'), 'id'));
+    }
+
+    public function test_scheduled_lists_only_the_signed_in_accounts_broadcasts(): void
+    {
+        $other = User::factory()->create();
+        $planned = ['status' => 'scheduled', 'scheduled_at' => '2026-11-12 09:00:00'];
+        // The other account's broadcast goes out sooner, so it would lead an unscoped list
+        $this->message(['user_id' => $other->id, 'subject' => 'Other account launch', 'scheduled_at' => '2026-11-11 18:00:00'] + $planned);
+        $mine = $this->message(['subject' => 'My launch'] + $planned);
+
+        $this->assertSame([$mine->id], array_column($this->stats()->json('scheduled'), 'id'));
+
+        $this->user = $other;
+        $this->assertSame(['Other account launch'], array_column($this->stats()->json('scheduled'), 'name'));
+    }
+
     public function test_guests_cannot_read_the_dashboard_numbers(): void
     {
         $this->getJson(route('api.dashboard.stats'))->assertUnauthorized();

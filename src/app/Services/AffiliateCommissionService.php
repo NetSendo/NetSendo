@@ -190,11 +190,12 @@ class AffiliateCommissionService
     }
 
     /**
-     * Bulk approve commissions by IDs.
+     * Bulk approve commissions by IDs, among those of the given programs.
      */
-    public function bulkApprove(array $commissionIds): int
+    public function bulkApprove(array $commissionIds, array $programIds): int
     {
         return AffiliateCommission::whereIn('id', $commissionIds)
+            ->whereHas('offer', fn ($query) => $query->whereIn('program_id', $programIds))
             ->where('status', 'pending')
             ->update([
                 'status' => 'approved',

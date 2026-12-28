@@ -8,6 +8,7 @@
  *
  * `match` and `except` are route-name patterns for `route().current()`; they decide which item
  * is highlighted and which section opens. `gold` names the licence feature behind a page.
+ * `count` is how many things wait on a page; the menu shows it when it is above zero.
  */
 
 const ICONS = {
@@ -42,9 +43,11 @@ const ICONS = {
 
 /**
  * @param {(key: string) => string} t  translator
- * @param {{ isAdmin: boolean }} options
+ * @param {{ isAdmin: boolean, counts: { erasureRequests?: number }, brainTools: boolean }} options
+ *     `brainTools`: whether this user may open the page of tool connections (the shared prop of
+ *     the same name)
  */
-export function buildNavigation(t, { isAdmin = false } = {}) {
+export function buildNavigation(t, { isAdmin = false, counts = {}, brainTools = false } = {}) {
     const sections = [
         {
             key: "dashboard",
@@ -76,6 +79,7 @@ export function buildNavigation(t, { isAdmin = false } = {}) {
                 { label: t("navigation.forms"), href: route("forms.index"), match: ["forms.*"] },
                 { label: t("navigation.field_management"), href: route("settings.fields.index"), match: ["settings.fields.*"] },
                 { label: t("navigation.import"), href: route("subscribers.import"), match: ["subscribers.import*"] },
+                { label: t("erasure_requests.menu"), href: route("erasure-requests.index"), match: ["erasure-requests.*"], adminOnly: true, count: counts.erasureRequests },
             ],
         },
         {
@@ -110,6 +114,7 @@ export function buildNavigation(t, { isAdmin = false } = {}) {
             items: [
                 { label: t("brain.chat"), href: route("brain.index"), match: ["brain.index"] },
                 { label: t("brain.monitor_label"), href: route("brain.monitor"), match: ["brain.monitor"] },
+                { label: t("brain.tools.nav"), href: route("brain.tools.index"), match: ["brain.tools.*"], gold: "brain_external_tools", hidden: !brainTools },
                 { label: t("brain.settings_label"), href: route("brain.settings"), match: ["brain.settings"] },
                 { label: t("brain.guide_label"), href: route("brain.guide"), match: ["brain.guide"] },
             ],
@@ -188,7 +193,7 @@ export function buildNavigation(t, { isAdmin = false } = {}) {
     return sections.map((section) => ({
         ...section,
         icon: ICONS[section.key],
-        items: (section.items || []).filter((item) => !item.adminOnly || isAdmin),
+        items: (section.items || []).filter((item) => !item.hidden && (!item.adminOnly || isAdmin)),
     }));
 }
 

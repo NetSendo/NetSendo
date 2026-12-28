@@ -4,15 +4,29 @@ namespace App\Http\Controllers;
 
 use App\Models\ContactList;
 use App\Models\ExternalPage;
+use App\Models\PolarProduct;
 use App\Models\SalesFunnel;
+use App\Models\StripeProduct;
+use App\Models\TpayProduct;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class SalesFunnelController extends Controller
 {
+    /**
+     * Payment products a funnel can be attached to, by the type the panel sends.
+     */
+    private const PRODUCT_MODELS = [
+        'stripe' => StripeProduct::class,
+        'polar' => PolarProduct::class,
+        'tpay' => TpayProduct::class,
+    ];
+
     /**
      * Get all sales funnels for the authenticated user.
      */
@@ -145,12 +159,52 @@ class SalesFunnelController extends Controller
     }
 
     /**
+     * Attach a sales funnel to a payment product, or detach it (funnel_id null).
+     *
+     * The product update routes cannot do this: they expect the whole product
+     * form (Stripe, Tpay) or push the change to the payment provider (Polar).
+     */
+    public function assign(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'product_type' => ['required', Rule::in(array_keys(self::PRODUCT_MODELS))],
+            'product_id' => ['required', 'integer'],
+            'funnel_id' => ['present', 'nullable', 'integer'],
+        ]);
+
+        $product = self::PRODUCT_MODELS[$validated['product_type']]::findOrFail($validated['product_id']);
+        $this->authorize('update', $product);
+
+        $funnel = null;
+        if ($validated['funnel_id'] !== null) {
+            // The funnel has to be on the product's account and open to the signed-in user.
+            // A missing funnel and another account's funnel get the same answer.
+            $funnel = SalesFunnel::forUser($product->user_id)->find($validated['funnel_id']);
+            if (!$funnel || $request->user()->cannot('view', $funnel)) {
+                throw ValidationException::withMessages([
+                    'funnel_id' => __('sales_funnels.invalid_funnel'),
+                ]);
+            }
+        }
+
+        $product->update(['sales_funnel_id' => $funnel?->id]);
+
+        return response()->json([
+            'product' => [
+                'id' => $product->id,
+                'sales_funnel_id' => $product->sales_funnel_id,
+            ],
+            'message' => $funnel ? __('sales_funnels.assigned') : __('sales_funnels.unassigned'),
+        ]);
+    }
+
+    /**
      * Generate embed code for a product with sales funnel.
      */
     public function getEmbedCode(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'product_type' => ['required', 'in:stripe,polar'],
+            'product_type' => ['required', Rule::in(array_keys(self::PRODUCT_MODELS))],
             'product_id' => ['required', 'integer'],
             'funnel_id' => ['required', 'exists:sales_funnels,id'],
         ]);

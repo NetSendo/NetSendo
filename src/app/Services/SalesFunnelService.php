@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\ContactList;
 use App\Models\SalesFunnel;
 use App\Models\Subscriber;
+use App\Models\Tag;
 use Illuminate\Support\Facades\Log;
 
 class SalesFunnelService
@@ -25,7 +27,6 @@ class SalesFunnelService
 
         Log::info('Processing sales funnel purchase', [
             'funnel_id' => $funnel->id,
-            'email' => $email,
             'target_list_id' => $funnel->target_list_id,
             'purchase_tag' => $funnel->purchase_tag,
         ]);
@@ -46,6 +47,8 @@ class SalesFunnelService
      */
     private function subscribeToList(SalesFunnel $funnel, string $email, ?string $name): void
     {
+        $subscriber = null;
+
         try {
             $list = ContactList::find($funnel->target_list_id);
             if (!$list) {
@@ -78,8 +81,9 @@ class SalesFunnelService
         } catch (\Exception $e) {
             Log::error('Sales funnel: failed to subscribe to list', [
                 'funnel_id' => $funnel->id,
-                'email' => $email,
-                'error' => $e->getMessage(),
+                'list_id' => $funnel->target_list_id,
+                'subscriber_id' => $subscriber?->id,
+                'error' => AddressMatcher::withoutAddress($e, $email),
             ]);
         }
     }
@@ -90,33 +94,30 @@ class SalesFunnelService
     private function addPurchaseTag(SalesFunnel $funnel, string $email): void
     {
         try {
-            $subscriber = Subscriber::where('email', $email)->first();
+            // The same address can exist on several accounts: only the funnel owner's counts.
+            $subscriber = $funnel->user_id
+                ? Subscriber::where('user_id', $funnel->user_id)->where('email', $email)->first()
+                : null;
             if (!$subscriber) {
                 Log::info('Sales funnel: subscriber not found for tag', [
                     'funnel_id' => $funnel->id,
-                    'email' => $email,
                 ]);
                 return;
             }
 
-            // Get current tags and add new one
-            $tags = $subscriber->tags ?? [];
-            if (!in_array($funnel->purchase_tag, $tags)) {
-                $tags[] = $funnel->purchase_tag;
-                $subscriber->update(['tags' => $tags]);
+            $tag = Tag::firstOrCreate(['name' => $funnel->purchase_tag, 'user_id' => $funnel->user_id]);
+            $subscriber->addTag($tag);
 
-                Log::info('Sales funnel: tag added to subscriber', [
-                    'funnel_id' => $funnel->id,
-                    'subscriber_id' => $subscriber->id,
-                    'tag' => $funnel->purchase_tag,
-                ]);
-            }
+            Log::info('Sales funnel: tag added to subscriber', [
+                'funnel_id' => $funnel->id,
+                'subscriber_id' => $subscriber->id,
+                'tag' => $funnel->purchase_tag,
+            ]);
 
         } catch (\Exception $e) {
             Log::error('Sales funnel: failed to add tag', [
                 'funnel_id' => $funnel->id,
-                'email' => $email,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, $email),
             ]);
         }
     }

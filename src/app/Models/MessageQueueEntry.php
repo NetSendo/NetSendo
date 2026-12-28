@@ -105,6 +105,15 @@ class MessageQueueEntry extends Model
     }
 
     /**
+     * A one-off SMS of the API has an entry to say who got it, and its message the default
+     * channel "email": whatever counts mail leaves these out.
+     */
+    public function scopeWithoutOneOffSms($query, string $column = 'message_id')
+    {
+        return $query->whereNotIn($column, Message::withTrashed()->where('type', 'sms')->select('id'));
+    }
+
+    /**
      * Scope for pending entries (planned or queued).
      */
     public function scopePending($query)

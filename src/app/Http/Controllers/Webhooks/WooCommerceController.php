@@ -2,12 +2,18 @@
 
 namespace App\Http\Controllers\Webhooks;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Http\Controllers\Controller;
 use App\Models\ContactList;
+use App\Models\RevenueEvent;
 use App\Models\Subscriber;
+use App\Models\SuppressionList;
+use App\Services\Sales\SalesLedger;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class WooCommerceController extends Controller implements HasMiddleware
 {
@@ -38,11 +44,30 @@ class WooCommerceController extends Controller implements HasMiddleware
      *   "product_id": 789,
      *   "product_name": "Product Name",
      *   "order_total": "99.00",
+     *   "currency": "EUR" (optional, PLN without it),
+     *   "order_date": "2026-12-28T10:15:00+01:00" (optional, UTC without an offset),
      *   "redirect_url": "https://example.com/thank-you" (optional)
+     * }
+     *
+     * The buyer joins the list unless they unsubscribed from it or bounced on it. An order takes
+     * their address off the account's blocklist, except one placed before the block; without
+     * order_date it counts as placed now.
+     *
+     * A refund of a completed order:
+     * {
+     *   "event": "order_refunded",
+     *   "order_id": 456,
+     *   "refund_total": "10.00",
+     *   "refund_id": 57 (optional; without it equal amounts count as one refund)
      * }
      */
     public function handle(Request $request)
     {
+        // A refund is about an order, not a contact: none is looked up or changed
+        if ($request->input('event') === 'order_refunded') {
+            return $this->handleRefund($request);
+        }
+
         // The API key was checked by the middleware; the key owner is the request user
         $validated = $request->validate([
             'event' => 'required|in:order_completed,order_pending',
@@ -55,6 +80,9 @@ class WooCommerceController extends Controller implements HasMiddleware
             'product_name' => 'nullable|string|max:255',
             'order_total' => 'nullable|string|max:50',
             'order_status' => 'nullable|string|max:50',
+            'order_date' => 'nullable|string|date',
+            // Not checked here: an order must not lose its contact over this field
+            'currency' => 'nullable',
         ]);
 
         try {
@@ -67,8 +95,10 @@ class WooCommerceController extends Controller implements HasMiddleware
             ]);
         } catch (\Exception $e) {
             Log::error('WooCommerce webhook error', [
-                'error' => $e->getMessage(),
-                'payload' => $validated,
+                'error' => AddressMatcher::withoutAddress($e, $validated['email']),
+                'event' => $validated['event'],
+                'user_id' => $request->user()->id,
+                'order_id' => $validated['order_id'] ?? null,
             ]);
 
             return response()->json([
@@ -76,6 +106,59 @@ class WooCommerceController extends Controller implements HasMiddleware
                 'error' => $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Book a refund of an order in the sales ledger.
+     */
+    protected function handleRefund(Request $request)
+    {
+        $validated = $request->validate([
+            'order_id' => 'required|integer',
+            'refund_total' => 'required|string|max:50',
+            // WooCommerce sends refund ids as numbers
+            'refund_id' => ['nullable', function (string $attribute, mixed $value, \Closure $fail) {
+                if (!(is_int($value) || is_string($value)) || mb_strlen((string) $value) > 100) {
+                    $fail("The {$attribute} field must be a number or a text of at most 100 characters.");
+                }
+            }],
+        ]);
+
+        // WooCommerce's own order data states refund totals as negative numbers
+        $refundMinor = abs(SalesLedger::toMinor($validated['refund_total']));
+        if ($refundMinor === 0) {
+            throw ValidationException::withMessages([
+                'refund_total' => 'The refund_total field must be an amount other than zero.',
+            ]);
+        }
+
+        try {
+            $refund = app(SalesLedger::class)->recordOrderRefund(
+                $request->user(),
+                RevenueEvent::SOURCE_WOOCOMMERCE,
+                (string) $validated['order_id'],
+                $refundMinor,
+                isset($validated['refund_id']) ? (string) $validated['refund_id'] : null,
+            );
+        } catch (Throwable $e) {
+            // Not the message: a database error quotes the values, the address among them
+            Log::error('WooCommerce webhook: refund not recorded', [
+                'user_id' => $request->user()->id,
+                'order_id' => $validated['order_id'],
+                'exception' => $e::class,
+                'code' => $e->getCode(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'The refund could not be recorded',
+            ], 500);
+        }
+
+        return response()->json([
+            'success' => true,
+            'refund_recorded' => $refund !== null,
+        ]);
     }
 
     /**
@@ -103,14 +186,13 @@ class WooCommerceController extends Controller implements HasMiddleware
 
         if ($subscriber) {
             if ($subscriber->trashed()) {
-                $subscriber->restore();
+                $subscriber->restoreWithoutOldMail();
             }
 
             // Update existing subscriber
             $subscriber->update([
                 'first_name' => $data['first_name'] ?? $subscriber->first_name,
                 'last_name' => $data['last_name'] ?? $subscriber->last_name,
-                'is_active_global' => true,
             ]);
         } else {
             // Create new subscriber
@@ -126,8 +208,10 @@ class WooCommerceController extends Controller implements HasMiddleware
             $isNew = true;
         }
 
-        // Attach/reactivate on the target list and start autoresponder sequences
-        $subscriber->addToList($list->id, 'woocommerce');
+        SuppressionList::liftIfOlderThan($data['order_date'] ?? null, $userId, $data['email'], 'woocommerce');
+
+        // Put them on the target list and start autoresponder sequences
+        $subscriber->addBuyerToList($list, 'woocommerce');
 
         // Store WooCommerce-specific data in custom fields if available
         $customFields = [];
@@ -154,7 +238,15 @@ class WooCommerceController extends Controller implements HasMiddleware
 
         // Brain 2.0: record completed orders in the unified revenue ledger
         // (previously the order total only landed in subscriber custom fields)
-        if ($data['event'] === 'order_completed' && !empty($data['order_id']) && !empty($data['order_total'])) {
+        $currency = $data['currency'] ?? null;
+        $isSale = $data['event'] === 'order_completed' && !empty($data['order_id']) && !empty($data['order_total']);
+        if ($isSale && $currency !== null && !SalesLedger::isCurrencyCode($currency)) {
+            Log::warning('WooCommerce webhook: order in an unusable currency not booked', [
+                'user_id' => $userId,
+                'order_id' => $data['order_id'],
+                'subscriber_id' => $subscriber->id,
+            ]);
+        } elseif ($isSale) {
             try {
                 $user = \App\Models\User::find($userId);
                 if ($user) {
@@ -163,20 +255,19 @@ class WooCommerceController extends Controller implements HasMiddleware
                         \App\Models\RevenueEvent::SOURCE_WOOCOMMERCE,
                         (string) $data['order_id'],
                         (float) str_replace(',', '.', $data['order_total']),
-                        'PLN',
+                        strtoupper($currency ?? 'PLN'),
                         $data['email'],
                         $subscriber->id,
                         ['product_id' => $data['product_id'] ?? null, 'product_name' => $data['product_name'] ?? null]
                     );
                 }
             } catch (\Exception $e) {
-                Log::warning('WooCommerce revenue event failed', ['error' => $e->getMessage()]);
+                Log::warning('WooCommerce revenue event failed', ['error' => AddressMatcher::withoutAddress($e, $data['email'])]);
             }
         }
 
         Log::info('WooCommerce subscriber processed', [
             'event' => $data['event'],
-            'email' => $data['email'],
             'list_id' => $list->id,
             'subscriber_id' => $subscriber->id,
             'is_new' => $isNew,

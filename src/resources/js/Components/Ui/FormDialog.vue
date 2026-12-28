@@ -1,4 +1,5 @@
 <script setup>
+import DangerButton from "@/Components/DangerButton.vue";
 import Modal from "@/Components/Modal.vue";
 import PrimaryButton from "@/Components/PrimaryButton.vue";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
@@ -17,6 +18,12 @@ defineProps({
     maxWidth: { type: String, default: "xl" },
     processing: { type: Boolean, default: false },
     submitLabel: { type: String, default: "" },
+    // What the button says while processing, when it is not a save
+    processingLabel: { type: String, default: "" },
+    // The form cannot be sent yet; unlike `processing`, the button keeps its label
+    submitDisabled: { type: Boolean, default: false },
+    // Sending the form destroys something: the button is red
+    danger: { type: Boolean, default: false },
     // Validation messages of the last save, each once
     errors: { type: Array, default: () => [] },
     errorsTitle: { type: String, default: "" },
@@ -103,9 +110,13 @@ defineEmits(["close", "submit"]);
                     <SecondaryButton type="button" @click="$emit('close')">
                         {{ $t("common.cancel") }}
                     </SecondaryButton>
-                    <PrimaryButton type="submit" :disabled="processing">
-                        {{ processing ? $t("common.saving") : submitLabel || $t("common.save") }}
-                    </PrimaryButton>
+                    <component
+                        :is="danger ? DangerButton : PrimaryButton"
+                        type="submit"
+                        :disabled="processing || submitDisabled"
+                    >
+                        {{ processing ? processingLabel || $t("common.saving") : submitLabel || $t("common.save") }}
+                    </component>
                 </div>
             </footer>
         </form>

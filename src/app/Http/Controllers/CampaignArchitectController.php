@@ -94,8 +94,9 @@ class CampaignArchitectController extends Controller
             'average_order_value' => 'nullable|numeric|min:0',
             'margin_percent' => 'nullable|numeric|min:0|max:100',
             'decision_cycle_days' => 'nullable|integer|min:1',
+            // The form offers the user's own lists only
             'selected_lists' => 'required|array|min:1',
-            'selected_lists.*' => 'exists:contact_lists,id',
+            'selected_lists.*' => ['integer', \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where('user_id', Auth::id())],
         ]);
 
         // Check campaign limit for SILVER plan
@@ -168,6 +169,7 @@ class CampaignArchitectController extends Controller
             'margin_percent' => 'sometimes|numeric|min:0|max:100',
             'decision_cycle_days' => 'sometimes|integer|min:1',
             'selected_lists' => 'sometimes|array|min:1',
+            'selected_lists.*' => ['integer', \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where('user_id', Auth::id())],
         ]);
 
         $plan->update($validated);
@@ -218,7 +220,7 @@ class CampaignArchitectController extends Controller
     {
         $validated = $request->validate([
             'list_ids' => 'required|array|min:1',
-            'list_ids.*' => 'exists:contact_lists,id',
+            'list_ids.*' => ['integer', \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where('user_id', Auth::id())],
         ]);
 
         $audienceData = $this->architectService->getAudienceData($validated['list_ids']);

@@ -185,9 +185,9 @@ class SituationAnalyzer
         // 6.5 Revenue (Brain 2.0 Phase 2 — unified ledger). Gives the planner
         // actual money signals: what we earned and which campaigns earned it.
         try {
-            $revenue30d = (int) \App\Models\RevenueEvent::forUser($user->id)->recent(30)->sum('amount');
-            $attributed30d = (int) \App\Models\RevenueEvent::forUser($user->id)->recent(30)->attributed()->sum('amount');
-            $topCampaigns = \App\Models\RevenueEvent::forUser($user->id)
+            $revenue30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->sum('amount');
+            $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->attributed()->sum('amount');
+            $topCampaigns = \App\Models\RevenueEvent::visibleTo($user)->money()
                 ->recent(30)
                 ->attributed()
                 ->selectRaw('attributed_message_id, SUM(amount) as total')

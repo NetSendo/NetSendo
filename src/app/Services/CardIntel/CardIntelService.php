@@ -2,6 +2,7 @@
 
 namespace App\Services\CardIntel;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\CardIntelScan;
 use App\Models\CardIntelExtraction;
 use App\Models\CardIntelContext;
@@ -73,6 +74,9 @@ class CardIntelService
 
             if (isset($scan)) {
                 $scan->markAsFailed($e->getMessage());
+            } elseif (isset($storageInfo)) {
+                // No scan refers to the file, so nothing would ever remove it
+                $this->storageService->delete($storageInfo['file_path']);
             }
 
             throw $e;
@@ -332,7 +336,7 @@ class CardIntelService
             Log::error('CardIntel addToEmailList failed', [
                 'scan_id' => $scan->id,
                 'list_id' => $listId,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $fields['email']),
             ]);
 
             CardIntelAction::createForScan($scan, CardIntelAction::TYPE_ADD_EMAIL_LIST, [

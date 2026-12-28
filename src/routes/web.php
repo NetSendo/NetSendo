@@ -87,8 +87,18 @@ Route::middleware(['auth', '2fa'])->group(function () {
     // Advanced single subscriber delete (with list selection and GDPR)
     Route::post('subscribers/{subscriber}/advanced-delete', [\App\Http\Controllers\SubscriberController::class, 'advancedDelete'])->name('subscribers.advanced-delete');
 
+    // Erasure requests (GDPR), for the account owner
+    Route::get('erasure-requests', [\App\Http\Controllers\ErasureRequestController::class, 'index'])->name('erasure-requests.index');
+    Route::post('erasure-requests', [\App\Http\Controllers\ErasureRequestController::class, 'store'])->name('erasure-requests.store');
+    Route::get('erasure-requests/{erasureRequest}/preview', [\App\Http\Controllers\ErasureRequestController::class, 'preview'])->name('erasure-requests.preview');
+    Route::post('erasure-requests/{erasureRequest}/erase', [\App\Http\Controllers\ErasureRequestController::class, 'erase'])->name('erasure-requests.erase');
+    Route::post('erasure-requests/{erasureRequest}/dismiss', [\App\Http\Controllers\ErasureRequestController::class, 'dismiss'])->name('erasure-requests.dismiss');
+
     // Quick add subscriber to CRM as lead
     Route::post('subscribers/{subscriber}/add-to-crm', [\App\Http\Controllers\SubscriberController::class, 'addToCrm'])->name('subscribers.add-to-crm');
+
+    // "Do not write" one-to-one flag; list subscriptions stay as they are
+    Route::post('subscribers/{subscriber}/do-not-contact', [\App\Http\Controllers\SubscriberController::class, 'setDoNotContact'])->name('subscribers.do-not-contact');
 
     // Groups & Tags
     Route::resource('groups', \App\Http\Controllers\ContactListGroupController::class);
@@ -300,6 +310,25 @@ Route::middleware(['auth', '2fa'])->group(function () {
 
         // KPI
         Route::get('/api/kpi', [\App\Http\Controllers\BrainController::class, 'kpi'])->name('api.kpi');
+
+        // Connections to outside tool servers. `brain.tools`: 404 while the switch is off, 403 for a
+        // team member. The page, reading a tool list and disconnecting are open on SILVER.
+        Route::prefix('tools')->name('tools.')->middleware('brain.tools')
+            ->controller(\App\Http\Controllers\BrainToolsController::class)->group(function () {
+                Route::get('/', 'index')->name('index');
+                Route::get('/connections/{connection}/tools', 'tools')->name('connections.tools')->whereNumber('connection');
+                Route::delete('/connections/{connection}', 'destroy')->name('connections.destroy')->whereNumber('connection');
+
+                Route::middleware('licensed:brain_external_tools')->group(function () {
+                    Route::post('/probe', 'probe')->name('probe');
+                    Route::get('/oauth/callback', 'callback')->name('callback');
+                    Route::post('/connections', 'store')->name('connections.store');
+                    Route::post('/connections/{connection}/reconnect', 'reconnect')->name('connections.reconnect')->whereNumber('connection');
+                    Route::post('/connections/{connection}/refresh', 'refresh')->name('connections.refresh')->whereNumber('connection');
+                    Route::put('/connections/{connection}/tools', 'updateTools')->name('connections.tools.update')->whereNumber('connection');
+                    Route::post('/connections/{connection}/tools/{tool}/try', 'try')->name('connections.tools.try')->whereNumber(['connection', 'tool']);
+                });
+            });
     });
 
     // AutoTag Pro - Segmentation Dashboard (GOLD)
@@ -731,6 +760,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::delete('/{salesFunnel}', [\App\Http\Controllers\SalesFunnelController::class, 'destroy'])->name('destroy');
         Route::get('/options', [\App\Http\Controllers\SalesFunnelController::class, 'getOptions'])->name('options');
         Route::post('/embed-code', [\App\Http\Controllers\SalesFunnelController::class, 'getEmbedCode'])->name('embed-code');
+        Route::post('/assign', [\App\Http\Controllers\SalesFunnelController::class, 'assign'])->name('assign');
     });
 
     // Name Database (Gender Personalization)
@@ -1051,7 +1081,8 @@ Route::post('/preferences/{subscriber}/confirm', [\App\Http\Controllers\Subscrib
 
 // GDPR Data Deletion (Right to be Forgotten)
 Route::post('/preferences/{subscriber}/delete', [\App\Http\Controllers\SubscriberPreferencesController::class, 'requestDeletion'])->name('subscriber.data.delete');
-Route::get('/data/delete/{subscriber}/confirm', [\App\Http\Controllers\SubscriberPreferencesController::class, 'confirmDeletion'])->name('subscriber.data.delete.confirm');
+Route::get('/data/delete/{subscriber}/confirm', [\App\Http\Controllers\SubscriberPreferencesController::class, 'confirmDeletion'])->where('subscriber', '[0-9]{1,18}')->name('subscriber.data.delete.confirm');
+Route::post('/data/delete/{subscriber}/confirm', [\App\Http\Controllers\SubscriberPreferencesController::class, 'applyDeletion'])->where('subscriber', '[0-9]{1,18}')->name('subscriber.data.delete.apply');
 
 // Subscriber Activation Routes (signed URLs from system emails)
 Route::get('/activate/{subscriber}/{list}', [\App\Http\Controllers\ActivationController::class, 'activate'])->name('subscriber.activate');

@@ -2,6 +2,7 @@
 
 namespace App\Services\Automation;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\AutomationRule;
 use App\Models\AutomationRuleLog;
 use App\Models\Subscriber;
@@ -35,7 +36,8 @@ class AutomationService
     {
         Log::info('AutomationService: Processing event', [
             'trigger_event' => $triggerEvent,
-            'context' => $context,
+            // The ids only: the rest of the context describes the person
+            ...array_filter($context, fn ($key) => preg_match('/(^|_)ids?$/', $key) === 1, ARRAY_FILTER_USE_KEY),
         ]);
 
         $subscriber = $this->getSubscriberFromContext($context);
@@ -502,6 +504,17 @@ class AutomationService
     }
 
     /**
+     * The users whose rows a rule's actions may use: the rule's author and, for a
+     * team member, the owner of the account (CRM rows and shared lists are theirs).
+     */
+    protected function accountUserIds(AutomationRule $rule): array
+    {
+        $accountOwnerId = \App\Models\User::whereKey($rule->user_id)->value('admin_user_id');
+
+        return array_values(array_unique(array_filter([(int) $rule->user_id, (int) $accountOwnerId])));
+    }
+
+    /**
      * Execute a single rule.
      */
     public function executeRule(AutomationRule $rule, ?Subscriber $subscriber, array $context, string $triggerEvent): void
@@ -516,9 +529,13 @@ class AutomationService
         $actionsExecuted = [];
         $hasErrors = false;
 
+        // The ids in a rule's actions are stored as sent: the actions look every row
+        // up within the rule's own account
+        $actionContext = array_merge($context, ['account_user_ids' => $this->accountUserIds($rule)]);
+
         foreach ($rule->actions as $actionConfig) {
             try {
-                $result = $this->actionExecutor->execute($actionConfig, $subscriber, $context);
+                $result = $this->actionExecutor->execute($actionConfig, $subscriber, $actionContext);
                 $actionsExecuted[] = [
                     'type' => $actionConfig['type'] ?? 'unknown',
                     'status' => 'success',
@@ -534,7 +551,7 @@ class AutomationService
                 Log::error('Automation action failed', [
                     'rule_id' => $rule->id,
                     'action' => $actionConfig,
-                    'error' => $e->getMessage(),
+                    'error' => AddressMatcher::withoutAddress($e, (string) $subscriber?->email),
                 ]);
             }
         }

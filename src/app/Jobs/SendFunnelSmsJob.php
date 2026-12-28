@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\Erasure\PhoneMatcher;
 use App\Jobs\Concerns\DispatchesSmsWebhooks;
 use App\Models\Subscriber;
 use App\Services\PlaceholderService;
@@ -25,6 +26,9 @@ class SendFunnelSmsJob implements ShouldQueue
 
     public $tries = 3;
     public $backoff = [60, 300, 900];
+
+    /** An erased person's waiting send disappears instead of failing */
+    public $deleteWhenMissingModels = true;
 
     public function __construct(
         public Subscriber $subscriber,
@@ -62,7 +66,7 @@ class SendFunnelSmsJob implements ShouldQueue
 
         if (!$result->success) {
             Log::warning('Funnel SMS sending failed', $context + [
-                'reason' => $result->errorMessage ?? 'Unknown error',
+                'reason' => PhoneMatcher::hide($result->errorMessage ?? 'Unknown error', (string) $this->subscriber->phone),
                 'code' => $result->errorCode,
             ]);
             $this->dispatchSmsFailed($provider, $result->errorMessage ?? 'Unknown error', $result->errorCode);
@@ -84,7 +88,7 @@ class SendFunnelSmsJob implements ShouldQueue
         Log::error('Funnel SMS permanently failed', [
             'subscriber_id' => $this->subscriber->id,
             'funnel_step_id' => $this->stepId,
-            'error' => $exception->getMessage(),
+            'error' => PhoneMatcher::hide($exception, (string) $this->subscriber->phone),
         ]);
 
         try {

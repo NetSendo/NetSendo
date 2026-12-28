@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Services\Erasure\PhoneMatcher;
+use App\Services\Erasure\AddressMatcher;
 use App\Models\AbTest;
 use App\Models\ContactList;
 use App\Models\ContactListCronSetting;
@@ -11,6 +13,7 @@ use App\Models\Message;
 use App\Models\MessageQueueEntry;
 use App\Jobs\SendEmailJob;
 use App\Jobs\SendSmsJob;
+use App\Services\Mail\DirectMail\DirectMailService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -231,7 +234,8 @@ class CronScheduleService
             }
 
             // 1b. Odzyskaj wpisy "zawieszone" w statusie queued
-            $stats['recovered'] = $this->recoverStuckQueuedEntries('email');
+            $stats['recovered'] = $this->recoverStuckQueuedEntries('email')
+                + app(DirectMailService::class)->redispatchStuck();
 
             // 2. Przetwórz kolejkę używając chunków, aby ominąć zablokowane listy
             // (Zapobiega "Head-of-Line Blocking")
@@ -510,8 +514,9 @@ class CronScheduleService
                         $entry->markAsFailed($e->getMessage());
                         $stats['errors']++;
                         $log->incrementFailed();
-                        $log->appendError("Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $e->getMessage());
-                        Log::error("CRON dispatch error: " . $e->getMessage(), [
+                        $error = AddressMatcher::withoutAddress($e, (string) $subscriber->email);
+                        $log->appendError("Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $error);
+                        Log::error("CRON dispatch error: " . $error, [
                             'entry_id' => $entry->id,
                             'message_id' => $message->id,
                             'subscriber_id' => $subscriber->id,
@@ -568,7 +573,10 @@ class CronScheduleService
             })
             ->whereHas('message', function ($query) use ($channel) {
                 $query->where('channel', $channel)
-                    ->where('status', 'scheduled');
+                    ->where('status', 'scheduled')
+                    // One-to-one mails never enter the release loop, which drops
+                    // recipients a human may write to: DirectMailService re-sends them
+                    ->whereDoesntHave('directThreadMessage');
             })
             ->update([
                 'status' => MessageQueueEntry::STATUS_PLANNED,
@@ -767,8 +775,9 @@ class CronScheduleService
                         $entry->markAsFailed($e->getMessage());
                         $stats['errors']++;
                         $log->incrementFailed();
-                        $log->appendError("SMS Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $e->getMessage());
-                        Log::error("CRON SMS dispatch error: " . $e->getMessage(), [
+                        $error = PhoneMatcher::hide($e, (string) $subscriber->phone);
+                        $log->appendError("SMS Entry {$entry->id} (Message {$message->id}, Subscriber {$subscriber->id}): " . $error);
+                        Log::error("CRON SMS dispatch error: " . $error, [
                             'entry_id' => $entry->id,
                             'message_id' => $message->id,
                             'subscriber_id' => $subscriber->id,
@@ -855,7 +864,12 @@ class CronScheduleService
             $results['deleted_unconfirmed_subscribers'] = $unconfirmedResults['subscribers_deleted'];
             $results['lists_checked_for_unconfirmed'] = $unconfirmedResults['lists_processed'];
 
-            // 3. Tu można dodać inne operacje dzienne:
+            // 3. Old export and import files
+            $files = app(TemporaryFiles::class);
+            $files->removeOldExports();
+            $files->removeAbandonedUploads();
+
+            // 4. Tu można dodać inne operacje dzienne:
             // - Przetwarzanie odbitych wiadomości
             // - Archiwizacja starej kolejki
 

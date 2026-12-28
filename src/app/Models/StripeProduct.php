@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 
 class StripeProduct extends Model
 {
@@ -87,7 +88,7 @@ class StripeProduct extends Model
     {
         return $this->transactions()
             ->where('status', 'completed')
-            ->sum('amount');
+            ->sum(DB::raw('amount - amount_refunded'));
     }
 
     /**

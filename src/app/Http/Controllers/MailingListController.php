@@ -146,12 +146,21 @@ class MailingListController extends Controller
             // Let's assume for now they CAN create lists and they own them.
         }
 
+        $scopeUser = $user->getAdminUser();
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string|max:1000',
-            'contact_list_group_id' => 'nullable|exists:contact_list_groups,id',
+            // A group and tags of this account only (the form offers the account owner's)
+            'contact_list_group_id' => [
+                'nullable',
+                \Illuminate\Validation\Rule::exists('contact_list_groups', 'id')->whereIn('user_id', [$user->id, $scopeUser->id]),
+            ],
             'tags' => 'nullable|array',
-            'tags.*' => 'exists:tags,id',
+            'tags.*' => [
+                'integer',
+                \Illuminate\Validation\Rule::exists('tags', 'id')->where('user_id', $scopeUser->id),
+            ],
             'is_public' => 'boolean',
             'settings' => 'nullable|array',
 
@@ -310,7 +319,10 @@ class MailingListController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string|max:1000',
-            'contact_list_group_id' => 'nullable|exists:contact_list_groups,id',
+            'contact_list_group_id' => [
+                'nullable',
+                \Illuminate\Validation\Rule::exists('contact_list_groups', 'id')->whereIn('user_id', [auth()->id(), $scopeUser->id]),
+            ],
             'tags' => 'nullable|array',
             'tags.*' => [
                 'integer',
@@ -367,7 +379,8 @@ class MailingListController extends Controller
             'webhook_events.*' => 'string|in:' . implode(',', ContactList::acceptedWebhookEvents()),
 
             // Co-registration / Advanced limits
-            'parent_list_id' => 'nullable|exists:contact_lists,id',
+            // Signups are copied to the parent list: only a list this user can reach
+            'parent_list_id' => ['nullable', 'integer', auth()->user()->accessibleListRule($mailingList->parent_list_id)],
             'sync_settings' => 'nullable|array',
             'sync_settings.sync_on_subscribe' => 'boolean',
             'sync_settings.sync_on_unsubscribe' => 'boolean',
@@ -379,7 +392,10 @@ class MailingListController extends Controller
             'resubscription_behavior' => 'nullable|in:reset_date,keep_original_date',
 
             // Direct provider assignments
-            'default_sms_provider_id' => 'nullable|exists:sms_providers,id',
+            'default_sms_provider_id' => [
+                'nullable',
+                \Illuminate\Validation\Rule::exists('sms_providers', 'id')->where('user_id', $scopeUser->id),
+            ],
         ]);
 
         // Assign default_mailbox_id from settings if present ("none" clears it)

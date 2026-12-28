@@ -183,6 +183,7 @@ class GoogleCalendarService
         $accessToken = $this->oauthService->getValidAccessToken($connection);
 
         $response = Http::withToken($accessToken)
+            ->timeout(10)
             ->delete(self::CALENDAR_API_URL . "/calendars/{$calendarId}/events/{$eventId}");
 
         // 404 = not found, 410 = gone (permanently deleted) - both mean event doesn't exist

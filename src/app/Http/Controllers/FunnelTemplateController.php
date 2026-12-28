@@ -74,7 +74,7 @@ class FunnelTemplateController extends Controller
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'trigger_list_id' => 'nullable|exists:contact_lists,id',
+            'trigger_list_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where('user_id', Auth::id())],
         ]);
 
         $funnel = $this->templateService->createFromTemplate($template, [

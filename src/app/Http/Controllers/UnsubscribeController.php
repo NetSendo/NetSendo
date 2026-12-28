@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\SubscriberUnsubscribed;
 use App\Http\Controllers\Concerns\SpeaksSubscriberLanguage;
 use App\Models\ContactList;
@@ -91,7 +92,7 @@ class UnsubscribeController extends Controller
             Log::error('Failed to send unsubscribe confirmation', [
                 'subscriber_id' => $subscriber->id,
                 'list_id' => $list->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
             ]);
             return $this->renderSystemPage('unsubscribe_error', $subscriber, $list);
         }
@@ -107,7 +108,6 @@ class UnsubscribeController extends Controller
     {
         Log::debug('Unsubscribe process started', [
             'subscriber_id' => $subscriber->id,
-            'subscriber_email' => $subscriber->email,
             'list_id' => $list->id,
             'list_name' => $list->name,
             'has_valid_signature' => $request->hasValidSignature(),
@@ -172,8 +172,9 @@ class UnsubscribeController extends Controller
             Log::error('Unsubscribe process failed', [
                 'subscriber_id' => $subscriber->id,
                 'list_id' => $list->id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
             ]);
             return $this->renderSystemPage('unsubscribe_error', $subscriber, $list);
         }
@@ -374,7 +375,6 @@ class UnsubscribeController extends Controller
 
             Log::info('Global unsubscribe completed', [
                 'subscriber_id' => $subscriber->id,
-                'subscriber_email' => $subscriber->email,
                 'unsubscribed_count' => $unsubscribedCount,
             ]);
 
@@ -385,8 +385,9 @@ class UnsubscribeController extends Controller
         } catch (\Exception $e) {
             Log::error('Global unsubscribe failed', [
                 'subscriber_id' => $subscriber->id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
             ]);
             return $this->renderSystemPage('unsubscribe_error', $subscriber, null);
         }
@@ -399,7 +400,6 @@ class UnsubscribeController extends Controller
     {
         Log::info('Sending unsubscribe confirmation email - START', [
             'subscriber_id' => $subscriber->id,
-            'subscriber_email' => $subscriber->email,
             'list_id' => $list->id,
             'list_name' => $list->name,
         ]);

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Helpers\DatabaseText;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -88,8 +89,8 @@ class AffiliateClick extends Model
             'offer_id' => $offerId,
             'ip_hash' => $ipHash,
             'ua_hash' => $uaHash,
-            'referrer' => $referrer ? substr($referrer, 0, 500) : null,
-            'landing_url' => $landingUrl ? substr($landingUrl, 0, 500) : null,
+            'referrer' => DatabaseText::fit($referrer ?: null, 500),
+            'landing_url' => DatabaseText::fit($landingUrl ?: null, 500),
             'session_id' => $sessionId,
             'cookie_id' => $cookieId,
             'utm_data' => $utmData,

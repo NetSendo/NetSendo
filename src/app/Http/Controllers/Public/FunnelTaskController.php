@@ -36,46 +36,45 @@ class FunnelTaskController extends Controller
             'metadata' => 'nullable|array',
         ]);
 
-        // Find subscriber by email
-        $subscriber = Subscriber::where('email', $validated['subscriber_email'])->first();
+        // The same address can be a subscriber of several accounts
+        $subscribers = Subscriber::where('email', $validated['subscriber_email'])->get();
 
-        if (!$subscriber) {
-            Log::warning("Task completion attempted for unknown subscriber: {$validated['subscriber_email']}");
-            return response()->json([
-                'success' => false,
-                'error' => 'subscriber_not_found',
-                'message' => 'Subscriber not found',
-            ], 404);
+        if ($subscribers->isEmpty()) {
+            Log::warning('Task completion attempted for unknown subscriber', ['task_id' => $validated['task_id']]);
+            return $this->subscriberNotFound();
         }
 
-        // Find funnel - either by ID, slug, or get all active funnels
-        $funnels = collect();
+        // Pairs of a funnel and the subscriber of the account that owns it
+        $targets = collect();
 
-        if (!empty($validated['funnel_id'])) {
-            $funnel = Funnel::find($validated['funnel_id']);
+        if (!empty($validated['funnel_id']) || !empty($validated['funnel_slug'])) {
+            $funnel = !empty($validated['funnel_id'])
+                ? Funnel::find($validated['funnel_id'])
+                : Funnel::where('slug', $validated['funnel_slug'])->first();
+
             if ($funnel) {
-                $funnels->push($funnel);
-            }
-        } elseif (!empty($validated['funnel_slug'])) {
-            $funnel = Funnel::where('slug', $validated['funnel_slug'])->first();
-            if ($funnel) {
-                $funnels->push($funnel);
+                $subscriber = $subscribers->firstWhere('user_id', $funnel->user_id);
+
+                if (!$subscriber) {
+                    return $this->subscriberNotFound();
+                }
+
+                $targets->push([$funnel->id, $subscriber->id]);
             }
         } else {
-            // Mark task for all active funnels the subscriber is enrolled in
-            $funnels = FunnelSubscriber::where('subscriber_id', $subscriber->id)
+            // Every active funnel the address is enrolled in, each with its own subscriber
+            $targets = FunnelSubscriber::whereIn('subscriber_id', $subscribers->pluck('id'))
                 ->whereIn('status', [
                     FunnelSubscriber::STATUS_ACTIVE,
                     FunnelSubscriber::STATUS_WAITING,
                     FunnelSubscriber::STATUS_WAITING_CONDITION,
                 ])
-                ->with('funnel')
+                ->whereHas('funnel')
                 ->get()
-                ->pluck('funnel')
-                ->filter();
+                ->map(fn (FunnelSubscriber $enrollment) => [$enrollment->funnel_id, $enrollment->subscriber_id]);
         }
 
-        if ($funnels->isEmpty()) {
+        if ($targets->isEmpty()) {
             return response()->json([
                 'success' => false,
                 'error' => 'no_active_funnels',
@@ -85,18 +84,18 @@ class FunnelTaskController extends Controller
 
         $completedCount = 0;
 
-        foreach ($funnels as $funnel) {
+        foreach ($targets as [$funnelId, $subscriberId]) {
             // Mark task as completed
             FunnelTask::markCompleted(
-                $funnel->id,
-                $subscriber->id,
+                $funnelId,
+                $subscriberId,
                 $validated['task_id'],
                 $validated['metadata'] ?? []
             );
 
             $completedCount++;
 
-            Log::info("Task '{$validated['task_id']}' marked as completed for subscriber {$subscriber->id} in funnel {$funnel->id}");
+            Log::info("Task '{$validated['task_id']}' marked as completed for subscriber {$subscriberId} in funnel {$funnelId}");
         }
 
         return response()->json([
@@ -108,6 +107,15 @@ class FunnelTaskController extends Controller
                 'funnels_affected' => $completedCount,
             ],
         ]);
+    }
+
+    private function subscriberNotFound(): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'error' => 'subscriber_not_found',
+            'message' => 'Subscriber not found',
+        ], 404);
     }
 
     /**
@@ -123,20 +131,26 @@ class FunnelTaskController extends Controller
             'funnel_id' => 'nullable|integer',
         ]);
 
-        $subscriber = Subscriber::where('email', $validated['subscriber_email'])->first();
+        // The same address can be a subscriber of several accounts
+        $subscribers = Subscriber::where('email', $validated['subscriber_email'])->get();
 
-        if (!$subscriber) {
+        if ($subscribers->isEmpty()) {
             return response()->json([
                 'success' => false,
                 'error' => 'subscriber_not_found',
             ], 404);
         }
 
-        $query = FunnelTask::forSubscriber($subscriber->id)
-            ->forTask($validated['task_id']);
+        $query = FunnelTask::forTask($validated['task_id'])->latest('completed_at');
 
         if (!empty($validated['funnel_id'])) {
-            $query->forFunnel($validated['funnel_id']);
+            // A funnel is asked about its owner's subscriber
+            $ownerId = Funnel::whereKey($validated['funnel_id'])->value('user_id');
+
+            $query->forFunnel($validated['funnel_id'])
+                ->whereIn('subscriber_id', $subscribers->where('user_id', $ownerId)->pluck('id'));
+        } else {
+            $query->whereIn('subscriber_id', $subscribers->pluck('id'));
         }
 
         $task = $query->first();

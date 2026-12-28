@@ -45,6 +45,19 @@ Schedule::command('cron:daily-maintenance')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/cron-daily.log'));
 
+// One-to-one threads: removed 12 months after the last message, and when their person was deleted
+// without model events (bulk delete)
+Schedule::command('direct-mail:prune')
+    ->dailyAt('03:40')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/direct-mail-prune.log'));
+
+// GDPR: the clean-up after an erasure, when its job got lost
+Schedule::command('gdpr:resume-sweeps')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/gdpr-sweeps.log'));
+
 // Czyszczenie starych kolejek Laravel (opcjonalne)
 Schedule::command('queue:prune-batches --hours=48')
     ->dailyAt('04:30');
@@ -52,6 +65,12 @@ Schedule::command('queue:prune-batches --hours=48')
 // Connector (remote MCP): expired codes, tokens and connections of apps that are gone
 Schedule::command('connector:prune')
     ->dailyAt('04:40');
+
+// Older uploads that a webserver would run as a script: moved out of the public folder.
+// Hourly, so that it happens soon after an update without a step for the administrator.
+Schedule::command('uploads:quarantine-scripts')
+    ->hourlyAt(41)
+    ->withoutOverlapping();
 
 // Czyszczenie cache (opcjonalne, raz na tydzień)
 Schedule::command('cache:prune-stale-tags')
@@ -327,6 +346,12 @@ Schedule::command('brain:secure-telegram-webhooks')
     ->everyFiveMinutes()
     ->withoutOverlapping();
 
+// Calendly connections made before their signing key was kept get a new webhook with one.
+// Nothing to do once every connection has its key.
+Schedule::command('calendly:renew-webhooks')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();
+
 // Semantic knowledge base (GOLD): embed entries that are missing or outdated — saved while the
 // AI provider was down, before GOLD or before an embedding provider was added
 Schedule::command('brain:index-knowledge')
@@ -334,6 +359,22 @@ Schedule::command('brain:index-knowledge')
     ->hourly()
     ->withoutOverlapping()
     ->runInBackground();
+
+/*
+|--------------------------------------------------------------------------
+| Sales ledger
+|--------------------------------------------------------------------------
+| Payments no webhook wrote into the ledger, and buyers who became contacts
+| after paying (every plan, every licence).
+*/
+
+// The lock lasts an hour, not a day: a killed run must not stop the net for a
+// day, and two runs at once do no harm
+Schedule::command('sales:sync-ledger')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(60)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/cron-sales-ledger.log'));
 
 // A sleeping Cloud instance (NETSENDO_DORMANT) runs no scheduled work: nothing is sent,
 // synced or checked until the owner resumes it (App\Http\Middleware\DormantMode)

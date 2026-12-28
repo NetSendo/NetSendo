@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\EmailBounced;
 use App\Helpers\EmailPlainText;
 use App\Models\ContactList;
@@ -12,6 +13,7 @@ use App\Models\MessageTrackedLink;
 use App\Models\Subscriber;
 use App\Services\Mail\BounceProcessingService;
 use App\Services\Mail\CampaignSender;
+use App\Services\Mail\DirectMail\DirectMailService;
 use App\Services\Mail\MailProviderService;
 use App\Services\PlaceholderService;
 use App\Services\EmailImageService;
@@ -25,6 +27,9 @@ class SendEmailJob implements ShouldQueue
     use Queueable;
 
     public $tries = 3;
+
+    /** An erased person's waiting send disappears instead of failing */
+    public $deleteWhenMissingModels = true;
 
     /**
      * Create a new job instance.
@@ -41,7 +46,21 @@ class SendEmailJob implements ShouldQueue
      */
     public function handle(MailProviderService $providerService, PlaceholderService $placeholderService): void
     {
+        // A second job for a one-to-one mail that already left
+        if ($this->message->is_individual && app(DirectMailService::class)->alreadySent($this->message)) {
+            return;
+        }
+
         try {
+            // A one-to-one thread mail: its recipient may have been blocked since it was queued
+            if ($this->message->is_individual
+                && ($reason = app(DirectMailService::class)->beforeDelivery($this->message, $this->subscriber)) !== null
+            ) {
+                MessageQueueEntry::find($this->queueEntryId)?->markAsSkipped("Recipient blocked: {$reason}");
+
+                return;
+            }
+
             // Get the mailbox to use (explicit mailbox, message's mailbox, or user's default)
             $mailbox = $this->resolveMailbox($providerService);
 
@@ -293,7 +312,7 @@ class SendEmailJob implements ShouldQueue
                 $imageService = app(EmailImageService::class);
                 if ($imageService->hasImagesToProcess($content)) {
                     $content = $imageService->processInlineImages($content);
-                    Log::debug("Processed inline images for email to {$this->subscriber->email}");
+                    Log::debug("Processed inline images for email to subscriber {$this->subscriber->id}");
                 }
             }
 
@@ -341,13 +360,25 @@ class SendEmailJob implements ShouldQueue
             // Track sent count for rate limiting
             $mailbox->incrementSentCount();
 
-            Log::info("Email sent via {$mailbox->provider} ({$mailbox->name}) to {$this->subscriber->email}");
+            Log::info("Email sent via {$mailbox->provider} ({$mailbox->name}) to subscriber {$this->subscriber->id}");
 
             // 7. Update queue entry status on successful delivery
             $this->markQueueEntryAsSent();
 
+            // The mail has left: a bookkeeping error must not reach the delivery
+            // catch below, which would report it as failed and invite a second mail
+            if ($this->message->is_individual) {
+                try {
+                    app(DirectMailService::class)->recordSent($this->message);
+                } catch (\Throwable $e) {
+                    $error = AddressMatcher::withoutAddress($e, (string) $this->subscriber->email);
+                    Log::error("Email {$this->message->id} sent, but its thread was not updated: {$error}");
+                }
+            }
+
         } catch (\Exception $e) {
             $errorMsg = $e->getMessage();
+            $loggedError = AddressMatcher::withoutAddress($e, (string) $this->subscriber->email);
             $bounceService = app(BounceProcessingService::class);
 
             // Intelligent retry for transient SMTP failures (issue #21).
@@ -365,11 +396,12 @@ class SendEmailJob implements ShouldQueue
                 $jitter = (int) config('netsendo.email.transient_backoff_jitter', 15);
                 $delay = ($base * $this->attempts()) + ($jitter > 0 ? random_int(0, $jitter) : 0);
 
-                Log::warning("Transient SMTP error for {$this->subscriber->email} — releasing back to queue", [
+                Log::warning('Transient SMTP error — releasing back to queue', [
+                    'subscriber_id' => $this->subscriber->id,
                     'attempt' => $this->attempts(),
                     'max_tries' => $this->tries,
                     'retry_in_seconds' => $delay,
-                    'error' => $errorMsg,
+                    'error' => $loggedError,
                 ]);
 
                 // Leave the queue entry as 'queued' (do NOT mark failed) so it is
@@ -379,13 +411,15 @@ class SendEmailJob implements ShouldQueue
                 return;
             }
 
-            Log::error("Failed to send email to {$this->subscriber->email}: " . $errorMsg);
+            Log::error("Failed to send email: {$loggedError}", [
+                'subscriber_id' => $this->subscriber->id,
+            ]);
 
             // Detect inline SMTP bounce from error codes (5xx = hard bounce)
             try {
                 if ($bounceService->isHardBounceError($errorMsg)) {
-                    Log::info("Inline hard bounce detected for {$this->subscriber->email}", [
-                        'error' => $errorMsg,
+                    Log::info("Inline hard bounce detected for subscriber {$this->subscriber->id}", [
+                        'error' => $loggedError,
                     ]);
                     $bounceService->processBounce(
                         email: $this->subscriber->email,
@@ -396,8 +430,8 @@ class SendEmailJob implements ShouldQueue
                         userId: $this->subscriber->user_id
                     );
                 } elseif ($bounceService->isSoftBounceError($errorMsg)) {
-                    Log::info("Inline soft bounce detected for {$this->subscriber->email}", [
-                        'error' => $errorMsg,
+                    Log::info("Inline soft bounce detected for subscriber {$this->subscriber->id}", [
+                        'error' => $loggedError,
                     ]);
                     $bounceService->processBounce(
                         email: $this->subscriber->email,
@@ -409,11 +443,15 @@ class SendEmailJob implements ShouldQueue
                     );
                 }
             } catch (\Exception $bounceEx) {
-                Log::warning("Failed to process inline bounce: " . $bounceEx->getMessage());
+                Log::warning("Failed to process inline bounce: " . AddressMatcher::withoutAddress($bounceEx, (string) $this->subscriber->email));
             }
 
             // Mark queue entry as failed
             $this->markQueueEntryAsFailed($errorMsg);
+
+            if ($this->message->is_individual) {
+                app(DirectMailService::class)->recordFailed($this->message, $errorMsg);
+            }
 
             $this->fail($e);
         }
@@ -529,11 +567,15 @@ class SendEmailJob implements ShouldQueue
             'Job failed permanently: ' . ($exception?->getMessage() ?? 'unknown error')
         );
 
+        if ($this->message->is_individual) {
+            app(DirectMailService::class)->recordFailed($this->message, $exception?->getMessage() ?? 'unknown error');
+        }
+
         Log::error('SendEmailJob failed permanently', [
             'message_id' => $this->message->id ?? null,
             'subscriber_id' => $this->subscriber->id ?? null,
             'entry_id' => $this->queueEntryId,
-            'error' => $exception?->getMessage(),
+            'error' => $exception ? AddressMatcher::withoutAddress($exception, (string) $this->subscriber->email) : null,
         ]);
     }
 
@@ -643,6 +685,14 @@ class SendEmailJob implements ShouldQueue
                 // A configured header carrying our URL: that URL takes the POST
                 $finalHeaders['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
             }
+        }
+
+        // A one-to-one thread mail carries the Message-ID its replies are matched by.
+        // Nobody else can set one: it is filtered out of the custom headers above.
+        if ($this->message->is_individual
+            && ($rfcMessageId = $this->message->directThreadMessage?->rfc_message_id)
+        ) {
+            $finalHeaders['Message-ID'] = "<{$rfcMessageId}>";
         }
 
         // Return-Path for bounce mailbox handling (system-level, not user-overridable):

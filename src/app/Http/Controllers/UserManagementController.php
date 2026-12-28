@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Support\Facades\DB;
 use App\Helpers\DateHelper;
 use App\Models\ContactList;
 use App\Models\TeamInvitation;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
 use Inertia\Inertia;
 
@@ -135,30 +137,34 @@ class UserManagementController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
             'list_permissions' => ['nullable', 'array'],
-            'list_permissions.*.list_id' => ['required', 'exists:contact_lists,id'],
+            // Only the owner's own lists, as in updatePermissions(): the new member can open what is shared here
+            'list_permissions.*.list_id' => [
+                'required',
+                Rule::exists('contact_lists', 'id')->where('user_id', $admin->id)->whereNull('deleted_at'),
+            ],
             'list_permissions.*.permission' => ['required', 'in:view,edit'],
         ]);
 
         // SILVER: one team member besides the owner (invitations count)
         app(LicenseService::class)->ensureCanAddTeamMember($admin);
 
-        // Create user
-        $user = User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => Hash::make($validated['password']),
-            'admin_user_id' => $admin->id,
-        ]);
+        // One transaction: creating the member copies the blocklist, and neither stays without the other
+        DB::transaction(function () use ($validated, $admin) {
+            $user = User::create([
+                'name' => $validated['name'],
+                'email' => $validated['email'],
+                'password' => Hash::make($validated['password']),
+                'admin_user_id' => $admin->id,
+            ]);
 
-        // Set list permissions if provided
-        if (!empty($validated['list_permissions'])) {
-            foreach ($validated['list_permissions'] as $perm) {
+            // Set list permissions if provided
+            foreach ($validated['list_permissions'] ?? [] as $perm) {
                 $user->sharedLists()->attach($perm['list_id'], [
                     'permission' => $perm['permission'],
                     'granted_by' => $admin->id,
                 ]);
             }
-        }
+        });
 
         return back()->with('success', 'Użytkownik został dodany do zespołu.');
     }
@@ -205,17 +211,20 @@ class UserManagementController extends Controller
             return back()->withErrors(['password' => __('license.gating.team_invitation_closed')]);
         }
 
-        // Create user
-        $user = User::create([
-            'name' => $invitation->name,
-            'email' => $invitation->email,
-            'password' => Hash::make($validated['password']),
-            'admin_user_id' => $invitation->admin_user_id,
-            'email_verified_at' => now(),
-        ]);
+        // One transaction: creating the member copies the blocklist, and neither stays without the other
+        $user = DB::transaction(function () use ($validated, $invitation) {
+            $user = User::create([
+                'name' => $invitation->name,
+                'email' => $invitation->email,
+                'password' => Hash::make($validated['password']),
+                'admin_user_id' => $invitation->admin_user_id,
+                'email_verified_at' => now(),
+            ]);
 
-        // Mark invitation as accepted
-        $invitation->markAsAccepted();
+            $invitation->markAsAccepted();
+
+            return $user;
+        });
 
         // Log the user in
         auth()->login($user);

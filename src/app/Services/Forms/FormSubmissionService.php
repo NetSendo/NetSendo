@@ -2,6 +2,7 @@
 
 namespace App\Services\Forms;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\SubscriptionForm;
 use App\Models\FormSubmission;
 use App\Models\Subscriber;
@@ -95,7 +96,7 @@ class FormSubmissionService
 
             // Handle co-registration
             if (!empty($form->coregister_lists)) {
-                $this->handleCoregistration($subscriber, $form->coregister_lists);
+                $this->handleCoregistration($subscriber, $form->coregister_lists, $form->contactList->user_id);
             }
 
             // Mark as confirmed (or pending if double opt-in)
@@ -228,7 +229,7 @@ class FormSubmissionService
             DB::rollBack();
             Log::error('Form submission error', [
                 'form_id' => $form->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) ($data['email'] ?? '')),
 
             ]);
             $submission->markError($e->getMessage());
@@ -481,7 +482,7 @@ class FormSubmissionService
 
         if ($wasSuppressed) {
             Log::info('Subscriber re-subscribed after GDPR deletion', [
-                'email' => $email,
+                'user_id' => $list->user_id,
                 'form_slug' => $form->slug,
                 'list_id' => $list->id,
             ]);
@@ -513,7 +514,6 @@ class FormSubmissionService
 
             Log::info('Restored and reset soft-deleted subscriber via form', [
                 'subscriber_id' => $subscriber->id,
-                'email' => $subscriber->email,
             ]);
 
             $isNew = false; // Not technically new, but was deleted
@@ -650,10 +650,12 @@ class FormSubmissionService
     /**
      * Handle co-registration to additional lists
      */
-    public function handleCoregistration(Subscriber $subscriber, array $listIds): void
+    public function handleCoregistration(Subscriber $subscriber, array $listIds, int $accountId): void
     {
         foreach ($listIds as $listId) {
-            $list = ContactList::find($listId);
+            // Lists of the form's own account only: the ids are stored as the panel
+            // or the API received them
+            $list = ContactList::where('user_id', $accountId)->find($listId);
             if (!$list) continue;
 
             $existingPivot = $subscriber->contactLists()->where('contact_list_id', $listId)->first();

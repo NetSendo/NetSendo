@@ -2,6 +2,7 @@
 
 namespace App\Listeners;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\SubscriberSignedUp;
 use App\Mail\NewSubscriberNotificationMail;
 use App\Models\SystemEmail;
@@ -67,10 +68,9 @@ class SendNewSubscriberNotification implements ShouldQueue
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Failed to send new subscriber notification: ' . $e->getMessage(), [
+            Log::error('Failed to send new subscriber notification: ' . AddressMatcher::withoutAddress($e, (string) $event->subscriber->email), [
                 'subscriber_id' => $event->subscriber->id ?? null,
                 'list_id' => $event->list->id ?? null,
-                'exception' => $e,
             ]);
         }
     }
@@ -91,7 +91,7 @@ class SendNewSubscriberNotification implements ShouldQueue
         Log::error('SendNewSubscriberNotification failed permanently', [
             'subscriber_id' => $event->subscriber->id ?? null,
             'list_id' => $event->list->id ?? null,
-            'error' => $exception->getMessage(),
+            'error' => AddressMatcher::withoutAddress($exception, (string) $event->subscriber?->email),
         ]);
     }
 }

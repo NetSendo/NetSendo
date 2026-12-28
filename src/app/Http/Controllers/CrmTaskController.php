@@ -8,11 +8,13 @@ use App\Models\CrmDeal;
 use App\Models\User;
 use App\Models\UserCalendarConnection;
 use App\Models\UserZoomConnection;
+use App\Services\Crm\CrmTaskExternalCleanup;
 use App\Services\GoogleCalendarService;
 use App\Helpers\DateHelper;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use Carbon\Carbon;
@@ -154,9 +156,10 @@ class CrmTaskController extends Controller
             'due_date' => 'nullable|date',
             'due_time' => 'nullable|date_format:H:i',
             'end_time' => 'nullable|date_format:H:i',
-            'crm_contact_id' => 'required|exists:crm_contacts,id',
-            'crm_deal_id' => 'nullable|exists:crm_deals,id',
-            'owner_id' => 'nullable|exists:users,id',
+            // A contact, a deal and an owner of this account only
+            'crm_contact_id' => ['required', Rule::exists('crm_contacts', 'id')->where('user_id', $userId)],
+            'crm_deal_id' => ['nullable', Rule::exists('crm_deals', 'id')->where('user_id', $userId)],
+            'owner_id' => ['nullable', User::accountMemberRule($userId)],
             'sync_to_calendar' => 'nullable|boolean',
             'selected_calendar_id' => 'nullable|string|max:255',
             // Recurrence
@@ -248,9 +251,9 @@ class CrmTaskController extends Controller
             'due_date' => 'nullable|date',
             'due_time' => 'nullable|date_format:H:i',
             'end_time' => 'nullable|date_format:H:i',
-            'owner_id' => 'nullable|exists:users,id',
-            'crm_contact_id' => 'nullable|exists:crm_contacts,id',
-            'crm_deal_id' => 'nullable|exists:crm_deals,id',
+            'owner_id' => ['nullable', User::accountMemberRule($userId)],
+            'crm_contact_id' => ['nullable', Rule::exists('crm_contacts', 'id')->where('user_id', $userId)],
+            'crm_deal_id' => ['nullable', Rule::exists('crm_deals', 'id')->where('user_id', $userId)],
             'sync_to_calendar' => 'nullable|boolean',
             'selected_calendar_id' => 'nullable|string|max:255',
             // Recurrence
@@ -433,7 +436,7 @@ class CrmTaskController extends Controller
     /**
      * Remove the specified task.
      */
-    public function destroy(Request $request, CrmTask $task): RedirectResponse|JsonResponse
+    public function destroy(Request $request, CrmTask $task, CrmTaskExternalCleanup $cleanup): RedirectResponse|JsonResponse
     {
         $userId = auth()->user()->admin_user_id ?? auth()->id();
 
@@ -441,31 +444,15 @@ class CrmTaskController extends Controller
             abort(403);
         }
 
-        // Delete Zoom meeting if exists
-        if ($task->zoom_meeting_id) {
-            try {
-                $zoomConnection = UserZoomConnection::forUser($userId)
-                    ->active()
-                    ->first();
+        $links = $cleanup->linksOf($task);
 
-                if ($zoomConnection) {
-                    $zoomService = app(\App\Services\ZoomMeetingService::class);
-                    $zoomService->deleteMeeting($task->zoom_meeting_id, $zoomConnection);
-                }
-            } catch (\Exception $e) {
-                \Log::warning('Failed to delete Zoom meeting when deleting task', [
-                    'task_id' => $task->id,
-                    'zoom_meeting_id' => $task->zoom_meeting_id,
-                    'error' => $e->getMessage(),
-                ]);
-                // Continue with task deletion even if Zoom delete fails
-            }
+        // By hand the event goes only through a connection that syncs automatically
+        if (!UserCalendarConnection::where('user_id', $userId)->active()->autoSync()->exists()) {
+            $links['calendar_event_id'] = null;
         }
 
-        // Delete from Google Calendar if synced (dispatch sync job before deleting)
-        if ($task->isSyncedToCalendar()) {
-            \App\Jobs\SyncTaskToCalendar::dispatchSync($task, 'delete');
-        }
+        // What a service refuses or fails to answer does not keep the task
+        $cleanup->remove($links);
 
         $task->delete();
 

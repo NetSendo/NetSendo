@@ -107,6 +107,7 @@ class ZoomOAuthService
 
         $response = Http::withBasicAuth($clientId, $clientSecret)
             ->asForm()
+            ->timeout(10)
             ->post(self::ZOOM_TOKEN_URL, [
                 'grant_type' => 'refresh_token',
                 'refresh_token' => $refreshToken,

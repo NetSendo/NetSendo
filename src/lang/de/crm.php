@@ -238,6 +238,21 @@ return [
             'task_completed' => 'Aufgabe erledigt: :title',
         ],
     ],
+    'direct_mail' => [
+        'queued' => 'Die Nachricht ist im Versand. Ihren Status sehen Sie in der Korrespondenz.',
+        'blocked' => [
+            'bounced' => 'Diese Adresse weist E-Mails zurück. Der Versand ist gesperrt.',
+            'suppressed' => 'Diese Adresse steht auf der Sperrliste. Der Versand ist gesperrt.',
+            'deleted' => 'Diese Person wurde gelöscht. Der Versand ist gesperrt.',
+            'generic' => 'Der Versand an diese Person ist gesperrt.',
+        ],
+        'errors' => [
+            'no_email' => 'Der Kontakt hat keine E-Mail-Adresse.',
+            'no_mailbox' => 'Es gibt kein aktives Postfach, das Einzelnachrichten senden kann.',
+            'mailbox_not_allowed' => 'Dieses Postfach kann keine Einzelnachrichten senden.',
+            'warnings_not_confirmed' => 'Bestätigen Sie, dass Sie trotz der Warnungen senden möchten.',
+        ],
+    ],
     'notifications' => [
         'contact_replied' => [
             'subject' => 'Neue Antwort von :name',

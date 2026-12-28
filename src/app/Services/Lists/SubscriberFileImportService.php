@@ -2,11 +2,13 @@
 
 namespace App\Services\Lists;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\SubscriberSignedUp;
 use App\Models\ContactList;
 use App\Models\CustomField;
 use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
+use App\Models\SuppressionList;
 use App\Models\Tag;
 use App\Models\User;
 use App\Services\GenderService;
@@ -545,11 +547,13 @@ class SubscriberFileImportService
         $sample = [];
         $problems = [];
         $seen = [];
+        $rows = array_slice($parsed['rows'], 0, self::PREVIEW_ROWS);
+        $suppressed = SuppressionList::suppressedAmong($user->id, array_filter(array_column($rows, 'email')));
 
-        foreach (array_slice($parsed['rows'], 0, self::PREVIEW_ROWS) as $row) {
+        foreach ($rows as $row) {
             $summary['total']++;
 
-            $problem = $this->rowProblem($row, $isSms);
+            $problem = $this->rowProblem($row, $isSms, $suppressed);
             $key = $this->dedupeKey($row, $isSms);
 
             if ($problem === null && $key !== null && isset($seen[$key])) {
@@ -680,6 +684,7 @@ class SubscriberFileImportService
         $listCache = [];
         $tagCache = [];
         $seen = [];
+        $suppressed = SuppressionList::suppressedAmong($user->id, array_filter(array_column($parsed['rows'], 'email')));
         // Events fire after the transaction of their row, so a listener never
         // reads a half-written subscriber.
         $pendingSignups = [];
@@ -687,7 +692,7 @@ class SubscriberFileImportService
         foreach ($parsed['rows'] as $row) {
             $results['total']++;
 
-            $problem = $this->rowProblem($row, $isSms);
+            $problem = $this->rowProblem($row, $isSms, $suppressed);
             $key = $this->dedupeKey($row, $isSms);
 
             if ($problem === null && $key !== null && isset($seen[$key])) {
@@ -717,8 +722,8 @@ class SubscriberFileImportService
 
                 Log::error('Subscriber import row failed', [
                     'row' => $row['row'],
-                    'email' => $row['email'],
-                    'error' => $e->getMessage(),
+                    'user_id' => $user->id,
+                    'error' => AddressMatcher::withoutAddress($e, (string) $row['email']),
                 ]);
 
                 continue;
@@ -780,7 +785,6 @@ class SubscriberFileImportService
 
             Log::info('Restored and reset soft-deleted subscriber during import', [
                 'subscriber_id' => $subscriber->id,
-                'email' => $subscriber->email,
             ]);
 
             $wasTrashed = true;
@@ -1102,19 +1106,25 @@ class SubscriberFileImportService
     }
 
     /**
+     * @param array<string, true> $suppressed addresses of the file on the user's suppression
+     *                                        list: a file must not bring an erased person back
      * @return string|null a reason code, or null when the row is usable
      */
-    private function rowProblem(array $row, bool $isSms): ?string
+    private function rowProblem(array $row, bool $isSms, array $suppressed): ?string
     {
-        if ($isSms) {
-            return $row['phone'] === null ? 'missing_phone' : null;
+        if ($isSms && $row['phone'] === null) {
+            return 'missing_phone';
         }
 
         if ($row['email'] === null) {
-            return $row['netsendo_id'] !== null ? null : 'missing_email';
+            return $isSms || $row['netsendo_id'] !== null ? null : 'missing_email';
         }
 
-        return filter_var($row['email'], FILTER_VALIDATE_EMAIL) ? null : 'invalid_email';
+        if (!$isSms && !filter_var($row['email'], FILTER_VALIDATE_EMAIL)) {
+            return 'invalid_email';
+        }
+
+        return isset($suppressed[$row['email']]) ? 'suppressed' : null;
     }
 
     private function dedupeKey(array $row, bool $isSms): ?string

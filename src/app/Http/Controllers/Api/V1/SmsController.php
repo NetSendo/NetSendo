@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\ContactList;
 use App\Models\Message;
+use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
 use App\Models\SmsProvider;
 use App\Jobs\SendSmsJob;
@@ -118,6 +119,14 @@ class SmsController extends Controller
             'subject' => 'API SMS',
             'content' => $validated['message'],
             'status' => 'queued',
+            'is_individual' => true,
+        ]);
+
+        // Records who it went to. The cron leaves it alone: the message is not 'scheduled'.
+        $entry = $message->queueEntries()->create([
+            'subscriber_id' => $subscriber->id,
+            'status' => MessageQueueEntry::STATUS_QUEUED,
+            'queued_at' => now(),
         ]);
 
         // Dispatch webhook for queued
@@ -134,7 +143,7 @@ class SmsController extends Controller
             ? now()->diffInSeconds($validated['schedule_at'])
             : 0;
 
-        SendSmsJob::dispatch($message, $subscriber, $provider)
+        SendSmsJob::dispatch($message, $subscriber, $provider, $entry->id)
             ->delay($delay > 0 ? now()->addSeconds($delay) : null);
 
         return response()->json([
@@ -313,7 +322,8 @@ class SmsController extends Controller
                 'content' => $message->content,
                 'created_at' => $message->created_at->toISOString(),
                 'stats' => [
-                    'pending' => $queueStats['pending'] ?? 0,
+                    'pending' => ($queueStats[MessageQueueEntry::STATUS_PLANNED] ?? 0)
+                        + ($queueStats[MessageQueueEntry::STATUS_QUEUED] ?? 0),
                     'sent' => $queueStats['sent'] ?? 0,
                     'failed' => $queueStats['failed'] ?? 0,
                 ],

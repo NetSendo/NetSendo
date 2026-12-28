@@ -2820,6 +2820,7 @@
                     "missing_phone": "keine Telefonnummer",
                     "invalid_email": "ungültige E-Mail-Adresse",
                     "duplicate_in_file": "Dublette in der Datei",
+                    "suppressed": "Adresse auf der Sperrliste",
                     "exception": "Schreibfehler"
                 }
             }
@@ -2994,9 +2995,9 @@
         "delete_modal": {
             "delete_completely": "Vollständig löschen",
             "description": "Wählen Sie, aus welchen Listen der Abonnent {email} entfernt werden soll",
-            "gdpr_description": "Alle Daten des Abonnenten gemäß dem Recht auf Vergessenwerden dauerhaft löschen.",
+            "gdpr_description": "Löscht die Daten dieser Person endgültig aus dem gesamten Konto, auch aus den Listen der Teammitglieder (Recht auf Vergessenwerden). Zahlungen, Verkaufschancen und die Adresse auf der Sperrliste bleiben erhalten.",
             "gdpr_section": "Vollständige Löschung (DSGVO)",
-            "gdpr_warning": "Diese Aktion ist unwiderruflich. Alle Daten werden dauerhaft gelöscht.",
+            "gdpr_warning": "Die Daten dieser Person endgültig aus dem gesamten Konto löschen. Dieser Vorgang kann nicht rückgängig gemacht werden.",
             "no_lists": "Der Abonnent gehört zu keiner Liste",
             "remove_from_lists": "Aus Listen entfernen",
             "select_lists": "Zu entfernende Listen",
@@ -5384,6 +5385,7 @@
                 "funnel_ab_split": "Split-A/B-Schritte in Funnels",
                 "brain_autonomy": "NetSendo-Brain-Autonomie (automatische Modi, Cron, Ziele, Digest, Telegram, Recherche, Sprache)",
                 "semantic_knowledge": "Semantische Brain-Wissensdatenbank (Vektorsuche)",
+                "brain_external_tools": "Externe Werkzeuge für Brain",
                 "campaign_auditor": "KI-Kampagnen-Auditor",
                 "deliverability_shield": "Deliverability Shield",
                 "mail_infrastructure": "NetSendo Mail Infrastructure (NMI)",
@@ -5396,7 +5398,8 @@
             "team_locked": "SILVER umfasst ein Teammitglied neben dem Inhaber. Kaufen Sie GOLD, um weitere Personen einzuladen.",
             "funnel_split_locked": "Split-A/B-Schritte in Funnels sind Teil von GOLD. Funnels selbst sind in SILVER.",
             "brain_locked": "Der NetSendo-Brain-Chat arbeitet in SILVER im manuellen Modus: Brain berät, Sie handeln. Automatische Modi, Cron, Ziele, Wochenbericht, Telegram, Webrecherche und Spracheingabe sind Teil von GOLD.",
-            "semantic_knowledge_locked": "Die semantische Suche in der Wissensdatenbank ist im GOLD-Plan enthalten. In SILVER liest Brain die Wissensdatenbank nach Kategorien, und ein Eintrag darf bis zu 10.000 Zeichen haben."
+            "semantic_knowledge_locked": "Die semantische Suche in der Wissensdatenbank ist im GOLD-Plan enthalten. In SILVER liest Brain die Wissensdatenbank nach Kategorien, und ein Eintrag darf bis zu 10.000 Zeichen haben.",
+            "brain_external_tools_locked": "Die Anbindung externer Werkzeuge an NetSendo Brain ist im GOLD-Plan enthalten. Die Seite bleibt geöffnet und Sie können Verbundenes weiterhin trennen."
         },
         "plan_features": {
             "email_sms": "E-Mail- und SMS-Kampagnen, Autoresponder und Systemnachrichten",
@@ -5418,6 +5421,7 @@
             "advanced_ai": "Erweiterte KI: OpenRouter und lokale Ollama-Modelle",
             "brain_autonomy": "Autonomer NetSendo Brain: automatische Modi, Cron, Ziele, Wochenbericht, Telegram, Webrecherche, Sprache",
             "semantic_knowledge": "Semantische Brain-Wissensdatenbank: Vektorsuche und Einträge bis 100.000 Zeichen",
+            "brain_external_tools": "Externe Werkzeuge für Brain: NetSendo Brain mit Werkzeugen anderer Dienste verbinden",
             "campaign_auditor": "KI-Kampagnen-Auditor und KI-Analyse der Ergebnisse",
             "ab_tests": "A/B-Tests von Kampagnen",
             "funnel_ab_split": "Split-A/B-Schritte in Funnels",
@@ -6007,6 +6011,7 @@
         "get_embed_code": "Code abrufen",
         "select_funnel_first": "Zuerst Trichter auswählen",
         "assign_first": "Weisen Sie dem Produkt zuerst einen Trichter zu.",
+        "assign_failed": "Der Trichter konnte für dieses Produkt nicht gespeichert werden. Versuchen Sie es erneut.",
         "confirm_delete": "Sind Sie sicher, dass Sie diesen Trichter löschen möchten?",
         "purchase_tag": "Kauf-Tag",
         "thank_you_page": "Danke-Seite",
@@ -7964,6 +7969,52 @@
                 }
             }
         },
+        "direct_mail": {
+            "title": "Korrespondenz",
+            "new_message": "Neue Nachricht",
+            "reply": "Antworten",
+            "empty": "Es gibt noch keine Korrespondenz mit dieser Person.",
+            "messages_count": "Nachrichten: {count}",
+            "you": "Sie",
+            "sending": "Senden...",
+            "queued": "Die Nachricht ist im Versand. Ihren Status sehen Sie in der Korrespondenz.",
+            "status": {
+                "queued": "In der Warteschlange",
+                "sent": "Gesendet",
+                "failed": "Nicht gesendet: {reason}",
+                "blocked": "Gesperrt: {reason}"
+            },
+            "blocked": {
+                "bounced": "Diese Adresse weist E-Mails zurück. Der Versand ist gesperrt.",
+                "suppressed": "Diese Adresse steht auf der Sperrliste. Der Versand ist gesperrt.",
+                "deleted": "Diese Person wurde gelöscht. Der Versand ist gesperrt.",
+                "generic": "Der Versand an diese Person ist gesperrt."
+            },
+            "reason": {
+                "bounced": "Adresse weist E-Mails zurück",
+                "suppressed": "Adresse auf der Sperrliste",
+                "deleted": "Person gelöscht",
+                "not_active": "Person nicht aktiv",
+                "do_not_contact": "Kennzeichen „nicht anschreiben“",
+                "crm_contact_deleted": "CRM-Kontakt gelöscht"
+            },
+            "warning": {
+                "not_active": "Diese Person ist inaktiv oder abgemeldet.",
+                "no_active_subscription": "Diese Person hat kein aktives Abonnement.",
+                "do_not_contact": "Diese Person hat das Kennzeichen „nicht anschreiben“."
+            },
+            "confirm": "Trotzdem senden (zum Beispiel eine Antwort auf eine Reklamation).",
+            "body_removed": "Der Inhalt wurde entfernt.",
+            "show_full": "Ganze Nachricht anzeigen",
+            "hide_full": "Zitierten Text ausblenden",
+            "no_reply_inbox": "Antworten an dieses Postfach erscheinen hier nicht – es hat keinen eingerichteten Posteingang für Antworten.",
+            "dnc": {
+                "label": "Nicht 1:1 anschreiben",
+                "hint": "Beim manuellen Versand sehen Sie eine Warnung. Listenabonnements ändern sich nicht.",
+                "since": "Eingeschaltet am {date}",
+                "failed": "Speichern fehlgeschlagen. Bitte versuchen Sie es erneut."
+            }
+        },
         "cardintel": {
             "title": "CardIntel Agent",
             "subtitle": "KI-gesteuerter Visitenkartenscanner",
@@ -8854,7 +8905,8 @@
                 "cron_error": "CRON-Aufgabenfehler",
                 "cron_run": "CRON-Lauf",
                 "cron_task_pending_approval": "CRON-Aufgabe wartet auf Genehmigung",
-                "cron_task_skipped": "CRON-Aufgabe übersprungen"
+                "cron_task_skipped": "CRON-Aufgabe übersprungen",
+                "brain_tool_call": "Aufruf eines externen Werkzeugs"
             },
             "statuses": {
                 "started": "gestartet",
@@ -9017,7 +9069,178 @@
         "delete_conversation": "Konversation löschen",
         "delete_conversation_title": "Diese Konversation löschen?",
         "delete_conversation_confirm": "Die Konversation und alle ihre Nachrichten werden gelöscht. Das lässt sich nicht rückgängig machen. Darin begonnene Pläne und Ziele bleiben erhalten.",
-        "delete_conversation_failed": "Die Konversation konnte nicht gelöscht werden. Bitte erneut versuchen."
+        "delete_conversation_failed": "Die Konversation konnte nicht gelöscht werden. Bitte erneut versuchen.",
+        "tools": {
+            "nav": "Werkzeuge",
+            "title": "Externe Werkzeuge",
+            "subtitle": "Verbindungen zu anderen Programmen und was Sie ihnen erlauben.",
+            "open": "Werkzeuge öffnen",
+            "enabled_account": "Im Konto eingeschaltet: {count} von {max}",
+            "status": {
+                "connected": "verbunden",
+                "needs_reauth": "muss neu verbunden werden",
+                "error": "funktioniert nicht",
+                "pending": "Anmeldung nicht abgeschlossen"
+            },
+            "list": {
+                "title": "Verbindungen",
+                "empty_title": "Sie haben noch keine Verbindungen",
+                "empty_text": "Verbinden Sie ein Programm, das einen Werkzeugserver anbietet, und wählen Sie dann aus, welche Werkzeuge verwendet werden dürfen.",
+                "changed": "geänderte Werkzeuge: {count}",
+                "pending": "Melden Sie sich auf der Seite des Servers an, um die Verbindung abzuschließen.",
+                "enabled": "Eingeschaltete Werkzeuge: {count} von {total}",
+                "unread": "Die Werkzeugliste wurde noch nicht gelesen.",
+                "last_used": "Zuletzt verwendet: {when}",
+                "never_used": "Noch nicht verwendet",
+                "needs_reauth_text": "Der Server akzeptiert die gespeicherte Anmeldung nicht mehr. Er muss neu verbunden werden.",
+                "error_text": "Der Server antwortet nicht oder nicht so, wie ein Werkzeugserver antworten sollte. Prüfen Sie, ob er läuft, und aktualisieren Sie die Verbindung.",
+                "details": "Details:",
+                "permissions": "Erteilte Berechtigungen: {count}"
+            },
+            "actions": {
+                "tools": "Werkzeuge",
+                "refreshing": "Wird aktualisiert…",
+                "connect": "Verbinden",
+                "connecting": "Wird verbunden…",
+                "connect_again": "Neu verbinden",
+                "finish_login": "Anmeldung abschließen",
+                "disconnect": "Trennen",
+                "remove": "Entfernen"
+            },
+            "add": {
+                "button": "Verbindung hinzufügen",
+                "title": "Verbindung hinzufügen",
+                "check": "Prüfen",
+                "url_label": "Adresse des Werkzeugservers",
+                "url_hint": "Sie finden sie in den Einstellungen oder in der Hilfe des Programms, das Sie verbinden möchten, meist als „MCP server URL“.",
+                "change_address": "Adresse ändern",
+                "manual_title": "Dieser Server verlangt eigene Client-Daten",
+                "manual_text": "Legen Sie in den Einstellungen des Servers eine Anwendung mit der unten angezeigten Rückkehradresse an. Der Server zeigt Ihnen dann ihre ID und manchmal ein Geheimnis. Geben Sie beides hier ein.",
+                "scopes_label": "Berechtigungen, um die der Server gebeten wird",
+                "scopes_hint": "Wählen Sie nur aus, was Sie brauchen. Wenn Sie nichts auswählen, entscheidet der Server über den Umfang des Zugriffs.",
+                "scopes_none": "Der Server hat keine Berechtigungen aufgelistet. Sie sehen sie auf seiner Anmeldeseite.",
+                "own_client": "Ich habe eigene Client-Daten",
+                "own_client_hint": "Nur nötig, wenn Sie beim Server zuerst eine Anwendung registrieren müssen.",
+                "callback_label": "Rückkehradresse",
+                "callback_hint": "Fügen Sie sie beim Server als „Redirect URI“ oder „Callback URL“ ein.",
+                "client_id": "Client-ID",
+                "client_secret": "Client-Geheimnis (Client secret)",
+                "client_secret_hint": "Lassen Sie das Feld leer, wenn der Server keines angezeigt hat.",
+                "token_label": "Zugriffstoken",
+                "token_hint": "Sie erstellen es in den Kontoeinstellungen des Programms, das Sie verbinden. Wir speichern es verschlüsselt und zeigen es nicht noch einmal an.",
+                "no_login": "Dieser Server verlangt keine Anmeldung. Sie können sofort verbinden.",
+                "leave_note": "Sie gelangen zur Anmeldeseite des Servers und kehren danach hierher zurück."
+            },
+            "disconnect": {
+                "title": "Diese Verbindung trennen?",
+                "text": "Wir löschen die gespeicherten Anmeldedaten und schalten alle Werkzeuge dieser Verbindung aus. Um sie wieder zu nutzen, müssen Sie sie neu hinzufügen.",
+                "remove_title": "Diese Verbindung entfernen?",
+                "remove_text": "Die Anmeldung wurde nie abgeschlossen, es hört also nichts auf zu funktionieren. Sie können die Verbindung später neu hinzufügen."
+            },
+            "leave": {
+                "title": "Sie haben nicht gespeicherte Änderungen",
+                "text": "Wenn Sie fortfahren, gehen Ihre Änderungen an der Werkzeugliste verloren.",
+                "drop": "Änderungen verwerfen",
+                "stay": "Zurück zur Liste"
+            },
+            "notes": {
+                "connected": "Der Server „{name}“ ist verbunden. Wählen Sie jetzt aus, welche Werkzeuge verwendet werden dürfen.",
+                "login_again": "Um sich bei „{name}“ anzumelden, klicken Sie noch einmal auf „{action}“.",
+                "disconnected": "Der Server „{name}“ wurde getrennt.",
+                "removed": "Die Verbindung „{name}“ wurde entfernt."
+            },
+            "report": {
+                "added": "Neue Werkzeuge: {count}",
+                "changed": "Geändert: {count}",
+                "missing": "Vom Server entfernt: {count}",
+                "switched_off": "Zur Prüfung ausgeschaltet: {count}",
+                "skipped": "Übersprungen: {count}",
+                "nothing_new": "Die Werkzeugliste ist aktuell."
+            },
+            "failures": {
+                "network": "NetSendo ist nicht erreichbar. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+                "session": "Ihre Sitzung ist abgelaufen. Laden Sie die Seite neu und melden Sie sich erneut an.",
+                "gone": "Diese Verbindung oder dieses Werkzeug gibt es nicht mehr.",
+                "login_address": "Der Server hat eine ungültige Adresse für seine Anmeldeseite angegeben, deshalb öffnen wir sie nicht."
+            },
+            "levels": {
+                "off": "Ausgeschaltet",
+                "read": "Liest",
+                "read_text": "Ruft nur Daten ab und ändert nichts.",
+                "write": "Ändert",
+                "write_text": "Fügt Daten hinzu oder ändert sie, legt zum Beispiel eine Aufgabe an oder korrigiert einen Eintrag.",
+                "send": "Sendet",
+                "send_text": "Sendet etwas an andere Personen, zum Beispiel eine E-Mail oder eine Nachricht.",
+                "destructive": "Unwiderruflich",
+                "destructive_text": "Tut etwas, das sich nicht rückgängig machen lässt, löscht zum Beispiel Daten oder kauft etwas."
+            },
+            "review": {
+                "title": "Werkzeuge: {name}",
+                "intro": "Jedes neue Werkzeug ist ausgeschaltet. Um es einzuschalten, wählen Sie aus, was es tut. Der Hinweis ist nur ein Vorschlag, vergleichen Sie ihn deshalb mit der Beschreibung des Werkzeugs.",
+                "empty": "Dieser Server bietet zurzeit keine Werkzeuge an.",
+                "search": "Werkzeug suchen",
+                "not_found": "Kein Werkzeug passt zu Ihrer Suche.",
+                "bulk": "Alle lesenden einschalten",
+                "bulk_done": "Auf „Liest“ gestellt: {on}. Die Änderungen müssen noch gespeichert werden.",
+                "bulk_limit": "Auf „Liest“ gestellt: {on}. Im Konto dürfen {max} Werkzeuge eingeschaltet sein, deshalb blieben ausgeschaltet: {left}.",
+                "level": "Was das Werkzeug tut",
+                "hint": "Hinweis: {level}",
+                "changed": "geändert",
+                "missing": "nicht verfügbar",
+                "unsaved": "nicht gespeichert",
+                "no_description": "Der Server hat keine Beschreibung angegeben.",
+                "more": "Ganze Beschreibung anzeigen",
+                "more_part": "Mehr von der Beschreibung anzeigen",
+                "description_cut": "Das ist nur der Anfang. Die Beschreibung des Servers ist länger.",
+                "less": "Weniger anzeigen",
+                "missing_text": "Der Server bietet dieses Werkzeug nicht mehr an.",
+                "missing_counts": "Es zählt zum Limit des Kontos, bis Sie es ausschalten.",
+                "show_change": "Änderungen ansehen",
+                "hide_change": "Änderungen ausblenden",
+                "switch_off": "Ausschalten",
+                "keep": "So lassen",
+                "description_before": "Bisherige Beschreibung",
+                "description_now": "Aktuelle Beschreibung",
+                "description_further": "Ein späterer Teil der Beschreibung hat sich geändert",
+                "description_further_text": "Der hier gezeigte Anfang ist gleich geblieben. Der Unterschied liegt weiter hinten, in dem Teil, der nicht gezeigt wird. Prüfen Sie die Beschreibung beim Anbieter des Servers, bevor Sie das Werkzeug eingeschaltet lassen.",
+                "fields_added": "Hinzugefügte Felder",
+                "fields_removed": "Entfernte Felder",
+                "details_changed": "Einzelheiten haben sich geändert",
+                "details_changed_text": "Der Server hat etwas geändert, das dieser Vergleich nicht zeigt, zum Beispiel die Art der Daten in einem Feld, die Beschreibung eines Feldes oder welche Felder Pflicht sind.",
+                "try": "Ausprobieren",
+                "reload": "Liste neu laden",
+                "over_limit": "Das sind {count} zu viel. Schalten Sie einige Werkzeuge aus, bevor Sie speichern.",
+                "unsaved_count": "Ungespeichert: {count}. Wirkt erst nach dem Speichern.",
+                "save_note": "Änderungen wirken erst nach dem Speichern.",
+                "saved": "Gespeichert.",
+                "not_saved": "Es wurde nichts gespeichert. Korrigieren Sie die markierten Werkzeuge und speichern Sie erneut."
+            },
+            "send": {
+                "intro": "Geben Sie an, welche Felder des Werkzeugs den Empfänger und den Inhalt der Nachricht aufnehmen.",
+                "recipients": "Felder mit der Adresse des Empfängers",
+                "no_email": "Kein E-Mail-Empfänger",
+                "no_email_hint": "Wählen Sie das aus, wenn das Werkzeug nicht an eine E-Mail-Adresse schreibt, sondern zum Beispiel in einen Chat-Kanal.",
+                "subject": "Betreff",
+                "text": "Inhalt als reiner Text",
+                "html": "Formatierter Inhalt (HTML)",
+                "reply_to": "Nachricht, auf die geantwortet wird",
+                "no_field": "Kein solches Feld"
+            },
+            "try": {
+                "title": "Werkzeug ausprobieren",
+                "intro": "Das Werkzeug wird einmal ausgeführt, mit echten Daten vom Server.",
+                "arguments": "Angaben für das Werkzeug (JSON)",
+                "arguments_hint": "Die Pflichtfelder stehen schon da, ergänzen Sie ihre Werte. Text gehört in Anführungszeichen, Zahlen nicht.",
+                "fields": "Alle Felder:",
+                "invalid": "Das ist kein gültiges JSON. Prüfen Sie Kommas, Anführungszeichen und die geschweiften Klammern am Anfang und am Ende.",
+                "run": "Ausführen",
+                "running": "Wird ausgeführt…",
+                "result": "Antwort des Servers",
+                "tool_error": "Das Werkzeug hat mit einem Fehler geantwortet.",
+                "empty": "Der Server hat geantwortet, aber keinen Inhalt gesendet.",
+                "truncated": "Die Antwort war zu lang und wurde gekürzt."
+            }
+        }
     },
     "mailboxes": {
         "add_first": "Erstes Postfach hinzufügen",
@@ -9858,11 +10081,19 @@
         "status": {
             "active": "Verbunden",
             "inactive": "Inaktiv",
-            "pending": "Wartet auf Autorisierung"
+            "pending": "Wartet auf Autorisierung",
+            "renew": "Muss erneuert werden"
         },
         "pending": {
             "title": "Die Autorisierung wurde nicht abgeschlossen",
             "text": "Die App-Daten sind gespeichert, aber die Zustimmung bei Calendly wurde nicht erteilt. Verbinde das Konto erneut mit denselben Daten oder lösche diesen Eintrag."
+        },
+        "renew": {
+            "title": "Buchungen aus diesem Konto kommen nicht an",
+            "text": "Die Verbindung mit Calendly muss erneuert werden. NetSendo richtet in Calendly einen neuen Webhook ein; deine Einstellungen und Buchungen bleiben unverändert.",
+            "fallback": "Wenn das nicht hilft, verbinde das Konto erneut über „{button}“. Einstellungen und Buchungen bleiben auch dann erhalten.",
+            "button": "Verbindung erneuern",
+            "busy": "Wird erneuert…"
         },
         "actions": {
             "configure": "Einstellungen",
@@ -10073,6 +10304,118 @@
             "permissions": "Sie kann nur die Berechtigungen nutzen, die auf dem Anmeldebildschirm angehakt wurden. Es sind dieselben Berechtigungen wie bei API-Schlüsseln. Um sie zu ändern, trennen Sie die App und verbinden Sie sie erneut.",
             "tokens": "Das Trennen einer App hier stoppt sie sofort. Eine App, die 90 Tage nicht genutzt wurde, muss sich erneut anmelden. NetSendo speichert nur Fingerabdrücke der Zugriffstoken.",
             "sending": "Mit den Versandberechtigungen kann eine App Kampagnen, E-Mails und SMS an echte Empfänger senden. Vergeben Sie sie nur an Apps, denen Sie vertrauen, und prüfen Sie, was der Assistent senden will."
+        }
+    },
+    "erasure_requests": {
+        "title": "Anfragen zur Datenlöschung",
+        "menu": "Löschanfragen",
+        "subtitle": "Für jede Anfrage haben Sie einen Monat Zeit (DSGVO).",
+        "add": "Anfrage hinzufügen",
+        "tabs": {
+            "open": "Zu bearbeiten",
+            "done": "Abgeschlossen",
+            "all": "Alle"
+        },
+        "search": "Adresse suchen",
+        "columns": {
+            "email": "Adresse",
+            "source": "Herkunft",
+            "status": "Status",
+            "requested": "Anfrage",
+            "deadline": "Frist"
+        },
+        "source": {
+            "preferences_page": "Einstellungsseite",
+            "panel": "Abonnentenliste",
+            "manual": "manuell eingetragen",
+            "earlier": "vor dem Update"
+        },
+        "status": {
+            "awaiting": "wartet auf Bestätigung",
+            "unconfirmed": "nicht bestätigt",
+            "open": "zu bearbeiten",
+            "completed": "gelöscht",
+            "dismissed": "abgelehnt"
+        },
+        "unconfirmed_hint": "Die Person hat die Schaltfläche aus der E-Mail nicht angeklickt. Die Anfrage kann auch von einem automatischen E-Mail-Scanner ausgelöst worden sein.",
+        "deadline": {
+            "days_left": "Tage bis zur Frist: {count}",
+            "today": "Frist endet heute",
+            "overdue": "überfällig"
+        },
+        "erase": "Daten löschen",
+        "dismiss": "Ablehnen",
+        "completed_by": "Gelöscht von: {name}",
+        "completed_by_person": "Von der Person selbst bestätigt",
+        "completed_by_removed_user": "Gelöscht von einem Benutzer, dessen Konto nicht mehr existiert",
+        "connection_lost": "Keine Verbindung zum Server. Prüfen Sie die Liste und versuchen Sie es erneut.",
+        "note_line": "Notiz: {note}",
+        "reason_line": "Ablehnungsgrund: {reason}",
+        "areas": {
+            "subscribers": "Abonnenteneinträge mit Listen, Tags, Feldern und Versandverlauf: {count}",
+            "crm": "CRM-Aufgaben und Kontaktverlauf: {count}",
+            "messages": "Nachrichten, die nur mit dieser Person ausgetauscht wurden: {count}",
+            "forms": "Formulareinsendungen: {count}",
+            "webinars": "Webinar-Anmeldungen mit Chat: {count}",
+            "calendly": "Calendly-Buchungen: {count}",
+            "tracking": "Geräte, besuchte Seiten und Ereignisse: {count}",
+            "automations": "Automatisierungseinträge: {count}",
+            "cards": "Visitenkarten mit Fotos: {count}",
+            "logs": "Einträge in Protokollen und Benachrichtigungen: {count}",
+            "files": "Exportdateien: {count}"
+        },
+        "removed": {
+            "title": "Was gelöscht wurde"
+        },
+        "logs_pending": "Protokolle werden bereinigt",
+        "external_failed": "Termine im Google Kalender oder Meetings in Zoom konnten nicht entfernt werden (betroffene Aufgaben: {count}). Entfernen Sie diese Termine und Meetings von Hand.",
+        "earlier_done": "Schon früher gelöscht. Was sich anhand der Adresse zuordnen lässt, wurde nachträglich bereinigt.",
+        "earlier_open": "Die Adresse wurde am {date} als DSGVO-Löschung markiert, aber die Daten sind in der Datenbank.",
+        "brain_mentions": "Unterhaltungen mit Brain mit dieser Adresse, gezählt während der Bereinigung: {count}. Das Programm löscht sie nicht.",
+        "erase_dialog": {
+            "title": "Daten dieser Person löschen?",
+            "loading": "Es wird geprüft, was gelöscht wird…",
+            "preview_failed": "Die Anzahl der Einträge im Konto konnte nicht ermittelt werden. Solange sie nicht bekannt ist, können die Daten nicht gelöscht werden.",
+            "retry": "Erneut versuchen",
+            "removed_title": "Wird gelöscht",
+            "not_found": "Es wurden keine Einträge dieser Person gefunden. Die Adresse kommt auf die Sperrliste, damit sie nicht durch einen Import zurückkehrt.",
+            "own_address": "Dies ist die Adresse einer Person aus dem Team oder eines Postfachs dieses Kontos. Auch die Einträge in Protokollen und Benachrichtigungen, die sie nennen, werden gelöscht.",
+            "background": "Protokolle, Benachrichtigungen und Exportdateien mit dieser Adresse bereinigt das Programm gleich danach im Hintergrund. Aufgaben ohne Kontakt, in denen nur diese Adresse steht, löscht es, und aus den übrigen schneidet es die Adresse heraus. Es entfernt auch die Termine im Google Kalender und die Zoom-Meetings der gelöschten Aufgaben, und wenn das nicht gelingt, vermerkt es das im Register.",
+            "kept_title": "Bleibt erhalten",
+            "kept": "Zahlungen und Abrechnungen, Verkaufschancen und Firmen im CRM. Die Adresse bleibt auf der Sperrliste und in diesem Register.",
+            "not_searched_title": "Das durchsucht das Programm nicht",
+            "not_searched": "Notizen und Aufgaben bei anderen Kontakten, Verkaufschancen und Firmen, die Wissensdatenbank und die Pläne von Brain, die Protokolldateien des Servers.",
+            "brain": "Unterhaltungen mit Brain mit dieser Adresse: {count}. Das Programm löscht sie nicht. Jede kann nur die Person löschen, die sie geführt hat.",
+            "brain_link": "Brain öffnen",
+            "external": "Löschen Sie Daten in externen Diensten und in Backups separat.",
+            "confirm": "Endgültig löschen"
+        },
+        "dismiss_dialog": {
+            "title": "Anfrage ablehnen?",
+            "reason": "Grund",
+            "confirm": "Anfrage ablehnen"
+        },
+        "add_dialog": {
+            "title": "Neue Anfrage",
+            "email": "E-Mail-Adresse",
+            "note": "Notiz (z. B. woher die Anfrage kam)",
+            "confirm": "Hinzufügen"
+        },
+        "empty": {
+            "open": {
+                "title": "Nichts wartet",
+                "description": "Neue Anfragen erscheinen hier."
+            },
+            "done": {
+                "title": "Keine abgeschlossenen Anfragen"
+            },
+            "all": {
+                "title": "Keine Anfragen"
+            },
+            "search": {
+                "title": "Keine Anfragen mit dieser Adresse",
+                "clear": "Suche zurücksetzen"
+            }
         }
     },
     "segments": {

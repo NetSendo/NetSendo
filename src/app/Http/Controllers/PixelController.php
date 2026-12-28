@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\PixelPageVisited;
 use App\Events\PixelProductViewed;
 use App\Events\PixelAddToCart;
@@ -58,8 +59,8 @@ class PixelController extends Controller
         // Debug logging for pixel requests
         Log::debug('Pixel trackEvent called', [
             'content_type' => $request->header('Content-Type'),
-            'request_data' => $request->all(),
-            'raw_content' => $request->getContent(),
+            'user_id' => $request->integer('user_id'),
+            'event_type' => is_string($type = $request->input('event_type')) ? mb_substr($type, 0, 50) : null,
             'ip' => $request->ip(),
         ]);
 
@@ -154,8 +155,9 @@ class PixelController extends Controller
 
         } catch (\Exception $e) {
             Log::error('Pixel tracking error', [
-                'error' => $e->getMessage(),
-                'data' => $validated,
+                'user_id' => $validated['user_id'],
+                'event_type' => $validated['event_type'],
+                'error' => AddressMatcher::withoutAddress($e, ''),
             ]);
 
             return response()->json(['error' => 'Failed to track event'], 500);
@@ -170,8 +172,8 @@ class PixelController extends Controller
         // Debug logging for batch pixel requests
         Log::debug('Pixel batchEvents called', [
             'content_type' => $request->header('Content-Type'),
-            'request_data' => $request->all(),
-            'raw_content' => substr($request->getContent(), 0, 1000),
+            'user_id' => $request->integer('user_id'),
+            'events_count' => is_array($events = $request->input('events')) ? count($events) : 0,
             'ip' => $request->ip(),
         ]);
 
@@ -246,7 +248,7 @@ class PixelController extends Controller
 
         } catch (\Exception $e) {
             Log::error('Pixel batch tracking error', [
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, ''),
             ]);
 
             return response()->json(['error' => 'Failed to track events'], 500);
@@ -294,7 +296,7 @@ class PixelController extends Controller
 
         } catch (\Exception $e) {
             Log::error('Pixel identify error', [
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $validated['email']),
             ]);
 
             return response()->json(['error' => 'Failed to identify visitor'], 500);

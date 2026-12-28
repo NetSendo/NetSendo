@@ -4,6 +4,7 @@ import { Head, Link, router, useForm, usePage } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import ConfirmModal from "@/Components/ConfirmModal.vue";
+import SecondaryButton from "@/Components/SecondaryButton.vue";
 import ActionMenu from "@/Components/Ui/ActionMenu.vue";
 import ActionMenuItem from "@/Components/Ui/ActionMenuItem.vue";
 import CopyField from "@/Components/Ui/CopyField.vue";
@@ -52,8 +53,12 @@ const activeCount = computed(() => props.integrations.filter((integration) => in
 const nameOf = (integration) =>
     integration.calendly_user_name || integration.calendly_user_email || t("calendly_settings.account_fallback");
 
+// Calendly's deliveries are refused: there is no key to check them with, or the consent was lost
+const needsRenewal = (integration) => !integration.is_pending && (!integration.webhook_ready || !integration.is_active);
+
 const statusOf = (integration) => {
     if (integration.is_pending) return { tone: "warning", label: t("calendly_settings.status.pending") };
+    if (needsRenewal(integration)) return { tone: "warning", label: t("calendly_settings.status.renew") };
     return integration.is_active
         ? { tone: "success", label: t("calendly_settings.status.active") }
         : { tone: "neutral", label: t("calendly_settings.status.inactive") };
@@ -142,9 +147,13 @@ const copy = (value) => JSON.parse(JSON.stringify(value ?? null));
 const normalise = (settings) => {
     const source = copy(settings) || {};
     const mappings = source.event_type_mappings;
+    const crm = { enabled: true, default_status: "lead", create_tasks: true, default_owner_id: null, ...(source.crm || {}) };
+
+    // Saved by older versions; the CRM calls this status "client"
+    if (crm.default_status === "customer") crm.default_status = "client";
 
     return {
-        crm: { enabled: true, default_status: "lead", create_tasks: true, default_owner_id: null, ...(source.crm || {}) },
+        crm,
         mailing_lists: {
             enabled: true,
             ...(source.mailing_lists || {}),
@@ -325,6 +334,26 @@ const optionRow = "flex min-h-10 cursor-pointer items-center gap-3 text-sm text-
                 </div>
 
                 <template v-else>
+                    <div v-if="needsRenewal(integration)" class="px-5 pb-3 pt-2">
+                        <Notice tone="warning" :title="t('calendly_settings.renew.title')">
+                            <p>{{ t("calendly_settings.renew.text") }}</p>
+                            <p class="mt-1">
+                                {{ t("calendly_settings.renew.fallback", { button: t("calendly_settings.connect_another") }) }}
+                            </p>
+                            <SecondaryButton
+                                class="mt-3"
+                                :disabled="busy === `test-${integration.id}`"
+                                @click="testWebhook(integration)"
+                            >
+                                {{
+                                    busy === `test-${integration.id}`
+                                        ? t("calendly_settings.renew.busy")
+                                        : t("calendly_settings.renew.button")
+                                }}
+                            </SecondaryButton>
+                        </Notice>
+                    </div>
+
                     <div class="px-5 pb-5 pt-2">
                         <h3 class="text-sm font-medium text-slate-900 dark:text-white">
                             {{ t("calendly_settings.event_types") }}
@@ -531,7 +560,7 @@ const optionRow = "flex min-h-10 cursor-pointer items-center gap-3 text-sm text-
                         >
                             <option value="lead">{{ t("crm.contacts.status.lead") }}</option>
                             <option value="prospect">{{ t("crm.contacts.status.prospect") }}</option>
-                            <option value="customer">{{ t("crm.contacts.status.customer") }}</option>
+                            <option value="client">{{ t("crm.contacts.status.client") }}</option>
                         </select>
                     </div>
                     <div>

@@ -2,6 +2,7 @@
 
 namespace App\Services\Mail\Providers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Helpers\EmailHtmlDocument;
 use App\Helpers\EmailPlainText;
 use App\Services\Mail\MailProviderInterface;
@@ -60,6 +61,9 @@ class SendGridProvider implements MailProviderInterface
             // (its own bounce domain); a Return-Path header would not be honoured.
             unset($headers['Return-Path']);
 
+            // SendGrid gives every mail its own identifier
+            $headers = array_filter($headers, fn ($name) => strcasecmp($name, 'Message-ID') !== 0, ARRAY_FILTER_USE_KEY);
+
             if (!empty($headers)) {
                 $payload['headers'] = $headers;
             }
@@ -97,10 +101,10 @@ class SendGridProvider implements MailProviderInterface
                 return true;
             }
 
-            \Log::error('SendGrid API error: ' . $response->body());
+            \Log::error('SendGrid API error: ' . AddressMatcher::hideAddress($response->body(), $to));
             throw new Exception('SendGrid API error: ' . $response->body());
         } catch (Exception $e) {
-            \Log::error("SendGridProvider send failed: " . $e->getMessage());
+            \Log::error("SendGridProvider send failed: " . AddressMatcher::withoutAddress($e, $to));
             throw $e;
         }
     }

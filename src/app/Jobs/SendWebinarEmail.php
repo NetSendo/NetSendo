@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Models\Mailbox;
 use App\Models\WebinarRegistration;
 use App\Services\Mail\MailProviderService;
@@ -33,6 +34,9 @@ class SendWebinarEmail implements ShouldQueue
      * The number of seconds to wait before retrying.
      */
     public int $backoff = 60;
+
+    /** An erased person's waiting send disappears instead of failing */
+    public $deleteWhenMissingModels = true;
 
     public function __construct(
         public WebinarRegistration $registration,
@@ -88,7 +92,7 @@ class SendWebinarEmail implements ShouldQueue
             Log::error('SendWebinarEmail: Exception while sending', [
                 'registration_id' => $this->registration->id,
                 'email_type' => $this->emailType,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $this->registration->email),
             ]);
 
             throw $e; // Re-throw for retry

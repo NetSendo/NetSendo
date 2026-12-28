@@ -82,6 +82,10 @@ class HandleInertiaRequests extends Middleware
                 'gold_required' => fn () => $request->session()->get('gold_required'),
             ],
             'appVersion' => config('netsendo.version', '1.0.0'),
+            // Brain tools are managed by the account owner only, behind BRAIN_TOOLS_ENABLED
+            'brainTools' => [
+                'enabled' => config('netsendo.brain_tools.enabled') && (bool) $request->user()?->isAdmin(),
+            ],
             // Ask the administrator once whether to switch the opt-in telemetry on (dashboard card)
             'telemetry' => fn () => [
                 'ask' => (bool) $request->user()?->isAdmin() && rescue(
@@ -89,6 +93,14 @@ class HandleInertiaRequests extends Middleware
                     false,
                     report: false
                 ),
+            ],
+            // Erasure requests (GDPR) that wait for the account owner: the number in the menu
+            'erasureRequests' => fn () => [
+                'open' => $request->user()?->isAdmin() ? rescue(
+                    fn () => app(\App\Services\ErasureRequestService::class)->unfinishedCount($request->user()->id),
+                    0,
+                    report: false
+                ) : 0,
             ],
         ];
     }

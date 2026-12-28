@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 use App\Traits\LogsActivity;
@@ -29,7 +30,7 @@ class Message extends Model
         'webinar_id',
         'webinar_auto_register',
         'type', // broadcast, autoresponder
-        'is_individual', // one recipient through POST /api/v1/email/send, see Mailbox::canSendMessage()
+        'is_individual', // one recipient through POST /api/v1/email/send or /sms/send; Mailbox::canSendMessage() reads it for e-mail
         'day', // day offset
         'subject',
         'preheader',
@@ -141,6 +142,33 @@ class Message extends Model
     public function webinar()
     {
         return $this->belongsTo(Webinar::class);
+    }
+
+    /**
+     * The one-to-one thread entry this message carries, if any.
+     */
+    public function directThreadMessage(): HasOne
+    {
+        return $this->hasOne(DirectThreadMessage::class);
+    }
+
+    /**
+     * Messages that are not part of a one-to-one thread.
+     */
+    public function scopeWithoutDirectMail($query)
+    {
+        return $query->whereDoesntHave('directThreadMessage');
+    }
+
+    /**
+     * Messages that are not one-to-one mails. A duplicate keeps the is_individual mark and can
+     * go to whole lists, so a message with lists or CRM contacts of its own counts.
+     */
+    public function scopeCampaigns($query)
+    {
+        return $query->where(fn ($any) => $any->where('is_individual', false)
+            ->orWhereHas('contactLists', fn ($lists) => $lists->withTrashed())
+            ->orWhereHas('crmContacts', fn ($contacts) => $contacts->withTrashed()));
     }
 
     /**

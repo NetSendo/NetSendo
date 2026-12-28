@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Helpers\DateHelper;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 use App\Models\ContactList;
@@ -14,6 +16,7 @@ use App\Events\SubscriberUnsubscribed;
 use App\Events\SubscriberSignedUp;
 use Inertia\Inertia;
 use Illuminate\Validation\Rule;
+use App\Services\ErasureRequestService;
 use App\Services\GenderService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -230,7 +233,6 @@ class SubscriberController extends Controller
                 $wasSuppressed = SuppressionList::handleResubscription(auth()->id(), $validated['email'], 'manual');
                 if ($wasSuppressed) {
                     Log::info('Manually added subscriber was previously GDPR-forgotten', [
-                        'email' => $validated['email'],
                         'added_by_user_id' => auth()->id(),
                     ]);
                 }
@@ -287,7 +289,6 @@ class SubscriberController extends Controller
 
                     Log::info('Restored and reset soft-deleted subscriber', [
                         'subscriber_id' => $subscriber->id,
-                        'email' => $subscriber->email,
                     ]);
                 }
 
@@ -338,7 +339,7 @@ class SubscriberController extends Controller
 
             // Handle Custom Fields
             if ($request->has('custom_fields')) {
-                foreach ($request->input('custom_fields') as $fieldId => $value) {
+                foreach ($this->ownCustomFieldValues($request) as $fieldId => $value) {
                     if (blank($value)) continue; // Skip empty values if desired, or save null
 
                     $subscriber->fieldValues()->updateOrCreate(
@@ -408,6 +409,7 @@ class SubscriberController extends Controller
                 'gender' => $subscriber->gender,
                 'language' => $subscriber->language,
                 'status' => $subscriber->display_status,
+                'do_not_contact_at' => $subscriber->do_not_contact_at?->toIso8601String(),
                 'source' => $subscriber->source,
                 'device' => $subscriber->device,
                 'ip_address' => $subscriber->ip_address,
@@ -447,6 +449,7 @@ class SubscriberController extends Controller
     {
         $totalSent = \App\Models\MessageQueueEntry::where('subscriber_id', $subscriber->id)
             ->where('status', 'sent')
+            ->withoutOneOffSms()
             ->count();
 
         $totalOpens = \App\Models\EmailOpen::where('subscriber_id', $subscriber->id)->count();
@@ -521,7 +524,8 @@ class SubscriberController extends Controller
             'id' => $entry->id,
             'message_id' => $entry->message_id,
             'subject' => $entry->message?->subject ?? '-',
-            'type' => $entry->message?->channel ?? $entry->message?->type ?? 'email',
+            // A one-off SMS of the API has the default channel "email"
+            'type' => $entry->message?->type === 'sms' ? 'sms' : ($entry->message?->channel ?? 'email'),
             'status' => $entry->status,
             'sent_at' => $entry->sent_at?->format('Y-m-d H:i:s'),
             'planned_at' => $entry->planned_at?->format('Y-m-d H:i:s'),
@@ -827,7 +831,7 @@ class SubscriberController extends Controller
 
             // Handle Custom Fields
             if ($request->has('custom_fields')) {
-                foreach ($request->input('custom_fields') as $fieldId => $value) {
+                foreach ($this->ownCustomFieldValues($request) as $fieldId => $value) {
                     if (blank($value)) continue;
 
                     $subscriber->fieldValues()->updateOrCreate(
@@ -915,7 +919,6 @@ class SubscriberController extends Controller
             // Subscriber has no lists - soft delete (keep record but mark as orphan)
             Log::info('Subscriber removed from all lists', [
                 'subscriber_id' => $subscriber->id,
-                'email' => $subscriber->email,
             ]);
         }
 
@@ -928,50 +931,25 @@ class SubscriberController extends Controller
      */
     private function performGdprDeletion(Subscriber $subscriber)
     {
-        $userId = $subscriber->user_id;
+        // Read now: the erasure deletes the subscriber
         $email = $subscriber->email;
 
         try {
-            DB::transaction(function () use ($subscriber, $userId, $email) {
-                // 1. Add to suppression list (to prevent re-adding)
-                SuppressionList::suppress($userId, $email, 'gdpr_erasure');
-
-                // 2. Delete all related data
-                // - Field values (custom fields)
-                $subscriber->fieldValues()->delete();
-
-                // - Tags
-                $subscriber->tags()->detach();
-
-                // - Contact list relationships
-                $subscriber->contactLists()->detach();
-
-                // - Email tracking data (if exists)
-                if (method_exists($subscriber, 'emailEvents')) {
-                    $subscriber->emailEvents()->delete();
-                }
-
-                // - Funnel subscriptions (if exists)
-                if (method_exists($subscriber, 'funnelSubscriptions')) {
-                    $subscriber->funnelSubscriptions()->delete();
-                }
-
-                // 3. Hard delete the subscriber (not soft delete)
-                $subscriber->forceDelete();
-            });
+            // Not inside a transaction: the service has to open the outermost one
+            $erasureRequest = app(ErasureRequestService::class)->completeFromPanel($subscriber, auth()->user());
 
             Log::info('GDPR deletion completed via admin panel', [
-                'email' => $email,
-                'user_id' => $userId,
+                'erasure_request_id' => $erasureRequest->id,
                 'deleted_by' => auth()->id(),
             ]);
 
             return back()->with('success', 'Subskrybent został całkowicie usunięty zgodnie z RODO. Email dodany do listy blokad.');
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('GDPR deletion failed', [
-                'subscriber_id' => $subscriber->id ?? 'deleted',
-                'error' => $e->getMessage(),
+                'subscriber_id' => $subscriber->id,
+                'deleted_by' => auth()->id(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $email),
             ]);
             return back()->with('error', 'Wystąpił błąd podczas usuwania danych.');
         }
@@ -1010,7 +988,7 @@ class SubscriberController extends Controller
         } catch (\Exception $e) {
             Log::error('Failed to add subscriber to CRM', [
                 'subscriber_id' => $subscriber->id,
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) $subscriber->email),
             ]);
             return back()->with('error', __('subscribers.crm_add_failed'));
         }
@@ -1028,6 +1006,28 @@ class SubscriberController extends Controller
                 'max_rows' => \App\Services\Lists\SubscriberFileImportService::MAX_ROWS,
                 'max_file_mb' => 20,
             ],
+        ]);
+    }
+
+    /**
+     * Turn the "do not write" one-to-one flag on or off. Shared with the CRM
+     * contact card, so the whole team of the account may use it.
+     */
+    public function setDoNotContact(Request $request, Subscriber $subscriber): JsonResponse
+    {
+        $accountId = auth()->user()->admin_user_id ?? auth()->id();
+
+        if ((int) $subscriber->user_id !== (int) $accountId) {
+            abort(403);
+        }
+
+        $validated = $request->validate(['enabled' => 'required|boolean']);
+
+        $subscriber->setDoNotContact((bool) $validated['enabled']);
+
+        return response()->json([
+            'do_not_contact' => $subscriber->isDoNotContact(),
+            'do_not_contact_at' => $subscriber->do_not_contact_at?->toIso8601String(),
         ]);
     }
 
@@ -1115,7 +1115,7 @@ class SubscriberController extends Controller
 
         $validated = $request->validate([
             'tags' => 'present|array',
-            'tags.*' => 'integer|exists:tags,id',
+            'tags.*' => ['integer', Rule::exists('tags', 'id')->where('user_id', auth()->id())],
         ]);
 
         $subscriber->syncTagsWithEvents($validated['tags']);
@@ -1374,5 +1374,20 @@ class SubscriberController extends Controller
 
         return back()->with('success', "Usunięto {$count} subskrybentów z listy \"{$list->name}\".");
     }
-}
 
+    /**
+     * The custom field values of the form, for the user's own fields only (the ones
+     * the form offers): the values come keyed by the field's id.
+     */
+    private function ownCustomFieldValues(Request $request): array
+    {
+        $values = (array) $request->input('custom_fields');
+
+        $ownFieldIds = \App\Models\CustomField::where('user_id', auth()->id())
+            ->whereIn('id', array_filter(array_keys($values), 'is_numeric'))
+            ->pluck('id')
+            ->all();
+
+        return array_intersect_key($values, array_flip($ownFieldIds));
+    }
+}

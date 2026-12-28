@@ -72,8 +72,8 @@ class FunnelRetryService
         // Without a reminder of its own, the email the condition is about. A
         // condition step has no email itself, so the reminder used to be missing:
         // nothing was counted and the exhausted action never applied
-        $message = $step->retryMessage
-            ?? $step->message
+        $message = $this->executionService->ownMessage($enrollment->funnel, $step->retryMessage)
+            ?? $this->executionService->ownMessage($enrollment->funnel, $step->message)
             ?? $this->executionService->conditionMessage($enrollment, $step);
 
         $subscriber = $enrollment->subscriber;

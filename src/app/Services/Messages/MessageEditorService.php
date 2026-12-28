@@ -421,15 +421,33 @@ class MessageEditorService
         ];
     }
 
+    /** The failed sends that can be planned again. */
+    public function countFailedToResend(Message $message): int
+    {
+        // The cron never sends a one-off SMS of the API: planned again, it would only wait
+        if ($message->type === 'sms') {
+            return 0;
+        }
+
+        return $message->queueEntries()
+            ->where('status', MessageQueueEntry::STATUS_FAILED)
+            ->count();
+    }
+
     /**
      * Re-plan every failed queue entry. Returns how many were reset (0 = none
      * failed, nothing changed).
+     *
+     * A one-to-one thread mail is never re-planned: the CRON would drop a
+     * recipient a human may write to. It is sent again by writing again.
      */
     public function resendToFailed(Message $message): int
     {
-        $failedCount = $message->queueEntries()
-            ->where('status', MessageQueueEntry::STATUS_FAILED)
-            ->count();
+        if ($message->directThreadMessage()->exists()) {
+            return 0;
+        }
+
+        $failedCount = $this->countFailedToResend($message);
 
         if ($failedCount === 0) {
             return 0;

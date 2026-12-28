@@ -101,9 +101,42 @@ class FunnelService
         }
     }
 
+    /**
+     * The emails the steps name must be the user's own, as the builder offers them:
+     * the builder shows the email of a step, and the funnel sends it. An id that
+     * names no email any more is left to the runner, which skips it.
+     */
+    public function ensureStepsUseOwnMessages(int $userId, array $nodes): void
+    {
+        $messageIds = collect($nodes)
+            ->flatMap(fn ($node) => [
+                data_get($node, 'data.message_id'),
+                data_get($node, 'data.retry_message_id'),
+                data_get($node, 'data.condition_config.message_id'),
+            ])
+            ->filter(fn ($id) => is_numeric($id))
+            ->unique();
+
+        if ($messageIds->isEmpty()) {
+            return;
+        }
+
+        $foreign = Message::withTrashed()
+            ->whereIn('id', $messageIds)
+            ->where('user_id', '!=', $userId)
+            ->exists();
+
+        if ($foreign) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'nodes' => __('validation.exists', ['attribute' => 'message']),
+            ]);
+        }
+    }
+
     public function updateSteps(Funnel $funnel, array $nodes, array $edges = []): Funnel
     {
         $this->ensureSplitStepsAllowed($funnel, $nodes);
+        $this->ensureStepsUseOwnMessages($funnel->user_id, $nodes);
 
         return DB::transaction(function () use ($funnel, $nodes, $edges) {
             // Create temporary ID mapping

@@ -5,11 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\CrmContact;
 use App\Models\CrmCompany;
 use App\Models\Subscriber;
+use App\Models\SuppressionList;
+use App\Services\TemporaryFiles;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
 use Inertia\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use League\Csv\Reader;
 
 class CrmImportController extends Controller
@@ -76,8 +79,10 @@ class CrmImportController extends Controller
             }
         }
 
-        // Store file path in session for import
-        $tempPath = $file->store('crm-imports', 'local');
+        app(TemporaryFiles::class)->removeAbandonedUploads();
+
+        // Kept for the import step, which takes only a file from this user's folder
+        $tempPath = $file->store($this->uploadFolder(), 'local');
 
         return response()->json([
             'headers' => $headers,
@@ -103,13 +108,16 @@ class CrmImportController extends Controller
             'default_status' => 'required|in:lead,prospect,client,dormant',
         ]);
 
-        $filePath = storage_path('app/' . $validated['temp_path']);
+        $disk = Storage::disk('local');
+        $tempPath = $validated['temp_path'];
 
-        if (!file_exists($filePath)) {
+        // The path comes from the browser: it is only compared with the files this user uploaded,
+        // so no other path ever reaches the disk to be read or deleted.
+        if (!in_array($tempPath, $disk->files($this->uploadFolder()), true)) {
             return redirect()->back()->with('error', 'Plik tymczasowy wygasł. Proszę przesłać plik ponownie.');
         }
 
-        $csv = Reader::createFromPath($filePath, 'r');
+        $csv = Reader::createFromPath($disk->path($tempPath), 'r');
         $csv->setHeaderOffset(0);
         $records = iterator_to_array($csv->getRecords());
 
@@ -138,6 +146,11 @@ class CrmImportController extends Controller
 
         $companyCache = [];
 
+        $suppressed = SuppressionList::suppressedAmong(
+            $userId,
+            array_map(fn ($row) => trim($row[$fieldToHeader['email']] ?? ''), array_values($records)),
+        );
+
         DB::beginTransaction();
         // Imported contacts are not enrolled in follow-up sequences
         CrmContact::$creatingInBulk = true;
@@ -147,6 +160,12 @@ class CrmImportController extends Controller
                 $email = trim($row[$fieldToHeader['email']] ?? '');
 
                 if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $stats['skipped']++;
+                    continue;
+                }
+
+                // A file must not bring back a person who asked to be erased
+                if (isset($suppressed[mb_strtolower($email)])) {
                     $stats['skipped']++;
                     continue;
                 }
@@ -180,7 +199,7 @@ class CrmImportController extends Controller
             CrmContact::$creatingInBulk = false;
 
             // Clean up temp file
-            @unlink($filePath);
+            $disk->delete($tempPath);
 
             return redirect()->route('crm.contacts.index')
                 ->with('success', "Import zakończony: {$stats['added']} dodanych, {$stats['updated']} zaktualizowanych, {$stats['skipped']} pominiętych.");
@@ -188,10 +207,19 @@ class CrmImportController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             CrmContact::$creatingInBulk = false;
-            @unlink($filePath);
+            $disk->delete($tempPath);
 
             return redirect()->back()->with('error', 'Błąd podczas importu: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * The signed-in user's own uploads. By user, not by account: team members do not import
+     * each other's files.
+     */
+    private function uploadFolder(): string
+    {
+        return TemporaryFiles::CRM_UPLOADS . '/' . auth()->id();
     }
 
     /**

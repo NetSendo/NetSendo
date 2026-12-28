@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Http\Controllers\Api\V1\Concerns\ManagesContactLists;
 use App\Http\Controllers\Controller;
 use App\Models\Mailbox;
@@ -93,6 +94,7 @@ class MessageController extends Controller
         $user = $request->user();
 
         $query = Message::where('user_id', $user->id)
+            ->withoutDirectMail()
             ->with(['mailbox', 'contactLists', 'excludedLists', 'tags']);
 
         // Filter by channel (email/sms)
@@ -1212,7 +1214,7 @@ class MessageController extends Controller
                         : ['type' => 'sample'],
                 ];
             } catch (\Throwable $e) {
-                Log::error('API test email failed: ' . $e->getMessage(), ['message_id' => $message->id]);
+                Log::error('API test email failed: ' . AddressMatcher::withoutAddress($e, $email), ['message_id' => $message->id]);
                 $failed[] = ['email' => $email, 'error' => $e->getMessage()];
             }
         }
@@ -1440,9 +1442,7 @@ class MessageController extends Controller
             return $this->notFound();
         }
 
-        $failedCount = $message->queueEntries()
-            ->where('status', \App\Models\MessageQueueEntry::STATUS_FAILED)
-            ->count();
+        $failedCount = $this->editor->countFailedToResend($message);
 
         if ($failedCount === 0) {
             return $this->badRequest('The campaign has no failed recipients');

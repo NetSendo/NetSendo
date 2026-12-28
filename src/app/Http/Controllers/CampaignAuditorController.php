@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AiIntegration;
 use App\Models\CampaignAudit;
 use App\Models\CampaignAuditIssue;
 use App\Models\CampaignRecommendation;
@@ -63,7 +64,7 @@ class CampaignAuditorController extends Controller
         $effectiveness = $this->advisorService->getRecommendationEffectiveness($user);
 
         // Get available AI integrations
-        $aiIntegrations = \App\Models\AiIntegration::usable()
+        $aiIntegrations = AiIntegration::usable()
             ->get(['id', 'provider', 'name', 'default_model'])
             ->map(function ($integration) {
                 return [
@@ -102,6 +103,8 @@ class CampaignAuditorController extends Controller
 
         $user = Auth::user();
         $type = $request->input('type', CampaignAudit::TYPE_FULL);
+
+        CampaignAudit::failDeadFor($user->id);
 
         // Check if audit is already running
         $running = CampaignAudit::where('user_id', $user->id)
@@ -406,18 +409,30 @@ class CampaignAuditorController extends Controller
             'focus_areas.*' => 'string|in:' . implode(',', array_keys(CampaignAuditIssue::CATEGORY_LABELS)),
             'analysis_language' => 'nullable|string|in:en,pl,de,es,fr,it,pt,nl',
             'audit_lookback_days' => 'nullable|integer|min:7|max:365',
+            'ai_integration_id' => 'nullable|integer',
         ]);
 
         $user = Auth::user();
         $settings = $user->settings ?? [];
 
+        // The audit page and the profile have a form each, and neither sends every field:
+        // one that is missing keeps its saved value
+        $saved = $settings['campaign_advisor'] ?? [];
+        $value = fn (string $key, mixed $default) => $request->input($key) ?? $saved[$key] ?? $default;
+
+        // Null is a choice here (the default model); a model deleted since then becomes it
+        $aiIntegrationId = $request->exists('ai_integration_id')
+            ? $request->input('ai_integration_id')
+            : ($saved['ai_integration_id'] ?? null);
+
         $settings['campaign_advisor'] = [
-            'weekly_improvement_target' => (float) $request->input('weekly_improvement_target', 2.0),
-            'recommendation_count' => (int) $request->input('recommendation_count', 5),
-            'auto_prioritize' => (bool) $request->input('auto_prioritize', true),
-            'focus_areas' => $request->input('focus_areas', []),
-            'analysis_language' => $request->input('analysis_language', 'en'),
-            'audit_lookback_days' => (int) $request->input('audit_lookback_days', 30),
+            'weekly_improvement_target' => (float) $value('weekly_improvement_target', 2.0),
+            'recommendation_count' => (int) $value('recommendation_count', 5),
+            'auto_prioritize' => (bool) $value('auto_prioritize', true),
+            'focus_areas' => $value('focus_areas', []),
+            'analysis_language' => $value('analysis_language', 'en'),
+            'audit_lookback_days' => (int) $value('audit_lookback_days', 30),
+            'ai_integration_id' => AiIntegration::find($aiIntegrationId)?->id,
         ];
 
         $user->update(['settings' => $settings]);

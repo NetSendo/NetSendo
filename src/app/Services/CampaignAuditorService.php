@@ -43,7 +43,7 @@ class CampaignAuditorService
 
         try {
             // Count items to analyze
-            $messagesCount = Message::where('user_id', $user->id)->count();
+            $messagesCount = Message::campaigns()->where('user_id', $user->id)->count();
             $listsCount = ContactList::where('user_id', $user->id)->count();
             $automationsCount = AutomationRule::where('user_id', $user->id)->count();
 
@@ -102,7 +102,8 @@ class CampaignAuditorService
                 'completed_at' => now(),
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // PHP errors too: an audit left as running would block the next ones
             Log::error('Campaign audit failed', [
                 'audit_id' => $audit->id,
                 'user_id' => $user->id,
@@ -128,7 +129,7 @@ class CampaignAuditorService
         $lists = ContactList::where('user_id', $user->id)->get();
 
         foreach ($lists as $list) {
-            $messagesCount = Message::where('user_id', $user->id)
+            $messagesCount = Message::campaigns()->where('user_id', $user->id)
                 ->where('status', 'sent')
                 ->where('created_at', '>=', now()->subDays($lookbackDays))
                 ->whereHas('contactLists', function ($q) use ($list) {
@@ -179,7 +180,7 @@ class CampaignAuditorService
      */
     protected function analyzeContent(CampaignAudit $audit, User $user, int $lookbackDays = 30): void
     {
-        $recentMessages = Message::where('user_id', $user->id)
+        $recentMessages = Message::campaigns()->where('user_id', $user->id)
             ->whereIn('status', ['sent', 'draft', 'scheduled'])
             ->where('created_at', '>=', now()->subDays($lookbackDays))
             ->limit(20)
@@ -262,7 +263,7 @@ class CampaignAuditorService
     protected function analyzeTiming(CampaignAudit $audit, User $user, int $lookbackDays = 30): void
     {
         // Get sent messages with their performance
-        $sentMessages = Message::where('user_id', $user->id)
+        $sentMessages = Message::campaigns()->where('user_id', $user->id)
             ->where('status', 'sent')
             ->where('channel', 'email')
             ->whereNotNull('scheduled_at')
@@ -303,7 +304,7 @@ class CampaignAuditorService
     protected function analyzeSegmentation(CampaignAudit $audit, User $user, int $lookbackDays = 30): void
     {
         // Check for broadcasts without exclusions
-        $broadcastsWithoutExclusions = Message::where('user_id', $user->id)
+        $broadcastsWithoutExclusions = Message::campaigns()->where('user_id', $user->id)
             ->where('type', 'broadcast')
             ->where('status', 'sent')
             ->whereDoesntHave('excludedLists')
@@ -378,7 +379,7 @@ class CampaignAuditorService
         }
 
         // Calculate average open rate
-        $sentMessages = Message::where('user_id', $user->id)
+        $sentMessages = Message::campaigns()->where('user_id', $user->id)
             ->where('status', 'sent')
             ->where('channel', 'email')
             ->where('created_at', '>=', now()->subDays($lookbackDays))
@@ -596,7 +597,7 @@ class CampaignAuditorService
         }
 
         // Check for abandoned flows (clicks but no follow-up)
-        $messagesWithClicks = Message::where('user_id', $user->id)
+        $messagesWithClicks = Message::campaigns()->where('user_id', $user->id)
             ->where('status', 'sent')
             ->where('created_at', '>=', now()->subDays($lookbackDays))
             ->whereHas('queueEntries')
@@ -630,13 +631,13 @@ class CampaignAuditorService
     protected function runAiAnalysis(CampaignAudit $audit, User $user, int $lookbackDays = 30): void
     {
         try {
-            $integration = $this->aiService->getDefaultIntegration();
+            $integration = $this->advisorService->aiIntegrationFor($user);
             if (!$integration) {
                 return; // Skip AI analysis if no integration configured
             }
 
             // Get recent message subjects for AI analysis
-            $recentSubjects = Message::where('user_id', $user->id)
+            $recentSubjects = Message::campaigns()->where('user_id', $user->id)
                 ->whereIn('status', ['sent', 'draft', 'scheduled'])
                 ->where('created_at', '>=', now()->subDays($lookbackDays))
                 ->limit(10)
@@ -784,7 +785,7 @@ PROMPT;
     protected function countConsecutivePromotionalEmails(User $user): int
     {
         // Simple heuristic: check last 10 messages for promo patterns
-        $recentMessages = Message::where('user_id', $user->id)
+        $recentMessages = Message::campaigns()->where('user_id', $user->id)
             ->where('status', 'sent')
             ->orderBy('created_at', 'desc')
             ->limit(10)
@@ -823,7 +824,7 @@ PROMPT;
         $stripeRevenue = StripeTransaction::where('user_id', $user->id)
             ->where('status', 'completed')
             ->where('created_at', '>=', now()->subDays($lookbackDays))
-            ->sum('amount') / 100; // Convert from cents
+            ->sum(DB::raw('amount - amount_refunded')) / 100; // Convert from cents
 
         // Calculate monthly revenue from Polar transactions
         $polarRevenue = PolarTransaction::where('user_id', $user->id)
@@ -1054,18 +1055,7 @@ PROMPT;
     protected function generateAiSummary(CampaignAudit $audit, User $user, string $language = 'en'): ?string
     {
         try {
-            // Get user's preferred AI integration or fallback to default
-            $integrationId = $user->settings['campaign_advisor']['ai_integration_id'] ?? null;
-
-            if ($integrationId) {
-                $integration = \App\Models\AiIntegration::find($integrationId);
-                // Fallback to default if selected integration is not active
-                if (!$integration || !$integration->is_active) {
-                    $integration = $this->aiService->getDefaultIntegration();
-                }
-            } else {
-                $integration = $this->aiService->getDefaultIntegration();
-            }
+            $integration = $this->advisorService->aiIntegrationFor($user);
 
             if (!$integration) {
                 return null;

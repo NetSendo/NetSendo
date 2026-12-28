@@ -29,16 +29,23 @@ class AutomationActionExecutor
         // Action methods expect: {list_id: 123}
         $actionConfig = array_merge($config, $config['config'] ?? []);
 
+        // AutomationService passes the rule's own account; without it, the account
+        // of the event or of its subscriber
+        $context['account_user_ids'] ??= array_values(array_unique(array_filter([
+            (int) ($context['user_id'] ?? 0),
+            (int) ($subscriber?->user_id ?? 0),
+        ])));
+
         return match ($type) {
             'send_email' => $this->sendEmail($actionConfig, $subscriber, $context),
-            'add_tag' => $this->addTag($actionConfig, $subscriber),
-            'remove_tag' => $this->removeTag($actionConfig, $subscriber),
+            'add_tag' => $this->addTag($actionConfig, $subscriber, $context),
+            'remove_tag' => $this->removeTag($actionConfig, $subscriber, $context),
             'move_to_list' => $this->moveToList($actionConfig, $subscriber, $context),
-            'copy_to_list' => $this->copyToList($actionConfig, $subscriber),
+            'copy_to_list' => $this->copyToList($actionConfig, $subscriber, $context),
             'unsubscribe' => $this->unsubscribe($actionConfig, $subscriber, $context),
             'call_webhook' => $this->callWebhook($actionConfig, $subscriber, $context),
-            'start_funnel' => $this->startFunnel($actionConfig, $subscriber),
-            'stop_funnel' => $this->stopFunnel($actionConfig, $subscriber),
+            'start_funnel' => $this->startFunnel($actionConfig, $subscriber, $context),
+            'stop_funnel' => $this->stopFunnel($actionConfig, $subscriber, $context),
             'start_sequence' => $this->startFunnel($actionConfig, $subscriber), // Alias
             'stop_sequence' => $this->stopFunnel($actionConfig, $subscriber),   // Alias
             'update_field' => $this->updateField($actionConfig, $subscriber),
@@ -67,7 +74,7 @@ class AutomationActionExecutor
         }
 
         $messageId = $config['message_id'] ?? null;
-        $message = Message::find($messageId);
+        $message = $this->ownRow(Message::class, $messageId, $context);
 
         if (!$message) {
             throw new \InvalidArgumentException("Message not found: {$messageId}");
@@ -99,7 +106,7 @@ class AutomationActionExecutor
     /**
      * Add a tag to subscriber.
      */
-    protected function addTag(array $config, ?Subscriber $subscriber): array
+    protected function addTag(array $config, ?Subscriber $subscriber, array $context = []): array
     {
         if (!$subscriber) {
             throw new \InvalidArgumentException('Subscriber required for add_tag action');
@@ -109,7 +116,7 @@ class AutomationActionExecutor
         $tagName = $config['tag_name'] ?? $config['tag'] ?? null;
 
         if ($tagId) {
-            $tag = Tag::find($tagId);
+            $tag = $this->ownRow(Tag::class, $tagId, $context);
         } elseif ($tagName) {
             $tag = Tag::firstOrCreate([
                 'name' => $tagName,
@@ -130,7 +137,7 @@ class AutomationActionExecutor
     /**
      * Remove a tag from subscriber.
      */
-    protected function removeTag(array $config, ?Subscriber $subscriber): array
+    protected function removeTag(array $config, ?Subscriber $subscriber, array $context = []): array
     {
         if (!$subscriber) {
             throw new \InvalidArgumentException('Subscriber required for remove_tag action');
@@ -142,7 +149,7 @@ class AutomationActionExecutor
             throw new \InvalidArgumentException('Tag ID required');
         }
 
-        $tag = Tag::find($tagId);
+        $tag = $this->ownRow(Tag::class, $tagId, $context);
         if ($tag) {
             // Use method that automatically dispatches TagRemoved event
             $subscriber->removeTag($tag);
@@ -172,7 +179,7 @@ class AutomationActionExecutor
             throw new \InvalidArgumentException('Target list ID required');
         }
 
-        $targetList = ContactList::find($targetListId);
+        $targetList = $this->ownRow(ContactList::class, $targetListId, $context);
         if (!$targetList) {
             throw new \InvalidArgumentException("Target list not found: {$targetListId}");
         }
@@ -217,7 +224,7 @@ class AutomationActionExecutor
     /**
      * Copy subscriber to another list.
      */
-    protected function copyToList(array $config, ?Subscriber $subscriber): array
+    protected function copyToList(array $config, ?Subscriber $subscriber, array $context = []): array
     {
         if (!$subscriber) {
             throw new \InvalidArgumentException('Subscriber required for copy_to_list action');
@@ -229,7 +236,7 @@ class AutomationActionExecutor
             throw new \InvalidArgumentException('Target list ID required');
         }
 
-        $targetList = ContactList::find($targetListId);
+        $targetList = $this->ownRow(ContactList::class, $targetListId, $context);
         if (!$targetList) {
             throw new \InvalidArgumentException("Target list not found: {$targetListId}");
         }
@@ -320,7 +327,7 @@ class AutomationActionExecutor
     /**
      * Start a funnel for subscriber.
      */
-    protected function startFunnel(array $config, ?Subscriber $subscriber): array
+    protected function startFunnel(array $config, ?Subscriber $subscriber, array $context = []): array
     {
         if (!$subscriber) {
             throw new \InvalidArgumentException('Subscriber required for start_funnel action');
@@ -332,7 +339,7 @@ class AutomationActionExecutor
             throw new \InvalidArgumentException('Funnel ID required');
         }
 
-        $funnel = Funnel::find($funnelId);
+        $funnel = $this->ownRow(Funnel::class, $funnelId, $context);
         if (!$funnel) {
             throw new \InvalidArgumentException("Funnel not found: {$funnelId}");
         }
@@ -347,7 +354,7 @@ class AutomationActionExecutor
     /**
      * Stop/remove a subscriber from a funnel.
      */
-    protected function stopFunnel(array $config, ?Subscriber $subscriber): array
+    protected function stopFunnel(array $config, ?Subscriber $subscriber, array $context = []): array
     {
         if (!$subscriber) {
             throw new \InvalidArgumentException('Subscriber required for stop_funnel action');
@@ -359,7 +366,7 @@ class AutomationActionExecutor
             throw new \InvalidArgumentException('Funnel ID required');
         }
 
-        $funnel = Funnel::find($funnelId);
+        $funnel = $this->ownRow(Funnel::class, $funnelId, $context);
         if (!$funnel) {
             throw new \InvalidArgumentException("Funnel not found: {$funnelId}");
         }
@@ -518,9 +525,9 @@ class AutomationActionExecutor
 
         $task = \App\Models\CrmTask::create([
             'user_id' => $userId,
-            'owner_id' => $config['owner_id'] ?? $context['owner_id'] ?? $userId,
-            'crm_contact_id' => $config['contact_id'] ?? $context['contact_id'] ?? null,
-            'crm_deal_id' => $config['deal_id'] ?? $context['deal_id'] ?? null,
+            'owner_id' => $this->accountMemberId($config['owner_id'] ?? $context['owner_id'] ?? null, $context) ?? $userId,
+            'crm_contact_id' => $this->ownRow(\App\Models\CrmContact::class, $config['contact_id'] ?? $context['contact_id'] ?? null, $context)?->id,
+            'crm_deal_id' => $this->ownRow(\App\Models\CrmDeal::class, $config['deal_id'] ?? $context['deal_id'] ?? null, $context)?->id,
             'title' => $this->replacePlaceholders($config['title'] ?? 'Automatyczne zadanie', $subscriber, $context),
             'description' => $this->replacePlaceholders($config['description'] ?? '', $subscriber, $context),
             'type' => $config['task_type'] ?? 'follow_up',
@@ -554,7 +561,7 @@ class AutomationActionExecutor
             throw new \InvalidArgumentException('Contact ID required for crm_update_score action');
         }
 
-        $contact = \App\Models\CrmContact::find($contactId);
+        $contact = $this->ownRow(\App\Models\CrmContact::class, $contactId, $context);
         if (!$contact) {
             throw new \InvalidArgumentException("Contact not found: {$contactId}");
         }
@@ -590,12 +597,12 @@ class AutomationActionExecutor
             throw new \InvalidArgumentException('Target stage ID required for crm_move_deal action');
         }
 
-        $deal = \App\Models\CrmDeal::find($dealId);
+        $deal = $this->ownRow(\App\Models\CrmDeal::class, $dealId, $context);
         if (!$deal) {
             throw new \InvalidArgumentException("Deal not found: {$dealId}");
         }
 
-        $targetStage = \App\Models\CrmStage::find($targetStageId);
+        $targetStage = $this->ownStage($targetStageId, $context);
         if (!$targetStage) {
             throw new \InvalidArgumentException("Stage not found: {$targetStageId}");
         }
@@ -623,10 +630,15 @@ class AutomationActionExecutor
             throw new \InvalidArgumentException('Owner ID required for crm_assign_owner action');
         }
 
+        $ownerId = $this->accountMemberId($ownerId, $context);
+        if (!$ownerId) {
+            throw new \InvalidArgumentException('Owner is not a user of this account');
+        }
+
         $results = ['owner_id' => $ownerId];
 
         if ($dealId) {
-            $deal = \App\Models\CrmDeal::find($dealId);
+            $deal = $this->ownRow(\App\Models\CrmDeal::class, $dealId, $context);
             if ($deal) {
                 $deal->update(['owner_id' => $ownerId]);
                 $results['deal_id'] = $dealId;
@@ -634,7 +646,7 @@ class AutomationActionExecutor
         }
 
         if ($contactId) {
-            $contact = \App\Models\CrmContact::find($contactId);
+            $contact = $this->ownRow(\App\Models\CrmContact::class, $contactId, $context);
             if ($contact) {
                 $contact->update(['owner_id' => $ownerId]);
                 $results['contact_id'] = $contactId;
@@ -662,8 +674,8 @@ class AutomationActionExecutor
         $contact = \App\Models\CrmContact::createFromSubscriber($subscriber, [
             'status' => $config['status'] ?? 'lead',
             'source' => $config['source'] ?? $context['source'] ?? 'automation',
-            'owner_id' => $config['owner_id'] ?? $context['user_id'] ?? null,
-            'crm_company_id' => $config['company_id'] ?? null,
+            'owner_id' => $this->accountMemberId($config['owner_id'] ?? null, $context) ?? $context['user_id'] ?? null,
+            'crm_company_id' => $this->ownRow(\App\Models\CrmCompany::class, $config['company_id'] ?? null, $context)?->id,
         ]);
 
         // CrmContact raises CrmContactCreated itself when it is created; a second
@@ -694,7 +706,7 @@ class AutomationActionExecutor
         ];
 
         if ($dealId) {
-            $deal = \App\Models\CrmDeal::find($dealId);
+            $deal = $this->ownRow(\App\Models\CrmDeal::class, $dealId, $context);
             if ($deal) {
                 $activity = $deal->activities()->create($activityData);
                 return ['activity_id' => $activity->id, 'subject' => 'deal'];
@@ -702,7 +714,7 @@ class AutomationActionExecutor
         }
 
         if ($contactId) {
-            $contact = \App\Models\CrmContact::find($contactId);
+            $contact = $this->ownRow(\App\Models\CrmContact::class, $contactId, $context);
             if ($contact) {
                 $activity = $contact->activities()->create($activityData);
                 return ['activity_id' => $activity->id, 'subject' => 'contact'];
@@ -728,7 +740,7 @@ class AutomationActionExecutor
             throw new \InvalidArgumentException('New status required for crm_update_contact_status action');
         }
 
-        $contact = \App\Models\CrmContact::find($contactId);
+        $contact = $this->ownRow(\App\Models\CrmContact::class, $contactId, $context);
         if (!$contact) {
             throw new \InvalidArgumentException("Contact not found: {$contactId}");
         }
@@ -757,7 +769,7 @@ class AutomationActionExecutor
         }
 
         // Get default pipeline if not specified
-        $pipelineId = $config['pipeline_id'] ?? null;
+        $pipelineId = $this->ownRow(\App\Models\CrmPipeline::class, $config['pipeline_id'] ?? null, $context)?->id;
         if (!$pipelineId) {
             $defaultPipeline = \App\Models\CrmPipeline::where('user_id', $userId)->first();
             $pipelineId = $defaultPipeline?->id;
@@ -768,7 +780,7 @@ class AutomationActionExecutor
         }
 
         // Get first stage if not specified
-        $stageId = $config['stage_id'] ?? null;
+        $stageId = $this->ownStage($config['stage_id'] ?? null, $context)?->id;
         if (!$stageId) {
             $firstStage = \App\Models\CrmStage::where('crm_pipeline_id', $pipelineId)
                 ->orderBy('order')
@@ -777,7 +789,7 @@ class AutomationActionExecutor
         }
 
         // Get or create contact from subscriber
-        $contactId = $config['contact_id'] ?? $context['contact_id'] ?? null;
+        $contactId = $this->ownRow(\App\Models\CrmContact::class, $config['contact_id'] ?? $context['contact_id'] ?? null, $context)?->id;
         if (!$contactId && $subscriber) {
             $contact = \App\Models\CrmContact::where('subscriber_id', $subscriber->id)->first();
             if (!$contact) {
@@ -796,8 +808,8 @@ class AutomationActionExecutor
             'crm_pipeline_id' => $pipelineId,
             'crm_stage_id' => $stageId,
             'crm_contact_id' => $contactId,
-            'crm_company_id' => $config['company_id'] ?? null,
-            'owner_id' => $config['owner_id'] ?? $context['owner_id'] ?? $userId,
+            'crm_company_id' => $this->ownRow(\App\Models\CrmCompany::class, $config['company_id'] ?? null, $context)?->id,
+            'owner_id' => $this->accountMemberId($config['owner_id'] ?? $context['owner_id'] ?? null, $context) ?? $userId,
             'name' => $this->replacePlaceholders($config['name'] ?? 'Nowy deal', $subscriber, $context),
             'value' => (float) ($config['value'] ?? 0),
             'currency' => $config['currency'] ?? 'PLN',
@@ -811,6 +823,55 @@ class AutomationActionExecutor
         event(new \App\Events\CrmDealCreated($deal));
 
         return ['deal_id' => $deal->id, 'created' => true];
+    }
+
+    /**
+     * A row an action names, when it belongs to the rule's own account. The ids of a
+     * rule's actions are stored as sent, so a row of another account is never used:
+     * its email would be sent, its list filled, its deal moved.
+     */
+    protected function ownRow(string $model, mixed $id, array $context): ?\Illuminate\Database\Eloquent\Model
+    {
+        $userIds = $context['account_user_ids'] ?? [];
+
+        if (!$id || !is_scalar($id) || empty($userIds)) {
+            return null;
+        }
+
+        return $model::whereIn('user_id', $userIds)->find($id);
+    }
+
+    /**
+     * A pipeline stage of the rule's own account (a stage belongs to its pipeline).
+     */
+    protected function ownStage(mixed $id, array $context): ?\App\Models\CrmStage
+    {
+        $userIds = $context['account_user_ids'] ?? [];
+
+        if (!$id || !is_scalar($id) || empty($userIds)) {
+            return null;
+        }
+
+        return \App\Models\CrmStage::whereHas('pipeline', fn ($query) => $query->whereIn('user_id', $userIds))->find($id);
+    }
+
+    /**
+     * The id of an owner an action names, when it is a user of the rule's own
+     * account: its owner or one of its team members.
+     */
+    protected function accountMemberId(mixed $userId, array $context): ?int
+    {
+        $userIds = $context['account_user_ids'] ?? [];
+
+        if (!$userId || !is_scalar($userId) || empty($userIds)) {
+            return null;
+        }
+
+        $id = \App\Models\User::whereKey($userId)
+            ->where(fn ($query) => $query->whereIn('id', $userIds)->orWhereIn('admin_user_id', $userIds))
+            ->value('id');
+
+        return $id ? (int) $id : null;
     }
 
     /**

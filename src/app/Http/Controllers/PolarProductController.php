@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PolarProduct;
+use App\Models\PolarTransaction;
 use App\Services\PolarService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -19,7 +20,9 @@ class PolarProductController extends Controller
         $products = PolarProduct::forUser(auth()->id())
             ->withCount('transactions')
             ->latest()
-            ->paginate(20);
+            ->paginate(20)
+            // The Sales Funnels tab prints the price under the product name
+            ->through(fn (PolarProduct $product) => $product->append('formatted_price'));
 
         return Inertia::render('Settings/PolarProducts/Index', [
             'products' => $products,
@@ -171,7 +174,7 @@ class PolarProductController extends Controller
      */
     public function allTransactions()
     {
-        $transactions = auth()->user()->polarTransactions()
+        $transactions = PolarTransaction::forUser(auth()->id())
             ->with('product')
             ->latest()
             ->paginate(50);

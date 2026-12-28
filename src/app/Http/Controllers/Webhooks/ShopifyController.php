@@ -2,12 +2,18 @@
 
 namespace App\Http\Controllers\Webhooks;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Http\Controllers\Controller;
 use App\Models\ContactList;
+use App\Models\RevenueEvent;
 use App\Models\Subscriber;
+use App\Models\SuppressionList;
+use App\Models\User;
+use App\Services\Sales\SalesLedger;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class ShopifyController extends Controller implements HasMiddleware
 {
@@ -26,8 +32,9 @@ class ShopifyController extends Controller implements HasMiddleware
      * Handle Shopify webhook
      *
      * Shopify sends webhooks for various events. We support:
-     * - orders/paid: When an order payment is completed
-     * - orders/create: When an order is created
+     * - orders/paid: When an order payment is completed (contact and sale)
+     * - orders/create: When an order is created (contact only)
+     * - refunds/create: When money of an order is given back (needs no list)
      * - customers/create: When a new customer is created
      *
      * Expected headers:
@@ -65,6 +72,38 @@ class ShopifyController extends Controller implements HasMiddleware
         // part of the shop's payload and must not end up in the error log below
         $payload = $request->except('api_key');
 
+        // The ledger comes first: a sale must not depend on the contact data being
+        // complete, and after a ledger failure Shopify has to send the event again
+        $saleRecorded = false;
+        if (in_array($topic, ['orders/paid', 'refunds/create'], true)) {
+            try {
+                if ($topic === 'refunds/create') {
+                    return response()->json([
+                        'success' => true,
+                        'topic' => $topic,
+                        'refund_recorded' => $this->handleRefund($payload, $request->user()),
+                    ]);
+                }
+
+                $saleRecorded = $this->recordSale($payload, $request->user());
+            } catch (Throwable $e) {
+                // Neither the message nor the payload: both can hold the buyer's address
+                Log::error('Shopify webhook: ledger entry not recorded', [
+                    'user_id' => $userId,
+                    'topic' => $topic,
+                    // Anything but a plain value could carry personal data
+                    'shopify_id' => is_scalar($payload['id'] ?? null) ? $payload['id'] : null,
+                    'exception' => $e::class,
+                    'code' => $e->getCode(),
+                ]);
+
+                return response()->json([
+                    'success' => false,
+                    'error' => 'The event could not be recorded',
+                ], 500);
+            }
+        }
+
         try {
             $result = match ($topic) {
                 'orders/paid', 'orders/create' => $this->handleOrder($payload, $userId, $topic),
@@ -78,10 +117,29 @@ class ShopifyController extends Controller implements HasMiddleware
                 ...$result,
             ]);
         } catch (\Exception $e) {
+            // A repeat could not mend it, and Shopify removes a webhook that keeps failing
+            if ($saleRecorded && $e instanceof UnusableOrderContact) {
+                Log::error('Shopify webhook error', [
+                    'error' => $e->getMessage(),
+                    'topic' => $topic,
+                    'user_id' => $userId,
+                    'order_id' => $payload['id'],
+                ]);
+
+                return response()->json([
+                    'success' => true,
+                    'topic' => $topic,
+                    'sale_recorded' => true,
+                    'contact_saved' => false,
+                    'message' => $e->getMessage(),
+                ]);
+            }
+
             Log::error('Shopify webhook error', [
-                'error' => $e->getMessage(),
+                'error' => AddressMatcher::withoutAddress($e, (string) ($payload['email'] ?? $payload['customer']['email'] ?? '')),
                 'topic' => $topic,
-                'payload' => $payload,
+                'user_id' => $userId,
+                'shopify_id' => is_scalar($payload['id'] ?? null) ? $payload['id'] : null,
             ]);
 
             return response()->json([
@@ -104,7 +162,7 @@ class ShopifyController extends Controller implements HasMiddleware
      * Find or create the contact in the key owner's account and put them on
      * the list, as the WooCommerce webhook does. Contacts are account-scoped
      * and list membership lives in the contact_list_subscriber pivot;
-     * addToList() also starts the list's autoresponders and automations.
+     * addBuyerToList() also starts the list's autoresponders and automations.
      *
      * @return array{0: Subscriber, 1: bool} the subscriber and whether it is new
      */
@@ -119,13 +177,12 @@ class ShopifyController extends Controller implements HasMiddleware
 
         if ($subscriber) {
             if ($subscriber->trashed()) {
-                $subscriber->restore();
+                $subscriber->restoreWithoutOldMail();
             }
 
             $subscriber->update([
                 'first_name' => $firstName ?: $subscriber->first_name,
                 'last_name' => $lastName ?: $subscriber->last_name,
-                'is_active_global' => true,
             ]);
         } else {
             $subscriber = Subscriber::create([
@@ -140,9 +197,98 @@ class ShopifyController extends Controller implements HasMiddleware
             $isNew = true;
         }
 
-        $subscriber->addToList($list->id, 'shopify');
+        $subscriber->addBuyerToList($list, 'shopify');
 
         return [$subscriber, $isNew];
+    }
+
+    /**
+     * Book a paid order in the sales ledger. Test orders moved no money.
+     *
+     * @return bool whether the ledger holds the sale, from now or from before
+     */
+    protected function recordSale(array $data, User $owner): bool
+    {
+        $orderId = $data['id'] ?? null;
+        $total = $data['total_price'] ?? null;
+
+        if (!is_scalar($orderId) || !is_scalar($total) || ($data['test'] ?? false) === true) {
+            return false;
+        }
+
+        // Repeats would not mend it, and the contact still has to be saved
+        $currency = $data['currency'] ?? null;
+        if ($currency !== null && !SalesLedger::isCurrencyCode($currency)) {
+            Log::warning('Shopify webhook: order in an unusable currency not booked', [
+                'user_id' => $owner->id,
+                'order_id' => $orderId,
+            ]);
+
+            return false;
+        }
+
+        return app(SalesLedger::class)->recordOrder(
+            $owner,
+            RevenueEvent::SOURCE_SHOPIFY,
+            (string) $orderId,
+            SalesLedger::toMinor($total),
+            (string) $currency,
+            $data['email'] ?? $data['customer']['email'] ?? null,
+        ) !== null;
+    }
+
+    /**
+     * Book a refund (refunds/create): the money of its successful refund
+     * transactions. A refund can also be of goods only, with no transaction.
+     * A payload that cannot be read books nothing: repeats would not mend it.
+     *
+     * @return bool whether an entry was added
+     */
+    protected function handleRefund(array $data, User $owner): bool
+    {
+        $orderId = $data['order_id'] ?? null;
+        $refundId = $data['id'] ?? null;
+        $isId = fn (mixed $id) => is_int($id) || is_string($id);
+
+        $transactions = collect($data['transactions'] ?? [])
+            ->where('kind', 'refund')
+            ->where('status', 'success');
+
+        $readable = $isId($orderId)
+            && ($refundId === null || $isId($refundId))
+            && $transactions->every(fn ($transaction) => is_numeric($transaction['amount'] ?? null)
+                && (($transaction['currency'] ?? null) === null || is_string($transaction['currency'])));
+        // Several large amounts can add up to more than an integer holds
+        $amount = $readable
+            ? $transactions->sum(fn ($transaction) => SalesLedger::toMinor($transaction['amount']))
+            : null;
+        $ids = [
+            'user_id' => $owner->id,
+            'order_id' => $isId($orderId) ? $orderId : null,
+            'refund_id' => $isId($refundId) ? $refundId : null,
+        ];
+
+        if (!is_int($amount)) {
+            Log::warning('Shopify webhook: unreadable refund not booked', $ids);
+
+            return false;
+        }
+
+        $currencies = $transactions->pluck('currency')->filter()->map(fn ($code) => strtoupper($code))->unique();
+        if ($currencies->count() > 1) {
+            Log::warning('Shopify webhook: refund in several currencies not booked', $ids);
+
+            return false;
+        }
+
+        return app(SalesLedger::class)->recordOrderRefund(
+            $owner,
+            RevenueEvent::SOURCE_SHOPIFY,
+            (string) $orderId,
+            $amount,
+            $refundId === null ? null : (string) $refundId,
+            currency: $currencies->first(),
+        ) !== null;
     }
 
     /**
@@ -155,14 +301,14 @@ class ShopifyController extends Controller implements HasMiddleware
         $email = $data['email'] ?? $customer['email'] ?? null;
 
         if (!$email) {
-            throw new \Exception('No email found in order data');
+            throw new UnusableOrderContact('No email found in order data');
         }
 
         // Get list_id from request meta or use default
         $listId = $data['netsendo_list_id'] ?? null;
 
         if (!$listId) {
-            throw new \Exception('No list_id provided. Include netsendo_list_id in webhook configuration.');
+            throw new UnusableOrderContact('No list_id provided. Include netsendo_list_id in webhook configuration.');
         }
 
         $list = ContactList::where('id', $listId)
@@ -170,7 +316,7 @@ class ShopifyController extends Controller implements HasMiddleware
             ->first();
 
         if (!$list) {
-            throw new \Exception('List not found or access denied');
+            throw new UnusableOrderContact('List not found or access denied');
         }
 
         // Extract name
@@ -182,6 +328,11 @@ class ShopifyController extends Controller implements HasMiddleware
             ?? $customer['last_name']
             ?? $data['shipping_address']['last_name']
             ?? '';
+
+        // Repeats would not mend a date that cannot be read
+        $placedAt = $data['created_at'] ?? null;
+        $placedAt = is_string($placedAt) && strtotime($placedAt) !== false ? $placedAt : null;
+        SuppressionList::liftIfOlderThan($placedAt, $userId, $email, 'shopify');
 
         [$subscriber, $isNew] = $this->saveSubscriber($userId, $list, $email, $firstName, $lastName);
 
@@ -210,7 +361,6 @@ class ShopifyController extends Controller implements HasMiddleware
 
         Log::info('Shopify subscriber processed', [
             'topic' => $topic,
-            'email' => $email,
             'list_id' => $list->id,
             'subscriber_id' => $subscriber->id,
             'is_new' => $isNew,
@@ -264,7 +414,6 @@ class ShopifyController extends Controller implements HasMiddleware
         }
 
         Log::info('Shopify customer processed', [
-            'email' => $email,
             'list_id' => $list->id,
             'subscriber_id' => $subscriber->id,
             'is_new' => $isNew,

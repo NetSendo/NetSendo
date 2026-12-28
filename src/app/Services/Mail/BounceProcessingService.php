@@ -2,6 +2,7 @@
 
 namespace App\Services\Mail;
 
+use App\Services\Erasure\AddressMatcher;
 use App\Events\EmailBounced;
 use App\Models\Subscriber;
 use App\Models\Message;
@@ -32,9 +33,8 @@ class BounceProcessingService
         ?int $userId = null
     ): void {
         Log::info("Bounce received from {$provider}", [
-            'email' => $email,
             'type' => $bounceType,
-            'reason' => $bounceReason,
+            'reason' => AddressMatcher::hideAddress($bounceReason, $email),
             'user_id' => $userId,
         ]);
 
@@ -45,7 +45,11 @@ class BounceProcessingService
             ->first();
 
         if (!$subscriber) {
-            Log::warning("Bounce for unknown subscriber: {$email}");
+            Log::warning('Bounce for unknown subscriber', [
+                'user_id' => $userId,
+                'message_id' => $messageId,
+                'provider' => $provider,
+            ]);
             return;
         }
 
@@ -109,7 +113,7 @@ class BounceProcessingService
             }
         }
 
-        Log::info("Bounce processing complete for {$email}", [
+        Log::info("Bounce processing complete for subscriber {$subscriber->id}", [
             'lists_affected' => $listsAffected,
             'bounce_type' => $bounceType,
         ]);

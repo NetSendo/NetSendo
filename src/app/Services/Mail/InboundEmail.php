@@ -10,6 +10,11 @@ use Webklex\PHPIMAP\Message;
 class InboundEmail
 {
     /**
+     * Starts the stand-in id of an email that came without a Message-ID.
+     */
+    public const STAND_IN_ID_PREFIX = 'sha1:';
+
+    /**
      * Subject prefixes mail clients put on a reply (Re:, Odp:, AW:, SV:, ...).
      */
     private const REPLY_SUBJECT_PATTERN = '/^\s*(re|odp|aw|sv|antw|rif|res)\s*(\[\d+\])?\s*:/iu';
@@ -76,16 +81,17 @@ class InboundEmail
     /**
      * The Message-ID without angle brackets, or a hash of the sender, date and
      * subject when the header is missing. Identifies the email across scans.
+     * Scrubbed like the ids in referencedIds().
      */
     public function messageId(): string
     {
         $id = trim($this->headers['message-id'] ?? '', " \t<>");
 
         if ($id !== '') {
-            return $id;
+            return mb_scrub($id, 'UTF-8');
         }
 
-        return 'sha1:' . sha1($this->fromEmail . '|' . ($this->headers['date'] ?? '') . '|' . $this->subject);
+        return self::STAND_IN_ID_PREFIX . sha1($this->fromEmail . '|' . ($this->headers['date'] ?? '') . '|' . $this->subject);
     }
 
     /**
@@ -127,12 +133,24 @@ class InboundEmail
     }
 
     /**
-     * The start of what the sender wrote, without the quoted conversation.
+     * The ids an In-Reply-To or References header names, without angle brackets.
+     * Headers may carry raw 8-bit bytes, which the database would refuse.
+     *
+     * @return list<string>
      */
-    public function excerpt(int $limit = 300): string
+    public function referencedIds(string $header): array
     {
-        $text = $this->textBody !== '' ? $this->textBody : self::htmlToText($this->htmlBody);
-        $text = str_replace(["\r\n", "\r", "\u{00A0}"], ["\n", "\n", ' '], $text);
+        preg_match_all('/<([^<>\s]+)>/', $this->headers[$header] ?? '', $matches);
+
+        return array_map(fn (string $id) => mb_scrub($id, 'UTF-8'), $matches[1]);
+    }
+
+    /**
+     * What the sender wrote, without the quoted conversation.
+     */
+    public function replyText(int $max = 50000): string
+    {
+        $text = $this->bodyAsText();
 
         $quoteStart = null;
         foreach (self::QUOTE_MARKERS as $pattern) {
@@ -150,6 +168,25 @@ class InboundEmail
         );
         $text = trim(preg_replace("/\n{3,}/", "\n\n", implode("\n", $lines)));
 
+        return mb_substr($text, 0, $max);
+    }
+
+    /**
+     * Everything the email says, quoted conversation included: for answers
+     * written under or inside the quote, which replyText() leaves out.
+     */
+    public function fullText(int $max = 50000): string
+    {
+        return mb_substr(trim($this->bodyAsText(keepQuoted: true)), 0, $max);
+    }
+
+    /**
+     * The start of what the sender wrote, without the quoted conversation.
+     */
+    public function excerpt(int $limit = 300): string
+    {
+        $text = $this->replyText(PHP_INT_MAX);
+
         if (mb_strlen($text) <= $limit) {
             return $text;
         }
@@ -158,6 +195,16 @@ class InboundEmail
         $lastSpace = mb_strrpos($cut, ' ');
 
         return rtrim($lastSpace !== false && $lastSpace > $limit * 0.6 ? mb_substr($cut, 0, $lastSpace) : $cut) . '…';
+    }
+
+    /**
+     * The plain-text body, or else the HTML one as text, with plain line ends.
+     */
+    private function bodyAsText(bool $keepQuoted = false): string
+    {
+        $text = $this->textBody !== '' ? $this->textBody : self::htmlToText($this->htmlBody, $keepQuoted);
+
+        return str_replace(["\r\n", "\r", "\u{00A0}"], ["\n", "\n", ' '], $text);
     }
 
     /**
@@ -197,16 +244,21 @@ class InboundEmail
         return filter_var($address, FILTER_VALIDATE_EMAIL) ? $address : '';
     }
 
-    private static function htmlToText(string $html): string
+    private static function htmlToText(string $html, bool $keepQuoted = false): string
     {
         if ($html === '') {
             return '';
         }
 
         $html = preg_replace('/<(head|style|script)\b[^>]*>.*?<\/\1>/is', '', $html);
-        // Gmail and Apple Mail put the quoted conversation in a blockquote or a gmail_quote block
-        $html = preg_replace('/<div[^>]*class="[^"]*gmail_quote[^"]*".*$/is', '', $html);
-        $html = preg_replace('/<blockquote\b.*<\/blockquote>/is', '', $html);
+        if ($keepQuoted) {
+            // Keep the quoted words apart from what is written around them
+            $html = preg_replace('/<\/?blockquote\b[^>]*>/i', '<br>', $html);
+        } else {
+            // Gmail and Apple Mail put the quoted conversation in a blockquote or a gmail_quote block
+            $html = preg_replace('/<div[^>]*class="[^"]*gmail_quote[^"]*".*$/is', '', $html);
+            $html = preg_replace('/<blockquote\b.*<\/blockquote>/is', '', $html);
+        }
         $html = preg_replace('/\s+/', ' ', $html);
         $html = preg_replace('/<(br|\/p|\/div|\/li|\/tr|\/h[1-6])\b[^>]*>/i', "\n", $html);
 

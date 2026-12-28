@@ -2,6 +2,7 @@
 
 namespace App\Services\Sms\Providers;
 
+use App\Services\Erasure\PhoneMatcher;
 use App\Services\Sms\SmsProviderInterface;
 use App\Services\Sms\SmsResult;
 use Illuminate\Support\Facades\Http;
@@ -51,7 +52,8 @@ class TwilioProvider implements SmsProviderInterface
             $errorData = $response->json();
             Log::error('Twilio API error', [
                 'status' => $response->status(),
-                'body' => $errorData,
+                'code' => $errorData['code'] ?? null,
+                'message' => PhoneMatcher::hide((string) ($errorData['message'] ?? ''), $to),
             ]);
 
             return SmsResult::failure(
@@ -59,7 +61,7 @@ class TwilioProvider implements SmsProviderInterface
                 errorCode: (string) ($errorData['code'] ?? $response->status())
             );
         } catch (Exception $e) {
-            Log::error('TwilioProvider send failed', ['error' => $e->getMessage()]);
+            Log::error('TwilioProvider send failed', ['error' => PhoneMatcher::hide($e, $to)]);
             return SmsResult::failure(
                 errorMessage: $e->getMessage(),
                 errorCode: 'EXCEPTION'
