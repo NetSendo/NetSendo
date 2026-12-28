@@ -3953,6 +3953,106 @@
             "help_title": "Need help?",
             "help_desc": "Check our documentation for detailed setup instructions.",
             "documentation_button": "Documentation"
+        },
+        "tool_server": {
+            "open_site": "Go to {name}",
+            "features_title": "What the tool server offers",
+            "setup_title": "How to connect",
+            "steps": {
+                "account": {
+                    "title": "Have a {name} account"
+                },
+                "add": {
+                    "title": "Add a connection",
+                    "description": "Open NetSendo Brain → Tools, choose “Add connection” and enter the tool server address given below."
+                },
+                "sign_in": {
+                    "title": "Sign in to {name}",
+                    "description": "NetSendo opens the {name} sign-in page. Confirm the access there, in the same browser."
+                },
+                "levels": {
+                    "title": "Choose the tools",
+                    "description": "Every new tool is off. Give a level to the ones you want to use: reads, changes, sends or irreversible."
+                }
+            },
+            "server_url_label": "{name} tool server address",
+            "today_title": "What works in this version",
+            "today_text": "You connect the account, see the tools, give them levels and try the reading ones by hand. NetSendo runs a tool only when you press “Try it”. Brain does not use them on its own yet.",
+            "connect_button": "Connect {name}",
+            "connect_hint": "Opens NetSendo Brain → Tools with the server address filled in.",
+            "off_title": "Tool connections are switched off",
+            "off_text": "The server administrator switches them on with BRAIN_TOOLS_ENABLED=true (see the guide on Brain tool connections). Only the account owner sees NetSendo Brain → Tools.",
+            "requirements_title": "Requirements",
+            "requirements": {
+                "account": "A {name} account",
+                "gold": "The GOLD plan in NetSendo",
+                "enabled": "Brain tool connections switched on"
+            },
+            "resources_title": "Links",
+            "site_link": "{name} website",
+            "guide_link": "Guide: Brain tool connections"
+        },
+        "aderlo": {
+            "hero_subtitle": "Hosting, mail and domains that NetSendo Brain can get tools for.",
+            "hero_description": "Aderlo Cloud is the hosting that NetSendo Cloud runs on. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your hosting account and you decide what each of them may do. You sign in on the Aderlo Cloud page, with no keys to paste.",
+            "features": {
+                "mail": {
+                    "title": "Mailboxes",
+                    "description": "List, read and send messages from the mailboxes on your hosting."
+                },
+                "domains": {
+                    "title": "Domains and DNS",
+                    "description": "List your domains, read and change DNS records."
+                },
+                "files": {
+                    "title": "Files and databases",
+                    "description": "Browse, read and write the account's files, and query its databases."
+                },
+                "backups": {
+                    "title": "Backups",
+                    "description": "List backups, see what they hold and order a new one."
+                }
+            },
+            "features_note": "The list of tools depends on the services in your Aderlo Cloud account. You see all of it once connected.",
+            "account_step": "With the service you want to give access to, for example hosting with mailboxes.",
+            "panel_link": "Integrations in the Aderlo Cloud panel",
+            "cloud_title": "NetSendo in the cloud",
+            "cloud_text": "NetSendo Cloud is the same application running on Aderlo Cloud, with no server of your own. Updates install by themselves.",
+            "cloud_button": "See NetSendo Cloud"
+        },
+        "voice": {
+            "features": {
+                "calls": {
+                    "title": "Calls and transcripts",
+                    "description": "List your calls and read what was said in each."
+                },
+                "outbound": {
+                    "title": "Outbound calls and SMS",
+                    "description": "The assistant calls one person from your business number with the goal you give, or sends an SMS."
+                },
+                "contacts": {
+                    "title": "Contacts, appointments and tasks",
+                    "description": "List contacts, appointments and tasks, and add contacts."
+                },
+                "assistant": {
+                    "title": "Assistant and knowledge",
+                    "description": "Read and change the assistant's settings and the texts it answers from."
+                }
+            },
+            "features_note": "Which tools you see depends on the permissions you tick when connecting.",
+            "account_step": "With an assistant set up for your business phone.",
+            "consent_title": "Calls and SMS need consent",
+            "consent_text": "{name} accepts an outbound call or an SMS only when the request confirms that the person agreed to be contacted this way.",
+            "panel_link": "AI agents in the {name} panel",
+            "docs_link": "{name} for developers"
+        },
+        "telofia": {
+            "hero_subtitle": "An AI phone assistant that NetSendo Brain can get tools for.",
+            "hero_description": "Telofia answers your business phone, books appointments, takes messages and keeps a record of every call. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your account, from reading calls to ordering an outbound call, and you decide what each of them may do. You sign in on the Telofia page, with no keys to paste."
+        },
+        "voxiora": {
+            "hero_subtitle": "An AI receptionist for business phones that NetSendo Brain can get tools for.",
+            "hero_description": "Voxiora answers your business phone, books appointments in your calendar, confirms them by SMS and hands the call over to you live. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your account, from reading calls to ordering an outbound call, and you decide what each of them may do. You sign in on the Voxiora page, with no keys to paste."
         }
     },
     "mcp": {

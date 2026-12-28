@@ -1036,6 +1036,106 @@
             },
             "setup_title": "⚙️ Installation",
             "title": "WooCommerce"
+        },
+        "tool_server": {
+            "open_site": "Zu {name}",
+            "features_title": "Was der Werkzeugserver anbietet",
+            "setup_title": "So verbindest du",
+            "steps": {
+                "account": {
+                    "title": "Ein Konto bei {name} haben"
+                },
+                "add": {
+                    "title": "Verbindung hinzufügen",
+                    "description": "Öffne NetSendo Brain → Werkzeuge, wähle „Verbindung hinzufügen“ und gib die unten stehende Adresse des Werkzeugservers ein."
+                },
+                "sign_in": {
+                    "title": "Bei {name} anmelden",
+                    "description": "NetSendo öffnet die Anmeldeseite von {name}. Bestätige dort den Zugriff, im selben Browser."
+                },
+                "levels": {
+                    "title": "Werkzeuge auswählen",
+                    "description": "Jedes neue Werkzeug ist ausgeschaltet. Gib denen eine Stufe, die du nutzen willst: liest, ändert, sendet oder unwiderruflich."
+                }
+            },
+            "server_url_label": "Adresse des Werkzeugservers von {name}",
+            "today_title": "Was in dieser Version funktioniert",
+            "today_text": "Du verbindest das Konto, siehst die Werkzeuge, gibst ihnen Stufen und probierst die lesenden von Hand aus. NetSendo führt ein Werkzeug nur aus, wenn du auf „Ausprobieren“ klickst. Brain nutzt sie noch nicht selbst.",
+            "connect_button": "{name} verbinden",
+            "connect_hint": "Öffnet NetSendo Brain → Werkzeuge mit eingetragener Serveradresse.",
+            "off_title": "Werkzeugverbindungen sind ausgeschaltet",
+            "off_text": "Der Administrator des Servers schaltet sie mit BRAIN_TOOLS_ENABLED=true ein (siehe Anleitung zu den Werkzeugverbindungen von Brain). NetSendo Brain → Werkzeuge sieht nur der Kontoinhaber.",
+            "requirements_title": "Voraussetzungen",
+            "requirements": {
+                "account": "Ein Konto bei {name}",
+                "gold": "Der GOLD-Plan in NetSendo",
+                "enabled": "Eingeschaltete Werkzeugverbindungen von Brain"
+            },
+            "resources_title": "Links",
+            "site_link": "Website von {name}",
+            "guide_link": "Anleitung: Werkzeugverbindungen von Brain"
+        },
+        "aderlo": {
+            "hero_subtitle": "Hosting, E-Mail und Domains, für die NetSendo Brain Werkzeuge bekommen kann.",
+            "hero_description": "Aderlo Cloud ist das Hosting, auf dem NetSendo Cloud läuft. Es hat einen eigenen Werkzeugserver für KI-Agenten: Nach dem Verbinden sieht NetSendo die Werkzeuge deines Hosting-Kontos, und du entscheidest, was jedes davon darf. Du meldest dich auf der Seite von Aderlo Cloud an, ohne Schlüssel einzufügen.",
+            "features": {
+                "mail": {
+                    "title": "Postfächer",
+                    "description": "Nachrichten der Postfächer auf deinem Hosting auflisten, lesen und senden."
+                },
+                "domains": {
+                    "title": "Domains und DNS",
+                    "description": "Domains auflisten, DNS-Einträge lesen und ändern."
+                },
+                "files": {
+                    "title": "Dateien und Datenbanken",
+                    "description": "Dateien des Kontos durchsuchen, lesen und schreiben sowie Datenbanken abfragen."
+                },
+                "backups": {
+                    "title": "Sicherungen",
+                    "description": "Sicherungen auflisten, ihren Inhalt ansehen und eine neue anfordern."
+                }
+            },
+            "features_note": "Die Liste der Werkzeuge hängt von den Diensten in deinem Aderlo-Cloud-Konto ab. Nach dem Verbinden siehst du sie vollständig.",
+            "account_step": "Mit dem Dienst, auf den du Zugriff geben willst, zum Beispiel Hosting mit Postfächern.",
+            "panel_link": "Integrationen im Panel von Aderlo Cloud",
+            "cloud_title": "NetSendo in der Cloud",
+            "cloud_text": "NetSendo Cloud ist dieselbe Anwendung auf Aderlo Cloud, ohne eigenen Server. Updates installieren sich von selbst.",
+            "cloud_button": "NetSendo Cloud ansehen"
+        },
+        "voice": {
+            "features": {
+                "calls": {
+                    "title": "Anrufe und Transkripte",
+                    "description": "Anrufe auflisten und lesen, was in jedem gesagt wurde."
+                },
+                "outbound": {
+                    "title": "Ausgehende Anrufe und SMS",
+                    "description": "Der Assistent ruft eine Person von deiner Geschäftsnummer mit dem Ziel an, das du vorgibst, oder sendet eine SMS."
+                },
+                "contacts": {
+                    "title": "Kontakte, Termine und Aufgaben",
+                    "description": "Kontakte, Termine und Aufgaben auflisten und Kontakte hinzufügen."
+                },
+                "assistant": {
+                    "title": "Assistent und Wissen",
+                    "description": "Einstellungen des Assistenten und die Texte, aus denen er antwortet, lesen und ändern."
+                }
+            },
+            "features_note": "Welche Werkzeuge du siehst, hängt von den Berechtigungen ab, die du beim Verbinden ankreuzt.",
+            "account_step": "Mit einem Assistenten, der für dein Geschäftstelefon eingerichtet ist.",
+            "consent_title": "Anrufe und SMS brauchen eine Einwilligung",
+            "consent_text": "{name} nimmt einen ausgehenden Anruf oder eine SMS nur an, wenn die Anfrage bestätigt, dass die Person dieser Kontaktaufnahme zugestimmt hat.",
+            "panel_link": "KI-Agenten im Panel von {name}",
+            "docs_link": "{name} für Entwickler"
+        },
+        "telofia": {
+            "hero_subtitle": "Ein KI-Telefonassistent, für den NetSendo Brain Werkzeuge bekommen kann.",
+            "hero_description": "Telofia nimmt die Anrufe deines Unternehmens an, vereinbart Termine, nimmt Nachrichten entgegen und hält jeden Anruf fest. Telofia hat einen eigenen Werkzeugserver für KI-Agenten: Nach dem Verbinden sieht NetSendo die Werkzeuge deines Kontos, vom Lesen der Anrufe bis zum Auftrag für einen ausgehenden Anruf, und du entscheidest, was jedes davon darf. Du meldest dich auf der Seite von Telofia an, ohne Schlüssel einzufügen."
+        },
+        "voxiora": {
+            "hero_subtitle": "Eine KI-Rezeptionistin für Geschäftstelefone, für die NetSendo Brain Werkzeuge bekommen kann.",
+            "hero_description": "Voxiora nimmt die Anrufe deines Unternehmens an, trägt Termine in deinen Kalender ein, bestätigt sie per SMS und übergibt dir das Gespräch live. Voxiora hat einen eigenen Werkzeugserver für KI-Agenten: Nach dem Verbinden sieht NetSendo die Werkzeuge deines Kontos, vom Lesen der Anrufe bis zum Auftrag für einen ausgehenden Anruf, und du entscheidest, was jedes davon darf. Du meldest dich auf der Seite von Voxiora an, ohne Schlüssel einzufügen."
         }
     },
     "deliverability": {

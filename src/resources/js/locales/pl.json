@@ -3254,6 +3254,106 @@
             "help_title": "Potrzebujesz pomocy?",
             "help_desc": "Sprawdź naszą dokumentację po szczegółowe instrukcje konfiguracji.",
             "documentation_button": "Dokumentacja"
+        },
+        "tool_server": {
+            "open_site": "Przejdź do strony {name}",
+            "features_title": "Co udostępnia serwer narzędzi",
+            "setup_title": "Jak podłączyć",
+            "steps": {
+                "account": {
+                    "title": "Miej konto w usłudze {name}"
+                },
+                "add": {
+                    "title": "Dodaj połączenie",
+                    "description": "Otwórz NetSendo Brain → Narzędzia, wybierz „Dodaj połączenie” i wpisz adres serwera narzędzi podany niżej."
+                },
+                "sign_in": {
+                    "title": "Zaloguj się w usłudze {name}",
+                    "description": "NetSendo otworzy stronę logowania {name}. Potwierdź tam dostęp, w tej samej przeglądarce."
+                },
+                "levels": {
+                    "title": "Wybierz narzędzia",
+                    "description": "Każde nowe narzędzie jest wyłączone. Nadaj poziom tym, których chcesz używać: czyta, zmienia, wysyła albo nieodwracalne."
+                }
+            },
+            "server_url_label": "Adres serwera narzędzi {name}",
+            "today_title": "Co działa w tej wersji",
+            "today_text": "Łączysz konto, widzisz narzędzia, nadajesz im poziomy i ręcznie wypróbowujesz te, które tylko czytają. NetSendo uruchamia narzędzie tylko wtedy, gdy klikniesz „Wypróbuj”. Brain nie używa ich jeszcze sam.",
+            "connect_button": "Połącz konto {name}",
+            "connect_hint": "Otworzy NetSendo Brain → Narzędzia z wpisanym adresem serwera.",
+            "off_title": "Połączenia z narzędziami są wyłączone",
+            "off_text": "Włącza je administrator serwera ustawieniem BRAIN_TOOLS_ENABLED=true (opis w instrukcji połączeń Braina). Stronę NetSendo Brain → Narzędzia widzi tylko właściciel konta.",
+            "requirements_title": "Wymagania",
+            "requirements": {
+                "account": "Konto w usłudze {name}",
+                "gold": "Plan GOLD w NetSendo",
+                "enabled": "Włączone połączenia Braina z narzędziami"
+            },
+            "resources_title": "Linki",
+            "site_link": "Strona {name}",
+            "guide_link": "Instrukcja połączeń Braina"
+        },
+        "aderlo": {
+            "hero_subtitle": "Hosting, poczta i domeny, do których NetSendo Brain może dostać narzędzia.",
+            "hero_description": "Aderlo Cloud to hosting, na którym działa NetSendo Cloud. Ma własny serwer narzędzi dla agentów AI: po połączeniu NetSendo widzi narzędzia Twojego konta hostingowego, a Ty decydujesz, co każde z nich może robić. Logujesz się na stronie Aderlo Cloud, bez wklejania kluczy.",
+            "features": {
+                "mail": {
+                    "title": "Skrzynki pocztowe",
+                    "description": "Lista wiadomości, odczyt i wysyłka ze skrzynek założonych na hostingu."
+                },
+                "domains": {
+                    "title": "Domeny i DNS",
+                    "description": "Lista domen oraz odczyt i zmiana rekordów DNS."
+                },
+                "files": {
+                    "title": "Pliki i bazy danych",
+                    "description": "Przeglądanie, odczyt i zapis plików konta oraz zapytania do baz."
+                },
+                "backups": {
+                    "title": "Kopie zapasowe",
+                    "description": "Lista kopii, ich zawartość i zlecenie nowej kopii."
+                }
+            },
+            "features_note": "Lista narzędzi zależy od usług na Twoim koncie Aderlo Cloud. Po połączeniu zobaczysz ją w całości.",
+            "account_step": "Z usługą, do której chcesz dać dostęp, na przykład hostingiem ze skrzynkami pocztowymi.",
+            "panel_link": "Integracje w panelu Aderlo Cloud",
+            "cloud_title": "NetSendo w chmurze",
+            "cloud_text": "NetSendo Cloud to ta sama aplikacja uruchomiona na Aderlo Cloud, bez własnego serwera. Aktualizacje instalują się same.",
+            "cloud_button": "Zobacz NetSendo Cloud"
+        },
+        "voice": {
+            "features": {
+                "calls": {
+                    "title": "Rozmowy i transkrypcje",
+                    "description": "Lista rozmów i odczyt tego, co w każdej powiedziano."
+                },
+                "outbound": {
+                    "title": "Połączenia wychodzące i SMS",
+                    "description": "Asystent dzwoni do jednej osoby z numeru Twojej firmy w celu, który podasz, albo wysyła SMS."
+                },
+                "contacts": {
+                    "title": "Kontakty, wizyty i zadania",
+                    "description": "Lista kontaktów, wizyt i zadań oraz dodawanie kontaktów."
+                },
+                "assistant": {
+                    "title": "Asystent i baza wiedzy",
+                    "description": "Odczyt i zmiana ustawień asystenta oraz treści, z których odpowiada."
+                }
+            },
+            "features_note": "To, które narzędzia zobaczysz, zależy od uprawnień zaznaczonych przy łączeniu.",
+            "account_step": "Z asystentem ustawionym dla telefonu Twojej firmy.",
+            "consent_title": "Połączenia i SMS wymagają zgody",
+            "consent_text": "{name} przyjmuje połączenie wychodzące albo SMS tylko wtedy, gdy zlecenie potwierdza, że dana osoba zgodziła się na taki kontakt.",
+            "panel_link": "Agenci AI w panelu {name}",
+            "docs_link": "{name} dla deweloperów"
+        },
+        "telofia": {
+            "hero_subtitle": "Asystent telefoniczny AI, do którego NetSendo Brain może dostać narzędzia.",
+            "hero_description": "Telofia odbiera telefon Twojej firmy, umawia wizyty, przyjmuje wiadomości i zapisuje rozmowy. Ma własny serwer narzędzi dla agentów AI: po połączeniu NetSendo widzi narzędzia Twojego konta, od odczytu rozmów po zlecenie połączenia wychodzącego, a Ty decydujesz, co każde z nich może robić. Logujesz się na stronie Telofia, bez wklejania kluczy."
+        },
+        "voxiora": {
+            "hero_subtitle": "Recepcjonistka AI do telefonów firmowych, do której NetSendo Brain może dostać narzędzia.",
+            "hero_description": "Voxiora odbiera telefon Twojej firmy, zapisuje wizyty w kalendarzu, potwierdza je SMS-em i oddaje Ci rozmowę na żywo. Ma własny serwer narzędzi dla agentów AI: po połączeniu NetSendo widzi narzędzia Twojego konta, od odczytu rozmów po zlecenie połączenia wychodzącego, a Ty decydujesz, co każde z nich może robić. Logujesz się na stronie Voxiora, bez wklejania kluczy."
         }
     },
     "mcp": {

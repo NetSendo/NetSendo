@@ -981,6 +981,106 @@
             "help_title": "¿Necesitas ayuda?",
             "help_desc": "Revisa nuestra documentación para instrucciones detalladas de configuración.",
             "documentation_button": "Documentación"
+        },
+        "tool_server": {
+            "open_site": "Ir a {name}",
+            "features_title": "Qué ofrece el servidor de herramientas",
+            "setup_title": "Cómo conectar",
+            "steps": {
+                "account": {
+                    "title": "Ten una cuenta en {name}"
+                },
+                "add": {
+                    "title": "Añade una conexión",
+                    "description": "Abre NetSendo Brain → Herramientas, elige «Añadir conexión» e introduce la dirección del servidor de herramientas indicada abajo."
+                },
+                "sign_in": {
+                    "title": "Inicia sesión en {name}",
+                    "description": "NetSendo abre la página de inicio de sesión de {name}. Confirma allí el acceso, en el mismo navegador."
+                },
+                "levels": {
+                    "title": "Elige las herramientas",
+                    "description": "Cada herramienta nueva está desactivada. Da un nivel a las que quieras usar: lee, modifica, envía o irreversible."
+                }
+            },
+            "server_url_label": "Dirección del servidor de herramientas de {name}",
+            "today_title": "Qué funciona en esta versión",
+            "today_text": "Conectas la cuenta, ves las herramientas, les das niveles y pruebas a mano las que solo leen. NetSendo ejecuta una herramienta solo cuando pulsas «Probar». Brain todavía no las usa por su cuenta.",
+            "connect_button": "Conectar {name}",
+            "connect_hint": "Abre NetSendo Brain → Herramientas con la dirección del servidor ya escrita.",
+            "off_title": "Las conexiones con herramientas están desactivadas",
+            "off_text": "El administrador del servidor las activa con BRAIN_TOOLS_ENABLED=true (consulta la guía de conexiones de herramientas de Brain). Solo el propietario de la cuenta ve NetSendo Brain → Herramientas.",
+            "requirements_title": "Requisitos",
+            "requirements": {
+                "account": "Una cuenta en {name}",
+                "gold": "El plan GOLD en NetSendo",
+                "enabled": "Conexiones de herramientas de Brain activadas"
+            },
+            "resources_title": "Enlaces",
+            "site_link": "Sitio web de {name}",
+            "guide_link": "Guía: conexiones de herramientas de Brain"
+        },
+        "aderlo": {
+            "hero_subtitle": "Alojamiento, correo y dominios para los que NetSendo Brain puede recibir herramientas.",
+            "hero_description": "Aderlo Cloud es el alojamiento en el que funciona NetSendo Cloud. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, NetSendo ve las herramientas de tu cuenta de alojamiento y tú decides qué puede hacer cada una. Inicias sesión en la página de Aderlo Cloud, sin pegar claves.",
+            "features": {
+                "mail": {
+                    "title": "Buzones de correo",
+                    "description": "Listar, leer y enviar mensajes de los buzones de tu alojamiento."
+                },
+                "domains": {
+                    "title": "Dominios y DNS",
+                    "description": "Listar tus dominios, leer y modificar registros DNS."
+                },
+                "files": {
+                    "title": "Archivos y bases de datos",
+                    "description": "Explorar, leer y escribir los archivos de la cuenta y consultar sus bases de datos."
+                },
+                "backups": {
+                    "title": "Copias de seguridad",
+                    "description": "Listar las copias, ver su contenido y pedir una nueva."
+                }
+            },
+            "features_note": "La lista de herramientas depende de los servicios de tu cuenta de Aderlo Cloud. La verás completa una vez conectado.",
+            "account_step": "Con el servicio al que quieres dar acceso, por ejemplo un alojamiento con buzones de correo.",
+            "panel_link": "Integraciones en el panel de Aderlo Cloud",
+            "cloud_title": "NetSendo en la nube",
+            "cloud_text": "NetSendo Cloud es la misma aplicación funcionando en Aderlo Cloud, sin servidor propio. Las actualizaciones se instalan solas.",
+            "cloud_button": "Ver NetSendo Cloud"
+        },
+        "voice": {
+            "features": {
+                "calls": {
+                    "title": "Llamadas y transcripciones",
+                    "description": "Listar tus llamadas y leer lo que se dijo en cada una."
+                },
+                "outbound": {
+                    "title": "Llamadas salientes y SMS",
+                    "description": "El asistente llama a una persona desde el número de tu empresa con el objetivo que le indiques, o envía un SMS."
+                },
+                "contacts": {
+                    "title": "Contactos, citas y tareas",
+                    "description": "Listar contactos, citas y tareas, y añadir contactos."
+                },
+                "assistant": {
+                    "title": "Asistente y conocimiento",
+                    "description": "Leer y modificar los ajustes del asistente y los textos con los que responde."
+                }
+            },
+            "features_note": "Las herramientas que ves dependen de los permisos que marques al conectar.",
+            "account_step": "Con un asistente configurado para el teléfono de tu empresa.",
+            "consent_title": "Las llamadas y los SMS requieren consentimiento",
+            "consent_text": "{name} acepta una llamada saliente o un SMS solo si la solicitud confirma que la persona aceptó que la contacten así.",
+            "panel_link": "Agentes de IA en el panel de {name}",
+            "docs_link": "{name} para desarrolladores"
+        },
+        "telofia": {
+            "hero_subtitle": "Un asistente telefónico con IA para el que NetSendo Brain puede recibir herramientas.",
+            "hero_description": "Telofia atiende el teléfono de tu empresa, agenda citas, toma mensajes y deja registro de cada llamada. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, NetSendo ve las herramientas de tu cuenta, desde leer las llamadas hasta pedir una llamada saliente, y tú decides qué puede hacer cada una. Inicias sesión en la página de Telofia, sin pegar claves."
+        },
+        "voxiora": {
+            "hero_subtitle": "Una recepcionista con IA para teléfonos de empresa para la que NetSendo Brain puede recibir herramientas.",
+            "hero_description": "Voxiora atiende el teléfono de tu empresa, anota las citas en tu calendario, las confirma por SMS y te pasa la llamada en directo. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, NetSendo ve las herramientas de tu cuenta, desde leer las llamadas hasta pedir una llamada saliente, y tú decides qué puede hacer cada una. Inicias sesión en la página de Voxiora, sin pegar claves."
         }
     },
     "deliverability": {

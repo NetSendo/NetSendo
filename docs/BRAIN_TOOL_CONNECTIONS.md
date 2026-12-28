@@ -21,6 +21,18 @@ Press *Add connection*, enter the server address (usually called "MCP server URL
 - **Access token.** For a server that offers no sign-in: create a token in that program and paste it.
 - **No login.** Press *Connect*.
 
+### Services with a page in the Marketplace
+
+For these services *Marketplace* has a page that says what the tool server offers and opens *Add connection* with the address filled in. All three sign you in on their own page and register NetSendo by themselves, so there is nothing to paste.
+
+| Service | What it is | Tool server address |
+| --- | --- | --- |
+| Aderlo Cloud | Hosting: mailboxes, domains and DNS, files, databases, backups | `https://aderlo.cloud/api/mcp` |
+| Telofia | AI phone assistant: calls and transcripts, outbound calls, SMS, contacts, appointments | `https://telofia.com/api/mcp` |
+| Voxiora | AI phone assistant: calls and transcripts, outbound calls, SMS, contacts, appointments | `https://voxiora.com/api/mcp` |
+
+Telofia and Voxiora accept an outbound call or an SMS only when the request confirms that the person agreed to be contacted this way. Which tools you see depends on the permissions you tick when you connect.
+
 ## Levels
 
 Press *Tools* on the connection to open the list. Every new tool is **Off**. NetSendo suggests a level from the server's hints and the tool's name; you choose and save. While the connection is connected, tools saved as *Reads* have a *Try it* link.

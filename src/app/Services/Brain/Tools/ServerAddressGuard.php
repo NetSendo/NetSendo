@@ -107,7 +107,8 @@ final class ServerAddressGuard
             return false;
         }
 
-        $first = ord((string) inet_pton($address));
+        $packed = (string) inet_pton($address);
+        $first = $packed === '' ? 0xFF : ord($packed[0]);
 
         // PHP's flags let multicast through, and IPv6 forms that carry an IPv4 address
         // (64:ff9b::/96). Public IPv6 addresses are all in 2000::/3.

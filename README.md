@@ -6,7 +6,7 @@
 
 **AI sales bots for email & SMS. Self-hosted, no per-contact fees.**
 
-[![Version](https://img.shields.io/badge/version-2.14.0-blue.svg)](https://github.com/NetSendo/NetSendo/releases)
+[![Version](https://img.shields.io/badge/version-2.14.1-blue.svg)](https://github.com/NetSendo/NetSendo/releases)
 [![PHP](https://img.shields.io/badge/PHP-8.5-purple.svg)](https://php.net)
 [![Laravel](https://img.shields.io/badge/Laravel-13-red.svg)](https://laravel.com)
 [![Vue.js](https://img.shields.io/badge/Vue.js-3.5-green.svg)](https://vuejs.org)
@@ -36,6 +36,7 @@ NetSendo is a self-hosted team of AI sales bots for your contact list. A multi-a
   - **AI Suite:** Campaign Auditor (GOLD), Advisor and content generation work next to Brain, with your own OpenAI, Anthropic Claude, Google Gemini or xAI Grok keys (OpenRouter and local Ollama models on GOLD)
 - 🔌 **MCP Server** - 147 tools for AI assistants over the Model Context Protocol (Claude, Cursor, VS Code)
 - 🤝 **[AI connector](docs/MCP_CONNECTOR.md)** - Every installation is a remote MCP server with sign-in: connect Claude, Hermes, ChatGPT and other AI apps by pasting the instance address, no API key needed
+- 🧰 **[Brain tool connections](docs/BRAIN_TOOL_CONNECTIONS.md)** (GOLD) - Connect the tool servers of other programs and decide what each tool may do. The Marketplace has pages for Aderlo Cloud (hosting, mail, domains) and for the phone assistants Telofia and Voxiora (calls, outbound calls, SMS). In this version you try the tools by hand; Brain does not call them on its own yet
 - 🛍️ **Sales** - Sell digital products with Stripe, Polar and Tpay, take orders from Shopify and WooCommerce, and follow up with built-in sales funnels
   - **Sales ledger:** records every Stripe, Polar and Tpay payment and refund, and shows revenue per campaign in Brain
 - 📧 **Email Marketing** - Create and send email campaigns with advanced MJML editor
@@ -108,7 +109,7 @@ curl -fsSL https://raw.githubusercontent.com/NetSendo/NetSendo/main/install.sh |
 The script creates a `netsendo/` folder with the compose file, its config files and a `.env` with a new `APP_KEY` and a random database password, then starts the stack on http://localhost:5029 (`HTTP_PORT=8080` in front of `bash` picks another port). It also gives Reverb its own random `REVERB_APP_KEY` and `REVERB_APP_SECRET`. To install a specific version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/NetSendo/NetSendo/main/install.sh | VERSION=2.14.0 bash
+curl -fsSL https://raw.githubusercontent.com/NetSendo/NetSendo/main/install.sh | VERSION=2.14.1 bash
 ```
 
 **Option 2: Manual Production Deployment**
@@ -127,7 +128,7 @@ sed -i.bak "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" .env && rm
 docker compose up -d
 
 # Or specify a version
-NETSENDO_VERSION=2.14.0 docker compose up -d
+NETSENDO_VERSION=2.14.1 docker compose up -d
 ```
 
 | Service      | Address               | Description                                  |
@@ -429,7 +430,7 @@ Check for available updates:
 2. **Update the configuration files.** `docker-compose.yml` mounts your own copies of `docker/php/docker-entrypoint.sh`, `docker/php/uploads.ini` and `docker/nginx/default.conf` over the ones in the image, so `docker compose pull` alone does not bring their changes. In a git checkout run `git pull`. In a folder made by `install.sh`, or with downloaded copies:
 
    ```bash
-   V=v2.14.0   # the release you update to, or main for the newest
+   V=v2.14.1   # the release you update to, or main for the newest
    for f in docker-compose.yml docker/php/docker-entrypoint.sh docker/php/uploads.ini docker/nginx/default.conf; do
      cp "$f" "$f.bak" 2>/dev/null
      curl -fsSL "https://raw.githubusercontent.com/NetSendo/NetSendo/$V/$f" -o "$f"
@@ -456,7 +457,7 @@ No frontend rebuild or cache clearing is needed: the image brings the built asse
 **Update to specific version:**
 
 ```bash
-NETSENDO_VERSION=2.14.0 docker compose up -d
+NETSENDO_VERSION=2.14.1 docker compose up -d
 ```
 
 Use the `docker-compose.yml` of the version you pin: versions before 2.11.0 have no `mta-` image, so the compose file of 2.11.0 or newer cannot start them.

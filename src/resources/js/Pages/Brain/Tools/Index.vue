@@ -129,12 +129,30 @@ const summary = (report) => {
 };
 
 // --- Signing in -----------------------------------------------------------------------
-const login = reactive({ show: false, connection: null, refusal: null });
+const login = reactive({ show: false, connection: null, refusal: null, address: "" });
 
-const openLogin = (connection = null, refusal = null) => {
+const openLogin = (connection = null, refusal = null, address = "") => {
     dismiss();
     warning.value = null;
-    Object.assign(login, { show: true, connection, refusal });
+    Object.assign(login, { show: true, connection, refusal, address });
+};
+
+// Servers an integration page of the panel links to with `?add=<key>`. Only these keys are
+// read from the link, never an address: a link cannot name a server of its own.
+const KNOWN_SERVERS = {
+    "aderlo-cloud": "https://aderlo.cloud/api/mcp",
+    telofia: "https://telofia.com/api/mcp",
+    voxiora: "https://voxiora.com/api/mcp",
+};
+
+const addFromLink = () => {
+    const key = new URLSearchParams(window.location.search).get("add");
+    if (!key || !Object.hasOwn(KNOWN_SERVERS, key) || !props.licensed) return;
+
+    const address = KNOWN_SERVERS[key];
+
+    const host = new URL(address).host;
+    if (!props.connections.some((connection) => connection.host === host)) openLogin(null, null, address);
 };
 
 /** Whether a dialog is open: one opened while a request was running is not replaced or left by its answer. */
@@ -309,6 +327,7 @@ const wakeUp = (event) => {
 onMounted(() => {
     window.addEventListener("beforeunload", warnBeforeUnload);
     window.addEventListener("pageshow", wakeUp);
+    addFromLink();
 });
 
 onBeforeUnmount(() => {
@@ -486,6 +505,7 @@ watch(
             :show="login.show"
             :connection="login.connection"
             :refusal="login.refusal"
+            :address="login.address"
             :callback-url="callback_url"
             @close="login.show = false"
             @connected="onConnected"

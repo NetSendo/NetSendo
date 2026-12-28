@@ -101,7 +101,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
     Route::post('subscribers/{subscriber}/do-not-contact', [\App\Http\Controllers\SubscriberController::class, 'setDoNotContact'])->name('subscribers.do-not-contact');
 
     // Groups & Tags
-    Route::resource('groups', \App\Http\Controllers\ContactListGroupController::class);
+    Route::resource('groups', \App\Http\Controllers\ContactListGroupController::class)->except(['show']);
     Route::resource('tags', \App\Http\Controllers\TagController::class)->except(['create', 'edit', 'show']);
     // Saved dynamic segments
     Route::post('segments/preview', [\App\Http\Controllers\SegmentController::class, 'preview'])->name('segments.preview');
@@ -181,7 +181,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
     Route::post('sms/preview', [\App\Http\Controllers\SmsController::class, 'preview'])->name('sms.preview');
     Route::post('sms/preview-subscribers', [\App\Http\Controllers\SmsController::class, 'previewSubscribers'])->name('sms.preview-subscribers');
     Route::resource('sms', \App\Http\Controllers\SmsController::class);
-    Route::resource('external-pages', \App\Http\Controllers\Automation\ExternalPageController::class);
+    Route::resource('external-pages', \App\Http\Controllers\Automation\ExternalPageController::class)->except(['show']);
 
     // Subscription Forms
     Route::resource('forms', \App\Http\Controllers\SubscriptionFormController::class);
@@ -600,6 +600,11 @@ Route::middleware(['auth', '2fa'])->group(function () {
 
     // MCP Integration (AI Assistants)
     Route::get('/marketplace/mcp', fn() => Inertia::render('Marketplace/MCP'))->name('marketplace.mcp');
+
+    // Services with a tool server of their own (hosting, phone assistants): connected under Brain → Tools
+    Route::get('/marketplace/aderlo-cloud', fn() => Inertia::render('Marketplace/AderloCloud'))->name('marketplace.aderlo-cloud');
+    Route::get('/marketplace/telofia', fn() => Inertia::render('Marketplace/Telofia'))->name('marketplace.telofia');
+    Route::get('/marketplace/voxiora', fn() => Inertia::render('Marketplace/Voxiora'))->name('marketplace.voxiora');
 
     // Gmail Integration (Email Inboxes)
     Route::get('/marketplace/gmail', fn() => Inertia::render('Marketplace/Gmail'))->name('marketplace.gmail');
@@ -1184,7 +1189,8 @@ Route::middleware(['auth', '2fa'])->prefix('crm')->name('crm.')->group(function 
     // CRM Contacts
     Route::get('contacts/search-subscribers', [CrmContactController::class, 'searchSubscribers'])->name('contacts.search-subscribers');
     Route::get('contacts/search', [CrmContactController::class, 'search'])->name('contacts.search');
-    Route::resource('contacts', CrmContactController::class);
+    // A contact is edited in a dialog on its own page
+    Route::resource('contacts', CrmContactController::class)->except(['edit']);
     Route::post('contacts/{contact}/activity', [CrmContactController::class, 'addActivity'])->name('contacts.activity');
     Route::get('contacts/{contact}/quick-view', [CrmContactController::class, 'quickView'])->name('contacts.quick-view');
     Route::post('contacts/{contact}/send-email', [CrmContactController::class, 'sendEmail'])->name('contacts.send-email');

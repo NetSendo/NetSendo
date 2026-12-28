@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+## [2.14.1] – Marketplace pages for Aderlo Cloud, Telofia and Voxiora - 2026-12-28
+
+**Release date:** 2026-12-28
+
+### Added
+
+- **Marketplace: Aderlo Cloud, Telofia and Voxiora.** Three services that have a tool server of their own now have a page under *Marketplace*: what the server offers, how to connect it, the server address to copy and links to the service. Aderlo Cloud is hosting (mailboxes, domains and DNS, files, databases, backups); Telofia and Voxiora are AI phone assistants (calls and transcripts, outbound calls, SMS, contacts, appointments, the assistant's settings and knowledge).
+  - *Connect* opens *NetSendo Brain → Tools* with the address filled in. The link carries a key, never an address, and the tools page knows the three addresses itself.
+  - Connecting needs GOLD and `BRAIN_TOOLS_ENABLED=true`, as before; without them the page says so. What works is unchanged: you connect, set a level for each tool and try the reading ones by hand. Brain does not use connected tools on its own yet.
+  - Telofia and Voxiora accept an outbound call or an SMS only when the request confirms that the person agreed to be contacted this way; the pages say so.
+  - Guide: [`docs/BRAIN_TOOL_CONNECTIONS.md`](docs/BRAIN_TOOL_CONNECTIONS.md). Covered by `tests/Feature/MarketplaceToolServersTest.php`.
+
+### Fixed
+
+- **Three addresses no longer answer with a server error.** `/groups/{id}`, `/external-pages/{id}` and `/crm/contacts/{id}/edit` were declared without any code behind them and answered 500. Nothing in the panel links to them; they now answer "not found". `tests/Feature/RoutesHaveHandlersTest.php` fails when a declared route has no code.
+- **Checking a tool server's address no longer writes a deprecation notice to the log** on PHP 8.5.
+
 ## [2.14.0] – Sales results, one-to-one mail, Brain tools, erasure requests - 2026-12-28
 
 **Release date:** 2026-12-28
