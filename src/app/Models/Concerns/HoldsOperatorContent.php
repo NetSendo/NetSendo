@@ -25,6 +25,10 @@ trait HoldsOperatorContent
             if ($content) {
                 $record->content_pruned_at = null;
             }
+
+            // The row may have been emptied by a query since this model was loaded. Without their
+            // original values both columns are always written, even when they look unchanged
+            unset($record->original['person_hashes'], $record->original['content_pruned_at']);
         });
     }
 

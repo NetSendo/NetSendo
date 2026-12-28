@@ -189,6 +189,39 @@ class OperatorDataTest extends TestCase
         $this->assertContains(PersonHashes::of($email), PersonHashes::in([$text => true]));
     }
 
+    /** Names of 248 characters where an address can begin at every other one */
+    private function crowdedText(int $bytes): string
+    {
+        $text = '';
+
+        for ($i = 0; strlen($text) < $bytes; $i++) {
+            $text .= str_repeat('a/', 124)."@h{$i}.co ";
+        }
+
+        return $text;
+    }
+
+    public function test_a_text_with_too_many_addresses_counts_as_naming_everyone(): void
+    {
+        $text = $this->crowdedText(600_000);
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        $this->assertSame(['*'], PersonHashes::in($text));
+        $this->assertLessThan(32 * 1024 * 1024, memory_get_peak_usage() - $before);
+
+        $task = $this->operatorTask($this->owner, ['transcript' => [['role' => 'tool', 'content' => $text]]]);
+        $this->assertSame(['*'], $task->fresh()->person_hashes);
+    }
+
+    public function test_the_limit_itself_is_still_listed(): void
+    {
+        $addresses = fn (int $count) => implode(' ', array_map(fn (int $i) => "user{$i}@example.com", range(1, $count)));
+
+        $this->assertCount(PersonHashes::LIMIT, PersonHashes::in($addresses(PersonHashes::LIMIT).' user1@example.com'));
+        $this->assertSame(['*'], PersonHashes::in($addresses(PersonHashes::LIMIT + 1)));
+    }
+
     public function test_a_failed_search_stops_the_save(): void
     {
         $task = $this->operatorTask($this->owner);

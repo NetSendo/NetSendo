@@ -535,7 +535,8 @@ class ContentSweep
 
     /**
      * The content of the operator is encrypted, so the person is found by the hash of their
-     * address. The row stays without its content. What still waited cannot go on without it.
+     * address, or the row counts as naming everyone. It stays without its content. What still
+     * waited cannot go on without it.
      */
     private function operatorRows(string $table): array
     {
@@ -543,7 +544,10 @@ class ContentSweep
 
         return [
             ['created_at'],
-            fn (Builder $rows) => $rows->whereIn('user_id', $this->userIds)->where('person_hashes', 'like', "%{$hash}%"),
+            fn (Builder $rows) => $rows->whereIn('user_id', $this->userIds)->where(
+                fn (Builder $any) => $any->where('person_hashes', 'like', "%{$hash}%")
+                    ->orWhere('person_hashes', 'like', '%"'.PersonHashes::EVERYONE.'"%'),
+            ),
             fn (object $row) => $this->writtenBefore($row->created_at),
             function (Collection $matched) use ($table) {
                 $isTask = $table === 'brain_operator_tasks';

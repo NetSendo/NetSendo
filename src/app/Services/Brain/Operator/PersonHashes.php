@@ -16,6 +16,12 @@ use RuntimeException;
  */
 final class PersonHashes
 {
+    /** With more addresses than this the text counts as naming everyone */
+    public const LIMIT = 2000;
+
+    /** Stands alone in place of the hashes: anybody's erasure in the account empties the record */
+    public const EVERYONE = '*';
+
     /** Characters of the longest address a contact can have: the length of the e-mail column */
     private const LONGEST = 255;
 
@@ -44,7 +50,7 @@ final class PersonHashes
 
     /**
      * @param  string|array<mixed>  $content  an array is searched at any depth, its keys too
-     * @return array<int, string> without repeats
+     * @return array<int, string> without repeats, or only EVERYONE
      */
     public static function in(string|array $content): array
     {
@@ -62,6 +68,10 @@ final class PersonHashes
                 foreach ($hosts as $host) {
                     $addresses["{$name}@{$host}"] = true;
                 }
+            }
+
+            if (count($addresses) > self::LIMIT) {
+                return [self::EVERYONE];
             }
         }
 

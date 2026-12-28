@@ -8,6 +8,7 @@ use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
+use App\Services\Brain\Operator\PersonHashes;
 use App\Services\ErasureRequestService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -92,6 +93,65 @@ class OperatorPruneTest extends TestCase
         $this->assertContentGone($task, $call);
     }
 
+    /** Saves new content on models that were loaded before their rows were emptied, as a working loop does. */
+    private function saveLate(BrainOperatorTask $task, BrainToolCall $call): void
+    {
+        $this->assertNotNull($task->fresh()->content_pruned_at);
+        $this->assertNotNull($call->fresh()->content_pruned_at);
+
+        $task->update(['transcript' => [['role' => 'tool', 'content' => 'From: anna@example.com, again']]]);
+        $call->update(['result' => 'From: anna@example.com, again']);
+
+        foreach ([$task->fresh(), $call->fresh()] as $stored) {
+            $this->assertNull($stored->content_pruned_at);
+            $this->assertSame([PersonHashes::of('anna@example.com')], $stored->person_hashes);
+        }
+    }
+
+    /** @return array{BrainOperatorTask, BrainToolCall} */
+    private function aboutAnna(): array
+    {
+        return $this->taskWithCall(
+            ['transcript' => [['role' => 'tool', 'content' => 'From: anna@example.com']]],
+            ['result' => 'From: anna@example.com'],
+        );
+    }
+
+    public function test_content_saved_late_after_the_prune_goes_too(): void
+    {
+        [$task, $call] = $this->aboutAnna();
+        $this->travel(31)->days();
+        $this->artisan('brain:operator-prune')->assertSuccessful();
+
+        $this->saveLate($task, $call);
+        $this->artisan('brain:operator-prune')->assertSuccessful();
+
+        $this->assertContentGone($task, $call);
+    }
+
+    public function test_content_saved_late_after_an_erasure_goes_after_thirty_days(): void
+    {
+        [$task, $call] = $this->aboutAnna();
+        $this->erase('anna@example.com');
+
+        $this->saveLate($task, $call);
+        $this->travel(31)->days();
+        $this->artisan('brain:operator-prune')->assertSuccessful();
+
+        $this->assertContentGone($task, $call);
+    }
+
+    public function test_content_saved_late_is_found_by_the_next_erasure(): void
+    {
+        [$task, $call] = $this->aboutAnna();
+        $this->erase('anna@example.com');
+
+        $this->saveLate($task, $call);
+        $this->erase('anna@example.com');
+
+        $this->assertContentGone($task, $call);
+    }
+
     public function test_rows_go_after_twelve_months(): void
     {
         [$old, $oldCall] = $this->taskWithCall(['created_at' => now()->subMonths(13)]);
@@ -114,11 +174,33 @@ class OperatorPruneTest extends TestCase
         $this->assertMatchesRegularExpression('/^\d+ \d+ \* \* \*$/', $event->expression);
     }
 
-    private function erase(string $email): void
+    private function erase(string $email, ?User $owner = null): void
     {
-        $person = Subscriber::factory()->create(['user_id' => $this->owner->id, 'email' => $email]);
+        $owner ??= $this->owner;
+        $person = Subscriber::factory()->create(['user_id' => $owner->id, 'email' => $email]);
 
-        app(ErasureRequestService::class)->completeFromPanel($person, $this->owner);
+        app(ErasureRequestService::class)->completeFromPanel($person, $owner);
+    }
+
+    public function test_content_with_too_many_addresses_goes_with_anybody_of_the_account(): void
+    {
+        $crowd = implode(' ', array_map(fn (int $i) => "user{$i}@example.com", range(0, PersonHashes::LIMIT)));
+        [$task, $call] = $this->taskWithCall(
+            ['status' => TaskStatus::Waiting, 'instruction' => $crowd],
+            ['outcome' => CallOutcome::Pending, 'result' => $crowd],
+        );
+        $this->assertSame(['*'], $task->fresh()->person_hashes);
+        $this->assertSame(['*'], $call->fresh()->person_hashes);
+
+        $this->erase('anna@example.com', User::factory()->create());
+        $this->assertContentKept($task, $call);
+        $this->assertSame(TaskStatus::Waiting, $task->status);
+        $this->assertSame(CallOutcome::Pending, $call->outcome);
+
+        $this->erase('anna@example.com');
+        $this->assertContentGone($task, $call);
+        $this->assertSame(TaskStatus::Stopped, $task->status);
+        $this->assertSame(CallOutcome::Expired, $call->outcome);
     }
 
     public function test_erasing_a_person_clears_what_names_them_and_nothing_else(): void
