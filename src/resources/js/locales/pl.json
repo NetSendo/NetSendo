@@ -9842,7 +9842,7 @@
             "mode_semi_title": "Półautomat",
             "mode_semi_desc": "Brain proponuje gotowe plany i czeka na Twoje zatwierdzenie. Ty decydujesz, on wykonuje.",
             "mode_auto_title": "Pełna autonomia",
-            "mode_auto_desc": "Brain planuje i wykonuje sam, raportując wyniki. Akcje destrukcyjne ZAWSZE wymagają Twojej zgody.",
+            "mode_auto_desc": "Brain planuje i wykonuje sam, raportując wyniki. Akcje destrukcyjne ZAWSZE wymagają Twojej zgody. Dotyczy to własnych agentów Braina; podłączone narzędzia działają w trybie ustawionym w Brain → Narzędzia.",
             "modes_note": "Tryb ustawisz globalnie lub osobno dla każdego agenta — np. analizy w pełni automatyczne, a kampanie za zatwierdzeniem. Do tego tryb symulacji (dry-run), w którym nic nie zostaje wysłane.",
             "agents_title": "10 agentów — Twój zespół",
             "agent_campaign": "Planuje i realnie wysyła kampanie e-mail/SMS, prowadzi testy A/B z automatycznym wyborem zwycięzcy.",
@@ -10152,9 +10152,9 @@
                 "intro": "Gdy limit się wyczerpie, Brain nie zrobi już danej rzeczy. Zero oznacza, że nie zrobi jej nigdy.",
                 "daily": "Dziennie, na całym koncie",
                 "daily_tasks": "Zadania",
-                "daily_sends": "Wysłane wiadomości dziennie",
-                "daily_changes": "Zmiany dziennie",
-                "daily_irreversible": "Nieodwracalne działania dziennie",
+                "daily_sends": "Użycia narzędzi, które wysyłają (dziennie)",
+                "daily_changes": "Użycia narzędzi, które zmieniają dane (dziennie)",
+                "daily_irreversible": "Użycia narzędzi o nieodwracalnych skutkach (dziennie)",
                 "message": "W jednej wiadomości",
                 "recipients_per_message": "Odbiorcy w jednej wiadomości",
                 "task": "W jednym zadaniu",
@@ -10195,7 +10195,8 @@
                 "no_result": "Nie ma jeszcze odpowiedzi albo nie jest już przechowywana.",
                 "result_part": "To tylko początek odpowiedzi.",
                 "result_cut": "Odpowiedź była za długa, więc jej koniec nie został zapisany.",
-                "error": "Narzędzie zgłosiło błąd"
+                "error": "Narzędzie zgłosiło błąd",
+                "more_below": "Niżej jest więcej, przewiń, żeby zobaczyć."
             },
             "outcomes": {
                 "pending": "Czeka na zgodę",
@@ -10230,7 +10231,9 @@
             },
             "chat": {
                 "waiting": "Czeka na Twoją zgodę: {count}",
-                "waiting_elsewhere": "Czeka na zgodę w innych rozmowach: {count}"
+                "waiting_elsewhere": "Czeka na zgodę w innych rozmowach: {count}",
+                "tools_ask": "Narzędzia: pyta o zgodę",
+                "tools_auto": "Narzędzia: pełny automat"
             },
             "log": {
                 "title": "Użycia narzędzi",

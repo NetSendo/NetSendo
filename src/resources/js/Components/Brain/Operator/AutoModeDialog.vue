@@ -1,7 +1,8 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import FormDialog from "@/Components/Ui/FormDialog.vue";
+import { useLimitTexts } from "./useLimitTexts";
 
 /**
  * Asks before Brain is allowed to act without asking. Only the button of this dialog sends the
@@ -16,7 +17,8 @@ const props = defineProps({
 
 const emit = defineEmits(["close", "saved"]);
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
+const { groups, number } = useLimitTexts();
 
 const processing = ref(false);
 const failure = ref("");
@@ -26,14 +28,10 @@ watch(
     () => (failure.value = ""),
 );
 
-const number = (value) => new Intl.NumberFormat(locale.value).format(value);
-
-const rows = computed(() => [
-    { label: t("brain.operator.limits.daily_sends"), value: props.limits.daily_sends },
-    { label: t("brain.operator.limits.daily_changes"), value: props.limits.daily_changes },
-    { label: t("brain.operator.limits.daily_irreversible"), value: props.limits.daily_irreversible },
-    { label: t("brain.operator.limits.recipients_per_message"), value: props.limits.recipients_per_message },
-]);
+// The mode may be on by the time the answer comes, so the window waits for it
+const close = () => {
+    if (!processing.value) emit("close");
+};
 
 const confirm = async () => {
     if (processing.value) return;
@@ -58,7 +56,7 @@ const confirm = async () => {
         :submit-label="t('brain.operator.auto.confirm')"
         :processing-label="t('common.processing')"
         :toast="failure ? { message: failure, success: false } : null"
-        @close="$emit('close')"
+        @close="close"
         @submit="confirm"
     >
         <ul class="list-disc space-y-2 pl-5 text-sm text-slate-900 dark:text-white">
@@ -68,11 +66,14 @@ const confirm = async () => {
         </ul>
 
         <h3 class="mt-5 text-sm font-semibold text-slate-900 dark:text-white">{{ t("brain.operator.auto.limits") }}</h3>
-        <dl class="mt-2 divide-y divide-slate-200 text-sm dark:divide-slate-700/60">
-            <div v-for="row in rows" :key="row.label" class="flex items-baseline justify-between gap-4 py-2">
-                <dt class="min-w-0 text-slate-600 dark:text-slate-400">{{ row.label }}</dt>
-                <dd class="font-medium tabular-nums text-slate-900 dark:text-white">{{ number(row.value) }}</dd>
-            </div>
-        </dl>
+        <div v-for="group in groups" :key="group.title" class="mt-3">
+            <h4 class="text-xs font-semibold text-slate-700 dark:text-slate-300">{{ group.title }}</h4>
+            <dl class="divide-y divide-slate-200 text-sm dark:divide-slate-700/60">
+                <div v-for="field in group.fields" :key="field.key" class="flex items-baseline justify-between gap-4 py-1.5">
+                    <dt class="min-w-0 text-slate-600 dark:text-slate-400">{{ field.label }}</dt>
+                    <dd class="font-medium tabular-nums text-slate-900 dark:text-white">{{ number(limits[field.key]) }}</dd>
+                </div>
+            </dl>
+        </div>
     </FormDialog>
 </template>

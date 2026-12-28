@@ -69,7 +69,7 @@ const onLimits = () => {
 };
 
 const toggleStopped = async () => {
-    const stopped = !state.value.stopped;
+    const stopped = !state.value?.stopped;
     tell(await setStopped(stopped), stopped ? t("brain.operator.notes.stopped") : t("brain.operator.notes.allowed"));
 };
 
@@ -84,11 +84,11 @@ defineExpose({ load, inDialog: computed(() => askingAuto.value || editingLimits.
             {{ t("brain.operator.bar.title") }}
             <StatusPill v-if="state" :tone="status.tone">{{ status.label }}</StatusPill>
         </template>
-        <template v-if="state" #actions>
-            <SecondaryButton v-if="licensed" @click="editingLimits = true">{{ t("brain.operator.limits.button") }}</SecondaryButton>
-            <!-- One click, never a question: a switch for emergencies -->
+        <template #actions>
+            <SecondaryButton v-if="state && licensed" @click="editingLimits = true">{{ t("brain.operator.limits.button") }}</SecondaryButton>
+            <!-- One click, never a question: a switch for emergencies, there even when the state cannot be read -->
             <SecondaryButton
-                v-if="!state.stopped"
+                v-if="!state?.stopped"
                 :disabled="saving"
                 class="!border-rose-300 !text-rose-700 hover:!bg-rose-50 dark:!border-rose-500/40 dark:!text-rose-300 dark:hover:!bg-rose-500/10"
                 @click="toggleStopped"

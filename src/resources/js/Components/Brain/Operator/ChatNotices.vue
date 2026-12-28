@@ -29,7 +29,7 @@ const emit = defineEmits([
 
 const { t } = useI18n();
 
-// Calls decided in this place: they stay as rows until the page is left
+// Calls decided in this place: they stay as rows while others still wait
 const decided = ref([]);
 // What the owner chose, or null while nothing was chosen
 const chosen = ref(null);
@@ -49,8 +49,13 @@ const onDecided = ({ call }) => {
 
 <template>
     <div
-        v-if="state?.stopped || waiting.length || decided.length"
-        class="max-h-[60%] shrink-0 space-y-3 overflow-y-auto border-b border-slate-200 p-4 dark:border-slate-700"
+        v-if="state?.stopped || waiting.length"
+        :class="
+            inConversation
+                ? 'max-h-[60%] [--card-room:60cqh_-_4.5rem]'
+                : 'max-h-[85%] [--card-room:85cqh_-_4.5rem]'
+        "
+        class="shrink-0 space-y-3 overflow-y-auto border-b border-slate-200 p-4 dark:border-slate-700"
     >
         <div
             v-if="state?.stopped"
@@ -64,7 +69,7 @@ const onDecided = ({ call }) => {
             <SecondaryButton :disabled="saving" @click="$emit('allow')">{{ t("brain.operator.stopped.allow") }}</SecondaryButton>
         </div>
 
-        <div v-if="waiting.length || decided.length" class="space-y-3">
+        <div v-if="waiting.length" class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <p class="font-medium text-slate-900 dark:text-white">
                     <template v-if="inConversation">{{ t("brain.operator.chat.waiting_elsewhere", { count: waiting.length }) }}</template>

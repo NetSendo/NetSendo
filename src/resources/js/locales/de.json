@@ -9081,7 +9081,7 @@
             "mode_semi_title": "Halbautomatik",
             "mode_semi_desc": "Brain schlägt fertige Pläne vor und wartet auf deine Freigabe. Du entscheidest, es führt aus.",
             "mode_auto_title": "Volle Autonomie",
-            "mode_auto_desc": "Brain plant und führt selbst aus und berichtet die Ergebnisse. Destruktive Aktionen erfordern IMMER deine Zustimmung.",
+            "mode_auto_desc": "Brain plant und führt selbst aus und berichtet die Ergebnisse. Destruktive Aktionen erfordern IMMER deine Zustimmung. Das betrifft Brains eigene Agenten; verbundene Werkzeuge folgen dem Modus unter Brain → Werkzeuge.",
             "modes_note": "Den Modus stellst du global oder pro Agent ein — z. B. Analysen vollautomatisch, Kampagnen mit Freigabe. Dazu ein Simulationsmodus (Dry-Run), in dem nichts versendet wird.",
             "agents_title": "10 Agenten — dein Team",
             "agent_campaign": "Plant und versendet WIRKLICH E-Mail/SMS-Kampagnen, führt A/B-Tests mit automatischer Siegerwahl durch.",
@@ -9391,9 +9391,9 @@
                 "intro": "Ist ein Limit aufgebraucht, führt Brain diese Aktion nicht mehr aus. Null bedeutet, dass es sie nie ausführt.",
                 "daily": "Pro Tag, im ganzen Konto",
                 "daily_tasks": "Aufgaben",
-                "daily_sends": "Gesendete Nachrichten pro Tag",
-                "daily_changes": "Änderungen pro Tag",
-                "daily_irreversible": "Unwiderrufliche Aktionen pro Tag",
+                "daily_sends": "Nutzungen sendender Werkzeuge pro Tag",
+                "daily_changes": "Nutzungen ändernder Werkzeuge pro Tag",
+                "daily_irreversible": "Nutzungen unwiderruflicher Werkzeuge pro Tag",
                 "message": "In einer Nachricht",
                 "recipients_per_message": "Empfänger in einer Nachricht",
                 "task": "In einer Aufgabe",
@@ -9434,7 +9434,8 @@
                 "no_result": "Es gibt noch keine Antwort, oder sie ist nicht mehr gespeichert.",
                 "result_part": "Das ist nur der Anfang der Antwort.",
                 "result_cut": "Die Antwort war zu lang, ihr Ende wurde nicht gespeichert.",
-                "error": "Das Werkzeug meldete einen Fehler"
+                "error": "Das Werkzeug meldete einen Fehler",
+                "more_below": "Weiter unten steht mehr, bitte scrollen."
             },
             "outcomes": {
                 "pending": "Wartet auf Genehmigung",
@@ -9469,7 +9470,9 @@
             },
             "chat": {
                 "waiting": "Wartet auf Ihre Genehmigung: {count}",
-                "waiting_elsewhere": "Wartet in anderen Gesprächen auf Genehmigung: {count}"
+                "waiting_elsewhere": "Wartet in anderen Gesprächen auf Genehmigung: {count}",
+                "tools_ask": "Werkzeuge: fragt vorher",
+                "tools_auto": "Werkzeuge: Vollautomatik"
             },
             "log": {
                 "title": "Werkzeugnutzung",

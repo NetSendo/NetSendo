@@ -45,15 +45,22 @@ const currentPage = ref(1);
 // Active tab
 const activeTab = ref("overview"); // 'overview', 'tasks', 'logs', 'tools', 'goals', 'approvals'
 
-// Brain's own use of the connected tools: only the account owner has it, and only while it is on
+// Brain's own use of the connected tools: only the account owner has it, under GOLD
 const { state: operatorState, load: loadOperatorState } = useOperatorState();
 const callLog = ref(null);
 const brainTools = usePage().props.brainTools;
 
+// The journal can be read also while the tools are stopped or none is switched on
+const showsToolCalls = computed(
+    () =>
+        !!operatorState.value &&
+        (operatorState.value.available || ["stopped", "no_tools"].includes(operatorState.value.unavailable_reason)),
+);
+
 async function fetchOperatorState() {
     if (!brainTools?.enabled) return;
     await loadOperatorState();
-    if (!operatorState.value?.available && activeTab.value === "tools") activeTab.value = "overview";
+    if (!showsToolCalls.value && activeTab.value === "tools") activeTab.value = "overview";
 }
 
 // Goals
@@ -358,7 +365,7 @@ onMounted(() => {
             fetchMonitorData();
             fetchApprovals();
             fetchOperatorState();
-            callLog.value?.load();
+            callLog.value?.refresh();
             if (activeTab.value === "logs") fetchLogs();
         }
     }, 10000);
@@ -797,7 +804,7 @@ function trendClass(trend, higherIsBetter = true) {
                                     'Logi Wykonania',
                                 ),
                             },
-                            ...(operatorState?.available
+                            ...(showsToolCalls
                                 ? [
                                       {
                                           key: 'tools',
@@ -2200,9 +2207,10 @@ function trendClass(trend, higherIsBetter = true) {
 
                 <!-- ============ TOOL CALLS TAB ============ -->
                 <CallLog
-                    v-if="activeTab === 'tools' && operatorState?.available"
+                    v-if="activeTab === 'tools' && showsToolCalls"
                     ref="callLog"
                     :pending="operatorState.pending"
+                    :stopped="operatorState.stopped"
                     @changed="fetchOperatorState"
                 />
 

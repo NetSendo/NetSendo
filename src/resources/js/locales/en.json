@@ -9847,7 +9847,7 @@
             "mode_semi_title": "Semi-auto",
             "mode_semi_desc": "Brain proposes ready plans and waits for your approval. You decide, it executes.",
             "mode_auto_title": "Full autonomy",
-            "mode_auto_desc": "Brain plans and executes on its own, reporting results. Destructive actions ALWAYS require your consent.",
+            "mode_auto_desc": "Brain plans and executes on its own, reporting results. Destructive actions ALWAYS require your consent. This is about Brain's own agents; connected tools follow the mode set on Brain → Tools.",
             "modes_note": "Set the mode globally or per agent — e.g. fully automatic analytics with approval-gated campaigns. Plus a simulation mode (dry-run) where nothing is sent.",
             "agents_title": "10 agents — your team",
             "agent_campaign": "Plans and REALLY sends e-mail/SMS campaigns, runs A/B tests with automatic winner selection.",
@@ -10157,9 +10157,9 @@
                 "intro": "When a limit is used up, Brain does not do that thing. Zero means that it never does it.",
                 "daily": "Per day, on the whole account",
                 "daily_tasks": "Tasks",
-                "daily_sends": "Messages sent per day",
-                "daily_changes": "Changes per day",
-                "daily_irreversible": "Irreversible actions per day",
+                "daily_sends": "Uses of sending tools per day",
+                "daily_changes": "Uses of changing tools per day",
+                "daily_irreversible": "Uses of irreversible tools per day",
                 "message": "In one message",
                 "recipients_per_message": "Recipients in one message",
                 "task": "In one task",
@@ -10200,7 +10200,8 @@
                 "no_result": "There is no answer yet, or it is no longer stored.",
                 "result_part": "This is only the beginning of the answer.",
                 "result_cut": "The answer was too long, so its end was not stored.",
-                "error": "The tool reported an error"
+                "error": "The tool reported an error",
+                "more_below": "There is more below, scroll to see it."
             },
             "outcomes": {
                 "pending": "Waiting for approval",
@@ -10235,7 +10236,9 @@
             },
             "chat": {
                 "waiting": "Waiting for your approval: {count}",
-                "waiting_elsewhere": "Waiting for approval in other conversations: {count}"
+                "waiting_elsewhere": "Waiting for approval in other conversations: {count}",
+                "tools_ask": "Tools: asks first",
+                "tools_auto": "Tools: full automatic"
             },
             "log": {
                 "title": "Tool calls",

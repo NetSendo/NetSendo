@@ -1,5 +1,11 @@
+<script>
+// Of any card. The next one moves to where the decided one was, under a hand that may press twice
+let decidedAt = 0;
+const PAUSE_MS = 800;
+</script>
+
 <script setup>
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import DangerButton from "@/Components/DangerButton.vue";
 import PrimaryButton from "@/Components/PrimaryButton.vue";
@@ -39,7 +45,7 @@ const noteField = ref(null);
 const ApproveButton = computed(() => (props.call.level === "destructive" ? DangerButton : PrimaryButton));
 
 const decide = async (verdict, data = {}) => {
-    if (deciding.value) return;
+    if (deciding.value || Date.now() - decidedAt < PAUSE_MS) return;
 
     deciding.value = verdict;
     failure.value = "";
@@ -47,6 +53,7 @@ const decide = async (verdict, data = {}) => {
     const { answer, failure: refused } = await askOperator(t, "post", `calls/${props.call.id}/${verdict}`, { data });
     deciding.value = "";
 
+    decidedAt = Date.now();
     if (answer) emit("decided", answer);
     else if (refused.status === 409) emit("outdated");
     else failure.value = refused.fields.note ?? refused.message;
@@ -57,10 +64,30 @@ const startNote = async () => {
     await nextTick();
     noteField.value?.focus();
 };
+
+// The arguments scroll inside the card, so that its head and its buttons are on screen together:
+// their height is what the scrolled area around the card (a size container, or the window) leaves
+// after the rest of the card. What is below the edge is announced.
+const box = ref(null);
+const content = ref(null);
+const hasMore = ref(false);
+let watcher = null;
+
+const measure = () => {
+    if (box.value) hasMore.value = box.value.scrollHeight - box.value.scrollTop - box.value.clientHeight > 4;
+};
+
+onMounted(() => {
+    watcher = new ResizeObserver(measure);
+    watcher.observe(box.value);
+    watcher.observe(content.value);
+});
+onBeforeUnmount(() => watcher.disconnect());
 </script>
 
 <template>
     <section
+        data-waiting-call
         :aria-label="t('brain.operator.call.waits', { tool: call.label })"
         class="min-w-0 rounded-2xl border border-amber-300 bg-white dark:border-amber-500/40 dark:bg-slate-800"
     >
@@ -71,13 +98,23 @@ const startNote = async () => {
                 {{ levels[call.level] ?? call.level }}
             </StatusPill>
             <StatusPill v-if="call.outside_base" tone="warning">{{ t("brain.operator.call.outside_base") }}</StatusPill>
-        </header>
-
-        <div class="space-y-3 px-4 py-3">
-            <p v-if="call.connection" class="wrap-anywhere text-sm text-slate-600 dark:text-slate-400">
+            <p v-if="call.connection" class="basis-full wrap-anywhere text-sm text-slate-600 dark:text-slate-400">
                 {{ t("brain.operator.call.connection", { name: call.connection }) }}
             </p>
-            <CallArguments :values="call.arguments" />
+        </header>
+
+        <div
+            ref="box"
+            tabindex="0"
+            role="group"
+            :aria-label="t('brain.operator.call.arguments')"
+            class="max-h-[max(7rem,min(45vh,var(--card-room,100cqh)-19.5rem))] overflow-y-auto overscroll-contain px-4 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-500"
+            @scroll="measure"
+        >
+            <div ref="content"><CallArguments :values="call.arguments" /></div>
+        </div>
+        <div v-if="hasMore || call.expires_at" class="space-y-1 border-t border-slate-200 px-4 py-2 dark:border-slate-700/60">
+            <p v-if="hasMore" class="text-xs font-semibold text-slate-900 dark:text-white">{{ t("brain.operator.call.more_below") }}</p>
             <p v-if="call.expires_at" class="text-xs text-slate-600 dark:text-slate-400">
                 {{ t("brain.operator.call.expires", { when: when(call.expires_at) }) }}
             </p>

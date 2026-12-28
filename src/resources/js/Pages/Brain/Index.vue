@@ -7,6 +7,7 @@ import { useI18n } from "vue-i18n";
 import axios from "axios";
 import { useLicense } from "@/Composables/useLicense";
 import { createSafeMarkdown } from "@/utils/safeMarkdown";
+import StatusPill from "@/Components/Ui/StatusPill.vue";
 import CallRow from "@/Components/Brain/Operator/CallRow.vue";
 import ChatNotices from "@/Components/Brain/Operator/ChatNotices.vue";
 import TaskCalls from "@/Components/Brain/Operator/TaskCalls.vue";
@@ -152,6 +153,10 @@ const {
     setStopped,
 } = useOperatorState();
 
+const readOperatorState = () => {
+    if (seesTools.value) loadOperatorState();
+};
+
 const taskOf = (msg) => msg.metadata?.operator_task_id ?? null;
 
 // Message id => the task to follow under it. The message that ends a task holds its calls
@@ -198,6 +203,7 @@ const reloadAfterTask = async () => {
 
 const doneSending = () => {
     sending--;
+    readOperatorState();
     if (reloadWhenSent) reloadAfterTask();
 };
 
@@ -233,17 +239,30 @@ const waitingCalls = computed(() =>
     followedTasks.value
         .flatMap((id) => tasks[id]?.calls ?? [])
         .filter((call) => call.outcome === "pending")
-        .map((call) => call.id)
-        .join(),
+        .map((call) => call.id),
 );
-watch(waitingCalls, (now) => {
-    if (now) scrollToBottom();
-    loadOperatorState();
-});
 
-onMounted(() => {
-    if (seesTools.value) loadOperatorState();
-});
+// To the top of the card: what is to be approved comes before the buttons
+const showFirstWaiting = async () => {
+    await nextTick();
+    const card = chatContainer.value?.querySelector("[data-waiting-call]");
+    if (!card) return;
+
+    const box = chatContainer.value;
+    box.scrollTop += card.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+};
+
+watch(
+    () => waitingCalls.value.join(),
+    (now, before) => {
+        const known = before.split(",");
+        // Not when one is only decided: the next card must not move under the hand
+        if (waitingCalls.value.some((id) => !known.includes(String(id)))) showFirstWaiting();
+        loadOperatorState();
+    },
+);
+
+onMounted(readOperatorState);
 
 // --- Voice Recording Methods ---
 const startRecording = async () => {
@@ -627,6 +646,7 @@ const loadConversation = async (conversationId) => {
     activeConversationId.value = conversationId;
     isLoadingConversation.value = true;
     showMobileConversations.value = false;
+    readOperatorState();
 
     try {
         const response = await axios.get(
@@ -788,7 +808,16 @@ const getLastMessage = (conversation) => {
                         </p>
                     </div>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
+                    <!-- Not Brain's own work mode, which stands next to it -->
+                    <StatusPill
+                        v-if="usesTools && operatorState"
+                        wrap
+                        :tone="operatorState.mode === 'auto' ? 'warning' : 'neutral'"
+                    >
+                        <template v-if="operatorState.mode === 'auto'">{{ t("brain.operator.chat.tools_auto") }}</template>
+                        <template v-else>{{ t("brain.operator.chat.tools_ask") }}</template>
+                    </StatusPill>
                     <span
                         class="rounded-full px-3 py-1 text-xs font-medium"
                         :class="{
@@ -1009,7 +1038,7 @@ const getLastMessage = (conversation) => {
 
             <!-- Chat Area (Center Panel) -->
             <div
-                class="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800"
+                class="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white [container-type:size] dark:border-slate-700 dark:bg-slate-800"
             >
                 <ChatNotices
                     v-if="operatorState"
@@ -1025,7 +1054,7 @@ const getLastMessage = (conversation) => {
                 <!-- Chat Messages -->
                 <div
                     ref="chatContainer"
-                    class="flex-1 overflow-y-auto p-4 space-y-4"
+                    class="flex-1 overflow-y-auto p-4 space-y-4 [container-type:size]"
                 >
                     <!-- Empty State -->
                     <div

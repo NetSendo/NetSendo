@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { usePage } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
+import Notice from "@/Components/Ui/Notice.vue";
 import EmptyState from "@/Components/Ui/EmptyState.vue";
 import Panel from "@/Components/Ui/Panel.vue";
 import SelectField from "@/Components/Ui/SelectField.vue";
@@ -15,6 +16,8 @@ import { useCallTexts } from "./useCallTexts";
 defineProps({
     // The calls that wait for the owner, of the operator's state
     pending: { type: Array, required: true },
+    // The owner has stopped all tools
+    stopped: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -36,8 +39,11 @@ const connections = ref([]);
 const isFiltered = computed(() => Object.values(filters).some(Boolean));
 
 let last = 0;
+// The page asked for last, also while its answer is on the way
+let wanted = 1;
 
-const load = async (number = journal.value?.current_page ?? 1) => {
+const load = async (number = wanted) => {
+    wanted = number;
     const mine = ++last;
     loading.value = true;
 
@@ -49,7 +55,16 @@ const load = async (number = journal.value?.current_page ?? 1) => {
 
     loading.value = false;
     failure.value = refused?.message ?? "";
-    if (answer) journal.value = answer;
+    if (!answer) return;
+
+    // There are fewer pages now than when this one was opened
+    if (answer.current_page > answer.last_page) return load(answer.last_page);
+    journal.value = answer;
+};
+
+/** For the page's own refresh: it never gets in the way of what the reader has asked for. */
+const refresh = () => {
+    if (!loading.value) load();
 };
 
 const filter = (name, value) => {
@@ -94,11 +109,15 @@ onMounted(() => {
     loadConnections();
 });
 
-defineExpose({ load });
+defineExpose({ refresh });
 </script>
 
 <template>
     <div class="space-y-4">
+        <Notice v-if="stopped" tone="danger" :title="t('brain.operator.stopped.title')">
+            {{ t("brain.operator.stopped.text") }}
+        </Notice>
+
         <section v-if="pending.length" class="space-y-3">
             <h2 class="text-base font-semibold text-slate-900 dark:text-white">
                 {{ t("brain.operator.chat.waiting", { count: pending.length }) }}

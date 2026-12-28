@@ -9432,7 +9432,7 @@
             "mode_semi_title": "Semiautomático",
             "mode_semi_desc": "Brain propone planes listos y espera tu aprobación. Tú decides, él ejecuta.",
             "mode_auto_title": "Autonomía total",
-            "mode_auto_desc": "Brain planifica y ejecuta solo, informando resultados. Las acciones destructivas SIEMPRE requieren tu consentimiento.",
+            "mode_auto_desc": "Brain planifica y ejecuta solo, informando resultados. Las acciones destructivas SIEMPRE requieren tu consentimiento. Esto se refiere a los agentes propios de Brain; las herramientas conectadas siguen el modo ajustado en Brain → Herramientas.",
             "modes_note": "Configura el modo global o por agente — p. ej. análisis totalmente automáticos y campañas con aprobación. Además, un modo simulación (dry-run) en el que no se envía nada.",
             "agents_title": "10 agentes — tu equipo",
             "agent_campaign": "Planifica y envía DE VERDAD campañas e-mail/SMS, ejecuta pruebas A/B con selección automática del ganador.",
@@ -9742,9 +9742,9 @@
                 "intro": "Cuando se agota un límite, Brain deja de hacer esa acción. Cero significa que no la hace nunca.",
                 "daily": "Al día, en toda la cuenta",
                 "daily_tasks": "Tareas",
-                "daily_sends": "Mensajes enviados al día",
-                "daily_changes": "Cambios al día",
-                "daily_irreversible": "Acciones irreversibles al día",
+                "daily_sends": "Usos de herramientas que envían, al día",
+                "daily_changes": "Usos de herramientas que cambian datos, al día",
+                "daily_irreversible": "Usos de herramientas irreversibles, al día",
                 "message": "En un mensaje",
                 "recipients_per_message": "Destinatarios en un mensaje",
                 "task": "En una tarea",
@@ -9785,7 +9785,8 @@
                 "no_result": "Todavía no hay respuesta o ya no está guardada.",
                 "result_part": "Esto es solo el principio de la respuesta.",
                 "result_cut": "La respuesta era demasiado larga y su final no se ha guardado.",
-                "error": "La herramienta informó de un error"
+                "error": "La herramienta informó de un error",
+                "more_below": "Hay más abajo, desplázate para verlo."
             },
             "outcomes": {
                 "pending": "Pendiente de aprobación",
@@ -9820,7 +9821,9 @@
             },
             "chat": {
                 "waiting": "Pendiente de tu aprobación: {count}",
-                "waiting_elsewhere": "Pendiente de aprobación en otras conversaciones: {count}"
+                "waiting_elsewhere": "Pendiente de aprobación en otras conversaciones: {count}",
+                "tools_ask": "Herramientas: pregunta antes",
+                "tools_auto": "Herramientas: automático total"
             },
             "log": {
                 "title": "Uso de herramientas",

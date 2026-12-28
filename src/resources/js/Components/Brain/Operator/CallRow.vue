@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import StatusPill from "@/Components/Ui/StatusPill.vue";
 import CallArguments from "./CallArguments.vue";
@@ -33,8 +33,7 @@ const isRow = computed(() => props.call.arguments === undefined);
 const wasMade = computed(() => ["auto", "approved"].includes(props.call.outcome));
 const isUnanswered = computed(() => wasMade.value && props.call.result === null && !props.call.is_error);
 
-const toggle = async () => {
-    open.value = !open.value;
+const fetchWhole = async () => {
     if (!open.value || whole.value || loading.value || !(isRow.value || props.call.result_truncated)) return;
 
     loading.value = true;
@@ -45,6 +44,14 @@ const toggle = async () => {
     failure.value = refused?.message ?? "";
     loading.value = false;
 };
+
+const toggle = () => {
+    open.value = !open.value;
+    fetchWhole();
+};
+
+// The result of a call may come while its row is open
+watch(() => props.call.result_truncated, fetchWhole);
 </script>
 
 <template>
@@ -71,7 +78,7 @@ const toggle = async () => {
                     </span>
                 </span>
                 <span class="flex flex-wrap gap-1.5">
-                    <StatusPill v-if="call.outside_base" tone="warning">{{ t("brain.operator.call.outside_base") }}</StatusPill>
+                    <StatusPill v-if="details.outside_base" tone="warning">{{ t("brain.operator.call.outside_base") }}</StatusPill>
                     <StatusPill v-if="wasMade && call.is_error" tone="danger">{{ t("brain.operator.call.error") }}</StatusPill>
                     <StatusPill v-else :tone="isUnanswered ? 'neutral' : (outcomes[call.outcome]?.tone ?? 'neutral')">
                         {{ outcomes[call.outcome]?.label ?? call.outcome }}
