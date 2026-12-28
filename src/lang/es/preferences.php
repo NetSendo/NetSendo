@@ -18,7 +18,7 @@ return [
     'save' => 'Guardar cambios',
     'delete_text' => '¿Quieres eliminar tus datos?',
     'delete_button' => 'Eliminar mis datos',
-    'delete_confirm' => '¿Seguro que quieres eliminar definitivamente tus datos? Esto no se puede deshacer. Solo se conservarán los datos de ventas y de facturación, si los hay, y tu dirección en el registro de solicitudes y en la lista de supresión.',
+    'delete_confirm' => '¿Seguro que quieres eliminar definitivamente tus datos? Esto no se puede deshacer. Se conservarán los datos de ventas y de facturación, si los hay, y tu dirección en el registro de solicitudes y en la lista de supresión.',
     'invalid_link' => 'Este enlace no es válido o ha caducado.',
     'confirm_sent' => 'Te hemos enviado un correo de confirmación. Haz clic en el enlace para volver a las listas elegidas.',
     'confirm' => [
@@ -31,7 +31,7 @@ return [
     'delete_page' => [
         'title' => 'Eliminación de tus datos',
         'text' => 'Cuando pulses el botón, eliminaremos definitivamente tus datos de nuestra base de datos. No se puede deshacer.',
-        'kept' => 'Solo se conservarán los datos de ventas y facturación, si los hay, y tu dirección: en el registro de solicitudes y en la lista de supresión, para que no volvamos a escribirte.',
+        'kept' => 'Se conservarán los datos de ventas y facturación, si los hay, y tu dirección: en el registro de solicitudes y en la lista de supresión, para que no volvamos a escribirte.',
         'button' => 'Sí, eliminar mis datos',
         'note' => 'No se eliminará nada hasta que pulses el botón.',
         'done_title' => 'Tus datos se han eliminado',

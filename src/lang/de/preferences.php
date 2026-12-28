@@ -18,7 +18,7 @@ return [
     'save' => 'Änderungen speichern',
     'delete_text' => 'Möchten Sie Ihre Daten löschen?',
     'delete_button' => 'Meine Daten löschen',
-    'delete_confirm' => 'Möchten Sie Ihre Daten wirklich endgültig löschen? Das kann nicht rückgängig gemacht werden. Erhalten bleiben nur Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse im Register der Anfragen und auf der Sperrliste.',
+    'delete_confirm' => 'Möchten Sie Ihre Daten wirklich endgültig löschen? Das kann nicht rückgängig gemacht werden. Erhalten bleiben Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse im Register der Anfragen und auf der Sperrliste.',
     'invalid_link' => 'Dieser Link ist ungültig oder abgelaufen.',
     'confirm_sent' => 'Wir haben Ihnen eine Bestätigungs-E-Mail gesendet. Klicken Sie auf den Link darin, um zu den gewählten Listen zurückzukehren.',
     'confirm' => [
@@ -31,7 +31,7 @@ return [
     'delete_page' => [
         'title' => 'Löschung Ihrer Daten',
         'text' => 'Wenn Sie auf die Schaltfläche klicken, löschen wir Ihre Daten endgültig aus unserer Datenbank. Das kann nicht rückgängig gemacht werden.',
-        'kept' => 'Erhalten bleiben nur Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse: im Register der Anfragen und auf der Sperrliste, damit wir Ihnen nicht mehr schreiben.',
+        'kept' => 'Erhalten bleiben Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse: im Register der Anfragen und auf der Sperrliste, damit wir Ihnen nicht mehr schreiben.',
         'button' => 'Ja, meine Daten löschen',
         'note' => 'Nichts wird gelöscht, bevor Sie auf die Schaltfläche klicken.',
         'done_title' => 'Ihre Daten wurden gelöscht',
