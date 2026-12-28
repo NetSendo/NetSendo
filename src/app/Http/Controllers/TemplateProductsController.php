@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\PixelEvent;
 use App\Models\WooCommerceSettings;
+use App\Services\WooCommerceApiException;
 use App\Services\WooCommerceApiService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -68,21 +69,36 @@ class TemplateProductsController extends Controller
                 'has_more' => $page < $result['total_pages'],
                 'store_id' => $service->getStoreId(),
             ]);
+        } catch (WooCommerceApiException $e) {
+            return $this->shopFailure($e, ['connected' => true]);
         } catch (\Exception $e) {
             Log::error('WooCommerce products fetch failed', [
                 'user_id' => Auth::id(),
                 'store_id' => $storeId,
                 'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
             ]);
 
             return response()->json([
                 'success' => false,
                 'connected' => true,
                 'message' => __('template_builder.error_loading_products'),
-                'error' => $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * The shop did not give what was asked for. Say why in the words of the person, with a
+     * status that tells a refusal (a key or an address to correct) from a shop that is down.
+     * The shop's own answer and the message of the HTTP client are not passed on; the service
+     * has already logged the status and the error code.
+     */
+    private function shopFailure(WooCommerceApiException $e, array $extra = []): JsonResponse
+    {
+        return response()->json(array_merge([
+            'success' => false,
+            'message' => $e->userMessage(),
+            'reason' => $e->reason,
+        ], $extra), $e->httpStatus());
     }
 
     /**
@@ -115,18 +131,19 @@ class TemplateProductsController extends Controller
                     'count' => $cat['count'] ?? 0,
                 ], $categories),
             ]);
+        } catch (WooCommerceApiException $e) {
+            return $this->shopFailure($e, ['categories' => []]);
         } catch (\Exception $e) {
             Log::error('WooCommerce categories fetch failed', [
                 'user_id' => Auth::id(),
                 'store_id' => $storeId,
                 'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
             ]);
 
             return response()->json([
                 'success' => false,
                 'categories' => [],
-                'error' => $e->getMessage(),
+                'message' => __('template_builder.error_loading_products'),
             ], 500);
         }
     }
@@ -280,6 +297,8 @@ class TemplateProductsController extends Controller
                 'is_variable' => true,
                 'attributes' => $product['attributes'] ?? [],
             ]);
+        } catch (WooCommerceApiException $e) {
+            return $this->shopFailure($e);
         } catch (\Exception $e) {
             Log::error('WooCommerce variations fetch failed', [
                 'user_id' => Auth::id(),
@@ -290,7 +309,7 @@ class TemplateProductsController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => __('template_builder.error_loading_products'),
             ], 500);
         }
     }
@@ -328,10 +347,19 @@ class TemplateProductsController extends Controller
                 'success' => true,
                 'product' => $service->formatProductForTemplate($product),
             ]);
+        } catch (WooCommerceApiException $e) {
+            return $this->shopFailure($e);
         } catch (\Exception $e) {
+            Log::error('WooCommerce product fetch failed', [
+                'user_id' => Auth::id(),
+                'product_id' => $productId,
+                'store_id' => $storeId,
+                'error' => $e->getMessage(),
+            ]);
+
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => __('template_builder.error_loading_products'),
             ], 500);
         }
     }

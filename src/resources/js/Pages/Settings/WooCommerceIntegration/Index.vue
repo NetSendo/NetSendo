@@ -137,6 +137,8 @@ const testStoreConnection = async (store) => {
         });
 
         storeTestResults.value[store.id] = response.data;
+        // The test also sets the status of the shop: show the one it has now
+        router.reload({ only: ['stores'] });
     } catch (error) {
         storeTestResults.value[store.id] = {
             success: false,
@@ -146,6 +148,12 @@ const testStoreConnection = async (store) => {
         testingStoreId.value = null;
     }
 };
+
+// The shops whose last test failed, with the reason the server gave: the row has room for
+// the verdict only, and on a phone not even for that
+const failedTests = computed(() =>
+    props.stores.filter((store) => storeTestResults.value[store.id]?.success === false && storeTestResults.value[store.id].error),
+);
 
 // A refused save (the shop does not answer, the address is taken) comes back as an ordinary
 // page with an error message: the dialog stays open so the entries are not lost
@@ -248,6 +256,15 @@ const connectedCount = computed(() => props.stores.filter(s => s.is_connected).l
         </template>
 
         <div class="mx-auto flex max-w-screen-2xl flex-col gap-4">
+            <Notice
+                v-for="store in failedTests"
+                :key="`test-${store.id}`"
+                tone="danger"
+                :title="`${store.display_name || store.name}: ${$t('settings.woocommerce.test_failed')}`"
+            >
+                <p>{{ storeTestResults[store.id].error }}</p>
+            </Notice>
+
             <Panel flush>
                 <EmptyState
                     v-if="stores.length === 0"
