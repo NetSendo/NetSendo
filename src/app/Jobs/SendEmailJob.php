@@ -27,6 +27,9 @@ class SendEmailJob implements ShouldQueue
 
     public $tries = 3;
 
+    /** An erased person's waiting send disappears instead of failing */
+    public $deleteWhenMissingModels = true;
+
     /**
      * Create a new job instance.
      */

@@ -80,7 +80,7 @@ class ErasureScopeCrmTest extends TestCase
     /** @return array<string, int> */
     private function erase(): array
     {
-        return app(SubscriberErasureService::class)->eraseAddress($this->owner->id, self::EMAIL);
+        return app(SubscriberErasureService::class)->eraseAddress($this->owner->id, self::EMAIL)['removed'];
     }
 
     /** @return array<string, mixed> */

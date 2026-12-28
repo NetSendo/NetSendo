@@ -52,6 +52,12 @@ Schedule::command('direct-mail:prune')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/direct-mail-prune.log'));
 
+// GDPR: the clean-up after an erasure, when its job got lost
+Schedule::command('gdpr:resume-sweeps')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/gdpr-sweeps.log'));
+
 // Czyszczenie starych kolejek Laravel (opcjonalne)
 Schedule::command('queue:prune-batches --hours=48')
     ->dailyAt('04:30');

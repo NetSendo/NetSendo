@@ -34,6 +34,9 @@ class SendWebinarEmail implements ShouldQueue
      */
     public int $backoff = 60;
 
+    /** An erased person's waiting send disappears instead of failing */
+    public $deleteWhenMissingModels = true;
+
     public function __construct(
         public WebinarRegistration $registration,
         public string $emailType,

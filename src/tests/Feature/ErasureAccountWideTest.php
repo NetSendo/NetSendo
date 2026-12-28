@@ -91,7 +91,7 @@ class ErasureAccountWideTest extends TestCase
 
     public function test_erasing_an_address_removes_it_from_the_owner_and_every_team_member(): void
     {
-        $counts = $this->service()->eraseAddress($this->owner->id, self::EMAIL);
+        $counts = $this->service()->eraseAddress($this->owner->id, self::EMAIL)['removed'];
 
         $this->assertSame(2, $counts['subscribers']);
         $this->assertErased($this->owners);
@@ -115,7 +115,7 @@ class ErasureAccountWideTest extends TestCase
     {
         $this->members->update(['email' => 'Anna@Example.com']);
 
-        $counts = $this->service()->eraseAddress($this->owner->id, 'ANNA@example.com');
+        $counts = $this->service()->eraseAddress($this->owner->id, 'ANNA@example.com')['removed'];
 
         $this->assertSame(2, $counts['subscribers']);
         $this->assertErased($this->members);
@@ -130,7 +130,7 @@ class ErasureAccountWideTest extends TestCase
         $this->assertSame(' Anna@Example.com ', $this->members->fresh()->email);
 
         $this->assertCount(2, $this->service()->findSubscribers($this->owner->id, self::EMAIL));
-        $removed = $this->service()->eraseAddress($this->owner->id, ' Anna@example.com');
+        $removed = $this->service()->eraseAddress($this->owner->id, ' Anna@example.com')['removed'];
 
         $this->assertSame(2, $removed['subscribers']);
         $this->assertNull(Subscriber::withTrashed()->find($this->members->id));
@@ -147,7 +147,7 @@ class ErasureAccountWideTest extends TestCase
         $this->members->delete();
         $this->theirs->delete();
 
-        $counts = $this->service()->eraseAddress($this->owner->id, self::EMAIL);
+        $counts = $this->service()->eraseAddress($this->owner->id, self::EMAIL)['removed'];
 
         $this->assertSame(2, $counts['subscribers']);
         $this->assertErased($this->members);
@@ -156,7 +156,7 @@ class ErasureAccountWideTest extends TestCase
 
     public function test_an_address_unknown_to_the_account_is_only_blocklisted(): void
     {
-        $counts = $this->service()->eraseAddress($this->owner->id, 'nobody@example.com');
+        $counts = $this->service()->eraseAddress($this->owner->id, 'nobody@example.com')['removed'];
 
         $this->assertSame(array_fill_keys(ErasureScope::AREAS, 0), $counts);
         $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, 'nobody@example.com'));
@@ -171,7 +171,7 @@ class ErasureAccountWideTest extends TestCase
 
         $this->assertSame(6, $this->historyOf($ownersContact, $membersContact));
 
-        $counts = $this->service()->eraseAddress($this->owner->id, self::EMAIL);
+        $counts = $this->service()->eraseAddress($this->owner->id, self::EMAIL)['removed'];
 
         $this->assertSame(6, $counts['crm']);
         $this->assertSame(0, $this->historyOf($ownersContact, $membersContact));
@@ -184,7 +184,7 @@ class ErasureAccountWideTest extends TestCase
         $accented = $this->person($this->member, 'josé@example.com');
         $plain = $this->person($this->owner, 'jose@example.com');
 
-        $counts = $this->service()->eraseAddress($this->owner->id, 'jose@example.com');
+        $counts = $this->service()->eraseAddress($this->owner->id, 'jose@example.com')['removed'];
 
         $this->assertSame(1, $counts['subscribers']);
         $this->assertErased($plain);

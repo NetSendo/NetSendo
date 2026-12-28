@@ -43,7 +43,15 @@ class ErasureRequest extends Model
         'note',
         'dismiss_reason',
         'removed_counts',
+        'cutoff_at',
+        'logs_cleaned_at',
+        'sweep_state',
+        'brain_mentions',
+        'external_failed',
     ];
+
+    /** Holds the person's phone numbers until the clean-up ends */
+    protected $hidden = ['sweep_state'];
 
     protected $casts = [
         'requested_at' => 'datetime',
@@ -52,6 +60,11 @@ class ErasureRequest extends Model
         'completed_at' => 'datetime',
         'dismissed_at' => 'datetime',
         'removed_counts' => 'array',
+        'cutoff_at' => 'datetime',
+        'logs_cleaned_at' => 'datetime',
+        'sweep_state' => 'encrypted:array',
+        'brain_mentions' => 'integer',
+        'external_failed' => 'integer',
     ];
 
     public function completedBy(): BelongsTo

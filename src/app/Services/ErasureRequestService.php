@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SweepErasedPerson;
 use App\Models\ErasureRequest;
 use App\Models\Notification;
 use App\Models\Subscriber;
@@ -149,6 +150,7 @@ class ErasureRequestService
         $completedNow = false;
 
         $request = $this->underOwnerLock($request->user_id, function () use ($request, &$completedNow) {
+            $completedNow = false;
             // The caller's copy may be old: the request can have been finished meanwhile
             $request->refresh();
 
@@ -271,7 +273,7 @@ class ErasureRequestService
      */
     private function eraseAndComplete(ErasureRequest $request, ?User $actor): ErasureRequest
     {
-        $removed = $this->erasure->eraseAddress($request->user_id, $request->email);
+        ['removed' => $removed, 'leftovers' => $leftovers] = $this->erasure->eraseAddress($request->user_id, $request->email);
 
         $request->fill([
             'status' => ErasureRequest::STATUS_COMPLETED,
@@ -279,9 +281,22 @@ class ErasureRequestService
             'completed_at' => now(),
             'completed_by' => $actor?->id,
             'removed_counts' => $removed,
+            'sweep_state' => $leftovers + ['cursor' => [], 'attempts' => 0],
         ])->save();
 
+        DB::afterCommit(fn () => $this->queueCleanup($request->id));
+
         return $request;
+    }
+
+    /** A failure is only reported: the data is gone by then, and the command retries. */
+    private function queueCleanup(int $requestId): void
+    {
+        try {
+            SweepErasedPerson::dispatch($requestId);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /**
@@ -291,6 +306,8 @@ class ErasureRequestService
      *
      * This must be the outermost transaction: inside another one, MySQL's REPEATABLE READ would
      * let that lookup read a snapshot taken before the lock.
+     *
+     * After a deadlock the work runs again, so it may change nothing outside the database.
      */
     private function underOwnerLock(int $ownerId, \Closure $work): mixed
     {
@@ -298,7 +315,7 @@ class ErasureRequestService
             User::whereKey($ownerId)->lockForUpdate()->first();
 
             return $work();
-        });
+        }, 3);
     }
 
     private function unfinishedFor(int $ownerId, string $email): ?ErasureRequest

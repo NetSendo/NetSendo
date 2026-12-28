@@ -26,6 +26,9 @@ class SendFunnelSmsJob implements ShouldQueue
     public $tries = 3;
     public $backoff = [60, 300, 900];
 
+    /** An erased person's waiting send disappears instead of failing */
+    public $deleteWhenMissingModels = true;
+
     public function __construct(
         public Subscriber $subscriber,
         public string $content,

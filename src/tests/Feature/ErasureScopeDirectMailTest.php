@@ -64,7 +64,7 @@ class ErasureScopeDirectMailTest extends TestCase
     /** @return array<string, int> */
     private function erase(): array
     {
-        return app(SubscriberErasureService::class)->eraseAddress($this->owner->id, self::EMAIL);
+        return app(SubscriberErasureService::class)->eraseAddress($this->owner->id, self::EMAIL)['removed'];
     }
 
     private function thread(User $user, Subscriber $subscriber, ?CrmContact $contact = null): DirectThread

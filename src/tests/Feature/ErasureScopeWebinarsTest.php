@@ -79,7 +79,7 @@ class ErasureScopeWebinarsTest extends TestCase
     /** @return array<string, int> */
     private function erase(): array
     {
-        return app(SubscriberErasureService::class)->eraseAddress($this->owner->id, self::EMAIL);
+        return app(SubscriberErasureService::class)->eraseAddress($this->owner->id, self::EMAIL)['removed'];
     }
 
     private function webinar(User $user): Webinar
@@ -337,7 +337,7 @@ class ErasureScopeWebinarsTest extends TestCase
         $booking = $this->booking($this->owner, 'guest@example.com');
         $jans = $this->message($this->owner, true, $this->jan);
 
-        $removed = app(SubscriberErasureService::class)->eraseAddress($this->owner->id, 'guest@example.com');
+        $removed = app(SubscriberErasureService::class)->eraseAddress($this->owner->id, 'guest@example.com')['removed'];
 
         $this->assertSame(0, $removed['subscribers']);
         $this->assertSame(0, $removed['messages']);

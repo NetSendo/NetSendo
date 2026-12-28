@@ -24,6 +24,9 @@ class SendSmsJob implements ShouldQueue
     public $tries = 3;
     public $backoff = [60, 300, 900]; // 1min, 5min, 15min
 
+    /** An erased person's waiting send disappears instead of failing */
+    public $deleteWhenMissingModels = true;
+
     public function __construct(
         public Message $message,
         public Subscriber $subscriber,

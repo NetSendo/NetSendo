@@ -25,7 +25,9 @@ class SubscriberErasureService
      * A subscriber row belongs to one user, so the same person can sit under the account
      * owner and under any team member. All of those rows go, the ones in the trash too.
      *
-     * @return array<string, int> what was deleted, by area (ErasureScope::AREAS)
+     * @return array{removed: array<string, int>, leftovers: array<string, array<int, mixed>>}
+     *     what was deleted, by area (ErasureScope::AREAS), and what is still to be removed
+     *     outside the database (ErasureScope::leftovers())
      */
     public function eraseAddress(int $ownerId, string $email): array
     {
@@ -39,7 +41,11 @@ class SubscriberErasureService
                 SuppressionList::suppress($userId, $email, 'gdpr_erasure');
             }
 
-            return ErasureScope::forPerson($ownerId, $email)->delete();
+            $scope = ErasureScope::forPerson($ownerId, $email);
+            // Read before the delete: afterwards the rows that say it are gone
+            $leftovers = $scope->leftovers();
+
+            return ['removed' => $scope->delete(), 'leftovers' => $leftovers];
         });
     }
 
