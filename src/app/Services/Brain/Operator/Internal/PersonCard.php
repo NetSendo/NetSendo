@@ -57,8 +57,9 @@ final class PersonCard extends ReadTool
             return self::NOTHING;
         }
 
-        // Before the activity is read, which goes by the lists already loaded
-        $person->load(['contactLists' => fn ($lists) => $lists->where('contact_lists.user_id', $owner->id)]);
+        // The owner's lists and those of their team. Before the activity is read, which goes by the lists already loaded
+        $person->load(['contactLists' => fn ($lists) => $lists
+            ->whereIn('contact_lists.id', $owner->accessibleLists()->select('contact_lists.id'))]);
         $contact = CrmContact::forUser($owner->id)->where('subscriber_id', $person->id)->first();
         $check = $this->policy->check($person, RecipientPolicy::MODE_AGENT);
 

@@ -105,6 +105,23 @@ class InternalToolsTest extends TestCase
         $this->assertStringContainsString('More people match', $result);
     }
 
+    public function test_find_person_confirms_a_phone_number(): void
+    {
+        $real = $this->person(['email' => 'real@example.com', 'phone' => '123-45-67']);
+        // The digits of the query in their order, but another number; newer than the real one
+        foreach (range(1, 12) as $i) {
+            $this->person(['email' => "other{$i}@example.com", 'phone' => '+48 123 945 067']);
+        }
+
+        $result = $this->runTool('find_person', ['query' => '1234567']);
+        $this->assertSame([$real->id], array_column($this->rows($result), 'person_id'));
+        $this->assertStringNotContainsString('More people match', $result);
+
+        $real->delete();
+        $this->assertSame(self::NOTHING, $this->runTool('find_person', ['query' => '1234567']));
+        $this->assertSame(self::NOTHING, $this->runTool('find_person', ['query' => '123 067']));
+    }
+
     public function test_person_card(): void
     {
         $person = $this->person(['status' => 'active']);
@@ -120,7 +137,7 @@ class InternalToolsTest extends TestCase
         $person->fieldValues()->create(['custom_field_id' => $foreignField->id, 'value' => 'x']);
         CrmContact::createFromSubscriber($person)->logActivity('note', "Asked about\nthe price");
 
-        foreach ([['person_id' => $person->id], ['person_id' => (string) $person->id], ['email' => 'anna@example.com']] as $arguments) {
+        foreach ([['person_id' => $person->id], ['person_id' => (string) $person->id], ['person_id' => (float) $person->id], ['email' => 'anna@example.com']] as $arguments) {
             $card = $this->runTool('person_card', $arguments);
 
             $this->assertStringContainsString('"email":"anna@example.com"', $card);
@@ -133,6 +150,21 @@ class InternalToolsTest extends TestCase
             $this->assertStringContainsString('"what":"subscribed","list":"Newsletter"', $card);
             $this->assertStringNotContainsStringIgnoringCase('foreign', $card);
         }
+    }
+
+    public function test_person_card_shows_the_lists_of_the_team(): void
+    {
+        $member = User::factory()->create(['admin_user_id' => $this->owner->id]);
+        $person = $this->person();
+        $person->contactLists()->attach(ContactList::factory()->create(['user_id' => $member->id, 'name' => 'Team list']), [
+            'status' => 'unsubscribed', 'subscribed_at' => now()->subDays(3), 'unsubscribed_at' => now()->subDay(),
+        ]);
+
+        $card = $this->runTool('person_card', ['person_id' => $person->id]);
+
+        $this->assertStringContainsString('Lists: [{"list":"Team list","status":"unsubscribed"}]', $card);
+        $this->assertStringContainsString('"what":"unsubscribed","list":"Team list"', $card);
+        $this->assertStringContainsString('"what":"subscribed","list":"Team list"', $card);
     }
 
     public function test_person_card_shows_do_not_write(): void
@@ -314,7 +346,8 @@ class InternalToolsTest extends TestCase
             $this->assertSame('query is required', $this->runTool('search_knowledge', $arguments));
         }
 
-        foreach ([[], ['person_id' => 'abc'], ['person_id' => 1.5], ['person_id' => -1], ['person_id' => ['1']], ['person_id' => true]] as $arguments) {
+        $wrong = ['abc', '', '0', str_repeat('9', 30), 0, -1, 12.5, 1e30, -1e30, (float) PHP_INT_MAX, ['1'], true, null];
+        foreach ([[], ...array_map(fn (mixed $id) => ['person_id' => $id], $wrong)] as $arguments) {
             $this->assertSame('person_id is required', $this->runTool('person_threads', $arguments));
             $this->assertSame('person_id or email is required', $this->runTool('person_card', $arguments));
         }

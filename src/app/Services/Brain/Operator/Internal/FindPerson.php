@@ -6,10 +6,14 @@ use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Erasure\PhoneMatcher;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 final class FindPerson extends ReadTool
 {
     private const LIMIT = 10;
+
+    /** Fewer digits do not make a phone number */
+    private const MIN_DIGITS = 5;
 
     public function key(): string
     {
@@ -18,13 +22,13 @@ final class FindPerson extends ReadTool
 
     protected function description(): string
     {
-        return 'Finds people in the NetSendo contact base by e-mail address, name or phone number, or a part of one. '
+        return 'Finds people in the NetSendo contact base by e-mail address or name, or a part of one, or by a whole phone number. '
             .'Gives up to '.self::LIMIT.' people with their person_id.';
     }
 
     protected function arguments(): array
     {
-        return ['query' => ['type' => 'string', 'description' => 'An e-mail address, a name or a phone number']];
+        return ['query' => ['type' => 'string', 'description' => 'An e-mail address, a name or a whole phone number']];
     }
 
     protected function required(): array
@@ -40,12 +44,11 @@ final class FindPerson extends ReadTool
             return 'query is required';
         }
 
-        $people = Subscriber::where('user_id', $owner->id)
-            ->where(fn (Builder $q) => $this->match($q, $query))
-            ->orderByRaw('CASE WHEN email = ? THEN 0 ELSE 1 END', [$query])
-            ->orderByDesc('id')
-            ->limit(self::LIMIT + 1)
-            ->get();
+        // One more than is shown, to know whether there are others
+        $people = $this->byPhone($owner, $query)
+            ->concat($this->byText($owner, $query))
+            ->unique('id')
+            ->take(self::LIMIT + 1);
 
         if ($people->isEmpty()) {
             return self::NOTHING;
@@ -66,23 +69,51 @@ final class FindPerson extends ReadTool
         return $lines->implode("\n");
     }
 
-    /** Every word of the query somewhere in the person's data, or the same phone number. */
-    private function match(Builder $q, string $query): void
+    /**
+     * Every word of the query in the address or the name, the exact address first.
+     *
+     * @return Collection<int, Subscriber>
+     */
+    private function byText(User $owner, string $query): Collection
     {
-        $q->where(function (Builder $q) use ($query) {
-            foreach (preg_split('/\s+/', $query) as $word) {
-                $q->where(function (Builder $q) use ($word) {
-                    foreach (['email', 'first_name', 'last_name', 'phone'] as $column) {
-                        $q->orWhere($column, 'like', '%'.addcslashes($word, '%_\\').'%');
-                    }
-                });
-            }
-        });
+        $people = Subscriber::where('user_id', $owner->id);
 
-        // Written with other spaces or another country code
-        $digits = preg_replace('/\D/', '', $query);
-        if (strlen($digits) >= 7 && preg_match('/^[\d\s.()+-]+$/', $query)) {
-            $q->orWhere('phone', 'like', (new PhoneMatcher([$digits]))->likePatterns()[0]);
+        foreach (preg_split('/\s+/', $query) as $word) {
+            $people->where(function (Builder $q) use ($word) {
+                foreach (['email', 'first_name', 'last_name'] as $column) {
+                    $q->orWhere($column, 'like', '%'.addcslashes($word, '%_\\').'%');
+                }
+            });
         }
+
+        return $people->orderByRaw('CASE WHEN email = ? THEN 0 ELSE 1 END', [$query])
+            ->orderByDesc('id')
+            ->limit(self::LIMIT + 1)
+            ->get()
+            ->toBase();
+    }
+
+    /**
+     * People with this phone number, however it is written. The query only finds candidates,
+     * PhoneMatcher decides, and the limit counts those it confirms.
+     *
+     * @return Collection<int, Subscriber>
+     */
+    private function byPhone(User $owner, string $query): Collection
+    {
+        $digits = preg_replace('/\D/', '', $query);
+
+        if (strlen($digits) < self::MIN_DIGITS || ! preg_match('/^[\d\s.()+-]+$/', $query)) {
+            return collect();
+        }
+
+        $matcher = new PhoneMatcher([$digits]);
+
+        return Subscriber::where('user_id', $owner->id)
+            ->where('phone', 'like', $matcher->likePatterns()[0])
+            ->lazyByIdDesc(500)
+            ->filter(fn (Subscriber $person) => $matcher->mentionedIn($person->phone))
+            ->take(self::LIMIT + 1)
+            ->collect();
     }
 }

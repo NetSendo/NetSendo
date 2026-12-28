@@ -44,16 +44,22 @@ abstract class ReadTool implements InternalTool
         return new ToolSpec(ToolNamer::name('ns', $this->key(), []), $this->description(), $schema);
     }
 
-    /** A positive whole number, also as a string of digits or as 5.0. */
+    /** A positive whole number, also as a string of digits or as 5.0; null when it is anything else or too large. */
     protected function id(array $arguments, string $key): ?int
     {
         $value = $arguments[$key] ?? null;
 
-        if (is_float($value) && floor($value) === $value) {
-            $value = (int) $value;
+        // The range first: casting a float that no integer can hold raises a warning
+        if (is_float($value) && $value > 0 && $value < PHP_INT_MAX && floor($value) === $value) {
+            return (int) $value;
         }
 
-        return (is_int($value) && $value > 0) || (is_string($value) && ctype_digit($value)) ? (int) $value : null;
+        // A string of too many digits becomes the largest integer, not the number it says
+        if (is_string($value) && ctype_digit($value) && (string) (int) $value === ltrim($value, '0')) {
+            return (int) $value;
+        }
+
+        return is_int($value) && $value > 0 ? $value : null;
     }
 
     protected function text(array $arguments, string $key): ?string
