@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AutomationRule;
 use App\Models\CampaignAudit;
 use App\Models\CampaignAuditIssue;
 use App\Models\CampaignRecommendation;
@@ -255,29 +256,29 @@ class CampaignAdvisorService
 
             $prompt = $this->buildGrowthPrompt($context, $language);
             $response = $this->aiService->generateContent($prompt, $integration, [
-                'max_tokens' => 800,
+                'max_tokens' => 2000,
                 'temperature' => 0.4,
             ]);
 
-            $aiRecommendations = $this->parseAiRecommendations($response);
-
-            foreach ($aiRecommendations as $rec) {
+            foreach ($this->parseAiRecommendations($response) as $rec) {
                 $growth->push([
                     'type' => CampaignRecommendation::TYPE_GROWTH,
-                    'priority' => $rec['priority'] ?? 5,
-                    'title' => $rec['title'],
-                    'description' => $rec['description'],
-                    'expected_impact' => $rec['expected_impact'] ?? 5.0,
-                    'effort_level' => $rec['effort_level'] ?? CampaignRecommendation::EFFORT_MEDIUM,
-                    'category' => $rec['category'] ?? null,
-                    'action_steps' => $rec['action_steps'] ?? [],
+                    ...$rec,
                     'context' => [
                         'source' => 'ai_generated',
                     ],
                 ]);
             }
 
-        } catch (\Exception $e) {
+            if ($growth->isEmpty()) {
+                Log::warning('AI growth recommendations: no usable recommendation in the answer', [
+                    'user_id' => $user->id,
+                    'response' => mb_substr($response, 0, 1000),
+                ]);
+            }
+
+        } catch (\Throwable $e) {
+            // Whatever goes wrong with the AI, the other recommendations and the audit go on
             Log::warning('AI growth recommendations failed', [
                 'user_id' => $user->id,
                 'error' => $e->getMessage(),
@@ -434,8 +435,8 @@ class CampaignAdvisorService
             'warning_issues' => $audit->warning_count,
             'subscriber_count' => $subscriberCount,
             'list_count' => $user->contactLists()->count(),
-            'automation_count' => $user->automationRules()->count(),
-            'has_sms' => Message::where('user_id', $user->id)->where('channel', 'sms')->exists(),
+            'automation_count' => AutomationRule::where('user_id', $user->id)->count(),
+            'has_sms' => Message::where('user_id', $user->id)->where('channel', 'sms')->exists() ? 'yes' : 'no',
             'categories_with_issues' => $audit->issues()->distinct()->pluck('category')->toArray(),
         ];
     }
@@ -496,27 +497,80 @@ RESPOND IN JSON FORMAT ONLY (but with {$languageName} text content):
   }
 ]
 
+"expected_impact" is the expected improvement in percent, from 1 to 10. "priority" is from 1 to 10 (10 = most important). "effort_level" is low, medium or high. "category" is one of the listed words.
+
 Return 1-2 actionable recommendations. Focus on high-impact strategies.
 PROMPT;
     }
 
     /**
-     * Parse AI response into recommendations array
+     * The usable recommendations of an AI answer (2 at most), with values the table accepts.
+     *
+     * Models wrap the JSON in a code fence or a sentence, and leave out the list around a
+     * single recommendation or put it inside an object.
      */
     protected function parseAiRecommendations(string $response): array
     {
-        try {
-            if (preg_match('/\[[\s\S]*\]/', $response, $matches)) {
-                $recommendations = json_decode($matches[0], true);
-                if (is_array($recommendations)) {
-                    return array_slice($recommendations, 0, 2);
-                }
-            }
-        } catch (\Exception $e) {
-            Log::warning('Failed to parse AI recommendations', ['response' => $response]);
+        if (!preg_match('/[\[{][\s\S]*[\]}]/', $response, $matches)) {
+            return [];
         }
 
-        return [];
+        $answer = json_decode($matches[0], true);
+        if (!is_array($answer)) {
+            return [];
+        }
+
+        $list = array_is_list($answer) ? $answer : ($answer['recommendations'] ?? [$answer]);
+
+        return collect(is_array($list) ? $list : [])
+            ->map(fn ($rec) => $this->normalizeAiRecommendation($rec))
+            ->filter()
+            ->take(2)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * One recommendation of the AI brought into the scales the rule-based ones use, or null when
+     * it has no title or description. The database refuses a value that does not fit its column,
+     * and an impact off the scale would push the other recommendations out of the list.
+     */
+    protected function normalizeAiRecommendation(mixed $rec): ?array
+    {
+        if (!is_array($rec)) {
+            return null;
+        }
+
+        $text = fn (string $key): string => is_string($rec[$key] ?? null) ? trim($rec[$key]) : '';
+        // Both scales run from 1 to 10; an answer may write a number as "6" or "6%"
+        $number = function (string $key) use ($rec): float {
+            $value = $rec[$key] ?? null;
+            $value = is_string($value) ? rtrim($value, ' %') : $value;
+
+            return is_numeric($value) ? max(1, min(10, (float) $value)) : 5.0;
+        };
+
+        if ($text('title') === '' || $text('description') === '') {
+            return null;
+        }
+
+        $effort = strtolower($text('effort_level'));
+        $category = strtolower($text('category'));
+
+        return [
+            'priority' => (int) round($number('priority')),
+            'title' => mb_substr($text('title'), 0, 255),
+            'description' => $text('description'),
+            'expected_impact' => $number('expected_impact'),
+            'effort_level' => in_array($effort, CampaignRecommendation::getEffortLevels(), true)
+                ? $effort
+                : CampaignRecommendation::EFFORT_MEDIUM,
+            'category' => array_key_exists($category, CampaignAuditIssue::CATEGORY_LABELS) ? $category : null,
+            'action_steps' => array_values(array_map(
+                strval(...),
+                array_filter((array) ($rec['action_steps'] ?? []), fn ($step) => is_string($step) || is_int($step)),
+            )),
+        ];
     }
 
     /**
