@@ -3,13 +3,16 @@
 namespace Tests\Feature;
 
 use App\Jobs\DispatchWebhookJob;
+use App\Jobs\ProcessCalendlyWebhook;
 use App\Jobs\SendFunnelSmsJob;
+use App\Jobs\SendWebinarEmail;
 use App\Jobs\SweepErasedPerson;
 use App\Models\ContactIntelligenceRecord;
 use App\Models\CrmContact;
 use App\Models\ErasureRequest;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Models\WebinarRegistration;
 use App\Services\Erasure\AddressMatcher;
 use App\Services\Erasure\PersonalDataMap;
 use App\Services\Erasure\PhoneMatcher;
@@ -54,7 +57,7 @@ class ErasureLeavesNothingTest extends TestCase
         $member = User::factory()->create(['admin_user_id' => $owner->id]);
 
         $before = $this->dump();
-        [$subscriber, $rows] = $this->everythingAbout($owner);
+        [$subscriber, $rows, $neighbours] = $this->everythingAbout($owner);
         [, $members] = $this->everythingAbout($member);
         $this->salesTo($owner, $rows['crm_contacts'][0]);
 
@@ -72,6 +75,7 @@ class ErasureLeavesNothingTest extends TestCase
         foreach ([$rows, $members] as $own) {
             $this->assertGone($own);
         }
+        $this->assertStay($neighbours);
     }
 
     public function test_the_other_account_is_identical_before_and_after(): void
@@ -84,10 +88,11 @@ class ErasureLeavesNothingTest extends TestCase
         $counts = $this->rowsOf($other);
 
         $owner = User::factory()->create();
-        [$subscriber] = $this->everythingAbout($owner);
+        [$subscriber, , $neighbours] = $this->everythingAbout($owner);
 
         $this->eraseByPerson($subscriber);
 
+        $this->assertStay($neighbours);
         $this->assertUnchanged($theirs);
         $this->assertSame($counts, $this->rowsOf($other));
     }
@@ -97,10 +102,11 @@ class ErasureLeavesNothingTest extends TestCase
         $other = User::factory()->create();
         $this->everythingAbout($other);
         $theirs = $this->dump();
+        $counts = $this->rowsOf($other);
 
         $owner = User::factory()->create();
         $member = User::factory()->create(['admin_user_id' => $owner->id]);
-        [, $owners] = $this->everythingAbout($owner);
+        [, $owners, $neighbours] = $this->everythingAbout($owner);
         [$subscriber, $rows] = $this->everythingAbout($member);
         $this->salesTo($owner, $owners['crm_contacts'][0]);
 
@@ -111,7 +117,9 @@ class ErasureLeavesNothingTest extends TestCase
         $this->assertOnlyKeptTablesMentionThePerson($theirs);
         $this->assertGone($owners);
         $this->assertGone($rows);
+        $this->assertStay($neighbours);
         $this->assertUnchanged($theirs);
+        $this->assertSame($counts, $this->rowsOf($other));
     }
 
     private function eraseByPerson(Subscriber $subscriber): void
@@ -177,17 +185,25 @@ class ErasureLeavesNothingTest extends TestCase
         }
     }
 
-    /** @param  array<string, array<int, string>>  $rows  an earlier dump() */
+    /** @param  array<string, array<int, int>>  $rows  table => ids */
+    private function assertStay(array $rows): void
+    {
+        foreach ($rows as $table => $ids) {
+            $this->assertSame(count($ids), DB::table($table)->whereIn('id', $ids)->count(), "A neighbour lost rows of {$table}.");
+        }
+    }
+
+    /** @param  array<string, array<int|string, string>>  $rows  an earlier dump() */
     private function assertUnchanged(array $rows): void
     {
         $now = $this->dump();
 
         foreach ($rows as $table => $before) {
-            $this->assertSame([], array_values(array_diff($before, $now[$table])), "{$table} changed.");
+            $this->assertSame($before, array_intersect_key($now[$table], $before), "{$table} changed.");
         }
     }
 
-    /** @return array<string, array<int, string>> every row of every table, as JSON */
+    /** @return array<string, array<int|string, string>> every row of every table, as JSON, by id where it has one */
     private function dump(): array
     {
         $dump = [];
@@ -198,7 +214,12 @@ class ErasureLeavesNothingTest extends TestCase
             }
 
             $dump[$table] = DB::table($table)->get()
-                ->map(fn (object $row) => json_encode($row, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE))
+                ->mapWithKeys(function (object $row) {
+                    $json = json_encode($row, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+
+                    return [$row->id ?? $json => $json];
+                })
+                ->sortKeys()
                 ->all();
         }
 
@@ -312,11 +333,20 @@ class ErasureLeavesNothingTest extends TestCase
         ] + $at);
         // Somebody else's meeting, which the person is a guest of
         $neighbour = Subscriber::factory()->create(['user_id' => $u, 'email' => Str::random(8).'@example.test']);
-        $this->insert('crm_tasks', [
-            'user_id' => $u,
-            'crm_contact_id' => $this->insert('crm_contacts', ['subscriber_id' => $neighbour->id, 'user_id' => $u]),
-            'title' => 'Demo', 'attendee_emails' => json_encode([self::EMAIL]),
-        ] + $at);
+        $neighbourContact = $this->insert('crm_contacts', ['subscriber_id' => $neighbour->id, 'user_id' => $u]);
+        $neighbours = [
+            'subscribers' => [$neighbour->id],
+            'crm_contacts' => [$neighbourContact],
+            'crm_tasks' => [$this->insert('crm_tasks', [
+                'user_id' => $u, 'crm_contact_id' => $neighbourContact, 'title' => 'Demo',
+                'attendee_emails' => json_encode([self::EMAIL]),
+            ] + $at)],
+            // A forwarded link: the neighbour opened a page that holds the person's address
+            'page_visits' => [$this->insert('page_visits', [
+                'user_id' => $u, 'subscriber_id' => $neighbour->id, 'visitor_token' => Str::random(20),
+                'page_url' => 'https://shop.test/?email='.self::EMAIL, 'visited_at' => $now,
+            ] + $at)],
+        ];
 
         // One-to-one mail
         $mail = $add('messages', ['user_id' => $u, 'subject' => 'For '.self::NAME, 'content' => $text, 'is_individual' => true]);
@@ -337,6 +367,10 @@ class ErasureLeavesNothingTest extends TestCase
         $add('direct_thread_messages', [
             'direct_thread_id' => $thread, 'direction' => 'inbound', 'status' => 'received', 'body' => $text,
         ]);
+
+        // One sent without a thread, and what the campaign audit found in it
+        $alone = $add('messages', ['user_id' => $u, 'subject' => 'Hello '.self::NAME, 'is_individual' => true]);
+        $add('message_queue_entries', ['message_id' => $alone, 'subscriber_id' => $s]);
 
         // Forms
         $form = $this->insert('subscription_forms', [
@@ -443,6 +477,42 @@ class ErasureLeavesNothingTest extends TestCase
             'user_id' => $u, 'name' => Str::random(8), 'url' => 'https://tools.example.org', 'auth' => 'none',
             'last_error' => $text,
         ] + $at);
+        // No text names the person: the finding goes because its mail does
+        $add('campaign_audit_issues', [
+            'campaign_audit_id' => $audit, 'severity' => 'info', 'category' => 'content',
+            'issue_key' => 'missing_preheader', 'message' => 'A message has no preheader',
+            'affected_type' => 'message', 'affected_id' => $alone,
+        ] + $at);
+        // Columns a mention can stand in alone
+        $link = 'https://example.org/hook?email='.self::EMAIL;
+        $webhookLog = ['user_id' => $u, 'event' => 'subscriber.created', 'url' => 'https://example.org/hook', 'payload' => '{}'];
+        $add('webhook_logs', ['url' => $link] + $webhookLog + $at);
+        $add('webhook_logs', $webhookLog + ['response_body' => $data] + $at);
+        $add('api_request_logs', [
+            'user_id' => $u, 'method' => 'GET', 'endpoint' => 'api/v1/subscribers/by-email/'.self::EMAIL,
+            'response_status' => 200,
+        ] + $at);
+        $add('ai_execution_logs', [
+            'user_id' => $u, 'agent_type' => 'crm', 'action' => 'execute_step', 'status' => 'success',
+            'output_data' => $data,
+        ] + $at);
+        // Visits and events that name no subscriber
+        $add('page_visits', [
+            'user_id' => $u, 'visitor_token' => Str::random(20), 'page_url' => $page, 'visited_at' => $now,
+        ] + $at);
+        $add('pixel_events', [
+            'subscriber_device_id' => $this->insert('subscriber_devices', [
+                'user_id' => $u, 'visitor_token' => Str::random(20), 'first_seen_at' => $now, 'last_seen_at' => $now,
+            ]),
+            'user_id' => $u, 'event_type' => 'page_view', 'page_url' => $page, 'occurred_at' => $now,
+        ] + $at);
+        $add('failed_jobs', $this->failedJob(new ProcessCalendlyWebhook(
+            ['event' => 'invitee.created', 'payload' => json_decode($data, true)],
+            $integration,
+        )));
+        $add('failed_jobs', $this->failedJob(
+            new SendWebinarEmail(WebinarRegistration::findOrFail($registration), SendWebinarEmail::TYPE_REPLAY, 1),
+        ));
         $hook = $this->insert('webhooks', [
             'user_id' => $u, 'name' => 'Hook', 'url' => 'https://example.org/hook', 'secret' => 'secret',
             'events' => '[]',
@@ -450,7 +520,7 @@ class ErasureLeavesNothingTest extends TestCase
         $add('failed_jobs', $this->failedJob(new DispatchWebhookJob($hook, 'subscriber.created', json_decode($data, true))));
         $add('failed_jobs', $this->failedJob(new SendFunnelSmsJob($subscriber, $text, $u)));
 
-        return [$subscriber, $own];
+        return [$subscriber, $own, $neighbours];
     }
 
     /** What an erasure keeps of a sale to the person */
