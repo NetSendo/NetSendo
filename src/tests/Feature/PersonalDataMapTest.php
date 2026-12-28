@@ -20,16 +20,33 @@ class PersonalDataMapTest extends TestCase
 
     private const REASONS = ['KEPT', 'NOT_SEARCHED', 'NOT_ABOUT_CONTACTS'];
 
-    private const PEOPLE = ['subscribers', 'crm_contacts', 'webinar_registrations', 'subscriber_devices'];
+    private const PEOPLE_KEYS = [
+        'subscriber_id', 'crm_contact_id', 'registration_id', 'subscriber_device_id', 'contact_id', 'recipient_id',
+        'affected_id',
+    ];
 
-    private const PEOPLE_KEYS = ['subscriber_id', 'crm_contact_id', 'registration_id', 'subscriber_device_id'];
+    private const LOOKS_PERSONAL = '/(^|_)(e?mails?|phone|ip|ip_address|fingerprint|invitee|attendee|address|mobile'
+        .'|recipient|payload|referrer)(_|$)'
+        .'|attendees_data|first_name|last_name|full_name|customer_name|contact_name|sender_name|visitor_token'
+        .'|user_agent|last_error|landing_url/';
 
-    private const LOOKS_PERSONAL = '/(^|_)(e?mails?|phone|ip|ip_address|fingerprint|invitee|attendee)(_|$)'
-        .'|attendees_data|first_name|last_name|sender_name|visitor_token|user_agent/';
+    /** `table.column` that matches the pattern or points at an erased row, and why that is harmless */
+    private const HARMLESS = [
+        'ab_tests.message_id' => 'A test belongs to a campaign, which no contact owns.',
+        'contact_list_message.message_id' => 'It names the lists a campaign goes to.',
+        'excluded_contact_list_message.message_id' => 'It names the lists a campaign leaves out.',
+        'funnel_steps.message_id' => 'It names the mail a step of a funnel sends to everybody.',
+        'funnel_steps.retry_message_id' => 'It names the mail a step of a funnel sends again.',
+        'inbox_simulations.message_id' => 'It names the tested message, and the database unlinks it.',
+        'message_field_filters.message_id' => 'It names the conditions of a campaign.',
+    ];
 
-    private const HOW_TO_CHOOSE = 'Choose the list by what the table holds: rows of a contact that go are ERASED,'
-        .' logs that only mention one are SWEPT, sales and billing records are KEPT, and a table with'
-        .' nothing about contacts is NOT_ABOUT_CONTACTS or NO_PERSONAL_DATA.';
+    private const HOW_TO_CHOOSE = 'Choose the list by what the table holds. ERASED: rows of a contact, which go.'
+        .' SWEPT: rows that can mention a contact, like logs, which stay or go by what they say.'
+        .' KEPT: sales, billing and the registers that have to stay. NOT_SEARCHED: may mention a contact and is'
+        .' left as it is. NOT_ABOUT_CONTACTS: personal data of other people, like panel users.'
+        .' NO_PERSONAL_DATA: nothing about anybody. ERASED also needs code in ErasureScope (or a cascading key),'
+        .' and SWEPT needs a step in ContentSweep.';
 
     /** @return array<int, string> */
     private function tables(): array
@@ -70,7 +87,8 @@ class PersonalDataMapTest extends TestCase
         foreach (PersonalDataMap::NO_PERSONAL_DATA as $table) {
             foreach (Schema::getColumnListing($table) as $column) {
                 // A key to another row holds a number, whatever it is called
-                if (! str_ends_with($column, '_id') && preg_match(self::LOOKS_PERSONAL, $column)) {
+                if (! str_ends_with($column, '_id') && preg_match(self::LOOKS_PERSONAL, $column)
+                    && ! isset(self::HARMLESS["{$table}.{$column}"])) {
                     $suspects[] = "{$table}.{$column}";
                 }
             }
@@ -83,16 +101,25 @@ class PersonalDataMapTest extends TestCase
     public function test_a_table_that_points_at_a_person_is_erased_swept_or_kept(): void
     {
         $handled = array_merge($this->listed('ERASED'), $this->listed('SWEPT'), $this->listed('KEPT'));
-        $pointing = array_filter($this->tables(), function (string $table) {
-            $keys = collect(Schema::getForeignKeys($table))->pluck('foreign_table');
+        $erased = $this->listed('ERASED');
+        $pointing = [];
 
-            return $keys->intersect(self::PEOPLE)->isNotEmpty()
-                || array_intersect(Schema::getColumnListing($table), self::PEOPLE_KEYS);
-        });
+        foreach ($this->tables() as $table) {
+            $keys = collect(Schema::getForeignKeys($table))
+                ->filter(fn (array $key) => in_array($key['foreign_table'], $erased, true))
+                ->flatMap(fn (array $key) => $key['columns'])
+                ->merge(array_intersect(Schema::getColumnListing($table), self::PEOPLE_KEYS))
+                ->reject(fn (string $column) => isset(self::HARMLESS["{$table}.{$column}"]));
+
+            if ($keys->isNotEmpty()) {
+                $pointing[] = $table;
+            }
+        }
 
         $this->assertNotEmpty($pointing);
-        $this->assertSame([], array_values(array_diff($pointing, $handled)), 'These tables point at a contact, so'
-            .' app/Services/Erasure/PersonalDataMap.php has to say ERASED, SWEPT or KEPT.');
+        $this->assertSame([], array_values(array_diff($pointing, $handled)), 'These tables point at rows that an'
+            .' erasure deletes, so app/Services/Erasure/PersonalDataMap.php has to say ERASED, SWEPT or KEPT, or'
+            .' this test has to name the column as harmless. '.self::HOW_TO_CHOOSE);
     }
 
     public function test_a_cascade_entry_really_has_a_cascading_key(): void
@@ -123,6 +150,16 @@ class PersonalDataMapTest extends TestCase
         // Some hold the person's own rows too, so they stand on ERASED
         $this->assertSame([], array_values(array_diff($swept, $this->listed('SWEPT'), $this->listed('ERASED'))),
             'Swept by ContentSweep, but on neither SWEPT nor ERASED.');
+    }
+
+    public function test_every_exception_names_a_column_that_exists(): void
+    {
+        foreach (self::HARMLESS as $name => $reason) {
+            [$table, $column] = explode('.', $name);
+
+            $this->assertTrue(Schema::hasColumn($table, $column), $name);
+            $this->assertMatchesRegularExpression('/^[A-Z].+ .+\.$/', $reason, $name);
+        }
     }
 
     public function test_every_reason_is_a_sentence(): void
