@@ -19,6 +19,7 @@ use App\Models\CrmContact;
 use App\Models\CrmTask;
 use App\Models\ErasureRequest;
 use App\Models\Message;
+use App\Models\MessageTrackedLink;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Models\WebinarRegistration;
@@ -457,24 +458,86 @@ class ErasureContentSweepTest extends TestCase
         $this->assertSame(6, $request->removed_counts['tracking']);
     }
 
+    private function click(User $user, array $row): int
+    {
+        $program = $this->insert('affiliate_programs', ['user_id' => $user->id, 'name' => 'P', 'slug' => Str::random(12)]);
+
+        return $this->insert('affiliate_clicks', $row + [
+            'affiliate_id' => $this->insert('affiliates', [
+                'program_id' => $program, 'email' => Str::random(8).'@partner.test', 'name' => 'Partner',
+                'password' => 'x', 'referral_code' => Str::random(12),
+            ]),
+            'offer_id' => $this->insert('affiliate_offers', ['program_id' => $program, 'name' => 'Offer']),
+            'created_at' => now(),
+        ]);
+    }
+
+    public static function storedPhones(): array
+    {
+        return ['with a country code' => ['+48 600 100 200'], 'without' => ['600 100 200']];
+    }
+
+    #[DataProvider('storedPhones')]
+    public function test_a_phone_with_spaces_that_data_sharing_wrote_into_an_address_is_found(string $phone): void
+    {
+        $this->person->update(['phone' => $phone]);
+        $this->members->update(['phone' => $phone]);
+        $url = (new MessageTrackedLink([
+            'url' => 'https://shop.test/offer', 'share_data_enabled' => true, 'shared_fields' => ['fname', 'phone'],
+        ]))->buildUrlWithSharedData($this->person);
+        $neighbour = $this->subscriber($this->owner, self::NEIGHBOUR, '511222333')->id;
+        $nobodys = $this->visit($this->owner, ['page_url' => $url]);
+        $visit = $this->visit($this->owner, ['subscriber_id' => $neighbour, 'page_url' => $url]);
+        $click = $this->click($this->owner, ['landing_url' => $url]);
+
+        $this->sweep($this->erase());
+
+        $this->assertFalse($this->exists('page_visits', $nobodys));
+        $this->assertSame('https://shop.test/offer', DB::table('page_visits')->find($visit)->page_url);
+        $this->assertSame('https://shop.test/offer', DB::table('affiliate_clicks')->find($click)->landing_url);
+    }
+
+    public function test_an_address_that_cutting_the_query_does_not_free_of_the_person_is_emptied(): void
+    {
+        $neighbour = $this->subscriber($this->owner, self::NEIGHBOUR, '511222333')->id;
+        $visit = $this->visit($this->owner, [
+            'subscriber_id' => $neighbour,
+            'page_url' => 'https://'.self::EMAIL.'/x', 'referrer' => 'mailto:'.self::EMAIL,
+        ]);
+        $click = $this->click($this->owner, ['landing_url' => 'https://shop.test/u/'.rawurlencode(self::EMAIL)]);
+
+        $this->sweep($this->erase());
+
+        $row = DB::table('page_visits')->find($visit);
+        $this->assertSame(['', ''], [$row->page_url, $row->referrer]);
+        $this->assertSame('', DB::table('affiliate_clicks')->find($click)->landing_url);
+    }
+
+    public function test_a_page_title_that_names_the_person_goes_too(): void
+    {
+        $neighbour = $this->subscriber($this->owner, self::NEIGHBOUR, '511222333')->id;
+        $title = ['page_title' => 'Order of '.self::EMAIL];
+        $nobodys = [$this->visit($this->owner, $title), $this->pixelEvent($this->owner, $title)];
+        $visit = $this->visit($this->owner, $title + ['subscriber_id' => $neighbour]);
+        $event = $this->pixelEvent($this->owner, $title + ['subscriber_id' => $neighbour]);
+
+        $this->sweep($this->erase());
+
+        $this->assertFalse($this->exists('page_visits', $nobodys[0]));
+        $this->assertFalse($this->exists('pixel_events', $nobodys[1]));
+
+        foreach (['page_visits' => $visit, 'pixel_events' => $event] as $table => $id) {
+            $row = DB::table($table)->find($id);
+            $this->assertSame(['https://shop.test/', ''], [$row->page_url, $row->page_title]);
+        }
+    }
+
     public function test_an_affiliate_click_stays_without_the_query_of_its_addresses(): void
     {
-        $click = function (User $user, array $row) {
-            $program = $this->insert('affiliate_programs', ['user_id' => $user->id, 'name' => 'P', 'slug' => Str::random(12)]);
-
-            return $this->insert('affiliate_clicks', $row + [
-                'affiliate_id' => $this->insert('affiliates', [
-                    'program_id' => $program, 'email' => Str::random(8).'@partner.test', 'name' => 'Partner',
-                    'password' => 'x', 'referral_code' => Str::random(12),
-                ]),
-                'offer_id' => $this->insert('affiliate_offers', ['program_id' => $program, 'name' => 'Offer']),
-                'created_at' => now(),
-            ]);
-        };
         $url = 'https://shop.test/offer?ref=1&email='.urlencode(self::EMAIL);
-        $others = $click($this->other, ['landing_url' => $url]);
-        $mine = $click($this->owner, ['landing_url' => $url, 'referrer' => 'https://mail.test/read?to='.self::EMAIL.'#a']);
-        $harmless = $click($this->member, ['landing_url' => 'https://shop.test/offer?ref=2']);
+        $others = $this->click($this->other, ['landing_url' => $url]);
+        $mine = $this->click($this->owner, ['landing_url' => $url, 'referrer' => 'https://mail.test/read?to='.self::EMAIL.'#a']);
+        $harmless = $this->click($this->member, ['landing_url' => 'https://shop.test/offer?ref=2']);
 
         $request = $this->sweep($this->erase());
 

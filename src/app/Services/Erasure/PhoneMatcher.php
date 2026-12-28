@@ -11,8 +11,8 @@ final class PhoneMatcher
     /** How many last digits name a number, whatever country code stands before them */
     private const TAIL = 9;
 
-    /** What may stand between the digits of one number */
-    private const GAP = '[ \-.()]*';
+    /** What may stand between the digits of one number. `+` is a space in a query string */
+    private const GAP = '[ \-.()+]*';
 
     /** @param  array<int, string>  $numbers  digits only */
     public function __construct(private readonly array $numbers) {}

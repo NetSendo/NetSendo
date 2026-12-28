@@ -529,12 +529,12 @@ class ContentSweep
      * A tracked page that is nobody's goes. One of another subscriber, who opened a forwarded
      * link, stays without the person in it.
      *
-     * @param  array<int, string>  $data  JSON columns besides the addresses of the page
+     * @param  array<int, string>  $data  JSON columns besides the addresses and title of the page
      */
     private function trackedRows(string $table, Closure $account, array $data = []): array
     {
         $urls = ['page_url', 'referrer'];
-        $columns = [...$urls, ...$data];
+        $columns = [...$urls, 'page_title', ...$data];
         $phones = $this->phones();
 
         return [
@@ -547,27 +547,38 @@ class ContentSweep
                 });
             },
             fn (object $row) => $this->writtenBefore($row->created_at) && $this->mentions($row, $columns, $phones),
-            function (Collection $matched) use ($table, $urls, $data, $phones) {
-                [$nobodys, $others] = DB::table($table)->whereIn('id', $matched)->lockForUpdate()->get()
-                    ->partition(fn (object $row) => $row->subscriber_id === null);
+            function (Collection $matched) use ($table, $columns, $urls, $data, $phones) {
+                $removed = 0;
 
-                foreach ($others as $row) {
-                    $changes = $this->cutAddresses($row, $urls, $phones);
+                foreach ($matched->chunk(self::PIECE) as $piece) {
+                    [$nobodys, $others] = DB::table($table)->select(['id', 'subscriber_id', ...$columns])
+                        ->whereIn('id', $piece)->lockForUpdate()->get()
+                        ->partition(fn (object $row) => $row->subscriber_id === null);
 
-                    foreach ($data as $column) {
-                        $entries = json_decode($row->$column ?? '', true);
+                    foreach ($others as $row) {
+                        $changes = $this->cutAddresses($row, $urls, $phones);
 
-                        if (is_array($entries) && ($kept = $this->cutEntries($entries, $phones)) !== $entries) {
-                            $changes[$column] = json_encode($kept);
+                        if ($this->holds($row->page_title, $phones)) {
+                            $changes['page_title'] = '';
+                        }
+
+                        foreach ($data as $column) {
+                            $entries = json_decode($row->$column ?? '', true);
+
+                            if (is_array($entries) && ($kept = $this->cutEntries($entries, $phones)) !== $entries) {
+                                $changes[$column] = json_encode($kept);
+                            }
+                        }
+
+                        if ($changes) {
+                            DB::table($table)->where('id', $row->id)->update($changes);
                         }
                     }
 
-                    if ($changes) {
-                        DB::table($table)->where('id', $row->id)->update($changes);
-                    }
+                    $removed += $this->delete($table, $nobodys->pluck('id')) + $others->count();
                 }
 
-                return ['tracking' => $this->delete($table, $nobodys->pluck('id')) + $others->count()];
+                return ['tracking' => $removed];
             },
         ];
     }
@@ -588,37 +599,42 @@ class ContentSweep
             }),
             fn (object $row) => $this->writtenBefore($row->created_at) && $this->mentions($row, $columns, $phones),
             function (Collection $matched) use ($columns, $phones) {
-                $rows = DB::table('affiliate_clicks')->whereIn('id', $matched)->lockForUpdate()->get();
+                foreach ($matched->chunk(self::PIECE) as $piece) {
+                    $rows = DB::table('affiliate_clicks')->select(['id', ...$columns])
+                        ->whereIn('id', $piece)->lockForUpdate()->get();
 
-                foreach ($rows as $row) {
-                    DB::table('affiliate_clicks')->where('id', $row->id)
-                        ->update($this->cutAddresses($row, $columns, $phones));
+                    foreach ($rows as $row) {
+                        DB::table('affiliate_clicks')->where('id', $row->id)
+                            ->update($this->cutAddresses($row, $columns, $phones));
+                    }
                 }
 
-                return ['logs' => $rows->count()];
+                return ['logs' => $matched->count()];
             },
         ];
     }
 
+    private function holds(?string $text, PhoneMatcher $phones): bool
+    {
+        return $this->address->mentionedIn($text) || $phones->mentionedIn($text);
+    }
+
     /**
-     * The addresses that hold the person, without query and fragment. One that holds them in
-     * its path keeps only its host.
+     * The addresses that hold the person, without query and fragment. One that still holds
+     * them then is emptied: page_url cannot be null.
      *
      * @param  array<int, string>  $columns
      * @return array<string, string> what changes
      */
     private function cutAddresses(object $row, array $columns, PhoneMatcher $phones): array
     {
-        $holds = fn (string $url) => $this->address->mentionedIn($url) || $phones->mentionedIn($url);
         $changes = [];
 
         foreach ($columns as $column) {
-            if ($row->$column === null || ! $holds($row->$column)) {
-                continue;
+            if ($this->holds($row->$column, $phones)) {
+                $url = preg_split('/[?#]/', $row->$column)[0];
+                $changes[$column] = $this->holds($url, $phones) ? '' : $url;
             }
-
-            $url = preg_split('/[?#]/', $row->$column)[0];
-            $changes[$column] = $holds($url) ? preg_replace('#^((?:[^/]*//)?[^/]*/?).*$#s', '$1', $url) : $url;
         }
 
         return $changes;
@@ -632,7 +648,7 @@ class ContentSweep
         foreach ($entries as $key => $value) {
             if (is_array($value)) {
                 $value = $this->cutEntries($value, $phones);
-            } elseif (is_scalar($value) && ($this->address->mentionedIn((string) $value) || $phones->mentionedIn((string) $value))) {
+            } elseif (is_scalar($value) && $this->holds((string) $value, $phones)) {
                 continue;
             }
 
