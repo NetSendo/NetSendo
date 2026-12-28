@@ -8,6 +8,7 @@ use App\Models\CrmDeal;
 use App\Models\User;
 use App\Models\UserCalendarConnection;
 use App\Models\UserZoomConnection;
+use App\Services\Crm\CrmTaskExternalCleanup;
 use App\Services\GoogleCalendarService;
 use App\Helpers\DateHelper;
 use Illuminate\Http\Request;
@@ -433,7 +434,7 @@ class CrmTaskController extends Controller
     /**
      * Remove the specified task.
      */
-    public function destroy(Request $request, CrmTask $task): RedirectResponse|JsonResponse
+    public function destroy(Request $request, CrmTask $task, CrmTaskExternalCleanup $cleanup): RedirectResponse|JsonResponse
     {
         $userId = auth()->user()->admin_user_id ?? auth()->id();
 
@@ -441,31 +442,15 @@ class CrmTaskController extends Controller
             abort(403);
         }
 
-        // Delete Zoom meeting if exists
-        if ($task->zoom_meeting_id) {
-            try {
-                $zoomConnection = UserZoomConnection::forUser($userId)
-                    ->active()
-                    ->first();
+        $links = $cleanup->linksOf($task);
 
-                if ($zoomConnection) {
-                    $zoomService = app(\App\Services\ZoomMeetingService::class);
-                    $zoomService->deleteMeeting($task->zoom_meeting_id, $zoomConnection);
-                }
-            } catch (\Exception $e) {
-                \Log::warning('Failed to delete Zoom meeting when deleting task', [
-                    'task_id' => $task->id,
-                    'zoom_meeting_id' => $task->zoom_meeting_id,
-                    'error' => $e->getMessage(),
-                ]);
-                // Continue with task deletion even if Zoom delete fails
-            }
+        // By hand the event goes only through a connection that syncs automatically
+        if (!UserCalendarConnection::where('user_id', $userId)->active()->autoSync()->exists()) {
+            $links['calendar_event_id'] = null;
         }
 
-        // Delete from Google Calendar if synced (dispatch sync job before deleting)
-        if ($task->isSyncedToCalendar()) {
-            \App\Jobs\SyncTaskToCalendar::dispatchSync($task, 'delete');
-        }
+        // What a service refuses or fails to answer does not keep the task
+        $cleanup->remove($links);
 
         $task->delete();
 

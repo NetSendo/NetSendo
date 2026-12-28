@@ -5,10 +5,14 @@ namespace App\Services\Erasure;
 use App\Models\AutomationRuleLog;
 use App\Models\AutoWebinarChatScript;
 use App\Models\CalendlyEvent;
+use App\Models\CardIntelScan;
+use App\Models\ContactIntelligenceRecord;
 use App\Models\CrmActivity;
 use App\Models\CrmContact;
+use App\Models\CrmTask;
 use App\Models\FormSubmission;
 use App\Models\Message;
+use App\Models\MessageAttachment;
 use App\Models\PageVisit;
 use App\Models\PixelEvent;
 use App\Models\Subscriber;
@@ -16,6 +20,7 @@ use App\Models\SubscriberDevice;
 use App\Models\Webinar;
 use App\Models\WebinarChatMessage;
 use App\Models\WebinarRegistration;
+use App\Services\Crm\CrmTaskExternalCleanup;
 use App\Services\SubscriberErasureService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -108,6 +113,35 @@ class ErasureScope
     }
 
     /**
+     * What has to be removed outside the database once the erasure is done. Call before
+     * delete(), in the same transaction: afterwards the rows that say it are gone.
+     *
+     * The phone numbers are all of the person's, also one that somebody else has too.
+     *
+     * @return array{
+     *     subscriber_ids: array<int, int>, contact_ids: array<int, int>, task_ids: array<int, int>,
+     *     message_ids: array<int, int>, phones: array<int, string>,
+     *     outside: array<int, array<string, int|string|null>>, files: array<int, array{disk: string, path: string}>
+     * }
+     */
+    public function leftovers(): array
+    {
+        $contactIds = $this->findContactIds();
+        $taskIds = $this->findTaskIds($contactIds, $this->findBookingIds($contactIds));
+        $messageIds = $this->findIndividualMessageIds();
+
+        return [
+            'subscriber_ids' => $this->subscriberIds,
+            'contact_ids' => $contactIds,
+            'task_ids' => $taskIds,
+            'message_ids' => $messageIds,
+            'phones' => $this->findPhones(),
+            'outside' => $this->findOutsideLinks($taskIds),
+            'files' => $this->findFiles($this->findCards($contactIds)['scans'], $messageIds),
+        ];
+    }
+
+    /**
      * The rows to delete besides the subscribers themselves, in the order of deletion.
      *
      * All queries are built before the first delete, so ids that another area removes must be
@@ -119,16 +153,19 @@ class ErasureScope
     {
         $contactIds = $this->findContactIds();
         $registrationIds = $this->findRegistrationIds();
+        $bookingIds = $this->findBookingIds($contactIds);
+        $cards = $this->findCards($contactIds);
 
         return [
-            'crm' => [$this->crmHistory($contactIds)],
+            // The bookings that name some of the tasks are only deleted further down
+            'crm' => [$this->crmHistory($contactIds), CrmTask::whereKey($this->findTaskIds($contactIds, $bookingIds))],
             'messages' => [Message::withTrashed()->whereKey($this->findIndividualMessageIds())],
             // Scripts go first: deleting a registration deletes its chat messages
             'webinars' => [
                 AutoWebinarChatScript::whereKey($this->findChatScriptIds($registrationIds)),
                 WebinarRegistration::whereKey($registrationIds),
             ],
-            'calendly' => [$this->calendlyBookings($contactIds)],
+            'calendly' => [CalendlyEvent::whereKey($bookingIds)],
             'forms' => [FormSubmission::whereIn('subscriber_id', $this->subscriberIds)],
             // Events go before devices: deleting a device takes its events along, uncounted
             'tracking' => [
@@ -142,6 +179,8 @@ class ErasureScope
                     ->whereIn('visitor_token', $this->findUnsharedVisitorTokens()),
             ],
             'automations' => [AutomationRuleLog::whereIn('subscriber_id', $this->subscriberIds)],
+            // The database removes what was read from a scan together with it
+            'cards' => [CardIntelScan::whereKey($cards['scans']), ContactIntelligenceRecord::whereKey($cards['records'])],
         ];
     }
 
@@ -228,16 +267,132 @@ class ErasureScope
         return [...$linked->modelKeys(), ...$copies->modelKeys()];
     }
 
-    /** @param  array<int, int>  $contactIds */
-    private function calendlyBookings(array $contactIds): Builder
+    /**
+     * @param  array<int, int>  $contactIds
+     * @return array<int, int>
+     */
+    private function findBookingIds(array $contactIds): array
     {
         $bookings = fn () => CalendlyEvent::whereIn('user_id', $this->userIds);
 
-        return CalendlyEvent::whereKey([
+        return array_values(array_unique([
             ...$bookings()->whereIn('subscriber_id', $this->subscriberIds)->pluck('id'),
             ...$bookings()->whereIn('crm_contact_id', $contactIds)->pluck('id'),
             ...$this->findIdsByAddress($bookings(), 'invitee_email'),
-        ]);
+        ]));
+    }
+
+    /**
+     * Tasks of the person's contacts, and those made from their bookings. A task on a deal
+     * without a contact stays.
+     *
+     * @param  array<int, int>  $contactIds
+     * @param  array<int, int>  $bookingIds
+     * @return array<int, int>
+     */
+    private function findTaskIds(array $contactIds, array $bookingIds): array
+    {
+        $booked = CalendlyEvent::whereKey($bookingIds)->whereNotNull('crm_task_id')->pluck('crm_task_id');
+
+        return CrmTask::whereIn('crm_contact_id', $contactIds)
+            ->orWhere(fn (Builder $tasks) => $tasks->whereIn('user_id', $this->userIds)->whereIn('id', $booked))
+            ->pluck('id')
+            ->all();
+    }
+
+    /**
+     * The person's contact intelligence records, and the card scans that are theirs: read with
+     * their address, or on one of those records and read with no address at all.
+     *
+     * @param  array<int, int>  $contactIds
+     * @return array{scans: array<int, int>, records: array<int, int>}
+     */
+    private function findCards(array $contactIds): array
+    {
+        $key = ContactIntelligenceRecord::createContactKey($this->email, null);
+
+        $records = ContactIntelligenceRecord::whereIn('user_id', $this->userIds)->where(fn (Builder $match) => $match
+            ->where('contact_key', $key)
+            ->orWhereIn('crm_contact_id', $contactIds)
+            ->orWhereRaw($this->jsonAddressMatches($match, 'merged_profile_json'), [$this->email]))
+            ->get()
+            ->filter(fn (ContactIntelligenceRecord $record) => $record->contact_key === $key
+                || in_array($record->crm_contact_id, $contactIds)
+                || $this->isTheAddress($record->merged_profile_json['email'] ?? null));
+
+        $scans = fn () => CardIntelScan::whereIn('user_id', $this->userIds)->with('extraction');
+
+        $read = $scans()
+            ->whereHas('extraction', fn (Builder $extraction) => $extraction
+                ->whereRaw($this->jsonAddressMatches($extraction, 'fields_json'), [$this->email]))
+            ->get()
+            ->filter(fn (CardIntelScan $scan) => $this->isTheAddress($scan->extraction->fields_json['email'] ?? null));
+
+        $onRecords = $records->flatMap(fn (ContactIntelligenceRecord $record) => [
+            $record->latest_scan_id,
+            ...array_column(array_column($record->timeline_json ?? [], 'data'), 'scan_id'),
+        ])->filter()->unique();
+
+        $unaddressed = $scans()->whereKey($onRecords->all())
+            ->get()
+            ->filter(fn (CardIntelScan $scan) => blank($scan->extraction?->fields_json['email'] ?? null));
+
+        return [
+            'scans' => array_values(array_unique([...$read->modelKeys(), ...$unaddressed->modelKeys()])),
+            'records' => $records->modelKeys(),
+        ];
+    }
+
+    /** SQL that finds candidates by the "email" of a JSON column; isTheAddress() decides. */
+    private function jsonAddressMatches(Builder $rows, string $column): string
+    {
+        return 'LOWER(TRIM('.$rows->getQuery()->getGrammar()->wrap("{$column}->email").')) = ?';
+    }
+
+    private function isTheAddress(mixed $value): bool
+    {
+        return is_string($value) && SubscriberErasureService::normaliseAddress($value) === $this->email;
+    }
+
+    /** @return array<int, string> digits only; anything shorter than 9 is no full number */
+    private function findPhones(): array
+    {
+        return $this->subscribers->pluck('phone')
+            ->concat(WebinarRegistration::whereKey($this->findRegistrationIds())->pluck('phone'))
+            ->map(fn (?string $phone) => preg_replace('/\D/', '', (string) $phone))
+            ->filter(fn (string $digits) => strlen($digits) >= 9)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, int>  $taskIds
+     * @return array<int, array<string, int|string|null>> the tasks that have an event or a meeting
+     */
+    private function findOutsideLinks(array $taskIds): array
+    {
+        return CrmTask::whereKey($taskIds)
+            ->get()
+            ->map(fn (CrmTask $task) => CrmTaskExternalCleanup::linksOf($task))
+            ->filter(fn (array $links) => filled($links['calendar_event_id']) || filled($links['zoom_meeting_id']))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, int>  $scanIds
+     * @param  array<int, int>  $messageIds
+     * @return array<int, array{disk: string, path: string}>
+     */
+    private function findFiles(array $scanIds, array $messageIds): array
+    {
+        $onDisk = fn (string $disk) => fn (string $path) => ['disk' => $disk, 'path' => $path];
+
+        return [
+            ...CardIntelScan::whereKey($scanIds)->pluck('file_path')->map($onDisk('public')),
+            ...MessageAttachment::whereIn('message_id', $messageIds)->pluck('stored_path')->map($onDisk('local')),
+        ];
     }
 
     /**
