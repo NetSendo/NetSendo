@@ -16,9 +16,9 @@ return [
     'language_default' => '— Standard —',
     'language_help' => 'Wählen Sie die Sprache, in der Sie E-Mails erhalten möchten.',
     'save' => 'Änderungen speichern',
-    'delete_text' => 'Möchten Sie Ihre Daten vollständig löschen?',
-    'delete_button' => 'Alle meine Daten löschen',
-    'delete_confirm' => 'Möchten Sie wirklich alle Ihre Daten endgültig löschen? Das kann nicht rückgängig gemacht werden.',
+    'delete_text' => 'Möchten Sie Ihre Daten löschen?',
+    'delete_button' => 'Meine Daten löschen',
+    'delete_confirm' => 'Möchten Sie Ihre Daten wirklich endgültig löschen? Das kann nicht rückgängig gemacht werden. Erhalten bleiben nur Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse im Register der Anfragen und auf der Sperrliste.',
     'invalid_link' => 'Dieser Link ist ungültig oder abgelaufen.',
     'confirm_sent' => 'Wir haben Ihnen eine Bestätigungs-E-Mail gesendet. Klicken Sie auf den Link darin, um zu den gewählten Listen zurückzukehren.',
     'confirm' => [
@@ -40,6 +40,8 @@ return [
         'sent_text' => 'Wir haben Ihnen eine E-Mail mit einem Link gesendet. Der Link öffnet eine Seite, auf der Sie die Löschung Ihrer Daten bestätigen. Bis dahin löschen wir nichts.',
         'registered_title' => 'Ihre Anfrage ist eingegangen',
         'registered_text' => 'Wir haben Ihre Anfrage zur Löschung Ihrer Daten gespeichert. Die Bestätigungs-E-Mail konnte nicht gesendet werden, deshalb kümmert sich die Person darum, die diese Datenbank betreibt. Sie müssen nichts weiter tun.',
+        'bad_link_title' => 'Dieser Link funktioniert nicht',
+        'bad_link_text' => 'Der Link zur Löschung Ihrer Daten ist ungültig oder abgelaufen. Öffnen Sie die Einstellungsseite aus der letzten E-Mail und beantragen Sie die Löschung erneut.',
     ],
     'delete_mail' => [
         'subject' => 'Bestätigen Sie die Löschung Ihrer Daten',

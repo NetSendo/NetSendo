@@ -9,6 +9,7 @@ return [
         'dismissed' => 'The request has been dismissed.',
         'not_waiting' => 'This request is already closed.',
         'failed' => 'The data could not be erased. Please try again.',
+        'not_added' => 'The request could not be added. Please try again.',
     ],
     // What a validation message calls the fields
     'fields' => [

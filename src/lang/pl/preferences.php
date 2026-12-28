@@ -16,9 +16,9 @@ return [
     'language_default' => '— domyślny —',
     'language_help' => 'Wybierz język, w którym chcesz dostawać wiadomości.',
     'save' => 'Zapisz zmiany',
-    'delete_text' => 'Chcesz całkowicie usunąć swoje dane?',
-    'delete_button' => 'Usuń wszystkie moje dane',
-    'delete_confirm' => 'Na pewno trwale usunąć wszystkie Twoje dane? Tego nie da się cofnąć.',
+    'delete_text' => 'Chcesz usunąć swoje dane?',
+    'delete_button' => 'Usuń moje dane',
+    'delete_confirm' => 'Na pewno trwale usunąć Twoje dane? Tego nie da się cofnąć. Zostaną tylko dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres w rejestrze próśb i na liście blokad.',
     'invalid_link' => 'Ten link jest nieprawidłowy albo wygasł.',
     'confirm_sent' => 'Wysłaliśmy e-mail z potwierdzeniem. Kliknij link w wiadomości, aby wrócić na wybrane listy.',
     'confirm' => [
@@ -40,6 +40,8 @@ return [
         'sent_text' => 'Wysłaliśmy Ci e-mail z linkiem. Link otwiera stronę, na której potwierdzisz usunięcie danych. Do tego czasu niczego nie usuwamy.',
         'registered_title' => 'Prośba została przyjęta',
         'registered_text' => 'Zapisaliśmy Twoją prośbę o usunięcie danych. Nie udało się wysłać e-maila z potwierdzeniem, więc zajmie się nią osoba, która prowadzi tę bazę. Nie musisz robić nic więcej.',
+        'bad_link_title' => 'Ten link nie działa',
+        'bad_link_text' => 'Link do usunięcia danych jest nieprawidłowy albo wygasł. Otwórz stronę preferencji z ostatniej wiadomości i poproś o usunięcie jeszcze raz.',
     ],
     'delete_mail' => [
         'subject' => 'Potwierdź usunięcie swoich danych',

@@ -9,6 +9,7 @@ return [
         'dismissed' => 'Die Anfrage wurde abgelehnt.',
         'not_waiting' => 'Diese Anfrage ist bereits abgeschlossen.',
         'failed' => 'Die Daten konnten nicht gelöscht werden. Bitte versuchen Sie es erneut.',
+        'not_added' => 'Die Anfrage konnte nicht hinzugefügt werden. Bitte versuchen Sie es erneut.',
     ],
     // What a validation message calls the fields
     'fields' => [

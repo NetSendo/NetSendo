@@ -16,9 +16,9 @@ return [
     'language_default' => '— Predeterminado —',
     'language_help' => 'Elige el idioma en el que quieres recibir los correos.',
     'save' => 'Guardar cambios',
-    'delete_text' => '¿Quieres eliminar todos tus datos?',
-    'delete_button' => 'Eliminar todos mis datos',
-    'delete_confirm' => '¿Seguro que quieres eliminar definitivamente todos tus datos? No se puede deshacer.',
+    'delete_text' => '¿Quieres eliminar tus datos?',
+    'delete_button' => 'Eliminar mis datos',
+    'delete_confirm' => '¿Seguro que quieres eliminar definitivamente tus datos? Esto no se puede deshacer. Solo se conservarán los datos de ventas y de facturación, si los hay, y tu dirección en el registro de solicitudes y en la lista de supresión.',
     'invalid_link' => 'Este enlace no es válido o ha caducado.',
     'confirm_sent' => 'Te hemos enviado un correo de confirmación. Haz clic en el enlace para volver a las listas elegidas.',
     'confirm' => [
@@ -40,6 +40,8 @@ return [
         'sent_text' => 'Te hemos enviado un correo con un enlace. El enlace abre una página en la que confirmas la eliminación de tus datos. Hasta entonces no eliminamos nada.',
         'registered_title' => 'Hemos recibido tu solicitud',
         'registered_text' => 'Hemos registrado tu solicitud de eliminación de datos. No se ha podido enviar el correo de confirmación, así que se ocupará de ella la persona que gestiona esta base de datos. No tienes que hacer nada más.',
+        'bad_link_title' => 'Este enlace no funciona',
+        'bad_link_text' => 'El enlace para eliminar tus datos no es válido o ha caducado. Abre la página de preferencias desde el último correo y vuelve a solicitar la eliminación.',
     ],
     'delete_mail' => [
         'subject' => 'Confirma la eliminación de tus datos',

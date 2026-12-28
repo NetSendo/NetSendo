@@ -10,11 +10,13 @@ use App\Models\ErasureRequest;
 use App\Models\Subscriber;
 use App\Models\SystemEmail;
 use App\Models\SystemPage;
+use App\Models\User;
 use App\Services\ErasureRequestService;
 use App\Services\PlaceholderService;
 use App\Services\SystemEmailService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 
@@ -483,7 +485,7 @@ class SubscriberPreferencesController extends Controller
         $person = Subscriber::withTrashed()->find($subscriber);
 
         if (!$this->isDeletionLink($request, $person)) {
-            return $this->renderSystemPage('unsubscribe_error', $person, null);
+            return $this->renderBadDeletionLink($request, $person);
         }
 
         if ($person) {
@@ -513,7 +515,7 @@ class SubscriberPreferencesController extends Controller
         $person = Subscriber::withTrashed()->find($subscriber);
 
         if (!$this->isDeletionLink($request, $person)) {
-            return $this->renderSystemPage('unsubscribe_error', $person, null);
+            return $this->renderBadDeletionLink($request, $person);
         }
 
         if ($person) {
@@ -558,7 +560,32 @@ class SubscriberPreferencesController extends Controller
             && ($request->query->has('request') ? $this->requestOfLink($request) : $person) !== null;
     }
 
-    /** The request named in the link. Read it only from a link with a valid signature. */
+    /**
+     * A page of its own: the unsubscribe error page talks about lists. It speaks the
+     * person's language while their row is there. After that the browser's, and without
+     * one the account's, which the request named by a genuine link, expired or not, says.
+     */
+    private function renderBadDeletionLink(Request $request, ?Subscriber $person)
+    {
+        if ($person) {
+            $this->useSubscriberLocale($person);
+        } elseif (!$request->header('Accept-Language') && URL::hasCorrectSignature($request)) {
+            $ownerId = $this->requestOfLink($request)?->user_id;
+            $locale = $ownerId ? User::whereKey($ownerId)->value('locale') : null;
+
+            if (array_key_exists((string) $locale, config('localization.supported_locales', []))) {
+                App::setLocale($locale);
+            }
+        }
+
+        return view('forms.system-page', [
+            'title' => __('preferences.delete_page.bad_link_title'),
+            'content' => $this->deletionPageHtml('bad_link_title', 'bad_link_text'),
+            'icon' => 'error',
+        ]);
+    }
+
+    /** The request named in the link. Read it only from a link with a correct signature. */
     private function requestOfLink(Request $request): ?ErasureRequest
     {
         return ErasureRequest::find((int) $request->query('request'));

@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Js;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\RecordsSentMail;
@@ -423,6 +424,55 @@ class ErasureConfirmationPageTest extends TestCase
             ->assertDontSee('Twoje dane zostały usunięte');
     }
 
+    public function test_a_bad_deletion_link_answers_in_the_persons_language(): void
+    {
+        $link = $this->link().'0';
+        $this->members->update(['language' => 'de']);
+
+        foreach ($this->openAndPress($link) as $answer) {
+            $answer->assertOk()
+                ->assertSee('<html lang="de">', false)
+                ->assertSee('Dieser Link funktioniert nicht')
+                ->assertSee('Der Link zur Löschung Ihrer Daten ist ungültig oder abgelaufen.')
+                ->assertDontSee('abmeld')
+                ->assertDontSee('Abmeld')
+                ->assertDontSee('unsubscri');
+        }
+        $this->assertKept($this->members);
+    }
+
+    public function test_a_bad_deletion_link_of_an_erased_person_speaks_the_browsers_language(): void
+    {
+        $this->owner->update(['locale' => 'pl']);
+        $link = $this->link();
+        $this->post($link)->assertOk();
+        $this->travel(25)->hours();
+
+        // The link has expired and the row is gone: only the request still says whose it was
+        $this->get($link, ['Accept-Language' => 'es'])->assertSee('Este enlace no funciona');
+        $this->get($link, ['Accept-Language' => ''])->assertSee('Ten link nie działa');
+    }
+
+    public function test_the_public_page_names_what_stays(): void
+    {
+        $sentences = [
+            'pl' => 'Zostaną tylko dane sprzedaży i rozliczeń, jeśli takie są, oraz Twój adres w rejestrze próśb i na liście blokad.',
+            'en' => 'Only sales and payment records, if there are any, and your address in the register of requests and on the suppression list will remain.',
+            'de' => 'Erhalten bleiben nur Verkaufs- und Abrechnungsdaten, falls vorhanden, sowie Ihre Adresse im Register der Anfragen und auf der Sperrliste.',
+            'es' => 'Solo se conservarán los datos de ventas y de facturación, si los hay, y tu dirección en el registro de solicitudes y en la lista de supresión.',
+        ];
+
+        foreach ($sentences as $locale => $sentence) {
+            $this->members->update(['language' => $locale]);
+            $confirm = trans('preferences.delete_confirm', [], $locale);
+
+            $this->assertStringContainsString($sentence, $confirm);
+            $this->get(URL::signedRoute('subscriber.preferences', ['subscriber' => $this->members->id]))
+                ->assertOk()
+                ->assertSee('confirm('.Js::from($confirm)->toHtml().')', false);
+        }
+    }
+
     public function test_the_refusal_of_a_foreign_link_speaks_the_persons_language(): void
     {
         $this->members->update(['language' => 'pl']);
@@ -436,7 +486,7 @@ class ErasureConfirmationPageTest extends TestCase
         $keys = [
             ...array_map(fn (string $name) => "delete_page.{$name}", [
                 'title', 'text', 'kept', 'button', 'note', 'done_title', 'done_text',
-                'sent_title', 'sent_text', 'registered_title', 'registered_text',
+                'sent_title', 'sent_text', 'registered_title', 'registered_text', 'bad_link_title', 'bad_link_text',
             ]),
             ...array_map(fn (string $name) => "delete_mail.{$name}", ['subject', 'intro', 'how', 'button', 'ignore']),
         ];
@@ -546,7 +596,7 @@ class ErasureConfirmationPageTest extends TestCase
 
         foreach (["request={$jans->id}", 'request=0', ''] as $swapped) {
             foreach ($this->openAndPress(str_replace($own, $swapped, $link)) as $answer) {
-                $answer->assertOk()->assertSee('An error occurred')->assertDontSee('jan@example.com');
+                $answer->assertOk()->assertSee(__('preferences.delete_page.bad_link_title'))->assertDontSee('jan@example.com');
             }
         }
 
@@ -562,7 +612,7 @@ class ErasureConfirmationPageTest extends TestCase
         ErasureRequest::query()->delete();
 
         foreach ($this->openAndPress($link) as $answer) {
-            $answer->assertOk()->assertSee('An error occurred')->assertDontSee(__('preferences.delete_page.done_title'));
+            $answer->assertOk()->assertSee(__('preferences.delete_page.bad_link_title'))->assertDontSee(__('preferences.delete_page.done_title'));
         }
 
         $this->assertKept($this->members);
@@ -594,7 +644,7 @@ class ErasureConfirmationPageTest extends TestCase
         $this->members->forceDelete();
 
         foreach ($this->openAndPress($link) as $answer) {
-            $answer->assertOk()->assertSee('An error occurred')->assertDontSee(__('preferences.delete_page.done_title'));
+            $answer->assertOk()->assertSee(__('preferences.delete_page.bad_link_title'))->assertDontSee(__('preferences.delete_page.done_title'));
         }
 
         $this->assertKept($owners);
@@ -618,7 +668,7 @@ class ErasureConfirmationPageTest extends TestCase
         foreach ($links as $link) {
             foreach ($this->openAndPress($link) as $answer) {
                 $answer->assertOk()
-                    ->assertSee('An error occurred')
+                    ->assertSee(__('preferences.delete_page.bad_link_title'))
                     ->assertDontSee(__('preferences.delete_page.button'));
             }
         }
@@ -644,7 +694,7 @@ class ErasureConfirmationPageTest extends TestCase
 
         $this->travel(25)->hours();
         foreach ($this->openAndPress($link) as $answer) {
-            $answer->assertOk()->assertSee('An error occurred');
+            $answer->assertOk()->assertSee(__('preferences.delete_page.bad_link_title'));
         }
 
         $request = ErasureRequest::sole();
@@ -659,7 +709,7 @@ class ErasureConfirmationPageTest extends TestCase
         $this->post($link);
 
         foreach ($this->openAndPress($link.'0') as $answer) {
-            $answer->assertOk()->assertSee('An error occurred');
+            $answer->assertOk()->assertSee(__('preferences.delete_page.bad_link_title'));
         }
     }
 

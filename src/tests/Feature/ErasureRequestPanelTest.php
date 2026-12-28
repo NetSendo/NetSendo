@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\AiConversation;
+use App\Models\CrmContact;
+use App\Models\CrmTask;
 use App\Models\ErasureRequest;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
@@ -354,6 +357,10 @@ class ErasureRequestPanelTest extends TestCase
             'note' => null,
             'dismiss_reason' => null,
             'removed_counts' => null,
+            'logs_pending' => false,
+            'cutoff_at' => null,
+            'brain_mentions' => null,
+            'external_failed' => 0,
         ], $rows[$expired->id]);
 
         $this->assertSame(0, $rows[$dueToday->id]['days_left']);
@@ -490,7 +497,7 @@ class ErasureRequestPanelTest extends TestCase
         );
     }
 
-    public function test_a_request_that_cannot_be_added_is_reported_without_the_address(): void
+    public function test_a_failed_add_says_the_request_was_not_added(): void
     {
         ErasureRequest::creating(fn () => throw $this->databaseError());
         $lines = $this->recordLog();
@@ -498,9 +505,15 @@ class ErasureRequestPanelTest extends TestCase
         $this->actingAs($this->owner)
             ->post(route('erasure-requests.store'), ['email' => 'Anna@Example.com', 'note' => 'By phone'])
             ->assertRedirect()
-            ->assertSessionHas('error', __('erasure_requests.flash.failed'))
+            ->assertSessionHas('error', __('erasure_requests.flash.not_added'))
             ->assertSessionMissing('success');
 
+        foreach (['pl', 'en', 'de', 'es'] as $locale) {
+            $this->assertNotSame(
+                'erasure_requests.flash.not_added',
+                trans()->get('erasure_requests.flash.not_added', [], $locale, false),
+            );
+        }
         $this->assertSame(0, ErasureRequest::where('user_id', $this->owner->id)->count());
         $this->assertSame(
             ['added_by' => $this->owner->id, 'error' => "Lock wait timeout for '[address]'"],
@@ -541,6 +554,77 @@ class ErasureRequestPanelTest extends TestCase
             ]);
 
         $this->getJson(route('erasure-requests.preview', $this->theirRequest))->assertNotFound();
+    }
+
+    public function test_the_preview_gives_the_counts_by_area_and_the_brain_conversations(): void
+    {
+        $contact = CrmContact::create(['user_id' => $this->owner->id, 'subscriber_id' => $this->owners->id]);
+        CrmTask::create(['user_id' => $this->owner->id, 'crm_contact_id' => $contact->id, 'title' => 'Call back']);
+        foreach ([$this->other, $this->owner, $this->member] as $user) {
+            $conversation = AiConversation::create(['user_id' => $user->id, 'title' => 'Write to ' . self::EMAIL]);
+            $conversation->addMessage('user', 'What did ' . self::EMAIL . ' buy?');
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson(route('erasure-requests.preview', $this->request()))
+            ->assertOk()
+            ->assertExactJson([
+                'counts' => array_replace(array_fill_keys(ErasureScope::AREAS, 0), ['subscribers' => 2, 'crm' => 1]),
+                'brain_conversations' => 2,
+            ]);
+    }
+
+    public function test_a_row_says_when_the_cleanup_runs_and_what_could_not_be_removed(): void
+    {
+        $completed = ['status' => ErasureRequest::STATUS_COMPLETED, 'completed_at' => now()];
+        $pending = $this->request($completed);
+        $cleaned = $this->request($completed + [
+            'logs_cleaned_at' => now(),
+            'brain_mentions' => 3,
+            'external_failed' => 2,
+        ]);
+        $waiting = $this->request();
+        $dismissed = $this->request(['status' => ErasureRequest::STATUS_DISMISSED, 'dismissed_at' => now()]);
+
+        $rows = array_column($this->tab(['tab' => 'all'])['requests']['data'], null, 'id');
+
+        $this->assertSame(
+            [$pending->id => true, $cleaned->id => false, $waiting->id => false, $dismissed->id => false],
+            [
+                $pending->id => $rows[$pending->id]['logs_pending'],
+                $cleaned->id => $rows[$cleaned->id]['logs_pending'],
+                $waiting->id => $rows[$waiting->id]['logs_pending'],
+                $dismissed->id => $rows[$dismissed->id]['logs_pending'],
+            ],
+        );
+        $this->assertSame(3, $rows[$cleaned->id]['brain_mentions']);
+        $this->assertSame(2, $rows[$cleaned->id]['external_failed']);
+        $this->assertSame(0, $rows[$pending->id]['external_failed']);
+    }
+
+    public function test_an_earlier_entry_says_what_it_is(): void
+    {
+        $this->travelTo('2026-12-27 10:00:00');
+        $blocked = '2026-03-02 08:00:00';
+        $done = $this->request([
+            'email' => 'jan@example.com',
+            'source' => ErasureRequest::SOURCE_EARLIER,
+            'status' => ErasureRequest::STATUS_COMPLETED,
+            'completed_at' => $blocked,
+            'cutoff_at' => $blocked,
+        ]);
+        $open = $this->request(['source' => ErasureRequest::SOURCE_EARLIER, 'cutoff_at' => $blocked]);
+
+        $rows = fn () => array_column($this->tab(['tab' => 'all'])['requests']['data'], null, 'id');
+
+        foreach ([$done, $open] as $entry) {
+            $this->assertSame('earlier', $rows()[$entry->id]['source']);
+            $this->assertSame('2026-03-02T08:00:00+00:00', $rows()[$entry->id]['cutoff_at']);
+        }
+
+        // Erased with the button, it is an ordinary erasure from then on
+        $this->actingAs($this->owner)->post(route('erasure-requests.erase', $open));
+        $this->assertNull($rows()[$open->id]['cutoff_at']);
     }
 
     public function test_the_button_erases_and_records_who_pressed_it(): void
@@ -738,10 +822,10 @@ class ErasureRequestPanelTest extends TestCase
             $texts['pl']['gdpr_description'],
         );
         $this->assertSame([
-            'Tej operacji nie da się cofnąć.',
-            'This operation cannot be undone.',
-            'Dieser Vorgang kann nicht rückgängig gemacht werden.',
-            'Esta operación no se puede deshacer.',
+            'Usuń trwale wszystkie dane tej osoby. Tej operacji nie da się cofnąć.',
+            "Permanently erase all of this person's data. This operation cannot be undone.",
+            'Alle Daten dieser Person endgültig löschen. Dieser Vorgang kann nicht rückgängig gemacht werden.',
+            'Eliminar definitivamente todos los datos de esta persona. Esta operación no se puede deshacer.',
         ], array_column($texts, 'gdpr_warning'));
     }
 

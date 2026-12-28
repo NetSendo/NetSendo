@@ -84,7 +84,7 @@ class ErasureRequestController extends Controller
                 'error' => AddressMatcher::withoutAddress($e, $validated['email']),
             ]);
 
-            return back()->with('error', __('erasure_requests.flash.failed'));
+            return back()->with('error', __('erasure_requests.flash.not_added'));
         }
 
         // The service hands back the waiting request when the address already has one
@@ -222,6 +222,11 @@ class ErasureRequestController extends Controller
             'note' => $entry->note,
             'dismiss_reason' => $entry->dismiss_reason,
             'removed_counts' => $entry->removed_counts,
+            'logs_pending' => $entry->status === ErasureRequest::STATUS_COMPLETED && $entry->logs_cleaned_at === null,
+            // Only an erasure from before the register has one
+            'cutoff_at' => $entry->cutoff_at?->toIso8601String(),
+            'brain_mentions' => $entry->brain_mentions,
+            'external_failed' => (int) $entry->external_failed,
         ];
     }
 

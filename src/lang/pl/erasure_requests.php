@@ -9,6 +9,7 @@ return [
         'dismissed' => 'Prośba została odrzucona.',
         'not_waiting' => 'Ta prośba jest już zakończona.',
         'failed' => 'Nie udało się usunąć danych. Spróbuj ponownie.',
+        'not_added' => 'Nie udało się dodać prośby. Spróbuj ponownie.',
     ],
     // What a validation message calls the fields
     'fields' => [

@@ -16,9 +16,9 @@ return [
     'language_default' => '— Default —',
     'language_help' => 'Choose the language you want to get emails in.',
     'save' => 'Save changes',
-    'delete_text' => 'Want to remove all your data?',
-    'delete_button' => 'Delete all my data',
-    'delete_confirm' => 'Are you sure you want to permanently delete all your data? This cannot be undone.',
+    'delete_text' => 'Want to delete your data?',
+    'delete_button' => 'Delete my data',
+    'delete_confirm' => 'Are you sure you want to permanently delete your data? This cannot be undone. Only sales and payment records, if there are any, and your address in the register of requests and on the suppression list will remain.',
     'invalid_link' => 'This link is invalid or has expired.',
     'confirm_sent' => 'We have sent you a confirmation email. Click the link in it to come back to the lists you chose.',
     'confirm' => [
@@ -40,6 +40,8 @@ return [
         'sent_text' => 'We have sent you an email with a link. The link opens a page where you confirm the deletion of your data. Until then, nothing is deleted.',
         'registered_title' => 'Your request has been received',
         'registered_text' => 'We have recorded your request to delete your data. The confirmation email could not be sent, so the person who runs this database will handle it. You do not need to do anything else.',
+        'bad_link_title' => 'This link does not work',
+        'bad_link_text' => 'The link for deleting your data is invalid or has expired. Open the preferences page from the latest email and ask for the deletion again.',
     ],
     'delete_mail' => [
         'subject' => 'Confirm the deletion of your data',

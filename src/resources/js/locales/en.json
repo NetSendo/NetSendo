@@ -2400,7 +2400,7 @@
             "select_lists": "Lists to remove from",
             "gdpr_section": "Complete Deletion (GDPR)",
             "gdpr_description": "Permanently erases this person's data from the whole account, including the lists of team members (right to be forgotten). Payments, deals and the address on the suppression list are kept.",
-            "gdpr_warning": "This operation cannot be undone.",
+            "gdpr_warning": "Permanently erase all of this person's data. This operation cannot be undone.",
             "remove_from_lists": "Remove from lists",
             "delete_completely": "Delete completely",
             "no_lists": "Subscriber does not belong to any list"
@@ -10343,20 +10343,40 @@
         "connection_lost": "No connection to the server. Check the list and try again.",
         "note_line": "Note: {note}",
         "reason_line": "Reason for dismissal: {reason}",
-        "removed": {
-            "title": "What was erased",
-            "subscribers": "Subscriber entries: {count}",
-            "crm_history": "CRM history entries: {count}"
+        "areas": {
+            "subscribers": "Subscriber entries with their lists, tags, fields and sending history: {count}",
+            "crm": "CRM tasks and contact history: {count}",
+            "messages": "Messages exchanged only with this person: {count}",
+            "forms": "Form submissions: {count}",
+            "webinars": "Webinar registrations with their chat: {count}",
+            "calendly": "Calendly bookings: {count}",
+            "tracking": "Devices, visited pages and events: {count}",
+            "automations": "Automation entries: {count}",
+            "cards": "Business cards with their photos: {count}",
+            "logs": "Entries in logs and notifications: {count}",
+            "files": "Export files: {count}"
         },
+        "removed": {
+            "title": "What was erased"
+        },
+        "logs_pending": "Log clean-up in progress",
+        "external_failed": "Events in Google Calendar or meetings in Zoom could not be removed. Tasks affected: {count}. Remove them by hand.",
+        "earlier_done": "Erased earlier. What can be matched by the address has been cleaned up as well.",
+        "earlier_open": "The address was marked as a GDPR erasure on {date}, but the data is in the database.",
         "erase_dialog": {
             "title": "Erase this person's data?",
             "loading": "Checking what will be erased…",
             "preview_failed": "The number of entries in the account could not be read. Until it is known, the data cannot be erased.",
             "retry": "Try again",
-            "found": "Subscriber entries found in the account: {count}. They will be deleted together with their lists, tags, fields and history.",
+            "removed_title": "Will be erased",
             "not_found": "This address is not in the database. It will be added to the suppression list so that it does not come back with an import.",
-            "kept": "Payments (accounting) and deals are kept. The address stays on the suppression list and in this register.",
-            "still_kept": "In this version, form submissions, webinar registrations, Calendly bookings, visit data, CRM tasks and log entries are also kept.",
+            "background": "Right afterwards, the program cleans the logs, notifications and export files that hold this address, in the background. Google Calendar events and Zoom meetings of the erased tasks go too.",
+            "kept_title": "What stays",
+            "kept": "Payments and accounting records, and the deals and companies in the CRM. The address stays on the suppression list and in this register.",
+            "not_searched_title": "What the program does not search",
+            "not_searched": "Notes and tasks of other contacts, deals and companies, Brain's knowledge base and plans, server log files.",
+            "brain": "Conversations with Brain that hold this address: {count}. Delete them yourself.",
+            "brain_link": "Open Brain",
             "external": "Erase the data in external services and backups separately.",
             "confirm": "Erase permanently"
         },

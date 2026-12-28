@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Head, router, useForm, usePage } from "@inertiajs/vue3";
+import { Head, Link, router, useForm, usePage } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import axios from "axios";
 import debounce from "lodash/debounce";
@@ -115,6 +115,26 @@ const formatDate = (date) =>
         timeZone: props.timezone,
     });
 
+// What an erasure counts, in the order it is listed; keys of the server not named here are left out
+const AREAS = {
+    subscribers: "erasure_requests.areas.subscribers",
+    crm: "erasure_requests.areas.crm",
+    messages: "erasure_requests.areas.messages",
+    forms: "erasure_requests.areas.forms",
+    webinars: "erasure_requests.areas.webinars",
+    calendly: "erasure_requests.areas.calendly",
+    tracking: "erasure_requests.areas.tracking",
+    automations: "erasure_requests.areas.automations",
+    cards: "erasure_requests.areas.cards",
+    logs: "erasure_requests.areas.logs",
+    files: "erasure_requests.areas.files",
+};
+
+const areaLines = (counts) =>
+    Object.entries(AREAS)
+        .filter(([area]) => counts?.[area] > 0)
+        .map(([area, key]) => ({ area, text: t(key, { count: number(counts[area]) }) }));
+
 // Empty when nobody knows: entries from before the register do not say who erased
 const completedBy = (request) => {
     if (request.completed_by) return t("erasure_requests.completed_by", { name: request.completed_by });
@@ -181,28 +201,29 @@ const openDismiss = (request) => {
 
 const dismissRequest = () => submit(dismissForm, route("erasure-requests.dismiss", target.value.id));
 
-// How many subscriber entries the erasure would remove; null until the server has said so
-const found = ref(null);
+// What the erasure would remove: { counts, brain_conversations }; null until the server has said so
+const preview = ref(null);
 const previewFailed = ref(false);
 let lastPreview = 0;
 
+const previewLines = computed(() => areaLines(preview.value?.counts));
+
 const loadPreview = async () => {
-    const preview = ++lastPreview;
-    found.value = null;
+    const asked = ++lastPreview;
+    preview.value = null;
     previewFailed.value = false;
 
-    let subscribers = null;
+    let answer = null;
     try {
-        const { data } = await axios.get(route("erasure-requests.preview", target.value.id));
-        subscribers = data?.counts?.subscribers;
+        ({ data: answer } = await axios.get(route("erasure-requests.preview", target.value.id)));
     } catch {
         // Told apart below, together with an answer that is not a count
     }
 
     // The dialog was opened again, or the count asked for again, while the server was answering
-    if (preview !== lastPreview) return;
+    if (asked !== lastPreview) return;
 
-    if (Number.isInteger(subscribers)) found.value = subscribers;
+    if (Number.isInteger(answer?.counts?.subscribers)) preview.value = answer;
     else previewFailed.value = true;
 };
 
@@ -213,7 +234,7 @@ const openErase = (request) => {
 };
 
 const erase = () => {
-    if (found.value === null) return;
+    if (preview.value === null) return;
     submit(eraseForm, route("erasure-requests.erase", target.value.id));
 };
 
@@ -221,6 +242,7 @@ const rowButton =
     "inline-flex min-h-9 items-center whitespace-nowrap rounded-lg border border-slate-300 px-2.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-600";
 const cell = "px-3 py-3 max-xl:block max-xl:px-0 max-xl:py-1";
 const detail = "mt-1 whitespace-pre-line text-xs text-slate-600 [overflow-wrap:anywhere] dark:text-slate-400";
+const sectionTitle = "font-medium text-slate-900 dark:text-white";
 const address =
     "rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-900 [overflow-wrap:anywhere] dark:bg-slate-700/60 dark:text-white";
 </script>
@@ -316,6 +338,10 @@ const address =
                                         {{ t("erasure_requests.unconfirmed_hint") }}
                                     </p>
 
+                                    <p v-if="!isFinished(request) && request.cutoff_at" :class="detail">
+                                        {{ t("erasure_requests.earlier_open", { date: formatDate(request.cutoff_at) }) }}
+                                    </p>
+
                                     <template v-if="isFinished(request)">
                                         <p :class="detail">{{ formatDate(request.completed_at || request.dismissed_at) }}</p>
                                         <p v-if="request.status === 'completed' && completedBy(request)" :class="detail">
@@ -324,26 +350,31 @@ const address =
                                         <p v-if="request.dismiss_reason" :class="detail">
                                             {{ t("erasure_requests.reason_line", { reason: request.dismiss_reason }) }}
                                         </p>
-                                        <details v-if="request.removed_counts" class="mt-1 text-xs">
+                                        <p v-if="request.logs_pending" :class="detail">
+                                            {{ t("erasure_requests.logs_pending") }}
+                                        </p>
+                                        <!-- Not said while the clean-up that adds to it still runs -->
+                                        <p v-else-if="request.status === 'completed' && request.cutoff_at" :class="detail">
+                                            {{ t("erasure_requests.earlier_done") }}
+                                        </p>
+                                        <Notice v-if="request.external_failed > 0" tone="warning" class="mt-1">
+                                            {{
+                                                t("erasure_requests.external_failed", {
+                                                    count: number(request.external_failed),
+                                                })
+                                            }}
+                                        </Notice>
+                                        <details v-if="areaLines(request.removed_counts).length" class="mt-1 text-xs">
                                             <summary
                                                 class="cursor-pointer font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
                                             >
                                                 {{ t("erasure_requests.removed.title") }}
                                             </summary>
-                                            <p :class="detail">
-                                                {{
-                                                    t("erasure_requests.removed.subscribers", {
-                                                        count: number(request.removed_counts.subscribers),
-                                                    })
-                                                }}
-                                            </p>
-                                            <p :class="detail">
-                                                {{
-                                                    t("erasure_requests.removed.crm_history", {
-                                                        count: number(request.removed_counts.crm),
-                                                    })
-                                                }}
-                                            </p>
+                                            <ul class="list-disc pl-4">
+                                                <li v-for="line in areaLines(request.removed_counts)" :key="line.area" :class="detail">
+                                                    {{ line.text }}
+                                                </li>
+                                            </ul>
                                         </details>
                                     </template>
                                 </td>
@@ -483,7 +514,7 @@ const address =
             :show="dialog === 'erase'"
             :title="t('erasure_requests.erase_dialog.title')"
             :processing="eraseForm.processing"
-            :submit-disabled="found === null"
+            :submit-disabled="preview === null"
             danger
             :submit-label="t('erasure_requests.erase_dialog.confirm')"
             :toast="toast"
@@ -499,17 +530,41 @@ const address =
                         {{ t("erasure_requests.erase_dialog.retry") }}
                     </button>
                 </Notice>
-                <p v-else-if="found === null" role="status">{{ t("erasure_requests.erase_dialog.loading") }}</p>
-                <p v-else class="font-medium text-slate-900 dark:text-white">
-                    {{
-                        found > 0
-                            ? t("erasure_requests.erase_dialog.found", { count: number(found) })
-                            : t("erasure_requests.erase_dialog.not_found")
-                    }}
-                </p>
+                <p v-else-if="preview === null" role="status">{{ t("erasure_requests.erase_dialog.loading") }}</p>
+                <template v-else-if="previewLines.length">
+                    <div>
+                        <h3 :class="sectionTitle">{{ t("erasure_requests.erase_dialog.removed_title") }}</h3>
+                        <ul class="mt-1 list-disc space-y-0.5 pl-5">
+                            <li v-for="line in previewLines" :key="line.area">{{ line.text }}</li>
+                        </ul>
+                    </div>
+                </template>
+                <p v-else :class="sectionTitle">{{ t("erasure_requests.erase_dialog.not_found") }}</p>
 
-                <p>{{ t("erasure_requests.erase_dialog.kept") }}</p>
-                <p>{{ t("erasure_requests.erase_dialog.still_kept") }}</p>
+                <p>{{ t("erasure_requests.erase_dialog.background") }}</p>
+                <div>
+                    <h3 :class="sectionTitle">{{ t("erasure_requests.erase_dialog.kept_title") }}</h3>
+                    <p class="mt-1">{{ t("erasure_requests.erase_dialog.kept") }}</p>
+                </div>
+                <div>
+                    <h3 :class="sectionTitle">{{ t("erasure_requests.erase_dialog.not_searched_title") }}</h3>
+                    <p class="mt-1">{{ t("erasure_requests.erase_dialog.not_searched") }}</p>
+                </div>
+                <div v-if="preview?.brain_conversations > 0">
+                    <p>
+                        {{
+                            t("erasure_requests.erase_dialog.brain", {
+                                count: number(preview.brain_conversations),
+                            })
+                        }}
+                    </p>
+                    <Link
+                        :href="route('brain.index')"
+                        class="inline-flex min-h-9 items-center font-semibold text-indigo-600 underline hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
+                    >
+                        {{ t("erasure_requests.erase_dialog.brain_link") }}
+                    </Link>
+                </div>
                 <p>{{ t("erasure_requests.erase_dialog.external") }}</p>
             </div>
         </FormDialog>

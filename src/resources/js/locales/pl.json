@@ -2403,7 +2403,7 @@
             "select_lists": "Listy do usunięcia",
             "gdpr_section": "Całkowite usunięcie (RODO)",
             "gdpr_description": "Trwale usuwa dane tej osoby z całego konta, także z list członków zespołu (prawo do bycia zapomnianym). Zostają płatności, szanse sprzedaży i adres na liście blokad.",
-            "gdpr_warning": "Tej operacji nie da się cofnąć.",
+            "gdpr_warning": "Usuń trwale wszystkie dane tej osoby. Tej operacji nie da się cofnąć.",
             "remove_from_lists": "Usuń z list",
             "delete_completely": "Usuń całkowicie",
             "no_lists": "Subskrybent nie należy do żadnej listy"
@@ -10343,20 +10343,40 @@
         "connection_lost": "Brak połączenia z serwerem. Sprawdź listę i spróbuj ponownie.",
         "note_line": "Notatka: {note}",
         "reason_line": "Powód odrzucenia: {reason}",
-        "removed": {
-            "title": "Co usunięto",
-            "subscribers": "Wpisy subskrybenta: {count}",
-            "crm_history": "Wpisy historii CRM: {count}"
+        "areas": {
+            "subscribers": "Wpisy subskrybenta z listami, tagami, polami i historią wysyłki: {count}",
+            "crm": "Zadania i historia kontaktu CRM: {count}",
+            "messages": "Wiadomości wymienione tylko z tą osobą: {count}",
+            "forms": "Zgłoszenia z formularzy: {count}",
+            "webinars": "Zapisy na webinary z czatem: {count}",
+            "calendly": "Rezerwacje Calendly: {count}",
+            "tracking": "Urządzenia, odwiedzone strony i zdarzenia: {count}",
+            "automations": "Wpisy automatyzacji: {count}",
+            "cards": "Wizytówki ze zdjęciami: {count}",
+            "logs": "Wpisy w dziennikach i powiadomieniach: {count}",
+            "files": "Pliki eksportu: {count}"
         },
+        "removed": {
+            "title": "Co usunięto"
+        },
+        "logs_pending": "Sprzątanie dzienników w toku",
+        "external_failed": "Nie udało się usunąć wydarzeń w Kalendarzu Google lub spotkań w Zoomie. Dotyczy zadań: {count}. Usuń je ręcznie.",
+        "earlier_done": "Usunięto wcześniej. Uzupełniono to, co da się dopasować po adresie.",
+        "earlier_open": "Adres oznaczono jako usunięcie RODO {date}, ale dane są w bazie.",
         "erase_dialog": {
             "title": "Usunąć dane tej osoby?",
             "loading": "Sprawdzam, co zostanie usunięte…",
             "preview_failed": "Nie udało się odczytać liczby wpisów w koncie. Dopóki nie jest znana, danych nie można usunąć.",
             "retry": "Spróbuj ponownie",
-            "found": "Znalezione wpisy subskrybenta w koncie: {count}. Znikną razem z listami, tagami, polami i historią.",
+            "removed_title": "Zostanie usunięte",
             "not_found": "Tego adresu nie ma w bazie. Trafi na listę blokad, żeby nie wrócił z importu.",
-            "kept": "Zostają płatności (rozliczenia) i szanse sprzedaży. Adres zostaje na liście blokad i w tym rejestrze.",
-            "still_kept": "W tej wersji zostają jeszcze zgłoszenia z formularzy, zapisy na webinary, rezerwacje Calendly, dane o wizytach, zadania CRM i wpisy w dziennikach.",
+            "background": "Dzienniki, powiadomienia i pliki eksportu z tym adresem program wyczyści zaraz potem w tle. Wydarzenia w Kalendarzu Google i spotkania Zoom z usuwanych zadań też znikną.",
+            "kept_title": "Zostaje",
+            "kept": "Płatności i rozliczenia, szanse sprzedaży i firmy w CRM. Adres zostaje na liście blokad i w tym rejestrze.",
+            "not_searched_title": "Tego program nie przeszukuje",
+            "not_searched": "Notatki i zadania przy innych kontaktach, szansach sprzedaży i firmach, baza wiedzy i plany Braina, pliki dziennika serwera.",
+            "brain": "Rozmowy z Brainem z tym adresem: {count}. Usuń je samodzielnie.",
+            "brain_link": "Otwórz Braina",
             "external": "Dane w usługach zewnętrznych i w kopiach zapasowych usuń osobno.",
             "confirm": "Usuń trwale"
         },
