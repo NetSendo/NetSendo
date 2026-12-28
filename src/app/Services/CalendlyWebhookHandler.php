@@ -11,10 +11,14 @@ use App\Models\ContactList;
 use App\Models\CrmActivity;
 use App\Models\CrmContact;
 use App\Models\CrmTask;
+use App\Models\FunnelSubscriber;
+use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
+use App\Models\SuppressionList;
 use App\Models\Tag;
 use App\Models\User;
 use App\Services\WebhookDispatcher;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
@@ -235,9 +239,17 @@ class CalendlyWebhookHandler
         $firstName = $nameParts[0] ?? null;
         $lastName = $nameParts[1] ?? null;
 
-        $subscriber = Subscriber::where('user_id', $integration->user_id)
+        // A deleted person still holds the address: the unique index covers them too
+        $subscriber = Subscriber::withTrashed()
+            ->where('user_id', $integration->user_id)
             ->where('email', $email)
             ->first();
+
+        if ($subscriber?->trashed()) {
+            $this->bringBack($subscriber);
+        }
+
+        $this->liftBlock($email, $invitee, $integration);
 
         if (!$subscriber) {
             $subscriber = Subscriber::create([
@@ -270,6 +282,42 @@ class CalendlyWebhookHandler
         }
 
         return $subscriber;
+    }
+
+    /**
+     * Restore a deleted person who booked a meeting, without the mail they got before. They leave
+     * the lists they were active on, as with a form or an import; the lists they unsubscribed from,
+     * bounced on or never confirmed keep their record, so that the booking's lists do not undo it.
+     */
+    private function bringBack(Subscriber $subscriber): void
+    {
+        $subscriber->restore();
+
+        $subscriber->contactLists()->wherePivot('status', Subscriber::STATUS_ACTIVE)->detach();
+        MessageQueueEntry::where('subscriber_id', $subscriber->id)->delete();
+        FunnelSubscriber::where('subscriber_id', $subscriber->id)
+            ->whereNotIn('status', [FunnelSubscriber::STATUS_COMPLETED, FunnelSubscriber::STATUS_EXITED])
+            ->get()
+            ->each->markExited('subscriber_deleted');
+
+        Log::info('Restored a deleted subscriber from Calendly booking', [
+            'subscriber_id' => $subscriber->id,
+        ]);
+    }
+
+    /**
+     * Booking a meeting takes the address off the account's blocklist, as signing up through a form
+     * does. Not a booking made before the block: a failed webhook can be run again much later.
+     */
+    private function liftBlock(string $email, array $invitee, CalendlyIntegration $integration): void
+    {
+        $blockedAt = SuppressionList::where('user_id', $integration->user_id)
+            ->where('email', strtolower($email))
+            ->value('suppressed_at');
+
+        if ($blockedAt && Carbon::parse($invitee['created_at'] ?? 'now')->gte($blockedAt)) {
+            SuppressionList::handleResubscription($integration->user_id, $email, 'calendly');
+        }
     }
 
     /**
@@ -319,10 +367,15 @@ class CalendlyWebhookHandler
     }
 
     /**
-     * Add subscriber to configured mailing lists.
+     * Add subscriber to configured mailing lists. An address still on the blocklist, blocked after
+     * the booking was made, joins none.
      */
     private function addToMailingLists(Subscriber $subscriber, CalendlyEvent $event, CalendlyIntegration $integration): void
     {
+        if (SuppressionList::isSuppressed($integration->user_id, $subscriber->email)) {
+            return;
+        }
+
         $listIds = $integration->getListIdsForEventType($event->event_type_uri ?? '');
 
         foreach ($listIds as $listId) {
@@ -384,8 +437,13 @@ class CalendlyWebhookHandler
      */
     private function syncWithCrm(Subscriber $subscriber, CalendlyEvent $event, CalendlyIntegration $integration): ?CrmContact
     {
-        // Find or create CRM contact
-        $crmContact = CrmContact::where('subscriber_id', $subscriber->id)->first();
+        // Find or create CRM contact; a deleted one comes back as it was
+        $crmContact = CrmContact::withTrashed()->where('subscriber_id', $subscriber->id)->first();
+
+        if ($crmContact?->trashed()) {
+            $crmContact->restore();
+            $crmContact->logActivity('contact_created', 'Contact restored by a Calendly booking');
+        }
 
         if (!$crmContact) {
             $crmContact = CrmContact::createFromSubscriber($subscriber, [
