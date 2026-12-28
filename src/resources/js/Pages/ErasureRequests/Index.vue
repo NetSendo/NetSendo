@@ -357,6 +357,14 @@ const address =
                                         <p v-else-if="request.status === 'completed' && request.cutoff_at" :class="detail">
                                             {{ t("erasure_requests.earlier_done") }}
                                         </p>
+                                        <!-- Counted by the clean-up: null until then -->
+                                        <p v-if="request.status === 'completed' && request.brain_mentions > 0" :class="detail">
+                                            {{
+                                                t("erasure_requests.brain_mentions", {
+                                                    count: number(request.brain_mentions),
+                                                })
+                                            }}
+                                        </p>
                                         <Notice v-if="request.external_failed > 0" tone="warning" class="mt-1">
                                             {{
                                                 t("erasure_requests.external_failed", {

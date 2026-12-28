@@ -585,6 +585,7 @@ class ErasureRequestPanelTest extends TestCase
         ]);
         $waiting = $this->request();
         $dismissed = $this->request(['status' => ErasureRequest::STATUS_DISMISSED, 'dismissed_at' => now()]);
+        $unmentioned = $this->request($completed + ['logs_cleaned_at' => now(), 'brain_mentions' => 0]);
 
         $rows = array_column($this->tab(['tab' => 'all'])['requests']['data'], null, 'id');
 
@@ -597,6 +598,9 @@ class ErasureRequestPanelTest extends TestCase
                 $dismissed->id => $rows[$dismissed->id]['logs_pending'],
             ],
         );
+        // Null until the clean-up has counted the conversations
+        $this->assertNull($rows[$pending->id]['brain_mentions']);
+        $this->assertSame(0, $rows[$unmentioned->id]['brain_mentions']);
         $this->assertSame(3, $rows[$cleaned->id]['brain_mentions']);
         $this->assertSame(2, $rows[$cleaned->id]['external_failed']);
         $this->assertSame(0, $rows[$pending->id]['external_failed']);
@@ -822,10 +826,10 @@ class ErasureRequestPanelTest extends TestCase
             $texts['pl']['gdpr_description'],
         );
         $this->assertSame([
-            'Usuń trwale wszystkie dane tej osoby. Tej operacji nie da się cofnąć.',
-            "Permanently erase all of this person's data. This operation cannot be undone.",
-            'Alle Daten dieser Person endgültig löschen. Dieser Vorgang kann nicht rückgängig gemacht werden.',
-            'Eliminar definitivamente todos los datos de esta persona. Esta operación no se puede deshacer.',
+            'Usuń trwale dane tej osoby z całego konta. Tej operacji nie da się cofnąć.',
+            "Permanently erase this person's data from the whole account. This operation cannot be undone.",
+            'Die Daten dieser Person endgültig aus dem gesamten Konto löschen. Dieser Vorgang kann nicht rückgängig gemacht werden.',
+            'Eliminar definitivamente los datos de esta persona de toda la cuenta. Esta operación no se puede deshacer.',
         ], array_column($texts, 'gdpr_warning'));
     }
 
