@@ -76,7 +76,7 @@ class FunnelGoalController extends Controller
     {
         $validated = $request->validate([
             'funnel_id' => 'required|integer|exists:funnels,id',
-            'subscriber_email' => 'required|email|exists:subscribers,email',
+            'subscriber_email' => 'required|email',
             'goal_type' => 'required|string|max:50',
             'goal_name' => 'required|string|max:255',
             'value' => 'nullable|numeric|min:0',
@@ -84,7 +84,10 @@ class FunnelGoalController extends Controller
         ]);
 
         $funnel = Funnel::findOrFail($validated['funnel_id']);
-        $subscriber = Subscriber::where('email', $validated['subscriber_email'])->first();
+        // The same address can be a subscriber of several accounts: take the funnel owner's
+        $subscriber = Subscriber::where('user_id', $funnel->user_id)
+            ->where('email', $validated['subscriber_email'])
+            ->first();
 
         if (!$subscriber) {
             return response()->json([
