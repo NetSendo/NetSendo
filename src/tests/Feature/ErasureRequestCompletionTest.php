@@ -482,7 +482,7 @@ class ErasureRequestCompletionTest extends TestCase
         $this->members->delete();
         $request = $this->service()->addManual($this->owner, self::EMAIL);
 
-        $this->assertSame(['counts' => $this->removed(2), 'brain_conversations' => 0], $this->service()->preview($request));
+        $this->assertSame(['counts' => $this->removed(2), 'brain_conversations' => 0, 'own_address' => false], $this->service()->preview($request));
         $this->assertSame(3, Subscriber::withTrashed()->count(), 'the preview erases nothing');
     }
 }

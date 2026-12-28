@@ -10371,6 +10371,7 @@
             "retry": "Spróbuj ponownie",
             "removed_title": "Zostanie usunięte",
             "not_found": "Nie znaleziono wpisów tej osoby. Adres trafi na listę blokad, żeby nie wrócił z importu.",
+            "own_address": "To adres osoby z zespołu albo skrzynki tego konta. Znikną też wpisy w dziennikach i powiadomieniach, które go wymieniają.",
             "background": "Dzienniki, powiadomienia i pliki eksportu z tym adresem program wyczyści zaraz potem w tle. Zadania bez kontaktu, w których jest tylko ten adres, usunie, a z pozostałych wytnie adres. Usunie też wydarzenia w Kalendarzu Google i spotkania Zoom z usuwanych zadań, a jeśli się nie uda, napisze o tym w rejestrze.",
             "kept_title": "Zostaje",
             "kept": "Płatności i rozliczenia, szanse sprzedaży i firmy w CRM. Adres zostaje na liście blokad i w tym rejestrze.",

@@ -532,6 +532,10 @@ const address =
             <div class="space-y-4 text-sm text-slate-700 dark:text-slate-300">
                 <p :class="address">{{ target?.email }}</p>
 
+                <Notice v-if="preview?.own_address" tone="warning">
+                    <p>{{ t("erasure_requests.erase_dialog.own_address") }}</p>
+                </Notice>
+
                 <Notice v-if="previewFailed" tone="danger">
                     <p>{{ t("erasure_requests.erase_dialog.preview_failed") }}</p>
                     <button type="button" class="mt-1 min-h-9 font-semibold underline" @click="loadPreview">

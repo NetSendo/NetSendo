@@ -10371,6 +10371,7 @@
             "retry": "Erneut versuchen",
             "removed_title": "Wird gelöscht",
             "not_found": "Es wurden keine Einträge dieser Person gefunden. Die Adresse kommt auf die Sperrliste, damit sie nicht durch einen Import zurückkehrt.",
+            "own_address": "Dies ist die Adresse einer Person aus dem Team oder eines Postfachs dieses Kontos. Auch die Einträge in Protokollen und Benachrichtigungen, die sie nennen, werden gelöscht.",
             "background": "Protokolle, Benachrichtigungen und Exportdateien mit dieser Adresse bereinigt das Programm gleich danach im Hintergrund. Aufgaben ohne Kontakt, in denen nur diese Adresse steht, löscht es, und aus den übrigen schneidet es die Adresse heraus. Es entfernt auch die Termine im Google Kalender und die Zoom-Meetings der gelöschten Aufgaben, und wenn das nicht gelingt, vermerkt es das im Register.",
             "kept_title": "Bleibt erhalten",
             "kept": "Zahlungen und Abrechnungen, Verkaufschancen und Firmen im CRM. Die Adresse bleibt auf der Sperrliste und in diesem Register.",

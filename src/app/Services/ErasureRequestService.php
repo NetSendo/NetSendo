@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\SweepErasedPerson;
 use App\Models\ErasureRequest;
+use App\Models\Mailbox;
 use App\Models\Notification;
 use App\Models\Subscriber;
 use App\Models\User;
@@ -227,8 +228,9 @@ class ErasureRequestService
 
     /**
      * Whether an erasure from before the register holds, so that its traces can be removed: the
-     * account has no subscriber with the address, however it is written, and no webinar
-     * registration of it used since. Somebody who is there goes back to the owner to decide.
+     * account has no subscriber with the address, however it is written, no webinar registration
+     * of it used since, and the address is not one of the account's own, whose traces are the
+     * account's history. Otherwise the entry goes back to the owner to decide.
      * While another request for the address waits, this entry is left for later.
      * Do not call it inside a transaction: see underOwnerLock().
      */
@@ -243,7 +245,8 @@ class ErasureRequestService
                 return false;
             }
 
-            if ($this->erasure->findSubscribers($request->user_id, $request->email)->isEmpty()
+            if (! $this->isOwnAddress($request->user_id, $request->email)
+                && $this->erasure->findSubscribers($request->user_id, $request->email)->isEmpty()
                 && ! ErasureScope::usedRegistrationSince($request->user_id, $request->email, $request->cutoff_at)) {
                 return true;
             }
@@ -261,14 +264,28 @@ class ErasureRequestService
     /**
      * What erasing would remove, for the confirmation window.
      *
-     * @return array{counts: array<string, int>, brain_conversations: int}
+     * @return array{counts: array<string, int>, brain_conversations: int, own_address: bool}
      */
     public function preview(ErasureRequest $request): array
     {
         return [
             'counts' => ErasureScope::forPerson($request->user_id, $request->email)->counts(),
             'brain_conversations' => ContentSweep::brainMentions($request->user_id, $request->email),
+            'own_address' => $this->isOwnAddress($request->user_id, $request->email),
         ];
+    }
+
+    /** Whether the address is that of a user of the account or of one of its mailboxes. */
+    private function isOwnAddress(int $ownerId, string $email): bool
+    {
+        $userIds = $this->erasure->accountUserIds($ownerId);
+        $mailboxes = Mailbox::whereIn('user_id', $userIds)->get(['from_email', 'reply_to']);
+
+        return User::whereKey($userIds)->pluck('email')
+            ->concat($mailboxes->pluck('from_email'))
+            ->concat($mailboxes->pluck('reply_to'))
+            ->contains(fn (?string $own) => SubscriberErasureService::normaliseAddress((string) $own)
+                === SubscriberErasureService::normaliseAddress($email));
     }
 
     public function unfinishedCount(int $ownerId): int

@@ -12,6 +12,7 @@ use App\Models\ContactIntelligenceRecord;
 use App\Models\CrmTask;
 use App\Models\ErasureRequest;
 use App\Models\GoogleIntegration;
+use App\Models\Mailbox;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\User;
@@ -341,6 +342,62 @@ class EarlierErasuresTest extends TestCase
 
         $this->assertStored(...$traces);
         $this->assertSame('open', $this->entry()->status);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function ownAddresses(): array
+    {
+        return [
+            'the owner' => ['owner'],
+            'a team member' => ['member'],
+            'a mailbox' => ['mailbox'],
+            'where a mailbox takes its replies' => ['reply-to'],
+        ];
+    }
+
+    #[DataProvider('ownAddresses')]
+    public function test_an_address_of_the_account_itself_goes_back_to_open(string $whose): void
+    {
+        // Written with other letter case than the suppression list holds it
+        $written = 'Anna@Example.COM';
+        match ($whose) {
+            'owner' => $this->owner->update(['email' => $written]),
+            'member' => $this->member->update(['email' => $written]),
+            'mailbox' => $this->mailbox($this->member, ['from_email' => $written]),
+            'reply-to' => $this->mailbox($this->owner, ['reply_to' => $written]),
+        };
+        $traces = $this->at($this->erased->subDay(), fn () => $this->traces($this->owner));
+        $this->blocked($this->owner);
+        $this->register();
+
+        $this->resume();
+
+        $this->assertSame(['open', 'earlier'], [$this->entry()->status, $this->entry()->source]);
+        $this->assertStored(...$traces);
+    }
+
+    public function test_an_address_that_another_account_uses_as_its_own_is_cleaned_up(): void
+    {
+        $this->other->update(['email' => self::EMAIL]);
+        $this->mailbox($this->other, ['from_email' => self::EMAIL]);
+        $this->blocked($this->owner);
+        $this->register();
+
+        $this->resume();
+
+        $this->assertSame('completed', $this->entry()->status);
+    }
+
+    private function mailbox(User $user, array $attributes): Mailbox
+    {
+        return Mailbox::create($attributes + [
+            'user_id' => $user->id,
+            'name' => 'Box',
+            'provider' => 'smtp',
+            'from_email' => 'news@example.com',
+            'from_name' => 'Sender',
+            'credentials' => [],
+        ]);
     }
 
     public function test_a_person_found_only_by_the_full_check_goes_back_to_open(): void

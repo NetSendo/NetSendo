@@ -551,6 +551,7 @@ class ErasureRequestPanelTest extends TestCase
             ->assertExactJson([
                 'counts' => array_replace(array_fill_keys(ErasureScope::AREAS, 0), ['subscribers' => 2]),
                 'brain_conversations' => 0,
+                'own_address' => false,
             ]);
 
         $this->getJson(route('erasure-requests.preview', $this->theirRequest))->assertNotFound();
@@ -571,7 +572,18 @@ class ErasureRequestPanelTest extends TestCase
             ->assertExactJson([
                 'counts' => array_replace(array_fill_keys(ErasureScope::AREAS, 0), ['subscribers' => 2, 'crm' => 1]),
                 'brain_conversations' => 2,
+                'own_address' => false,
             ]);
+    }
+
+    public function test_the_preview_says_that_the_address_is_one_of_the_accounts_own(): void
+    {
+        $this->member->update(['email' => 'Anna@Example.com']);
+
+        $this->actingAs($this->owner)
+            ->getJson(route('erasure-requests.preview', $this->request()))
+            ->assertOk()
+            ->assertJsonPath('own_address', true);
     }
 
     public function test_a_row_says_when_the_cleanup_runs_and_what_could_not_be_removed(): void
