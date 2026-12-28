@@ -227,9 +227,9 @@ class ErasureRequestService
 
     /**
      * Whether an erasure from before the register holds, so that its traces can be removed: the
-     * account has nobody with the address, however it is written. Somebody who is there goes
-     * back to the owner to decide, unless a request for the address waits already; then this
-     * entry is left for later.
+     * account has no subscriber with the address, however it is written, and no webinar
+     * registration of it used since. Somebody who is there goes back to the owner to decide.
+     * While another request for the address waits, this entry is left for later.
      * Do not call it inside a transaction: see underOwnerLock().
      */
     public function confirmEarlierErasure(ErasureRequest $request): bool
@@ -237,21 +237,22 @@ class ErasureRequestService
         return $this->underOwnerLock($request->user_id, function () use ($request) {
             $request->refresh();
 
-            if ($request->status !== ErasureRequest::STATUS_COMPLETED) {
+            // The cheap questions first: an entry that waits is asked about again and again
+            if ($request->status !== ErasureRequest::STATUS_COMPLETED
+                || $this->unfinishedFor($request->user_id, $request->email)) {
                 return false;
             }
 
-            if ($this->erasure->findSubscribers($request->user_id, $request->email)->isEmpty()) {
+            if ($this->erasure->findSubscribers($request->user_id, $request->email)->isEmpty()
+                && ! ErasureScope::usedRegistrationSince($request->user_id, $request->email, $request->cutoff_at)) {
                 return true;
             }
 
-            if (! $this->unfinishedFor($request->user_id, $request->email)) {
-                $request->update([
-                    'status' => ErasureRequest::STATUS_OPEN,
-                    'requested_at' => now(),
-                    'completed_at' => null,
-                ]);
-            }
+            $request->update([
+                'status' => ErasureRequest::STATUS_OPEN,
+                'requested_at' => now(),
+                'completed_at' => null,
+            ]);
 
             return false;
         });

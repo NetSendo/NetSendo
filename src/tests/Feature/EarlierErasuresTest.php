@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\SweepErasedPerson;
 use App\Models\AutoWebinarChatScript;
+use App\Models\AutoWebinarSchedule;
 use App\Models\CalendlyEvent;
 use App\Models\CalendlyIntegration;
 use App\Models\CardIntelScan;
@@ -18,8 +19,10 @@ use App\Models\UserCalendarConnection;
 use App\Models\Webinar;
 use App\Models\WebinarChatMessage;
 use App\Models\WebinarRegistration;
+use App\Models\WebinarSession;
 use App\Services\Erasure\ContentSweep;
 use App\Services\ErasureRequestService;
+use App\Services\Webinar\WebinarService;
 use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -28,6 +31,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\ActivatesGold;
 use Tests\TestCase;
 
 /**
@@ -37,6 +42,7 @@ use Tests\TestCase;
  */
 class EarlierErasuresTest extends TestCase
 {
+    use ActivatesGold;
     use RefreshDatabase;
 
     private const EMAIL = 'anna@example.com';
@@ -286,7 +292,14 @@ class EarlierErasuresTest extends TestCase
     public function test_what_came_after_the_earlier_erasure_stays(): void
     {
         $after = $this->erased->addDay();
-        $later = $this->at($after, fn () => $this->traces($this->owner));
+        // Nothing that would say the person is back, such as a word in a webinar chat
+        $later = $this->at($after, fn () => [
+            $this->registration($this->owner),
+            $task = $this->task($this->owner),
+            $this->booking($this->owner, $task),
+            $scan = $this->scan($this->owner),
+            $this->card($this->owner, $scan),
+        ]);
         $note = $this->at($after, fn () => $this->notification($this->owner));
         // A card saved before, which has taken a newer scan since
         $old = $this->at($this->erased->subDay(), fn () => $this->scan($this->owner));
@@ -509,5 +522,202 @@ class EarlierErasuresTest extends TestCase
         app(ContentSweep::class)->run($entry->fresh(), $state, 0);
 
         $this->assertSame($counts, $this->entry()->removed_counts);
+    }
+
+    /** A registration made before the erasure, which the webinar keeps one of per address */
+    private function oldRegistration(Webinar $webinar): WebinarRegistration
+    {
+        return $this->at($this->erased->subMonth(), fn () => WebinarRegistration::create([
+            'webinar_id' => $webinar->id, 'email' => self::EMAIL,
+        ]));
+    }
+
+    private function say(WebinarRegistration $registration, string $text): WebinarChatMessage
+    {
+        return WebinarChatMessage::create([
+            'webinar_id' => $registration->webinar_id,
+            'registration_id' => $registration->id,
+            'sender_type' => 'attendee',
+            'sender_name' => 'Anna',
+            'message' => $text,
+        ]);
+    }
+
+    public function test_somebody_who_registered_for_the_same_webinar_again_and_came_keeps_the_registration(): void
+    {
+        $webinar = Webinar::create([
+            'user_id' => $this->owner->id, 'name' => 'Demo', 'slug' => 'demo', 'type' => 'live', 'status' => 'scheduled',
+        ]);
+        $registration = $this->oldRegistration($webinar);
+        $this->blocked($this->owner);
+
+        $again = app(WebinarService::class)->register($webinar->fresh(), ['email' => self::EMAIL, 'first_name' => 'Anna']);
+        $again->join();
+        $message = $this->say($again, 'I am back');
+        // The same row, and no subscriber says the person is back
+        $this->assertSame($registration->id, $again->id);
+        $this->assertSame(0, Subscriber::withTrashed()->count());
+
+        $this->register();
+        $this->resume();
+
+        $this->assertStored($again, $message);
+        $this->assertSame(['open', null], [$this->entry()->status, $this->entry()->completed_at]);
+    }
+
+    public function test_somebody_who_booked_again_on_a_later_session_and_has_not_come_yet_keeps_the_registration(): void
+    {
+        $this->activateGold();
+        $webinar = Webinar::create([
+            'user_id' => $this->owner->id, 'name' => 'Auto', 'slug' => 'auto', 'type' => 'auto', 'status' => 'published',
+        ]);
+        AutoWebinarSchedule::create([
+            'webinar_id' => $webinar->id,
+            'schedule_type' => AutoWebinarSchedule::TYPE_EVERGREEN,
+            'available_slots' => [10],
+            'timezone' => 'UTC',
+            'is_active' => true,
+        ]);
+        $registration = $this->oldRegistration($webinar);
+        $this->blocked($this->owner);
+
+        $again = app(WebinarService::class)->register($webinar->fresh(), [
+            'email' => self::EMAIL, 'session_time' => now()->addDay()->format('Y-m-d H:i:00'),
+        ]);
+        $this->assertSame($registration->id, $again->id);
+        $this->assertNull($again->joined_at);
+
+        $this->register();
+        $this->resume();
+
+        $this->assertStored($again);
+        $this->assertSame('open', $this->entry()->status);
+    }
+
+    /** @return array<string, array<int, string>> */
+    public static function signsOfUse(): array
+    {
+        return collect(['joined_at', 'visit_started_at', 'left_at', 'chat', 'session'])
+            ->mapWithKeys(fn (string $sign) => [$sign => [$sign]])
+            ->all();
+    }
+
+    /** Uses a registration at the time, or books it on a session that starts then */
+    private function useAt(WebinarRegistration $registration, string $sign, CarbonInterface $time): void
+    {
+        match ($sign) {
+            'chat' => $this->at($time, fn () => $this->say($registration, 'Hello')),
+            'session' => $registration->update(['webinar_session_id' => WebinarSession::create([
+                'webinar_id' => $registration->webinar_id, 'scheduled_at' => $time,
+            ])->id]),
+            default => $registration->update([$sign => $time]),
+        };
+    }
+
+    #[DataProvider('signsOfUse')]
+    public function test_a_registration_used_since_the_erasure_reopens_the_entry(string $sign): void
+    {
+        $registration = $this->oldRegistration($this->webinar($this->member));
+        $this->useAt($registration, $sign, $this->erased->addDay());
+        $this->blocked($this->owner);
+        $this->register();
+
+        $this->resume();
+
+        $this->assertStored($registration);
+        $this->assertSame('open', $this->entry()->status);
+    }
+
+    #[DataProvider('signsOfUse')]
+    public function test_a_registration_used_only_before_the_erasure_goes(string $sign): void
+    {
+        $registration = $this->oldRegistration($this->webinar($this->owner));
+        $this->useAt($registration, $sign, $this->erased->subDay());
+        $this->blocked($this->owner);
+        $this->register();
+
+        $this->resume();
+
+        $this->assertGone($registration);
+        $this->assertSame('completed', $this->entry()->status);
+    }
+
+    public function test_a_registration_in_use_in_another_account_reopens_nothing(): void
+    {
+        $theirs = $this->oldRegistration($this->webinar($this->other));
+        $theirs->join();
+        $mine = $this->oldRegistration($this->webinar($this->owner));
+        $this->blocked($this->owner);
+        $this->register();
+
+        $this->resume();
+
+        $this->assertStored($theirs);
+        $this->assertGone($mine);
+        $this->assertSame('completed', $this->entry()->status);
+    }
+
+    public function test_an_ordinary_erasure_leaves_a_registration_that_is_used_afterwards(): void
+    {
+        $subscriber = $this->subscriber($this->owner);
+        config(['queue.default' => 'database']);
+        $request = app(ErasureRequestService::class)->completeFromPanel($subscriber, $this->owner);
+        // Saved in the moment the erasure took its lock, and used by its owner since
+        $slipped = $this->at($request->completed_at, fn () => $this->registration($this->owner));
+        $this->travel(1)->minutes();
+        $slipped->join();
+
+        SweepErasedPerson::dispatchSync($request->id, (int) $request->fresh()->sweep_run);
+
+        $this->assertStored($slipped);
+        $this->assertSame('completed', $this->entry()->status);
+    }
+
+    public function test_the_migration_tells_addresses_apart_by_their_accents(): void
+    {
+        $this->blocked($this->owner, email: 'josé@example.com');
+        Subscriber::factory()->create(['user_id' => $this->owner->id, 'email' => 'jose@example.com']);
+        app(ErasureRequestService::class)->addManual($this->owner, 'jose@example.com');
+
+        $this->register();
+
+        $this->assertSame(
+            'completed',
+            ErasureRequest::where('source', 'earlier')->get()->firstWhere('email', 'josé@example.com')?->status,
+        );
+    }
+
+    public function test_somebody_with_the_same_address_without_the_accent_reopens_nothing(): void
+    {
+        $this->blocked($this->owner, email: 'josé@example.com');
+        $this->register();
+        Subscriber::factory()->create(['user_id' => $this->owner->id, 'email' => 'jose@example.com']);
+        $theirs = $this->oldRegistration($this->webinar($this->owner));
+        $theirs->update(['email' => 'jose@example.com', 'joined_at' => now()]);
+        app(ErasureRequestService::class)->addManual($this->owner, 'jose@example.com');
+
+        $this->resume();
+
+        $entry = ErasureRequest::where('source', 'earlier')->sole();
+        $this->assertSame('completed', $entry->status);
+        $this->assertNotNull($entry->logs_cleaned_at);
+        $this->assertStored($theirs);
+    }
+
+    public function test_a_blocklist_longer_than_one_portion_is_registered_whole(): void
+    {
+        DB::table('suppression_list')->insert(array_map(fn (int $number) => [
+            'user_id' => $this->owner->id,
+            'email' => "person{$number}@example.com",
+            'reason' => 'gdpr_erasure',
+            'suppressed_at' => $this->erased->toDateTimeString(),
+        ], range(1, 1201)));
+        Subscriber::factory()->create(['user_id' => $this->member->id, 'email' => 'person1100@example.com']);
+
+        $this->register();
+        $this->register();
+
+        $this->assertSame(1201, ErasureRequest::count());
+        $this->assertSame(['person1100@example.com'], ErasureRequest::where('status', 'open')->pluck('email')->all());
     }
 }

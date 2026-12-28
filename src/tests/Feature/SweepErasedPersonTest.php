@@ -525,14 +525,14 @@ class SweepErasedPersonTest extends TestCase
         Storage::disk('public')->assertMissing(self::SCAN);
     }
 
-    public function test_ten_entries_with_files_that_stay_do_not_block_a_newer_one(): void
+    public function test_five_entries_with_files_that_stay_do_not_block_a_newer_one(): void
     {
         Storage::set('public', \Mockery::mock(Storage::disk('public'))->shouldReceive('delete')->andReturn(false)->getMock());
-        foreach (range(1, 10) as $number) {
+        foreach (range(1, 5) as $number) {
             $this->entry($number, ['sweep_state' => ['files' => [['disk' => 'public', 'path' => "stuck/{$number}"]]]]);
             $this->travel(1)->seconds();
         }
-        $clean = $this->entry(11);
+        $clean = $this->entry(6);
 
         $this->resume();
         $this->assertNull($clean->fresh()->logs_cleaned_at);
@@ -541,16 +541,16 @@ class SweepErasedPersonTest extends TestCase
         $this->assertNotNull($clean->fresh()->logs_cleaned_at);
     }
 
-    public function test_ten_entries_with_an_unreadable_state_do_not_block_a_newer_one(): void
+    public function test_five_entries_with_an_unreadable_state_do_not_block_a_newer_one(): void
     {
         Exceptions::fake();
         config(['queue.default' => 'database']);
-        foreach (range(1, 10) as $number) {
+        foreach (range(1, 5) as $number) {
             $this->entry($number);
             $this->travel(1)->seconds();
         }
         DB::table('erasure_requests')->update(['sweep_state' => 'not encrypted']);
-        $clean = $this->entry(11);
+        $clean = $this->entry(6);
 
         $this->resume();
         $this->work();
@@ -577,12 +577,12 @@ class SweepErasedPersonTest extends TestCase
         Storage::disk('public')->assertMissing(self::SCAN);
     }
 
-    public function test_the_command_takes_the_ten_entries_left_alone_the_longest(): void
+    public function test_the_command_takes_the_five_entries_left_alone_the_longest(): void
     {
         config(['queue.default' => 'database']);
         $open = $this->entry(100, ['status' => ErasureRequest::STATUS_OPEN, 'completed_at' => null]);
         // Entries without a state, as the ones completed before this cleanup existed
-        $entries = collect(range(1, 11))->map(function (int $number) {
+        $entries = collect(range(1, 6))->map(function (int $number) {
             $this->travel(1)->seconds();
 
             return $this->entry($number);
@@ -597,6 +597,40 @@ class SweepErasedPersonTest extends TestCase
 
         $left = [$open->id, $alive->id, $entries->first()->id];
         $this->assertEqualsCanonicalizing($left, ErasureRequest::whereNull('logs_cleaned_at')->pluck('id')->all());
+    }
+
+    /** An entry the migration made for an erasure from before the register */
+    private function earlierEntry(int $number): ErasureRequest
+    {
+        return $this->entry($number, ['source' => ErasureRequest::SOURCE_EARLIER, 'cutoff_at' => now()]);
+    }
+
+    public function test_entries_from_before_the_register_do_not_hold_up_an_ordinary_one(): void
+    {
+        foreach (range(1, 20) as $number) {
+            $this->earlierEntry($number);
+        }
+        $this->travel(1)->seconds();
+        $ordinary = $this->entry(21);
+
+        $this->resume();
+
+        $this->assertNotNull($ordinary->fresh()->logs_cleaned_at);
+        $this->assertSame(5, ErasureRequest::whereNotNull('cutoff_at')->whereNotNull('logs_cleaned_at')->count());
+    }
+
+    public function test_ordinary_entries_that_stay_stuck_do_not_hold_up_one_from_before_the_register(): void
+    {
+        Storage::set('public', \Mockery::mock(Storage::disk('public'))->shouldReceive('delete')->andReturn(false)->getMock());
+        foreach (range(1, 5) as $number) {
+            $this->entry($number, ['sweep_state' => ['files' => [['disk' => 'public', 'path' => "stuck/{$number}"]]]]);
+        }
+        $this->travel(1)->seconds();
+        $earlier = $this->earlierEntry(6);
+
+        $this->resume();
+
+        $this->assertNotNull($earlier->fresh()->logs_cleaned_at);
     }
 
     public function test_the_cleanup_of_an_entry_that_is_gone_ends_quietly(): void
