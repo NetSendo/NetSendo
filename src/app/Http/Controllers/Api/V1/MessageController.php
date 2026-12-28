@@ -1442,9 +1442,7 @@ class MessageController extends Controller
             return $this->notFound();
         }
 
-        $failedCount = $message->queueEntries()
-            ->where('status', \App\Models\MessageQueueEntry::STATUS_FAILED)
-            ->count();
+        $failedCount = $this->editor->countFailedToResend($message);
 
         if ($failedCount === 0) {
             return $this->badRequest('The campaign has no failed recipients');

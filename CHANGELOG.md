@@ -43,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **An SMS sent through the API is recorded for the contact.** It appears in the contact's message history, and `GET /api/v1/sms/status/{id}` counts it as `pending` while it waits to be sent. It does not count as sent e-mail.
+- **A single SMS sent through the API (`POST /api/v1/sms/send`) is recorded for the contact.** It appears in the contact's message history, and `GET /api/v1/sms/status/{id}` counts it as `pending` while it waits to be sent. It does not count as sent e-mail.
 - **The logs hold fewer personal data.** The lines NetSendo writes to its application log about contacts carry their ID instead of the address or phone number. The web server's access log no longer records query strings or referrers and hides addresses in the path; its error log still holds the whole request line. An installation that keeps its own copy of `docker/nginx/default.conf` has to replace it to get this.
 - **Export files are removed after 48 hours, and files of abandoned CRM imports after 24 hours**, by the daily maintenance. Download an export within that time.
 - **The campaign audit and the campaign advisor no longer read one-to-one emails**, only campaigns.

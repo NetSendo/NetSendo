@@ -641,7 +641,8 @@ class ErasureContentSweepTest extends TestCase
             'title' => 'Demo with '.self::EMAIL,
             'attendee_emails' => [self::EMAIL, self::NEIGHBOUR],
             'attendees_data' => [['email' => 'Anna@Example.com', 'status' => 'accepted'], ['email' => self::NEIGHBOUR]],
-            'conflict_data' => ['remote' => ['attendees' => [['email' => self::EMAIL]]]],
+            // As CrmTask::markConflict() writes it
+            'conflict_data' => $this->conflict('Demo with '.self::EMAIL),
         ]);
         $others = $meeting($this->other);
         $owners = $meeting($this->owner);
@@ -652,7 +653,7 @@ class ErasureContentSweepTest extends TestCase
         $owners->refresh();
         $this->assertSame([self::NEIGHBOUR], $owners->attendee_emails);
         $this->assertEquals([['email' => self::NEIGHBOUR]], $owners->attendees_data);
-        $this->assertSame(['remote' => ['attendees' => []]], $owners->conflict_data);
+        $this->assertEquals($this->conflict('Demo with '.self::EMAIL), $owners->conflict_data);
         $this->assertSame('Demo with '.self::EMAIL, $owners->title);
         $this->assertSame([self::EMAIL, self::NEIGHBOUR], $others->refresh()->attendee_emails);
     }
@@ -720,6 +721,34 @@ class ErasureContentSweepTest extends TestCase
         $this->assertSame(3, $counts['logs']);
         $this->assertEmpty($request->fresh()->sweep_state['outside'] ?? []);
         Http::assertNothingSent();
+    }
+
+    /** @return array<string, mixed> both versions of a task, as CrmTask::markConflict() keeps them */
+    private function conflict(string $text): array
+    {
+        return [
+            'detected_at' => '2026-01-01T10:00:00.000000Z',
+            'local' => ['title' => $text, 'description' => $text, 'due_date' => null],
+            'remote' => ['title' => $text, 'description' => $text, 'due_date' => null, 'etag' => '"1"'],
+        ];
+    }
+
+    public function test_the_calendar_version_of_a_conflict_does_not_bring_the_address_back(): void
+    {
+        $text = 'Offer for '.self::EMAIL.' and '.self::NEIGHBOUR;
+        $task = $this->task($this->owner, [
+            'title' => $text, 'description' => $text, 'has_conflict' => true, 'conflict_data' => $this->conflict($text),
+        ]);
+        $cleaned = 'Offer for […] and '.self::NEIGHBOUR;
+
+        $this->sweep($this->erase());
+
+        $task->refresh();
+        $this->assertEquals($this->conflict($cleaned), $task->conflict_data);
+
+        $task->resolveConflictWithRemote();
+
+        $this->assertSame([$cleaned, $cleaned], [$task->fresh()->title, $task->fresh()->description]);
     }
 
     /** @return array<string, array{array<string, mixed>}> */

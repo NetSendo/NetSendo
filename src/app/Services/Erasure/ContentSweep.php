@@ -707,7 +707,7 @@ class ContentSweep
     }
 
     /**
-     * @param  array<int, string>  $texts
+     * @param  array<int, string>  $texts  none for a task with a contact or a deal
      * @param  array<int, string>  $lists  JSON lists of guests
      */
     private function cutFromTask(object $task, array $texts, array $lists): bool
@@ -721,9 +721,24 @@ class ContentSweep
         }
 
         foreach ($lists as $column) {
-            $guests = json_decode($task->$column ?? '', true);
+            $stored = json_decode($task->$column ?? '', true);
 
-            if (is_array($guests) && ($kept = $this->address->cutFrom($guests)) !== $guests) {
+            if (! is_array($stored)) {
+                continue;
+            }
+
+            $kept = $this->address->cutFrom($stored);
+
+            // A conflict holds both versions of the texts, and resolving it writes one back
+            if ($texts && $column === 'conflict_data') {
+                array_walk_recursive($kept, function (mixed &$value) {
+                    if (is_string($value) && $this->address->mentionedIn($value)) {
+                        $value = $this->address->replaceIn($value);
+                    }
+                });
+            }
+
+            if ($kept !== $stored) {
                 $changes[$column] = json_encode($kept);
             }
         }
