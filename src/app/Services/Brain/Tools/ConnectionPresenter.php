@@ -17,6 +17,8 @@ final class ConnectionPresenter
     /** The owner approves a tool by its description, so a longer one is cut only with a word about it. */
     private const MAX_DESCRIPTION_CHARS = 4000;
 
+    public function __construct(private readonly ToolCatalogue $catalogue) {}
+
     /** @return list<array<string, mixed>> the owner's connections, without the disconnected ones */
     public function connections(int $userId): array
     {
@@ -96,6 +98,7 @@ final class ConnectionPresenter
                 ...$this->description($previous['description'] ?? null),
                 // Of the whole texts: the difference may lie in a part that is not shown.
                 'description_changed' => (string) ($previous['description'] ?? null) !== (string) $tool->description,
+                'details_changed' => $this->catalogue->detailsChanged($tool),
                 'properties' => $this->properties($previous['input_schema'] ?? []),
             ],
         ];

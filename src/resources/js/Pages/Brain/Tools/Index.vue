@@ -86,8 +86,8 @@ const sync = () =>
         });
     });
 
-// Something to know that does not go away by itself, unlike a toast
-const warning = ref("");
+// { name, text }: something to know about a connection that does not go away by itself, unlike a toast
+const warning = ref(null);
 // Connection id => the action in progress; one at a time for each connection
 const busy = reactive({});
 const expanded = reactive({});
@@ -96,7 +96,7 @@ const refresh = async (connection) => {
     if (busy[connection.id]) return;
 
     busy[connection.id] = "refresh";
-    warning.value = "";
+    warning.value = null;
 
     const { answer, failure } = await ask(
         window.axios.post(`/brain/tools/connections/${connection.id}/refresh`),
@@ -108,7 +108,12 @@ const refresh = async (connection) => {
     if (failure) showToast(failure.message, false);
     else showToast(summary(answer.report));
 
-    if (reviewing.value === connection.id) review.value?.load();
+    reloadReview(connection.id);
+};
+
+/** The tools of a connection may differ now; choices not saved yet stay where the tool is the same. */
+const reloadReview = (id) => {
+    if (reviewing.value === id) review.value?.load();
 };
 
 const summary = (report) => {
@@ -128,19 +133,29 @@ const login = reactive({ show: false, connection: null, refusal: null });
 
 const openLogin = (connection = null, refusal = null) => {
     dismiss();
-    warning.value = "";
+    warning.value = null;
     Object.assign(login, { show: true, connection, refusal });
 };
 
-const connected = (note) => {
-    login.show = false;
-    warning.value = note ?? "";
-    if (!note) showToast(t("brain.tools.notes.connected"));
+/** Whether a dialog is open: one opened while a request was running is not replaced or left by its answer. */
+const inDialog = () =>
+    login.show || disconnecting.value.show || afterDropping.value !== null || !!review.value?.trying;
+
+// By now the owner may be busy with another connection, so these name the one they are about
+const tellConnected = ({ id, name }, note) => {
+    warning.value = note ? { name, text: note } : null;
+    if (!note) showToast(t("brain.tools.notes.connected", { name }));
+    reloadReview(id);
 };
 
-const onConnected = (note) => {
-    connected(note);
-    sync();
+const tellFailure = ({ name }, message) => {
+    if (message) showToast(`${name}: ${message}`, false);
+};
+
+const onConnected = async ({ connection, warning: note }) => {
+    login.show = false;
+    await sync();
+    tellConnected(connection, note);
 };
 
 const signInAgain = async (connection) => {
@@ -149,7 +164,7 @@ const signInAgain = async (connection) => {
     if (busy[connection.id]) return;
 
     busy[connection.id] = "login";
-    warning.value = "";
+    warning.value = null;
 
     const { answer, failure } = await ask(
         window.axios.post(`/brain/tools/connections/${connection.id}/reconnect`),
@@ -157,49 +172,63 @@ const signInAgain = async (connection) => {
     );
 
     // Stays busy while the browser is leaving
-    if (answer?.authorize_url && openLoginPage(answer.authorize_url)) return;
+    const interrupted = inDialog();
+    if (answer?.authorize_url && !interrupted && openLoginPage(answer.authorize_url)) return;
 
     await sync();
     delete busy[connection.id];
 
-    if (answer?.authorize_url) return showToast(t("brain.tools.failures.login_address"), false);
-    if (answer) return connected(answer.warning);
+    if (answer?.authorize_url) {
+        return interrupted
+            ? showToast(t("brain.tools.notes.login_again", { name: connection.name, action: loginAction(connection) }), false)
+            : tellFailure(connection, t("brain.tools.failures.login_address"));
+    }
+    if (answer) return tellConnected(connection, answer.warning);
 
     const current = props.connections.find(({ id }) => id === connection.id);
     const stillWaits = ["pending", "needs_reauth"].includes(current?.status);
 
-    if (ASKS_FOR[failure.reason] && stillWaits) openLogin(current, failure);
-    else showToast(failure.message, false);
+    if (ASKS_FOR[failure.reason] && stillWaits && !inDialog()) openLogin(current, failure);
+    else tellFailure(connection, failure.message);
 };
 
+const loginAction = ({ status }) =>
+    status === "pending" ? t("brain.tools.actions.finish_login") : t("brain.tools.actions.connect_again");
+
 // --- Disconnecting --------------------------------------------------------------------
-const disconnecting = reactive({ show: false, connection: null, processing: false, failure: "" });
+// A new object each time the dialog is opened, so that a late answer changes only the one it belongs to
+const disconnecting = ref({ show: false, connection: null, processing: false, failure: "" });
 const list = ref(null);
 
-const askToDisconnect = (connection) =>
-    Object.assign(disconnecting, { show: true, connection, processing: false, failure: "" });
+const askToDisconnect = (connection) => {
+    disconnecting.value = { show: true, connection, processing: false, failure: "" };
+};
 
 const disconnect = async () => {
-    if (disconnecting.processing) return;
+    const dialog = disconnecting.value;
+    if (dialog.processing) return;
 
-    const { id, status } = disconnecting.connection;
-    disconnecting.processing = true;
-    disconnecting.failure = "";
-    warning.value = "";
+    const { id, name, status } = dialog.connection;
+    dialog.processing = true;
+    dialog.failure = "";
+    warning.value = null;
 
     const { failure } = await ask(window.axios.delete(`/brain/tools/connections/${id}`), t);
     await sync();
-    disconnecting.processing = false;
+    dialog.processing = false;
 
     const gone = !props.connections.some((connection) => connection.id === id);
 
     if (failure && !gone) {
-        disconnecting.failure = failure.message;
+        if (dialog.show) dialog.failure = failure.message;
+        else tellFailure(dialog.connection, failure.message);
         return;
     }
 
-    disconnecting.show = false;
-    showToast(status === "pending" ? t("brain.tools.notes.removed") : t("brain.tools.notes.disconnected"));
+    showToast(status === "pending" ? t("brain.tools.notes.removed", { name }) : t("brain.tools.notes.disconnected", { name }));
+    if (!dialog.show) return;
+
+    dialog.show = false;
     // A closing dialog gives focus back to the button that opened it, which has gone with its row
     setTimeout(() => list.value?.focus({ preventScroll: true }), 250);
 };
@@ -265,7 +294,7 @@ const warnBeforeUnload = (event) => {
 
 const closeDialogs = () => {
     login.show = false;
-    disconnecting.show = false;
+    disconnecting.value.show = false;
 };
 
 // The browser's Back button from a login page may bring this page back exactly as it was left
@@ -321,7 +350,7 @@ watch(
                 :message="t('license.gating.brain_external_tools_locked')"
             />
 
-            <Notice v-if="warning" tone="warning">{{ warning }}</Notice>
+            <Notice v-if="warning" tone="warning" :title="warning.name">{{ warning.text }}</Notice>
 
             <div ref="list" tabindex="-1" class="focus:outline-none">
                 <Panel :title="t('brain.tools.list.title')" flush>
@@ -394,8 +423,7 @@ watch(
                                             @click="leaveReview(() => signInAgain(connection))"
                                         >
                                             <template v-if="busy[connection.id] === 'login'">{{ t("brain.tools.actions.connecting") }}</template>
-                                            <template v-else-if="connection.status === 'pending'">{{ t("brain.tools.actions.finish_login") }}</template>
-                                            <template v-else>{{ t("brain.tools.actions.connect_again") }}</template>
+                                            <template v-else>{{ loginAction(connection) }}</template>
                                         </SecondaryButton>
                                         <SecondaryButton
                                             v-if="connection.counts.total > 0 && connection.status !== 'pending'"

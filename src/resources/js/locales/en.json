@@ -9861,9 +9861,10 @@
                 "stay": "Back to the list"
             },
             "notes": {
-                "connected": "The server is connected. Now choose which of its tools may be used.",
-                "disconnected": "The server has been disconnected.",
-                "removed": "The connection has been removed."
+                "connected": "The server “{name}” is connected. Now choose which of its tools may be used.",
+                "login_again": "To sign in to “{name}”, press “{action}” once more.",
+                "disconnected": "The server “{name}” has been disconnected.",
+                "removed": "The connection “{name}” has been removed."
             },
             "report": {
                 "added": "New tools: {count}",
@@ -9909,7 +9910,8 @@
                 "more_part": "Show more of the description",
                 "description_cut": "This is only the beginning. The server's description is longer.",
                 "less": "Show less",
-                "missing_text": "The server no longer offers this tool. It counts towards the account limit until you switch it off.",
+                "missing_text": "The server no longer offers this tool.",
+                "missing_counts": "It counts towards the account limit until you switch it off.",
                 "show_change": "See what has changed",
                 "hide_change": "Hide the changes",
                 "switch_off": "Switch off",
@@ -9921,7 +9923,7 @@
                 "fields_added": "Added fields",
                 "fields_removed": "Removed fields",
                 "details_changed": "Details have changed",
-                "details_changed_text": "The description and the field names are the same. The server changed something else, for example the kind of data in one of the fields.",
+                "details_changed_text": "The server changed something this comparison does not show, for example the kind of data in a field, the description of a field or which fields are required.",
                 "try": "Try it",
                 "reload": "Load the list again",
                 "over_limit": "That is {count} too many. Switch some tools off before you save.",

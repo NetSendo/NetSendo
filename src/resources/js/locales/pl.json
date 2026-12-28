@@ -9856,9 +9856,10 @@
                 "stay": "Wróć do listy"
             },
             "notes": {
-                "connected": "Serwer jest połączony. Wybierz teraz, których narzędzi można używać.",
-                "disconnected": "Serwer został rozłączony.",
-                "removed": "Połączenie zostało usunięte."
+                "connected": "Serwer „{name}” jest połączony. Wybierz teraz, których narzędzi można używać.",
+                "login_again": "Aby zalogować się do serwera „{name}”, naciśnij jeszcze raz „{action}”.",
+                "disconnected": "Serwer „{name}” został rozłączony.",
+                "removed": "Połączenie „{name}” zostało usunięte."
             },
             "report": {
                 "added": "Nowe narzędzia: {count}",
@@ -9904,7 +9905,8 @@
                 "more_part": "Pokaż więcej opisu",
                 "description_cut": "To tylko początek. Opis z serwera jest dłuższy.",
                 "less": "Zwiń opis",
-                "missing_text": "Serwer nie udostępnia już tego narzędzia. Dopóki go nie wyłączysz, liczy się do limitu konta.",
+                "missing_text": "Serwer nie udostępnia już tego narzędzia.",
+                "missing_counts": "Dopóki go nie wyłączysz, liczy się do limitu konta.",
                 "show_change": "Zobacz, co się zmieniło",
                 "hide_change": "Ukryj zmiany",
                 "switch_off": "Wyłącz",
@@ -9916,7 +9918,7 @@
                 "fields_added": "Dodane pola",
                 "fields_removed": "Usunięte pola",
                 "details_changed": "Zmieniły się szczegóły",
-                "details_changed_text": "Opis narzędzia i nazwy pól są takie same. Serwer zmienił coś innego, na przykład rodzaj danych w którymś polu.",
+                "details_changed_text": "Serwer zmienił coś, czego to porównanie nie pokazuje, na przykład rodzaj danych w którymś polu, opis pola albo to, które pola są obowiązkowe.",
                 "try": "Wypróbuj",
                 "reload": "Wczytaj listę ponownie",
                 "over_limit": "To za dużo o {count}. Wyłącz część narzędzi, zanim zapiszesz.",

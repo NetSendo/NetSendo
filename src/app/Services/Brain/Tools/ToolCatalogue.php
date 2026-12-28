@@ -200,6 +200,26 @@ final class ToolCatalogue
         }
     }
 
+    /**
+     * Whether a changed tool differs from the one the owner reviewed in more than its description and
+     * the names of its fields, which are compared on the screen.
+     */
+    public function detailsChanged(BrainConnectionTool $tool): bool
+    {
+        $reviewed = $tool->previous_definition ?? [];
+        $now = $tool->input_schema ?? [];
+        $before = $reviewed['input_schema'] ?? [];
+        $fields = fn (array $schema): array => is_array($schema['properties'] ?? null) ? $schema['properties'] : [];
+
+        // A field that only one of them has is a difference of names
+        $shared = fn (array $schema, array $other): array => [
+            'properties' => array_intersect_key($fields($schema), $fields($other)),
+        ] + $schema;
+
+        return $this->sortKeys([$shared($now, $before), $tool->annotations ?? []])
+            !== $this->sortKeys([$shared($before, $now), $reviewed['annotations'] ?? []]);
+    }
+
     /** Tools switched on anywhere on the account, including those a server stopped offering for now. */
     public function enabledCount(int $userId): int
     {

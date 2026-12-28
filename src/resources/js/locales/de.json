@@ -9095,9 +9095,10 @@
                 "stay": "Zurück zur Liste"
             },
             "notes": {
-                "connected": "Der Server ist verbunden. Wählen Sie jetzt aus, welche Werkzeuge verwendet werden dürfen.",
-                "disconnected": "Der Server wurde getrennt.",
-                "removed": "Die Verbindung wurde entfernt."
+                "connected": "Der Server „{name}“ ist verbunden. Wählen Sie jetzt aus, welche Werkzeuge verwendet werden dürfen.",
+                "login_again": "Um sich bei „{name}“ anzumelden, klicken Sie noch einmal auf „{action}“.",
+                "disconnected": "Der Server „{name}“ wurde getrennt.",
+                "removed": "Die Verbindung „{name}“ wurde entfernt."
             },
             "report": {
                 "added": "Neue Werkzeuge: {count}",
@@ -9143,7 +9144,8 @@
                 "more_part": "Mehr von der Beschreibung anzeigen",
                 "description_cut": "Das ist nur der Anfang. Die Beschreibung des Servers ist länger.",
                 "less": "Weniger anzeigen",
-                "missing_text": "Der Server bietet dieses Werkzeug nicht mehr an. Es zählt zum Limit des Kontos, bis Sie es ausschalten.",
+                "missing_text": "Der Server bietet dieses Werkzeug nicht mehr an.",
+                "missing_counts": "Es zählt zum Limit des Kontos, bis Sie es ausschalten.",
                 "show_change": "Änderungen ansehen",
                 "hide_change": "Änderungen ausblenden",
                 "switch_off": "Ausschalten",
@@ -9155,7 +9157,7 @@
                 "fields_added": "Hinzugefügte Felder",
                 "fields_removed": "Entfernte Felder",
                 "details_changed": "Einzelheiten haben sich geändert",
-                "details_changed_text": "Die Beschreibung und die Feldnamen sind gleich geblieben. Der Server hat etwas anderes geändert, zum Beispiel die Art der Daten in einem Feld.",
+                "details_changed_text": "Der Server hat etwas geändert, das dieser Vergleich nicht zeigt, zum Beispiel die Art der Daten in einem Feld, die Beschreibung eines Feldes oder welche Felder Pflicht sind.",
                 "try": "Ausprobieren",
                 "reload": "Liste neu laden",
                 "over_limit": "Das sind {count} zu viel. Schalten Sie einige Werkzeuge aus, bevor Sie speichern.",

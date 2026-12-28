@@ -929,27 +929,34 @@ class BrainToolsRoutesTest extends TestCase
         $this->assertTrue($sent['changed']);
         $this->assertTrue($sent['missing']);
         $this->assertSame(
-            ['description', 'description_cut', 'description_changed', 'properties'],
+            ['description', 'description_cut', 'description_changed', 'details_changed', 'properties'],
             array_keys($sent['previous']),
         );
         $this->assertSame('Older text.', $sent['previous']['description']);
         $this->assertFalse($sent['previous']['description_cut']);
         $this->assertTrue($sent['previous']['description_changed']);
+        $this->assertTrue($sent['previous']['details_changed']);
         $this->assertEqualsCanonicalizing(['to', 'body'], $sent['previous']['properties']);
     }
 
     /** The server offers `search_mail` with these descriptions one after the other; its row afterwards. */
     private function rowAfter(?string ...$descriptions): array
     {
+        return $this->rowOf(...array_map(fn (?string $description, int $i) => new ToolDefinition(
+            name: 'search_mail',
+            description: $description,
+            // Something changes every time, so that the tool is marked also when the text is the same
+            annotations: ['version' => $i],
+        ), $descriptions, array_keys($descriptions)));
+    }
+
+    /** The row of a tool the server described in these ways, one after the other. */
+    private function rowOf(ToolDefinition ...$definitions): array
+    {
         $connection = $this->connection(tools: false);
 
-        foreach ($descriptions as $i => $description) {
-            app(ToolCatalogue::class)->sync($connection, [new ToolDefinition(
-                name: 'search_mail',
-                description: $description,
-                // Something changes every time, so that the tool is marked also when the text is the same
-                annotations: ['version' => $i],
-            )]);
+        foreach ($definitions as $definition) {
+            app(ToolCatalogue::class)->sync($connection, [$definition]);
         }
 
         return $this->getJson("/brain/tools/connections/{$connection->id}/tools")->assertOk()->json('tools.0');
@@ -998,6 +1005,70 @@ class BrainToolsRoutesTest extends TestCase
 
         $this->assertTrue($row['changed']);
         $this->assertFalse($row['previous']['description_changed']);
+    }
+
+    /** @return array<string, array{array<string, mixed>, bool, bool}> what changes, is it the description, is it a detail */
+    public static function changedDefinitions(): array
+    {
+        $query = ['type' => 'string', 'description' => 'What to look for.'];
+        $limit = ['type' => 'integer'];
+        $schema = fn (array $properties, array $required = ['query']) => [
+            'type' => 'object', 'properties' => $properties, 'required' => $required,
+        ];
+
+        return [
+            'the description and the type of a field' => [
+                ['description' => 'New.', 'inputSchema' => $schema(['query' => $query, 'limit' => ['type' => 'string']])], true, true,
+            ],
+            'the description only' => [['description' => 'New.'], true, false],
+            'the description of a field' => [
+                ['inputSchema' => $schema(['query' => ['description' => 'Anything.'] + $query, 'limit' => $limit])], false, true,
+            ],
+            'a required field' => [['inputSchema' => $schema(['query' => $query, 'limit' => $limit], ['query', 'limit'])], false, true],
+            'an annotation' => [['annotations' => ['readOnlyHint' => false, 'idempotentHint' => true]], false, true],
+            'a field added' => [['inputSchema' => $schema(['query' => $query, 'limit' => $limit, 'folder' => $limit])], false, false],
+            'a field removed' => [['inputSchema' => $schema(['query' => $query])], false, false],
+            'a field added and the type of another' => [
+                ['inputSchema' => $schema(['query' => $query, 'limit' => ['type' => 'string'], 'folder' => $limit])], false, true,
+            ],
+            // The new description marks the tool as changed; the order alone never does
+            'the description and the order of the keys' => [
+                [
+                    'description' => 'New.',
+                    'inputSchema' => [
+                        'required' => ['query'],
+                        'properties' => ['limit' => $limit, 'query' => array_reverse($query, true)],
+                        'type' => 'object',
+                    ],
+                    'annotations' => ['idempotentHint' => true, 'readOnlyHint' => true],
+                ],
+                true, false,
+            ],
+        ];
+    }
+
+    #[DataProvider('changedDefinitions')]
+    public function test_the_row_says_whether_details_not_shown_have_changed(array $change, bool $described, bool $details): void
+    {
+        $reviewed = [
+            'name' => 'search_mail',
+            'description' => 'Finds messages.',
+            'inputSchema' => [
+                'type' => 'object',
+                'properties' => [
+                    'query' => ['type' => 'string', 'description' => 'What to look for.'],
+                    'limit' => ['type' => 'integer'],
+                ],
+                'required' => ['query'],
+            ],
+            'annotations' => ['readOnlyHint' => true, 'idempotentHint' => true],
+        ];
+
+        $row = $this->rowOf(new ToolDefinition(...$reviewed), new ToolDefinition(...[...$reviewed, ...$change]));
+
+        $this->assertTrue($row['changed']);
+        $this->assertSame($described, $row['previous']['description_changed']);
+        $this->assertSame($details, $row['previous']['details_changed']);
     }
 
     public function test_refreshing_reads_the_list_again_and_reports_it(): void

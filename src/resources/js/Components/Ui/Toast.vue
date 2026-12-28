@@ -39,7 +39,7 @@ defineEmits(["close"]);
                             : 'bg-rose-600 dark:bg-rose-400'
                     "
                 ></span>
-                <span class="min-w-0 flex-1">{{ toast.message }}</span>
+                <span class="min-w-0 flex-1 wrap-anywhere">{{ toast.message }}</span>
                 <button
                     type="button"
                     :aria-label="$t('common.close')"

@@ -9395,13 +9395,13 @@
                 "last_used": "Último uso: {when}",
                 "never_used": "Todavía sin usar",
                 "needs_reauth_text": "El servidor ya no acepta el inicio de sesión guardado. Hay que volver a conectarlo.",
-                "error_text": "El servidor no responde o responde con errores. Comprueba si funciona y actualiza la conexión.",
+                "error_text": "El servidor no responde o responde con errores. Comprueba si funciona y refresca la conexión.",
                 "details": "Detalles:",
                 "permissions": "Permisos concedidos: {count}"
             },
             "actions": {
                 "tools": "Herramientas",
-                "refreshing": "Actualizando…",
+                "refreshing": "Refrescando…",
                 "connect": "Conectar",
                 "connecting": "Conectando…",
                 "connect_again": "Volver a conectar",
@@ -9446,9 +9446,10 @@
                 "stay": "Volver a la lista"
             },
             "notes": {
-                "connected": "El servidor está conectado. Elige ahora qué herramientas se pueden usar.",
-                "disconnected": "El servidor se ha desconectado.",
-                "removed": "La conexión se ha eliminado."
+                "connected": "El servidor «{name}» está conectado. Elige ahora qué herramientas se pueden usar.",
+                "login_again": "Para iniciar sesión en «{name}», pulsa otra vez «{action}».",
+                "disconnected": "El servidor «{name}» se ha desconectado.",
+                "removed": "La conexión «{name}» se ha eliminado."
             },
             "report": {
                 "added": "Herramientas nuevas: {count}",
@@ -9494,7 +9495,8 @@
                 "more_part": "Mostrar más de la descripción",
                 "description_cut": "Esto es solo el principio. La descripción del servidor es más larga.",
                 "less": "Mostrar menos",
-                "missing_text": "El servidor ya no ofrece esta herramienta. Cuenta para el límite de la cuenta hasta que la desactives.",
+                "missing_text": "El servidor ya no ofrece esta herramienta.",
+                "missing_counts": "Cuenta para el límite de la cuenta hasta que la desactives.",
                 "show_change": "Ver qué ha cambiado",
                 "hide_change": "Ocultar los cambios",
                 "switch_off": "Desactivar",
@@ -9506,7 +9508,7 @@
                 "fields_added": "Campos añadidos",
                 "fields_removed": "Campos eliminados",
                 "details_changed": "Han cambiado los detalles",
-                "details_changed_text": "La descripción y los nombres de los campos son los mismos. El servidor ha cambiado otra cosa, por ejemplo el tipo de datos de algún campo.",
+                "details_changed_text": "El servidor ha cambiado algo que esta comparación no muestra, por ejemplo el tipo de datos de un campo, la descripción de un campo o qué campos son obligatorios.",
                 "try": "Probar",
                 "reload": "Volver a cargar la lista",
                 "over_limit": "Sobran {count}. Desactiva algunas herramientas antes de guardar.",

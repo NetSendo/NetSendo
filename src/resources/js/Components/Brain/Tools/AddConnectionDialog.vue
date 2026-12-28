@@ -25,7 +25,7 @@ const props = defineProps({
 });
 
 /**
- * connected  the server let us in without its login page; carries its warning or null
+ * connected  the server let us in without its login page; carries its answer: { connection, warning }
  * changed    an attempt ended in another way, and the stored connections may have changed
  */
 const emit = defineEmits(["close", "connected", "changed"]);
@@ -86,15 +86,15 @@ const askFor = (reason) => {
     focusFirst(ownClient.value ? "#tool-server-client-id" : "#tool-server-token");
 };
 
-// Raised by every request and by closing: an answer to an older one is not acted on
+// Raised by every request, by closing and by another connection: an answer to an older one is not acted on
 let attempt = 0;
 
 watch(
-    () => props.show,
-    (show) => {
+    [() => props.show, () => props.connection?.id],
+    ([show]) => {
         attempt++;
         processing.value = false;
-        // Nothing that was pasted stays in memory once the dialog is closed
+        // Nothing that was pasted stays in memory once the dialog is closed, or is sent to another server
         Object.assign(form, blank());
         if (!show) return;
 
@@ -160,7 +160,7 @@ const connect = async () => {
           });
 
     if (answer === null) return emit("changed");
-    if (!answer.authorize_url) return emit("connected", answer.warning);
+    if (!answer.authorize_url) return emit("connected", answer);
 
     form.clientSecret = "";
     // Stays on while the browser is leaving, so that a second click does not start another login

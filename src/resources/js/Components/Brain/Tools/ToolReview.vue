@@ -275,14 +275,18 @@ const save = async () => {
 // --- What a changed tool looked like --------------------------------------------------
 const difference = (tool) => {
     const before = tool.previous?.properties ?? [];
-    // Said by the server, which compares the whole texts: the page may hold only their beginnings
-    const described = tool.previous?.description_changed ?? false;
+    const added = tool.properties.filter((field) => !before.includes(field));
+    const removed = before.filter((field) => !tool.properties.includes(field));
+    // Said by the server, which compares the whole definitions: the page holds only a part of them
+    const { description_changed: described = false, details_changed: details = false } = tool.previous ?? {};
 
     return {
         described,
         further: described && (tool.previous.description ?? "") === (tool.description ?? ""),
-        added: tool.properties.filter((field) => !before.includes(field)),
-        removed: before.filter((field) => !tool.properties.includes(field)),
+        added,
+        removed,
+        // The tool is marked as changed, so a comparison with nothing in it would not be true either
+        details: details || !(described || added.length || removed.length),
     };
 };
 
@@ -299,7 +303,7 @@ const tryTool = (tool) => {
     trying.value = true;
 };
 
-defineExpose({ unsaved, load });
+defineExpose({ unsaved, load, trying });
 </script>
 
 <template>
@@ -412,6 +416,7 @@ defineExpose({ unsaved, load });
                                 </button>
                                 <p v-if="tool.missing" class="mt-1 text-sm text-slate-600 dark:text-slate-400">
                                     {{ t("brain.tools.review.missing_text") }}
+                                    <template v-if="levelOf(tool) !== 'off'">{{ t("brain.tools.review.missing_counts") }}</template>
                                 </p>
                             </div>
 
@@ -525,10 +530,7 @@ defineExpose({ unsaved, load });
                                         {{ difference(tool).removed.join(", ") }}
                                     </dd>
                                 </div>
-                                <div
-                                    v-if="!difference(tool).described && !difference(tool).added.length && !difference(tool).removed.length"
-                                    class="min-w-0 sm:col-span-2"
-                                >
+                                <div v-if="difference(tool).details" class="min-w-0 sm:col-span-2">
                                     <dt :class="labelClass">{{ t("brain.tools.review.details_changed") }}</dt>
                                     <dd class="mt-1 text-slate-600 dark:text-slate-400">
                                         {{ t("brain.tools.review.details_changed_text") }}

@@ -585,7 +585,7 @@ return [
             'connected' => 'El servidor está conectado. Elige cuáles de sus herramientas se pueden usar.',
         ],
         'warnings' => [
-            'tool_list_unread' => 'El servidor está conectado, pero no se pudo leer su lista de herramientas. Actualiza la conexión dentro de un momento.',
+            'tool_list_unread' => 'El servidor está conectado, pero no se pudo leer su lista de herramientas. Refresca la conexión dentro de un momento.',
             'login_refused' => 'El servidor rechazó el inicio de sesión o sus permisos. Vuelve a conectar. Si no sirve, desconecta el servidor y añádelo de nuevo con los permisos que necesita.',
         ],
         'review' => [

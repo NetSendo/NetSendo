@@ -47,6 +47,10 @@ class PanelTranslationsTest extends TestCase
         'js/Components/Brain/Tools/AddConnectionDialog.vue',
         'js/Components/Brain/Tools/ToolReview.vue',
         'js/Components/Brain/Tools/TryToolDialog.vue',
+        'js/Components/Brain/Tools/requests.js',
+        // The ways to that page: the menu and the settings of Brain
+        'js/Components/Sidebar/navigation.js',
+        'js/Pages/Brain/Settings.vue',
     ];
 
     public function test_the_listed_php_files_have_no_polish_texts_in_string_literals(): void
