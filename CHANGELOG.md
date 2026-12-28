@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - Every person at a group event has their own booking and task. The next person to book the same event used to replace the one before, so a cancellation by the first was lost. A meeting with hosts in two accounts is now kept in both.
   - The *Customer* status for new contacts, which the CRM does not have, made bookings fail too. It is now *Client*, also where it was already saved.
   - Covered by `tests/Feature/CalendlyBookingTest.php`.
+- **A Calendly booking by a deleted contact is saved.** When the person, or only their CRM contact, had been deleted from NetSendo, the booking failed on every attempt and nothing of it was kept. The person now comes back with the booking and its task, as with a sign-up form or a shop order, and a deleted CRM contact returns with its status, owner and history.
+  - Coming back does not bring back the mail from before: the person leaves the lists they were on, and planned messages and unfinished funnels do not resume. They join only the lists set for the booking in *Settings → Calendly*, and not those they had unsubscribed from, bounced on or never confirmed. An unsubscribed, bounced or inactive person stays so.
+  - A booking no longer adds a person on the blocklist to any mailing list, also when their data was erased. The meeting, the CRM contact and the task are saved, and the address stays blocked.
 
 ## [2.13.1] – Choice fields and consent in subscription forms - 2026-12-04
 

@@ -9,11 +9,17 @@ use App\Models\ContactList;
 use App\Models\CrmActivity;
 use App\Models\CrmContact;
 use App\Models\CrmTask;
+use App\Models\Funnel;
+use App\Models\FunnelSubscriber;
+use App\Models\Message;
+use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
+use App\Models\SuppressionList;
 use App\Models\User;
 use App\Models\Webhook;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -91,6 +97,21 @@ class CalendlyBookingTest extends TestCase
                 ],
             ], $extra),
         ])->assertOk();
+    }
+
+    /** The person who books by default, already known to the account. */
+    private function knownPerson(?User $user = null, array $attributes = []): Subscriber
+    {
+        return Subscriber::factory()->create($attributes + [
+            'user_id' => ($user ?? $this->owner)->id,
+            'email' => 'jan@example.com',
+        ]);
+    }
+
+    /** The person's status on each of their lists, by the list's id. */
+    private function memberships(Subscriber $person): array
+    {
+        return $person->contactLists()->get()->pluck('pivot.status', 'id')->all();
     }
 
     /** What the queue got, by name: jobs and queued listeners alike. */
@@ -276,6 +297,227 @@ class CalendlyBookingTest extends TestCase
             $this->assertSame($contact->id, $task->crm_contact_id);
             $this->assertSame($user->id, $task->owner_id);
         }
+    }
+
+    public function test_a_booking_by_a_deleted_person_brings_them_back_with_a_task(): void
+    {
+        $person = $this->knownPerson();
+        $person->delete();
+
+        $this->deliver('invitee.created', $this->integration);
+
+        $this->assertSame($person->id, Subscriber::sole()->id);
+
+        $contact = CrmContact::sole();
+        $this->assertSame($person->id, $contact->subscriber_id);
+        $this->assertSame($contact->id, CrmTask::sole()->crm_contact_id);
+        $this->assertSame($person->id, CalendlyEvent::sole()->subscriber_id);
+    }
+
+    public function test_a_booking_by_a_person_whose_crm_contact_was_deleted_brings_the_contact_back(): void
+    {
+        $member = User::factory()->create(['admin_user_id' => $this->owner->id]);
+        $deleted = CrmContact::createFromSubscriber($this->knownPerson(), ['status' => 'client', 'owner_id' => $member->id]);
+        $deleted->delete();
+
+        $this->deliver('invitee.created', $this->integration);
+
+        $contact = CrmContact::sole();
+        $this->assertSame($deleted->id, $contact->id);
+        $this->assertSame('client', $contact->status);
+        $this->assertSame($member->id, $contact->owner_id);
+
+        $task = CrmTask::sole();
+        $this->assertSame($contact->id, $task->crm_contact_id);
+        $this->assertSame($member->id, $task->owner_id);
+
+        $this->assertSame(
+            [
+                'contact_created' => 'Contact restored by a Calendly booking',
+                'meeting' => 'Meeting booked via Calendly',
+            ],
+            CrmActivity::orderBy('id')->pluck('content', 'type')->all()
+        );
+    }
+
+    public function test_a_booking_brings_back_a_person_deleted_together_with_their_crm_contact(): void
+    {
+        $person = $this->knownPerson();
+        $contact = CrmContact::createFromSubscriber($person);
+        $contact->delete();
+        $person->delete();
+
+        $this->deliver('invitee.created', $this->integration);
+
+        $this->assertSame($person->id, Subscriber::sole()->id);
+        $this->assertSame($contact->id, CrmContact::sole()->id);
+        $this->assertSame($contact->id, CrmTask::sole()->crm_contact_id);
+    }
+
+    public function test_a_person_who_comes_back_is_only_on_the_booking_lists_they_never_left(): void
+    {
+        [$newsletter, $meetings, $left, $bounced, $unconfirmed] = ContactList::factory()
+            ->count(5)->create(['user_id' => $this->owner->id])->all();
+        $this->integration->updateSetting(
+            'mailing_lists.default_list_ids',
+            [$meetings->id, $left->id, $bounced->id, $unconfirmed->id]
+        );
+
+        $leftAt = now()->subYear()->startOfDay();
+        $person = $this->knownPerson();
+        $person->contactLists()->attach($newsletter, ['status' => 'active']);
+        $person->contactLists()->attach($left, ['status' => 'unsubscribed', 'unsubscribed_at' => $leftAt]);
+        $person->contactLists()->attach($bounced, ['status' => 'bounced']);
+        $person->contactLists()->attach($unconfirmed, ['status' => 'pending']);
+        $person->delete();
+
+        $this->deliver('invitee.created', $this->integration);
+
+        $this->assertEquals([
+            $meetings->id => 'active',
+            $left->id => 'unsubscribed',
+            $bounced->id => 'bounced',
+            $unconfirmed->id => 'pending',
+        ], $this->memberships(Subscriber::sole()));
+        $this->assertEquals($leftAt, $person->contactLists()->find($left->id)->pivot->unsubscribed_at);
+
+        // Only the list they joined starts its sequence
+        $this->assertSame(1, $this->queued()['CreateAutoresponderQueueEntries']);
+    }
+
+    public function test_mail_from_before_the_deletion_does_not_resume(): void
+    {
+        $person = $this->knownPerson();
+        MessageQueueEntry::create([
+            'message_id' => Message::factory()->create(['user_id' => $this->owner->id])->id,
+            'subscriber_id' => $person->id,
+            'status' => MessageQueueEntry::STATUS_PLANNED,
+            'planned_at' => now(),
+        ]);
+
+        $unfinished = [
+            FunnelSubscriber::STATUS_WAITING,
+            FunnelSubscriber::STATUS_WAITING_CONDITION,
+            FunnelSubscriber::STATUS_PAUSED,
+        ];
+        $enrollments = [];
+        foreach ([...$unfinished, FunnelSubscriber::STATUS_COMPLETED] as $status) {
+            $enrollments[$status] = FunnelSubscriber::create([
+                'funnel_id' => Funnel::factory()->create(['user_id' => $this->owner->id])->id,
+                'subscriber_id' => $person->id,
+                'status' => $status,
+                'next_action_at' => $status === FunnelSubscriber::STATUS_COMPLETED ? null : now()->addWeek(),
+                'entered_at' => now(),
+            ]);
+        }
+        $person->delete();
+
+        $this->deliver('invitee.created', $this->integration);
+
+        $this->assertSame($person->id, Subscriber::sole()->id);
+        $this->assertSame(0, MessageQueueEntry::count());
+
+        foreach ($unfinished as $status) {
+            $enrollment = $enrollments[$status]->fresh();
+            $this->assertSame(FunnelSubscriber::STATUS_EXITED, $enrollment->status);
+            $this->assertNull($enrollment->next_action_at);
+        }
+        $this->assertSame(FunnelSubscriber::STATUS_COMPLETED, $enrollments[FunnelSubscriber::STATUS_COMPLETED]->fresh()->status);
+    }
+
+    #[DataProvider('statusesWithoutMail')]
+    public function test_a_person_who_got_no_mail_before_the_deletion_gets_none_after_it(string $status, bool $isActive): void
+    {
+        $this->knownPerson(attributes: ['status' => $status, 'is_active_global' => $isActive])->delete();
+
+        $this->deliver('invitee.created', $this->integration);
+
+        $person = Subscriber::sole();
+        $this->assertSame($status, $person->status);
+        $this->assertSame($isActive, $person->is_active_global);
+        $this->assertFalse($person->isDeliverable());
+        $this->assertSame(1, CrmTask::count());
+    }
+
+    public static function statusesWithoutMail(): array
+    {
+        return [
+            'unsubscribed' => [Subscriber::STATUS_UNSUBSCRIBED, true],
+            'bounced' => [Subscriber::STATUS_BOUNCED, true],
+            'inactive' => [Subscriber::STATUS_ACTIVE, false],
+        ];
+    }
+
+    #[DataProvider('waysToBeGone')]
+    public function test_a_blocked_address_books_a_meeting_but_joins_no_list(string $how): void
+    {
+        $list = ContactList::factory()->create(['user_id' => $this->owner->id]);
+        $this->integration->updateSetting('mailing_lists.default_list_ids', [$list->id]);
+
+        match ($how) {
+            'deleted' => $this->knownPerson()->delete(),
+            // Erasure leaves no row, only the blocked address
+            'erased' => $this->knownPerson()->forceDelete(),
+        };
+        SuppressionList::suppress($this->owner->id, 'jan@example.com');
+
+        // Calendly passes the address as the person typed it
+        $this->deliver('invitee.created', $this->integration, extra: ['email' => $how === 'erased' ? 'Jan@Example.com' : 'jan@example.com']);
+
+        $this->assertSame([], $this->memberships(Subscriber::sole()));
+        $this->assertArrayNotHasKey('CreateAutoresponderQueueEntries', $this->queued());
+        $this->assertTrue(SuppressionList::isSuppressed($this->owner->id, 'jan@example.com'));
+        $this->assertSame(1, CrmTask::count());
+    }
+
+    public static function waysToBeGone(): array
+    {
+        return ['deleted' => ['deleted'], 'erased' => ['erased']];
+    }
+
+    public function test_an_address_blocked_in_another_account_joins_the_list(): void
+    {
+        $list = ContactList::factory()->create(['user_id' => $this->owner->id]);
+        $this->integration->updateSetting('mailing_lists.default_list_ids', [$list->id]);
+        SuppressionList::suppress($this->otherOwner->id, 'jan@example.com');
+
+        $this->deliver('invitee.created', $this->integration);
+
+        $this->assertSame([$list->id => 'active'], $this->memberships(Subscriber::sole()));
+    }
+
+    public function test_a_booking_brings_the_person_back_only_in_the_account_they_booked_with(): void
+    {
+        $people = [];
+        foreach ([$this->otherOwner, $this->owner] as $user) {
+            $person = $people[$user->id] = $this->knownPerson($user);
+            $person->contactLists()->attach(ContactList::factory()->create(['user_id' => $user->id]), ['status' => 'active']);
+            CrmContact::createFromSubscriber($person)->delete();
+            $person->delete();
+        }
+
+        $this->deliver('invitee.created', $this->integration);
+
+        $this->assertSame($people[$this->owner->id]->id, Subscriber::sole()->id);
+        $this->assertSame($this->owner->id, CrmContact::sole()->user_id);
+        $this->assertSame($this->owner->id, CrmTask::sole()->user_id);
+
+        // The other account's person stays deleted, as they were left
+        $this->assertCount(1, $this->memberships($people[$this->otherOwner->id]));
+        $this->assertSame([], $this->memberships($people[$this->owner->id]));
+    }
+
+    public function test_a_booking_sent_again_does_not_bring_back_a_person_deleted_since(): void
+    {
+        $this->deliver('invitee.created', $this->integration);
+        CrmContact::sole()->delete();
+        Subscriber::sole()->delete();
+
+        $this->deliver('invitee.created', $this->integration);
+
+        $this->assertSame(0, Subscriber::count());
+        $this->assertSame(0, CrmContact::count());
+        $this->assertSame(1, CrmTask::count());
     }
 
     public function test_new_contacts_get_the_client_status_saved_under_its_old_name(): void
