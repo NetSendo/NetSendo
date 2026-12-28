@@ -16,6 +16,12 @@ use Illuminate\Support\Facades\DB;
  */
 class SubscriberErasureService
 {
+    /** The one spelling to store and compare: subscriber rows keep letter case, some also spaces around. */
+    public static function normaliseAddress(string $email): string
+    {
+        return mb_strtolower(trim($email));
+    }
+
     /**
      * A subscriber row belongs to one user, so the same person can sit under the account
      * owner and under any team member. All of those rows go, the ones in the trash too.
@@ -24,7 +30,7 @@ class SubscriberErasureService
      */
     public function eraseAddress(int $ownerId, string $email): array
     {
-        $email = mb_strtolower($email);
+        $email = self::normaliseAddress($email);
 
         return DB::transaction(function () use ($ownerId, $email) {
             $userIds = $this->accountUserIds($ownerId);
@@ -56,13 +62,13 @@ class SubscriberErasureService
      */
     public function findSubscribers(int $ownerId, string $email): Collection
     {
-        $email = mb_strtolower($email);
+        $email = self::normaliseAddress($email);
 
         return Subscriber::withTrashed()
             ->whereIn('user_id', $this->accountUserIds($ownerId))
-            ->whereRaw('LOWER(email) = ?', [$email])
+            ->whereRaw('LOWER(TRIM(email)) = ?', [$email])
             ->get()
-            ->filter(fn (Subscriber $subscriber) => mb_strtolower($subscriber->email) === $email)
+            ->filter(fn (Subscriber $subscriber) => self::normaliseAddress($subscriber->email) === $email)
             ->values();
     }
 

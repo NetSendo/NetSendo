@@ -424,29 +424,39 @@ class SubscriberPreferencesController extends Controller
             return back()->withErrors(['error' => __('preferences.invalid_link')]);
         }
 
-        // Before the email: the account owner has to see the request even when sending fails
-        $erasureRequest = $this->erasureRequests->recordRequest($subscriber);
+        try {
+            // Before the email: the account owner has to see the request even when sending fails
+            $erasureRequest = $this->erasureRequests->recordRequest($subscriber);
 
-        // Generate deletion confirmation link (valid for 24 hours)
-        $confirmUrl = URL::signedRoute('subscriber.data.delete.confirm', [
-            'subscriber' => $subscriber->id,
-            'request' => $erasureRequest->id,
-        ], now()->addHours(24));
+            // Generate deletion confirmation link (valid for 24 hours)
+            $confirmUrl = URL::signedRoute('subscriber.data.delete.confirm', [
+                'subscriber' => $subscriber->id,
+                'request' => $erasureRequest->id,
+            ], now()->addHours(24));
 
-        $sent = $this->sendDeletionConfirmationEmail($subscriber, $confirmUrl);
+            $sent = $this->sendDeletionConfirmationEmail($subscriber, $confirmUrl);
+
+            if (!$sent) {
+                $this->erasureRequests->confirmationNotSent($erasureRequest);
+            }
+        } catch (\Throwable $e) {
+            // Caught here because a database error names the address, and the exception log would keep it
+            Log::error('GDPR deletion request failed', [
+                'subscriber_id' => $subscriber->id,
+                'error' => $this->errorWithoutAddress($e, $subscriber->email),
+            ]);
+
+            return $this->renderSystemPage('unsubscribe_error', $subscriber, null);
+        }
 
         Log::info('GDPR deletion request initiated', [
             'erasure_request_id' => $erasureRequest->id,
             'confirmation_sent' => $sent,
         ]);
 
-        if (!$sent) {
-            $this->erasureRequests->confirmationNotSent($erasureRequest);
-
-            return $this->renderDeletionRegistered();
-        }
-
-        return $this->renderSystemPage('deletion_confirm_sent', $subscriber, null);
+        return $sent
+            ? $this->renderSystemPage('deletion_confirm_sent', $subscriber, null)
+            : $this->renderDeletionRegistered();
     }
 
     /**

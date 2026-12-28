@@ -88,7 +88,8 @@ class ErasureRequestRegisterTest extends TestCase
         $this->assertSame(__('notifications.erasure_request_new', [], 'en'), $notification->title);
         $this->assertStringNotContainsStringIgnoringCase(self::EMAIL, $notification->title);
         $this->assertStringNotContainsStringIgnoringCase(self::EMAIL, $notification->message);
-        $this->assertStringEndsWith('/erasure-requests', $notification->action_url);
+        // Without a host: the person may have asked on a public address that is not the panel's
+        $this->assertSame('/erasure-requests', $notification->action_url);
     }
 
     public function test_the_notification_is_in_the_owners_language(): void
@@ -184,6 +185,19 @@ class ErasureRequestRegisterTest extends TestCase
         $this->assertCount(1, $this->registerOf($this->owner));
     }
 
+    public function test_spaces_around_an_address_do_not_make_another_request(): void
+    {
+        $padded = $this->person($this->owner, ' Anna@Example.com ');
+        $this->assertSame(' Anna@Example.com ', $padded->fresh()->email);
+
+        $first = $this->service()->recordRequest($padded);
+        $this->assertSame(self::EMAIL, $first->fresh()->email);
+
+        $this->assertSame($first->id, $this->service()->recordRequest($this->members)->id);
+        $this->assertSame($first->id, $this->service()->addManual($this->owner, ' ANNA@example.com')->id);
+        $this->assertCount(1, $this->registerOf($this->owner));
+    }
+
     public function test_an_address_that_differs_only_by_an_accent_is_another_request(): void
     {
         $accented = $this->service()->addManual($this->owner, 'josé@example.com');
@@ -223,17 +237,33 @@ class ErasureRequestRegisterTest extends TestCase
         $this->assertSame(0, Notification::count());
     }
 
-    public function test_adding_an_address_that_already_waits_returns_the_waiting_entry(): void
+    public function test_adding_an_address_that_already_waits_opens_the_waiting_entry(): void
     {
+        $their = $this->service()->recordRequest($this->theirs);
         $waiting = $this->service()->recordRequest($this->members);
 
         $returned = $this->service()->addManual($this->owner, self::EMAIL, 'Phone call');
 
         $this->assertFalse($returned->wasRecentlyCreated);
         $this->assertSame($waiting->id, $returned->id);
-        $this->assertSame(ErasureRequest::STATUS_AWAITING, $returned->status);
-        $this->assertSame(ErasureRequest::SOURCE_PREFERENCES, $returned->source);
-        $this->assertNull($returned->note);
+        $request = $this->registerOf($this->owner)->sole();
+        $this->assertSame(ErasureRequest::STATUS_OPEN, $request->status);
+        $this->assertSame('Phone call', $request->note);
+        $this->assertSame(ErasureRequest::SOURCE_PREFERENCES, $request->source);
+        $this->assertEquals($waiting->requested_at, $request->requested_at);
+        $this->assertSame(ErasureRequest::STATUS_AWAITING, $their->fresh()->status);
+        $this->assertNull($their->fresh()->note);
+    }
+
+    public function test_a_note_for_a_waiting_request_goes_under_the_one_it_has(): void
+    {
+        $request = $this->service()->addManual($this->owner, self::EMAIL, 'Phone call');
+
+        $this->service()->addManual($this->owner, self::EMAIL);
+        $this->assertSame('Phone call', $request->fresh()->note);
+
+        $this->service()->addManual($this->owner, self::EMAIL, 'Asked again by email');
+        $this->assertSame("Phone call\nAsked again by email", $request->fresh()->note);
         $this->assertCount(1, $this->registerOf($this->owner));
     }
 

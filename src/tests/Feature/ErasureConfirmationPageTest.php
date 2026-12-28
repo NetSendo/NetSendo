@@ -727,6 +727,43 @@ class ErasureConfirmationPageTest extends TestCase
         $this->assertNoAddressIn($lines->getArrayCopy());
     }
 
+    public function test_a_request_that_cannot_be_recorded_shows_the_error_page_and_logs_no_address(): void
+    {
+        $error = new QueryException(
+            'mysql',
+            'insert into erasure_requests (email) values (?)',
+            [self::EMAIL],
+            new \PDOException("Lock wait timeout for '".self::EMAIL."'"),
+        );
+        ErasureRequest::creating(fn () => throw $error);
+        $lines = $this->recordLog();
+
+        $this->askForDeletion()->assertOk()->assertSee('An error occurred');
+
+        $this->assertSame(0, ErasureRequest::count());
+        $this->assertSame([], $this->sentMail);
+        $this->assertSame(
+            ['subscriber_id' => $this->members->id, 'error' => "Lock wait timeout for '[address]'"],
+            $this->lineNamed($lines, 'GDPR deletion request failed')->context,
+        );
+        $this->assertNoAddressIn($lines->getArrayCopy());
+    }
+
+    public function test_a_request_that_cannot_be_handed_over_shows_the_error_page(): void
+    {
+        $this->mock(SystemEmailService::class)->shouldReceive('sendToSubscriber')->andReturn(false);
+        ErasureRequest::updating(fn () => throw new \RuntimeException('Lock wait timeout'));
+        $lines = $this->recordLog();
+
+        $this->askForDeletion()
+            ->assertOk()
+            ->assertSee('An error occurred')
+            ->assertDontSee(__('preferences.delete_page.registered_title'));
+
+        $this->assertSame(1, ErasureRequest::unfinished()->count());
+        $this->lineNamed($lines, 'GDPR deletion request failed');
+    }
+
     public function test_a_failed_erasure_shows_the_error_page_and_logs_no_address(): void
     {
         $this->members->update(['email' => 'Anna@Example.com']);

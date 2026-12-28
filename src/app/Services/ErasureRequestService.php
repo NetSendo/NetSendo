@@ -34,7 +34,7 @@ class ErasureRequestService
     public function recordRequest(Subscriber $subscriber): ErasureRequest
     {
         $ownerId = $this->ownerIdFor($subscriber);
-        $email = mb_strtolower($subscriber->email);
+        $email = SubscriberErasureService::normaliseAddress($subscriber->email);
 
         return $this->underOwnerLock($ownerId, function () use ($ownerId, $email) {
             if ($waiting = $this->unfinishedFor($ownerId, $email)) {
@@ -82,21 +82,35 @@ class ErasureRequestService
 
     /**
      * A request that reached the account another way (mail, phone) and was added by hand.
+     *
+     * When one for the address waits already, it comes back with the note added. It no longer
+     * waits for the emailed link: the person has now also reached the owner directly.
      * Do not call it inside a transaction: see underOwnerLock().
      */
     public function addManual(User $owner, string $email, ?string $note = null): ErasureRequest
     {
         $ownerId = $owner->getAdminUserId();
-        $email = mb_strtolower($email);
+        $email = SubscriberErasureService::normaliseAddress($email);
 
-        return $this->underOwnerLock($ownerId, fn () => $this->unfinishedFor($ownerId, $email) ?? ErasureRequest::create([
-            'user_id' => $ownerId,
-            'email' => $email,
-            'source' => ErasureRequest::SOURCE_MANUAL,
-            'status' => ErasureRequest::STATUS_OPEN,
-            'requested_at' => now(),
-            'note' => $note,
-        ]));
+        return $this->underOwnerLock($ownerId, function () use ($ownerId, $email, $note) {
+            if ($waiting = $this->unfinishedFor($ownerId, $email)) {
+                $waiting->update([
+                    'status' => ErasureRequest::STATUS_OPEN,
+                    'note' => implode("\n", array_filter([$waiting->note, $note], 'filled')) ?: null,
+                ]);
+
+                return $waiting;
+            }
+
+            return ErasureRequest::create([
+                'user_id' => $ownerId,
+                'email' => $email,
+                'source' => ErasureRequest::SOURCE_MANUAL,
+                'status' => ErasureRequest::STATUS_OPEN,
+                'requested_at' => now(),
+                'note' => $note,
+            ]);
+        });
     }
 
     /**
@@ -172,7 +186,7 @@ class ErasureRequestService
     public function completeFromPanel(Subscriber $subscriber, User $actor): ErasureRequest
     {
         $ownerId = $this->ownerIdFor($subscriber);
-        $email = mb_strtolower($subscriber->email);
+        $email = SubscriberErasureService::normaliseAddress($subscriber->email);
 
         return $this->underOwnerLock($ownerId, function () use ($ownerId, $email, $actor) {
             $request = $this->unfinishedFor($ownerId, $email);
@@ -320,6 +334,7 @@ class ErasureRequestService
      * The request may come in on a public page that speaks the visitor's language, so the
      * texts are rendered in the owner's own. The application default is read from
      * localization config: app.locale follows whatever language the current request set.
+     * That page may also be on another host than the panel, so the link names none.
      */
     private function notifyOwner(int $ownerId, string $type, string $key): void
     {
@@ -330,7 +345,7 @@ class ErasureRequestService
             $type,
             __("notifications.{$key}", [], $locale),
             __("notifications.{$key}_message", [], $locale),
-            url('/erasure-requests')
+            route('erasure-requests.index', absolute: false)
         );
     }
 }

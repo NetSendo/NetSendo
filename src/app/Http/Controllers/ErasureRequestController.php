@@ -19,7 +19,9 @@ use Inertia\Response;
  * The panel tab with the account's erasure requests. Only the account owner may use it, and
  * another account's request looks like one that does not exist.
  *
- * The service calls that change a request must not be wrapped in a transaction here.
+ * The service calls that change a request must not be wrapped in a transaction here. The calls
+ * that look an address up have their errors caught: a database error names the address, and the
+ * exception log would keep it.
  */
 class ErasureRequestController extends Controller
 {
@@ -76,7 +78,16 @@ class ErasureRequestController extends Controller
             'note' => __('erasure_requests.fields.note'),
         ]);
 
-        $entry = $this->erasureRequests->addManual($request->user(), $validated['email'], $validated['note'] ?? null);
+        try {
+            $entry = $this->erasureRequests->addManual($request->user(), $validated['email'], $validated['note'] ?? null);
+        } catch (\Throwable $e) {
+            Log::error('GDPR erasure request not added', [
+                'added_by' => $request->user()->id,
+                'error' => $this->errorWithoutAddress($e, $validated['email']),
+            ]);
+
+            return back()->with('error', __('erasure_requests.flash.failed'));
+        }
 
         // The service hands back the waiting request when the address already has one
         return $entry->wasRecentlyCreated
@@ -88,7 +99,16 @@ class ErasureRequestController extends Controller
     {
         $this->authorizeRequest($request, $erasureRequest);
 
-        return response()->json($this->erasureRequests->preview($erasureRequest));
+        try {
+            return response()->json($this->erasureRequests->preview($erasureRequest));
+        } catch (\Throwable $e) {
+            Log::error('GDPR erasure preview failed', [
+                'erasure_request_id' => $erasureRequest->id,
+                'error' => $this->errorWithoutAddress($e, $erasureRequest->email),
+            ]);
+
+            return response()->json(['message' => 'Server Error'], 500);
+        }
     }
 
     public function erase(Request $request, ErasureRequest $erasureRequest): RedirectResponse

@@ -475,7 +475,57 @@ class ErasureRequestPanelTest extends TestCase
             ->assertSessionMissing('success');
 
         $this->assertSame($waiting->id, ErasureRequest::where('user_id', $this->owner->id)->sole()->id);
-        $this->assertSame('By phone', $waiting->fresh()->note);
+        $this->assertSame("By phone\nAgain", $waiting->fresh()->note);
+    }
+
+    /** A database error carries the address twice: from the driver and in the SQL */
+    private function databaseError(): QueryException
+    {
+        return new QueryException(
+            'mysql',
+            'select * from subscribers where email = ?',
+            [self::EMAIL],
+            new \PDOException("Lock wait timeout for '" . self::EMAIL . "'"),
+        );
+    }
+
+    public function test_a_request_that_cannot_be_added_is_reported_without_the_address(): void
+    {
+        ErasureRequest::creating(fn () => throw $this->databaseError());
+        $lines = $this->recordLog();
+
+        $this->actingAs($this->owner)
+            ->post(route('erasure-requests.store'), ['email' => 'Anna@Example.com', 'note' => 'By phone'])
+            ->assertRedirect()
+            ->assertSessionHas('error', __('erasure_requests.flash.failed'))
+            ->assertSessionMissing('success');
+
+        $this->assertSame(0, ErasureRequest::where('user_id', $this->owner->id)->count());
+        $this->assertSame(
+            ['added_by' => $this->owner->id, 'error' => "Lock wait timeout for '[address]'"],
+            $this->lineNamed($lines, 'GDPR erasure request not added')->context,
+        );
+        $this->assertNoAddressIn($lines);
+    }
+
+    public function test_a_failing_preview_answers_without_details_and_logs_no_address(): void
+    {
+        $request = $this->request();
+        $this->mock(SubscriberErasureService::class)
+            ->shouldReceive('findSubscribers')
+            ->andThrow($this->databaseError());
+        $lines = $this->recordLog();
+
+        $this->actingAs($this->owner)
+            ->getJson(route('erasure-requests.preview', $request))
+            ->assertStatus(500)
+            ->assertExactJson(['message' => 'Server Error']);
+
+        $this->assertSame(
+            ['erasure_request_id' => $request->id, 'error' => "Lock wait timeout for '[address]'"],
+            $this->lineNamed($lines, 'GDPR erasure preview failed')->context,
+        );
+        $this->assertNoAddressIn($lines);
     }
 
     public function test_the_preview_counts_the_account_and_refuses_another_accounts_request(): void

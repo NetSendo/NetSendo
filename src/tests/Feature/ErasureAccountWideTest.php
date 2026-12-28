@@ -122,6 +122,25 @@ class ErasureAccountWideTest extends TestCase
         $this->assertSame([self::EMAIL], SuppressionList::pluck('email')->unique()->values()->all());
     }
 
+    public function test_an_address_stored_with_spaces_around_it_is_found_and_erased(): void
+    {
+        $this->theirs->update(['email' => ' Anna@Example.com ']);
+        $this->members->update(['email' => ' Anna@Example.com ']);
+        $this->assertSame(' Anna@Example.com ', $this->members->fresh()->email);
+
+        $this->assertCount(2, $this->service()->findSubscribers($this->owner->id, self::EMAIL));
+        $removed = $this->service()->eraseAddress($this->owner->id, ' Anna@example.com');
+
+        $this->assertSame(2, $removed['subscribers']);
+        $this->assertNull(Subscriber::withTrashed()->find($this->members->id));
+        $this->assertNull(Subscriber::withTrashed()->find($this->owners->id));
+        $this->assertNotNull(Subscriber::find($this->theirs->id));
+        $this->assertSame(
+            [self::EMAIL],
+            SuppressionList::where('user_id', $this->owner->id)->pluck('email')->all(),
+        );
+    }
+
     public function test_a_subscriber_in_the_trash_is_erased_too(): void
     {
         $this->members->delete();

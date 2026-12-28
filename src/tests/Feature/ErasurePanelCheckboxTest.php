@@ -181,4 +181,20 @@ class ErasurePanelCheckboxTest extends TestCase
         );
         $this->assertNoAddressIn($lines);
     }
+
+    public function test_any_error_is_reported_and_an_address_stored_with_spaces_stays_out_of_the_log(): void
+    {
+        $this->members->update(['email' => ' Anna@Example.com ']);
+        $this->mock(SubscriberErasureService::class)
+            ->shouldReceive('eraseAddress')
+            // Not an \Exception, and it names the address without the spaces
+            ->andThrow(new \TypeError('Cannot erase ' . self::EMAIL));
+        $lines = $this->recordLog();
+
+        $this->tickTheCheckbox($this->member, $this->members)->assertRedirect()->assertSessionHas('error');
+
+        $this->assertKept($this->members);
+        $this->assertSame('Cannot erase [address]', $this->lineNamed($lines, 'GDPR deletion failed')->context['error']);
+        $this->assertNoAddressIn($lines);
+    }
 }

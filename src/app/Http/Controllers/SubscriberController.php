@@ -946,7 +946,7 @@ class SubscriberController extends Controller
 
             return back()->with('success', 'Subskrybent został całkowicie usunięty zgodnie z RODO. Email dodany do listy blokad.');
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('GDPR deletion failed', [
                 'subscriber_id' => $subscriber->id,
                 'deleted_by' => auth()->id(),
