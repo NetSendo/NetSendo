@@ -1418,12 +1418,12 @@ class BrainController extends Controller
             $attributedShare = null;
             $rpm30d = null;
             try {
-                $revenue30d = (int) \App\Models\RevenueEvent::forUser($user->id)->recent(30)->sum('amount');
-                $revenue7d = (int) \App\Models\RevenueEvent::forUser($user->id)->recent(7)->sum('amount');
-                $revenuePrev30d = (int) \App\Models\RevenueEvent::forUser($user->id)
+                $revenue30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->sum('amount');
+                $revenue7d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(7)->sum('amount');
+                $revenuePrev30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()
                     ->whereBetween('occurred_at', [$now->copy()->subDays(60), $now->copy()->subDays(30)])
                     ->sum('amount');
-                $attributed30d = (int) \App\Models\RevenueEvent::forUser($user->id)->recent(30)->attributed()->sum('amount');
+                $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->attributed()->sum('amount');
                 $attributedShare = $revenue30d > 0 ? round(($attributed30d / $revenue30d) * 100, 1) : null;
 
                 $delivered30d = \App\Models\MessageQueueEntry::whereHas('message', fn ($q) => $q->where('user_id', $user->id))
