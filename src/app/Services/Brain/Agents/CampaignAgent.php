@@ -86,8 +86,9 @@ class CampaignAgent extends BaseAgent
             }
         }
 
-        // A longer request is a brief in itself
-        $request = (string) ($intent['intent'] ?? '');
+        // A longer request is a brief in itself. The chat says what counts as one, because the
+        // intent can also hold a text about files the request did not come with
+        $request = (string) ($intent['brief'] ?? $intent['intent'] ?? '');
         if (preg_match("/User's request:\s*(.+)$/s", $request, $m)) {
             $request = $m[1];
         }

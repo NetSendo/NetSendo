@@ -316,6 +316,7 @@ class AgentOrchestrator
                                 // Step 4: Route to appropriate agent or handle as conversation
                                 if ($intent['requires_agent']) {
                                     $request = $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user);
+                                    $intent['brief'] = $this->withUserRequest($intent, $message . "\n" . $this->fileDescriber->ownDescription())['intent'];
                                     $result = $this->withFileNotices(
                                         $this->handleAgentRequest($this->withUserRequest($intent, $request), $user, $conversation, $channel, $knowledgeContext),
                                         $userMessage,
@@ -1044,7 +1045,8 @@ PROMPT;
             // Retry once with a simplified prompt approach
             Log::info('First plan attempt failed, retrying with simplified prompt', [
                 'agent' => $agentName,
-                'intent' => $intent['intent'] ?? 'unknown',
+                // Never what was read in files: that is personal data
+                'intent' => Str::limit(FileDescriber::withoutDescription($intent['intent'] ?? 'unknown'), 200),
             ]);
 
             // Add more context from the intent description
@@ -1062,7 +1064,7 @@ PROMPT;
                 'type' => 'message',
                 'message' => __('brain.plan_failed_detail', [
                     'agent' => $agent->getLabel(),
-                    'intent' => mb_substr($intentDesc, 0, 100),
+                    'intent' => mb_substr(FileDescriber::withoutDescription($intentDesc), 0, 100),
                 ]),
                 'model' => $agent->takeUsage()['model'],
                 'failed' => true,
@@ -1479,6 +1481,7 @@ PROMPT;
                 'confidence' => 0.8,
                 'parameters' => ['goal_id' => $goal->id],
             ];
+            $intent['brief'] = $intent['intent'] . "\n" . $this->fileDescriber->ownDescription();
 
             $knowledgeContext = $this->knowledgeBase->getContext($user, $intent['task_type'], query: $intent['intent'] ?? null);
             return $this->handleAgentRequest($this->withGoalRequest($intent, $goal), $user, $conversation, 'web', $knowledgeContext);
@@ -1930,14 +1933,16 @@ PROMPT;
                     $estimatedInputTokens, $estimatedOutputTokens, $actualModel, $durationMs
                 );
 
-                // Notify caller with metadata: after a whole answer, and after what the plan says about
-                // itself, so that the next message goes on in this conversation
-                if (($streamCompleted || $planExplained) && $onComplete) {
+                // Notify caller with metadata: after a whole answer, and when nobody answered, so that
+                // the next message goes on in this conversation. What the plan says about itself has
+                // gone out as text; the other sentence about a failure has not
+                if (($streamCompleted || $unanswered) && $onComplete) {
                     $onComplete([
                         'conversation_id' => $conversation->id,
                         ...$streamCompleted ? ['model' => $actualModel] : [],
                         'title' => $conversation->fresh()->title,
                         'notices' => $notices,
+                        ...$unanswered && !$planExplained ? ['message' => $fullText] : [],
                     ]);
                 }
             }

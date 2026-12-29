@@ -444,6 +444,40 @@ class ChatWithFilesTest extends TestCase
         $this->assertSame([$said, $said], array_column($this->said('assistant'), 'content'));
     }
 
+    public function test_a_failed_stream_says_what_was_stored(): void
+    {
+        $sentence = __('brain.processing_error');
+
+        foreach ([500, null] as $status) {
+            $this->broken = $status ? ['claude-sonnet-4-5' => $status] : [];
+            $this->streamed = fn () => [];
+
+            foreach ([[$this->attachment('photo.jpg')], []] as $files) {
+                $sent = $this->streamed('Tell me something about it, please', $files);
+
+                $answer = collect($this->said('assistant'))->last();
+                $this->assertSame($sentence, $answer->content);
+                $this->assertSame([[
+                    'done' => true,
+                    'conversation_id' => $answer->ai_conversation_id,
+                    'title' => $answer->conversation->title,
+                    'notices' => [],
+                    'message' => $sentence,
+                ]], $sent);
+            }
+        }
+
+        // A sentence that went out as text is not said twice, and one half said is no failure of this kind
+        $this->streamed = function () {
+            yield 'It is';
+            throw new ProviderError('Broken', 500);
+        };
+        $this->assertSame([['delta' => 'It is'], ['done' => true]], $this->streamed('And how old is it, do you think, roughly?'));
+        $this->streamed = null;
+        $sent = $this->streamed('And which colour is it exactly, please?');
+        $this->assertArrayNotHasKey('message', end($sent));
+    }
+
     public function test_a_failed_stream_is_not_charged_for_its_pictures(): void
     {
         config(['netsendo.brain_attachments.tokens_per_image' => 1_000_000]);

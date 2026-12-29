@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Brain\Attachments\AttachmentPayload;
+use App\Services\Brain\Attachments\FileDescriber;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -45,6 +46,18 @@ class AiConversationMessage extends Model
         $line = app(AttachmentPayload::class)->listLine($this->attachments);
 
         return $line === '' ? (string) $this->content : ltrim($this->content."\n".$line);
+    }
+
+    /** Without what Brain has written down about the files: a long text for its own use, not for a reader. */
+    public function attributesToArray(): array
+    {
+        $attributes = parent::attributesToArray();
+
+        if (is_array($attributes['metadata'] ?? null)) {
+            unset($attributes['metadata'][FileDescriber::KEPT]);
+        }
+
+        return $attributes;
     }
 
     /**
