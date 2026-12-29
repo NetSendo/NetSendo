@@ -676,5 +676,12 @@ return [
             'too_many_files' => 'Do jednej wiadomości możesz dodać najwyżej tyle plików: :max.',
             'not_found' => 'Tego pliku już nie ma. Dodaj go ponownie.',
         ],
+        'notice_switched' => 'Model :from nie przyjął obrazów. Odpowiedział model :to (:provider).',
+        'notice_no_pictures' => 'Żaden z podłączonych modeli nie przyjął obrazów, więc ta odpowiedź powstała na podstawie samego tekstu.',
+        'notice_pages_cut' => 'Z pliku :name odczytano :read z :total stron.',
+        'notice_text_cut' => 'Tekst pliku :name był za długi i został przycięty.',
+        'notice_pictures_left_out' => 'Liczba obrazów, które nie zmieściły się w zapytaniu: :count.',
+        'notice_file_missing' => 'Plik :name nie jest już dostępny.',
+        'no_model_reads_pictures' => 'Żaden z podłączonych modeli nie przyjął obrazów. Podłącz lub wybierz model, który czyta obrazy, w Ustawienia → Integracje AI, a potem wyślij pliki ponownie.',
     ],
 ];

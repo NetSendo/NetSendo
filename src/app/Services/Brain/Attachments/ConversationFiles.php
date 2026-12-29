@@ -1,0 +1,24 @@
+<?php
+
+namespace App\Services\Brain\Attachments;
+
+/** What a model gets of the files of a conversation. */
+final class ConversationFiles
+{
+    /**
+     * @param  array<int, string>  $texts  message id => section to put after that message's text
+     * @param  list<array{mime: string, data: string}>  $images  base64, in the order of their labels
+     * @param  list<string>  $notices  sentences in the user's language
+     */
+    public function __construct(
+        public readonly array $texts,
+        public readonly array $images,
+        public readonly array $notices,
+        public readonly bool $answerableWithoutImages,
+    ) {}
+
+    public function hasImages(): bool
+    {
+        return $this->images !== [];
+    }
+}

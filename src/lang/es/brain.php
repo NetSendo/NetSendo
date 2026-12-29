@@ -671,5 +671,12 @@ return [
             'too_many_files' => 'Puedes añadir como máximo :max archivos a un mensaje.',
             'not_found' => 'Este archivo ya no está. Vuelve a añadirlo.',
         ],
+        'notice_switched' => 'El modelo :from no aceptó las imágenes. Respondió el modelo :to (:provider).',
+        'notice_no_pictures' => 'Ninguno de los modelos conectados aceptó las imágenes, así que esta respuesta se basa solo en el texto.',
+        'notice_pages_cut' => 'De :name he leído :read de :total páginas.',
+        'notice_text_cut' => 'El texto de :name era demasiado largo y se ha recortado.',
+        'notice_pictures_left_out' => 'Imágenes que no cupieron en la solicitud: :count.',
+        'notice_file_missing' => ':name ya no está disponible.',
+        'no_model_reads_pictures' => 'Ninguno de los modelos conectados aceptó las imágenes. Conecta o elige uno que lea imágenes en Configuración → Integraciones de IA y vuelve a enviar los archivos.',
     ],
 ];

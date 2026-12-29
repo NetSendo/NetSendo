@@ -6,10 +6,14 @@ use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
 use App\Models\AiConversationMessage;
 use App\Models\User;
+use App\Services\Brain\Attachments\AttachmentPayload;
+use App\Services\Brain\Attachments\ConversationFiles;
 use Illuminate\Support\Collection;
 
 class ConversationManager
 {
+    public function __construct(private AttachmentPayload $attachmentPayload) {}
+
     /**
      * Get or create an active conversation for a user and channel.
      */
@@ -268,6 +272,36 @@ TELEGRAM_BLOCK;
         $messages = array_merge($messages, $history);
 
         return $messages;
+    }
+
+    /**
+     * The messages as buildAiPayload() builds them, with the files of each message described
+     * after its text. The pictures travel beside the messages.
+     *
+     * @return array{0: array, 1: ConversationFiles}
+     */
+    public function buildAiPayloadWithFiles(
+        AiConversation $conversation,
+        User $user,
+        string $knowledgeContext = '',
+        int $historyLimit = 20,
+    ): array {
+        $history = $conversation->getRecentMessages($historyLimit);
+        $files = $this->attachmentPayload->forHistory($history);
+        $messages = [[
+            'role' => 'system',
+            'content' => $this->buildSystemPrompt($user, $knowledgeContext),
+        ]];
+
+        foreach ($history as $message) {
+            $section = $files->texts[$message->id] ?? null;
+            $messages[] = [
+                'role' => $message->role === 'tool' ? 'assistant' : $message->role,
+                'content' => $section === null ? $message->content : ltrim(rtrim((string) $message->content)."\n\n".$section),
+            ];
+        }
+
+        return [$messages, $files];
     }
 
     /**

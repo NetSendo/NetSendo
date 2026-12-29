@@ -671,5 +671,12 @@ return [
             'too_many_files' => 'You can add at most :max files to one message.',
             'not_found' => 'This file is no longer there. Add it again.',
         ],
+        'notice_switched' => 'Model :from did not accept the pictures. Model :to (:provider) answered.',
+        'notice_no_pictures' => 'None of the connected models accepted the pictures, so this answer comes from the text alone.',
+        'notice_pages_cut' => 'From :name I read :read of :total pages.',
+        'notice_text_cut' => 'The text of :name was too long and was cut.',
+        'notice_pictures_left_out' => ':count pictures did not fit into the request.',
+        'notice_file_missing' => ':name is no longer available.',
+        'no_model_reads_pictures' => 'None of the connected models accepted the pictures. Connect or choose one that reads pictures under Settings → AI integrations, then send the files again.',
     ],
 ];

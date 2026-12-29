@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Brain\Attachments\AttachmentPayload;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -36,6 +37,14 @@ class AiConversationMessage extends Model
     public function attachments(): HasMany
     {
         return $this->hasMany(BrainAttachment::class, 'ai_conversation_message_id')->orderBy('id');
+    }
+
+    /** The text and, on a new line, the names of the files, for the places that do not read them. */
+    public function textWithFiles(): string
+    {
+        $line = app(AttachmentPayload::class)->listLine($this->attachments);
+
+        return $line === '' ? (string) $this->content : ltrim($this->content."\n".$line);
     }
 
     /**

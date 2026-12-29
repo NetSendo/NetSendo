@@ -1,0 +1,171 @@
+<?php
+
+namespace App\Services\Brain\Attachments;
+
+use App\Models\AiBrainSettings;
+use App\Models\AiIntegration;
+use App\Services\AI\ImagesRefused;
+use Throwable;
+
+/**
+ * One answer's walk over the models: when one turns the pictures down the next is asked, and
+ * when all did, the text is answered alone.
+ */
+class PictureAnswer
+{
+    /** @var array{0: AiIntegration, 1: ?string} the pair to ask now */
+    private array $current;
+
+    /** @var array{0: AiIntegration, 1: ?string}|null the first pair that turned the pictures down */
+    private ?array $refused = null;
+
+    /** @var list<array{0: AiIntegration, 1: ?string}> */
+    private array $untried = [];
+
+    private bool $dropped = false;
+
+    private bool $nothingReads = false;
+
+    /** @param  array{0: AiIntegration, 1: ?string}  $chosen */
+    private function __construct(
+        private readonly PictureRoute $route,
+        private readonly array $chosen,
+        private readonly ConversationFiles $files,
+    ) {
+        $this->current = $chosen;
+    }
+
+    public static function start(
+        PictureRoute $route,
+        AiIntegration $chosen,
+        ?string $model,
+        AiBrainSettings $settings,
+        ConversationFiles $files,
+    ): self {
+        $answer = new self($route, [$chosen, $model], $files);
+
+        if ($files->hasImages()) {
+            $answer->untried = $route->candidates($chosen, $model, $settings);
+
+            if ($route->refuses($chosen, $model)) {
+                $answer->refused = $answer->chosen;
+            }
+
+            // Without a next pair or a text the chosen one is asked again: it may have changed
+            if (! $answer->next() && $files->answerableWithoutImages) {
+                $answer->dropPictures();
+            }
+        }
+
+        return $answer;
+    }
+
+    public function integration(): AiIntegration
+    {
+        return $this->current[0];
+    }
+
+    public function model(): ?string
+    {
+        return $this->current[1];
+    }
+
+    /** @return list<array{mime: string, data: string}> empty once the pictures were dropped */
+    public function images(): array
+    {
+        return $this->dropped ? [] : $this->files->images;
+    }
+
+    /** True: call again with integration(), model() and images() */
+    public function retryAfter(Throwable $e): bool
+    {
+        if ($this->images() === [] || ! ImagesRefused::matches($e)) {
+            return false;
+        }
+
+        $this->route->remember(...$this->current);
+        $this->refused ??= $this->current;
+
+        if ($this->next()) {
+            return true;
+        }
+
+        if ($this->files->answerableWithoutImages) {
+            $this->dropPictures();
+
+            return true;
+        }
+
+        $this->nothingReads = true;
+
+        return false;
+    }
+
+    /** Every model turned the pictures down and there is no text to answer from */
+    public function nothingReadsPictures(): bool
+    {
+        return $this->nothingReads;
+    }
+
+    /** The plan rests and its stand-in took over: no refusal, so nothing is said about it here */
+    public function follow(AiIntegration $integration, ?string $model): void
+    {
+        $this->current = [$integration, $model];
+        $this->forget($this->current);
+    }
+
+    /** @return list<string> sentences in the user's language */
+    public function notices(): array
+    {
+        $notices = $this->files->notices;
+
+        if ($this->dropped) {
+            $notices[] = __('brain.attachments.notice_no_pictures');
+        } elseif ($this->refused && ! $this->nothingReads && ! $this->same($this->current, $this->chosen)) {
+            $notices[] = __('brain.attachments.notice_switched', [
+                'from' => $this->modelName($this->refused),
+                'to' => $this->modelName($this->current),
+                'provider' => $this->current[0]->name,
+            ]);
+        }
+
+        return $notices;
+    }
+
+    /** Moves to the next pair that is not known to turn pictures down */
+    private function next(): bool
+    {
+        while ($pair = array_shift($this->untried)) {
+            if (! $this->route->refuses(...$pair)) {
+                $this->current = $pair;
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function dropPictures(): void
+    {
+        $this->dropped = true;
+        $this->current = $this->chosen;
+    }
+
+    private function forget(array $asked): void
+    {
+        $this->untried = array_values(array_filter($this->untried, fn (array $pair) => ! $this->same($pair, $asked)));
+    }
+
+    private function same(array $one, array $other): bool
+    {
+        return PictureRoute::key(...$one) === PictureRoute::key(...$other);
+    }
+
+    private function modelName(array $pair): string
+    {
+        [$integration, $model] = $pair;
+
+        return $integration->usageModel($model ?: $integration->default_model) ?? $integration->name;
+    }
+}

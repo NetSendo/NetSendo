@@ -671,5 +671,12 @@ return [
             'too_many_files' => 'Sie können höchstens :max Dateien zu einer Nachricht hinzufügen.',
             'not_found' => 'Diese Datei ist nicht mehr vorhanden. Fügen Sie sie erneut hinzu.',
         ],
+        'notice_switched' => 'Das Modell :from hat die Bilder nicht angenommen. Geantwortet hat das Modell :to (:provider).',
+        'notice_no_pictures' => 'Keines der verbundenen Modelle hat die Bilder angenommen, daher beruht diese Antwort nur auf dem Text.',
+        'notice_pages_cut' => 'Aus :name habe ich :read von :total Seiten gelesen.',
+        'notice_text_cut' => 'Der Text von :name war zu lang und wurde gekürzt.',
+        'notice_pictures_left_out' => 'Anzahl der Bilder, die nicht in die Anfrage passten: :count.',
+        'notice_file_missing' => ':name ist nicht mehr verfügbar.',
+        'no_model_reads_pictures' => 'Keines der verbundenen Modelle hat die Bilder angenommen. Verbinden oder wählen Sie unter Einstellungen → KI-Integrationen ein Modell, das Bilder liest, und senden Sie die Dateien dann erneut.',
     ],
 ];
