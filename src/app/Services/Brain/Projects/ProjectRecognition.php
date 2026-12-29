@@ -66,12 +66,17 @@ final class ProjectRecognition
 
     /**
      * The owner's own choice: 'auto', 'none' or the id of an active project.
+     *
+     * @throws InvalidArgumentException when it is none of these now
      */
     public function choose(AiConversation $conversation, User $user, int|string $project): void
     {
         if ($project === 'auto') {
             $conversation->project_choice = 'auto';
         } else {
+            // The project may have ended since the request was checked
+            $this->directory->forget($user->id);
+
             $chosen = $project === 'none' ? null : ($this->directory->find($user->id, $project)
                 ?? throw new InvalidArgumentException('Not an active project of this user.'));
 

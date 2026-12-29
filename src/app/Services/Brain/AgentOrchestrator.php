@@ -50,6 +50,7 @@ use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use App\Services\Brain\SituationAnalyzer;
+use InvalidArgumentException;
 
 class AgentOrchestrator
 {
@@ -71,6 +72,9 @@ class AgentOrchestrator
 
     /** The conversation the last streamConversation() call resolved or opened. */
     public ?int $streamConversationId = null;
+
+    /** Whether that call has applied the project of the request, so that nobody applies it again. */
+    public bool $streamProjectEntered = false;
 
     public function __construct(
         protected AiService $aiService,
@@ -503,7 +507,12 @@ class AgentOrchestrator
     protected function enterProject(AiConversation $conversation, User $user, int|string|null $project): void
     {
         if ($project !== null) {
-            app(ProjectRecognition::class)->choose($conversation, $user, $project);
+            try {
+                app(ProjectRecognition::class)->choose($conversation, $user, $project);
+            } catch (InvalidArgumentException) {
+                // Archived or deleted since the request was checked: as if nothing was chosen,
+                // because the message still has to be answered
+            }
         }
 
         CurrentProject::swap(app(ProjectDirectory::class)->find($user->id, $conversation->brain_project_id));
@@ -1820,6 +1829,7 @@ PROMPT;
     ): ?\Generator {
         $startTime = microtime(true);
         $this->streamConversationId = null;
+        $this->streamProjectEntered = false;
         [$files, $resent] = $this->attachmentStore->forMessage($user, $message, $attachmentIds);
 
         if ($resent) {
@@ -1853,6 +1863,7 @@ PROMPT;
         // When this method returns null the caller continues in this same conversation
         $this->streamConversationId = $conversation->id;
         $this->enterProject($conversation, $user, $project);
+        $this->streamProjectEntered = true;
 
         // DO NOT save user message here!
         // If this method returns null (non-streamable), the caller falls back to processMessage()

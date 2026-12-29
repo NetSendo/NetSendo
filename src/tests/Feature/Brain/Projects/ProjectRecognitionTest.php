@@ -290,6 +290,80 @@ class ProjectRecognitionTest extends TestCase
         $say(['project' => (string) $this->foreignProject()->id])->assertStatus(422)->assertJsonValidationErrors('project');
     }
 
+    public static function waysToEnd(): array
+    {
+        return ['deleted' => ['delete'], 'deleted by another process' => ['delete elsewhere'], 'archived by another process' => ['archive elsewhere']];
+    }
+
+    #[DataProvider('waysToEnd')]
+    public function test_a_chosen_project_that_ends_while_the_stream_hands_over_is_told(string $way): void
+    {
+        $this->fakeStreams();
+        $a = $this->project('A');
+        $this->project('B');
+        $this->fakeModel([self::CLASSIFICATION => function () use ($a, $way) {
+            $this->end($a, $way);
+
+            return json_encode(['requires_agent' => true, 'agent' => 'campaign', 'intent' => 'campaign', 'task_type' => 'campaign']);
+        }]);
+
+        $sent = $this->streamed('create a campaign', ['project' => $a->id]);
+
+        $last = end($sent);
+        $this->assertTrue($last['done']);
+        $this->assertNotSame('', $sent[0]['delta']);
+        $this->assertSame([null, 'auto', 'gone', ['id' => null, 'name' => 'A']], [
+            $last['project']['id'], $last['project']['choice'], $last['project']['notice'], $last['project']['other'],
+        ]);
+        $conversation = AiConversation::sole();
+        $this->assertSame([null, 'auto'], [$conversation->brain_project_id, $conversation->project_choice]);
+    }
+
+    #[DataProvider('waysToEnd')]
+    public function test_a_chosen_project_that_ends_before_the_choice_counts_as_not_chosen(string $way): void
+    {
+        $this->activateGold();
+        $b = $this->project('B');
+        $this->fakeModel([self::CLASSIFICATION => $this->intent(null)]);
+        $ending = null;
+        // The transcription runs between the check of the request and the choice
+        $this->mock(VoiceTranscriptionService::class)->shouldReceive('transcribe')->andReturnUsing(function () use (&$ending, $way) {
+            $this->end($ending, $way);
+
+            return 'hello';
+        });
+        $kept = $this->conversation(['brain_project_id' => $b->id, 'project_choice' => 'manual']);
+
+        foreach ([['force_new' => '1', 'state' => [null, 'auto']], ['conversation_id' => $kept->id, 'state' => [$b->id, 'manual']]] as $i => $case) {
+            $ending = $this->project("A{$i}");
+            $state = $case['state'];
+            unset($case['state']);
+
+            $this->actingAs($this->user)->post(
+                route('brain.api.chat.voice'),
+                ['audio' => UploadedFile::fake()->create('voice.mp3', 5, 'audio/mpeg'), 'project' => (string) $ending->id, ...$case],
+                ['Accept' => 'application/json'],
+            )->assertOk()->assertJsonPath('message', 'Brain answer')
+                ->assertJsonPath('project.id', $state[0])->assertJsonPath('project.choice', $state[1]);
+        }
+    }
+
+    public function test_a_choice_is_applied_once_when_the_stream_hands_over(): void
+    {
+        $this->fakeStreams();
+        [$a, $b] = [$this->project('A'), $this->project('B')];
+        $this->fakeModel([self::CLASSIFICATION => function () use ($b) {
+            // The owner chooses again in another tab while the model answers
+            app(ProjectRecognition::class)->choose(AiConversation::sole(), $this->user, $b->id);
+
+            return json_encode(['requires_agent' => true, 'agent' => 'campaign', 'intent' => 'campaign', 'task_type' => 'campaign']);
+        }]);
+
+        $sent = $this->streamed('create a campaign', ['project' => $a->id]);
+
+        $this->assertSame([$b->id, 'manual'], [end($sent)['project']['id'], end($sent)['project']['choice']]);
+    }
+
     // --- Paths that ask no model ---------------------------------------------------------------
 
     public function test_a_short_follow_up_takes_a_named_project(): void
@@ -691,9 +765,28 @@ class ProjectRecognitionTest extends TestCase
         $this->chat('hello')->assertOk()->assertJsonMissingPath('project');
 
         $this->assertNotEmpty($this->prompts);
-        foreach ([self::BLOCK, '--- PROJECT:', '[project:', '[shared]', '"project_id"', 'Foreign'] as $mark) {
-            $this->assertNull($this->promptWith($mark), $mark);
-        }
+        $this->assertNoTrace();
+    }
+
+    public function test_the_stream_of_an_account_without_projects_sees_no_trace_of_them(): void
+    {
+        $this->fakeStreams();
+        $this->fakeModel([]);
+        $this->streamed('hello');
+        $callsBefore = count($this->prompts);
+
+        $this->project('A');
+        $this->foreignProject();
+        BrainProject::where('user_id', $this->user->id)->delete();
+        app(ProjectDirectory::class)->forget();
+        $this->prompts = [];
+        $sent = $this->streamed('hello', ['force_new' => true]);
+
+        $this->assertTrue(end($sent)['done']);
+        $this->assertArrayNotHasKey('project', end($sent));
+        $this->assertGreaterThan(0, $callsBefore);
+        $this->assertCount($callsBefore, $this->prompts);
+        $this->assertNoTrace();
     }
 
     public function test_projects_of_another_account_reach_no_prompt_and_no_answer(): void
@@ -727,6 +820,22 @@ class ProjectRecognitionTest extends TestCase
     {
         app(ProjectRecognition::class)->releaseConversations($project);
         BrainProject::whereKey($project->id)->delete();
+    }
+
+    private function end(BrainProject $project, string $way): void
+    {
+        match ($way) {
+            'delete' => $project->delete(),
+            'delete elsewhere' => $this->deleteElsewhere($project),
+            'archive elsewhere' => BrainProject::whereKey($project->id)->update(['archived_at' => now()]),
+        };
+    }
+
+    private function assertNoTrace(): void
+    {
+        foreach ([self::BLOCK, '--- PROJECT:', '[project:', '[shared]', '"project_id"', 'Foreign'] as $mark) {
+            $this->assertNull($this->promptWith($mark), $mark);
+        }
     }
 
     /** From here on the user of the test is the owner of a tool server with a scripted model. */

@@ -229,7 +229,7 @@ class BrainController extends Controller
                         $openedId ?? $conversationId,
                         $openedId ? false : $forceNew,
                         $attachmentIds,
-                        $project,
+                        $this->orchestrator->streamProjectEntered ? null : $project,
                     );
                 }
             } catch (AttachmentRejected $e) {
