@@ -16,6 +16,7 @@ class ActiveAiModelsController extends Controller
         $integrations = AiIntegration::with('models')
             ->usable()
             ->configured()
+            ->planFirst()
             ->get()
             ->map(function ($integration) {
                 // availableModels() merges the default catalog with stored/fetched

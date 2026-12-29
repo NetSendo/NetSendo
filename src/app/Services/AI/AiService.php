@@ -2,7 +2,9 @@
 
 namespace App\Services\AI;
 
+use App\Models\AiBrainSettings;
 use App\Models\AiIntegration;
+use App\Services\AI\ChatGptPlan\PlanException;
 use App\Services\AI\Contracts\CallsTools;
 use App\Services\AI\Providers\AnthropicProvider;
 use App\Services\AI\Providers\GeminiProvider;
@@ -116,26 +118,57 @@ class AiService
     }
 
     /**
-     * Generate content based on a prompt.
+     * Who answers a request the ChatGPT plan has just refused because it cannot answer for now: the
+     * Brain model of the user the work belongs to, or without one the default integration. Null
+     * when no other provider can, and after any other refusal.
+     *
+     * @return ?array{AiIntegration, ?string} the integration and the model (null = its default)
      */
-    public function generateContent(string $prompt, AiIntegration $integration, array $options = []): string
+    public function standIn(PlanException $refusal, ?AiBrainSettings $brain = null): ?array
     {
-        $provider = $this->getProvider($integration);
+        if (!$refusal->rests()) {
+            return null;
+        }
 
-        return $provider->generateText($prompt, $options['model'] ?? null, $options);
+        $next = $brain ? $brain->fallbackAi(null, null) : [$this->getDefaultIntegration(), null];
+
+        return isset($next[0]) && !$next[0]->isChatGptPlan() ? $next : null;
     }
 
     /**
-     * Generate content and return real token usage alongside the text.
+     * Generate content based on a prompt. A request the ChatGPT plan cannot answer for now is
+     * answered by the next provider (see standIn()).
+     */
+    public function generateContent(string $prompt, AiIntegration $integration, array $options = []): string
+    {
+        try {
+            return $this->getProvider($integration)->generateText($prompt, $options['model'] ?? null, $options);
+        } catch (PlanException $e) {
+            [$next, $model] = $this->standIn($e) ?? throw $e;
+
+            return $this->generateContent($prompt, $next, ['model' => $model] + $options);
+        }
+    }
+
+    /**
+     * Generate content and return real token usage alongside the text. A request the ChatGPT plan
+     * cannot answer for now is answered by the next provider (see standIn()), whose model is
+     * then the one returned.
      *
+     * @param  bool  $standIn  false when the caller goes to another provider by itself
      * @return array{text: string, tokens_input: int, tokens_output: int, model: ?string}
      */
-    public function generateContentWithUsage(string $prompt, AiIntegration $integration, array $options = []): array
+    public function generateContentWithUsage(string $prompt, AiIntegration $integration, array $options = [], bool $standIn = true): array
     {
-        $provider = $this->getProvider($integration);
         $model = $options['model'] ?? $integration->default_model;
 
-        $result = $provider->generateTextWithUsage($prompt, $options['model'] ?? null, $options);
+        try {
+            $result = $this->getProvider($integration)->generateTextWithUsage($prompt, $options['model'] ?? null, $options);
+        } catch (PlanException $e) {
+            [$next, $model] = ($standIn ? $this->standIn($e) : null) ?? throw $e;
+
+            return $this->generateContentWithUsage($prompt, $next, ['model' => $model] + $options);
+        }
 
         return [
             'text' => $result['text'] ?? '',
@@ -213,8 +246,7 @@ class AiService
         // for the ChatGPT plan, working. A working plan goes before the API keys.
         return AiIntegration::usable()
             ->configured()
-            ->orderByRaw('CASE WHEN provider = ? THEN 0 ELSE 1 END', [AiIntegration::CHATGPT_PLAN])
-            ->orderBy('id')
+            ->planFirst()
             ->first();
     }
 }

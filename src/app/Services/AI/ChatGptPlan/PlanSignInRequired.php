@@ -5,8 +5,18 @@ namespace App\Services\AI\ChatGptPlan;
 /** The sign-in is gone: somebody has to sign in to ChatGPT with a code again. */
 final class PlanSignInRequired extends PlanException
 {
-    public function __construct()
+    public function reason(): string
     {
-        parent::__construct(__('ai.chatgpt_plan.errors.sign_in_again'));
+        return 'sign_in';
+    }
+
+    public function rests(): bool
+    {
+        return true;
+    }
+
+    protected function sentence(?string $language, ?string $timezone): string
+    {
+        return __('ai.chatgpt_plan.errors.sign_in_again', [], $language);
     }
 }

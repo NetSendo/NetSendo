@@ -7,6 +7,7 @@ use App\Models\AiExecutionLog;
 use App\Models\AiIntegration;
 use App\Models\User;
 use App\Services\AI\AiService;
+use App\Services\AI\ChatGptPlan\PlanException;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -39,12 +40,13 @@ class BrainAi
         $startTime = microtime(true);
 
         try {
-            $result = $aiService->generateContentWithUsage($prompt, $integration, $options);
+            // The fallback below chooses who answers instead of a ChatGPT plan that stops
+            $result = $aiService->generateContentWithUsage($prompt, $integration, $options, standIn: false);
         } catch (\Exception $e) {
             // The model assigned to the task failed: retry once on the Brain model
             $fallback = AiBrainSettings::getForUser($user->id)->fallbackAi($integration, $options['model'] ?? null);
             if (!$fallback) {
-                throw $e;
+                throw $e instanceof PlanException ? $e->speakTo($user) : $e;
             }
 
             Log::warning('BrainAi: task model failed, retrying on the Brain model', [

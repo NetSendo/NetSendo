@@ -9,6 +9,7 @@ use App\Models\ContactList;
 use App\Models\Message;
 use App\Models\AutomationRule;
 use App\Services\AI\AiService;
+use App\Services\AI\ChatGptPlan\PlanState;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -83,7 +84,7 @@ class CampaignArchitectService
         $integration = $this->aiService->getDefaultIntegration();
 
         if (!$integration) {
-            throw new \Exception('No AI integration configured. Please configure AI in Settings.');
+            throw PlanState::obstacle() ?? new \Exception('No AI integration configured. Please configure AI in Settings.');
         }
 
         // Get benchmark data for this industry/goal

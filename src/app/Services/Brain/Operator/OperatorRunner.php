@@ -10,6 +10,7 @@ use App\Models\BrainOperatorSettings;
 use App\Models\BrainOperatorTask;
 use App\Models\BrainToolCall;
 use App\Models\User;
+use App\Services\AI\ChatGptPlan\PlanState;
 use App\Services\AI\Tools\ToolCall;
 use App\Services\AI\Tools\ToolCallingUnsupported;
 use App\Services\AI\Tools\ToolRequestTimedOut;
@@ -117,7 +118,7 @@ final class OperatorRunner
         [$integration, $model] = $brain->aiFor('tools');
 
         if ($integration === null) {
-            throw new OperatorRefused('no_model');
+            throw new OperatorRefused('no_model', PlanState::obstacle());
         }
 
         $task = new BrainOperatorTask([

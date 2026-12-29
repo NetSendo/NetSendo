@@ -24,6 +24,21 @@ final class PlanState
     {
     }
 
+    /**
+     * Why the connected plan does not answer now, as the sentence for the user. Null when it works
+     * and when it is not meant to: none connected, the installation's switch or the row turned off.
+     */
+    public static function obstacle(): ?PlanException
+    {
+        $plan = AiIntegration::chatGptPlanEnabled() ? AiIntegration::chatGptPlan() : null;
+
+        return match (true) {
+            ! $plan?->is_active, $plan->planWorks() => null,
+            $plan->plan_status === AiIntegration::PLAN_LIMITED => new PlanLimitReached($plan->plan_limited_until),
+            default => new PlanSignInRequired,
+        };
+    }
+
     /** The plan answered: a limit that was in effect is over. */
     public function working(AiIntegration $plan): void
     {

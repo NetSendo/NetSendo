@@ -367,6 +367,14 @@ class AiIntegration extends Model
         });
     }
 
+    /** A working ChatGPT plan before the API keys, the rest in the order they were added. */
+    public function scopePlanFirst($query)
+    {
+        return $query
+            ->orderByRaw('CASE WHEN provider = ? THEN 0 ELSE 1 END', [self::CHATGPT_PLAN])
+            ->orderBy('id');
+    }
+
     /**
      * Integrations that have something to identify themselves with: an API key, a ChatGPT
      * plan sign-in, or nothing needed (Ollama).

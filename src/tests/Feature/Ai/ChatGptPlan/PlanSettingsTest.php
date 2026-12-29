@@ -562,23 +562,6 @@ class PlanSettingsTest extends TestCase
         });
     }
 
-    /** @return list<array<string, mixed>> what the browser received */
-    private function stream(): array
-    {
-        // The route ends the innermost output buffer, which has to be ours
-        $sent = '';
-        ob_start(function (string $chunk) use (&$sent) {
-            $sent .= $chunk;
-
-            return '';
-        });
-        ob_start();
-        $this->post('/brain/api/chat/stream', ['message' => 'Hello there'])->assertOk()->baseResponse->sendContent();
-        ob_end_clean();
-
-        return array_map(fn (string $line) => json_decode(substr($line, 6), true), array_values(array_filter(explode("\n\n", $sent))));
-    }
-
     private function answer(): AiConversationMessage
     {
         return AiConversation::where('user_id', $this->admin->id)->sole()->messages()->where('role', 'assistant')->sole();
