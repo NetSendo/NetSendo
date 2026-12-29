@@ -3,8 +3,10 @@
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -117,30 +119,60 @@ return new class extends Migration
             return;
         }
 
-        $secretKey = $this->readable($settings['stripe_secret_key']);
+        $secretKey = $this->readable($settings, 'stripe_secret_key');
         $plainSecretKey = $secretKey === null ? null : Crypt::decryptString($secretKey);
-        $webhookSecret = $this->readable($settings['stripe_webhook_secret'] ?? null);
-        $oauth = ($settings['stripe_connection_mode'] ?? null) === 'oauth';
+        $oauth = $this->signedIn($settings, $plainSecretKey);
+        $webhookSecret = $this->readable($settings, 'stripe_webhook_secret');
+
+        // Still there when only this migration was rolled back
+        $existing = DB::table('stripe_connections')
+            ->where('answers_legacy_url', true)
+            ->whereNull('disconnected_at')
+            ->orderBy('id')
+            ->first();
+
         $accountId = $oauth ? ($settings['stripe_oauth_stripe_user_id'] ?? null) : null;
+        $keyWebhookSecret = $webhookSecret;
+
+        if ($existing) {
+            // The settings do not name the account of a key, so it stays with the same key
+            if (!$oauth && $existing->mode === 'api_key' && $plainSecretKey !== null
+                && $this->decrypted($existing->secret_key) === $plainSecretKey) {
+                $accountId = $existing->stripe_account_id;
+            }
+            // The keyed address may have got a secret of its own, which the settings never held
+            if ($this->decrypted($existing->webhook_secret) !== $this->decrypted($existing->legacy_webhook_secret)) {
+                $keyWebhookSecret = $existing->webhook_secret;
+            }
+        }
+
         $livemode = !str_contains((string) $plainSecretKey, '_test_');
 
-        $connectionId = DB::table('stripe_connections')->insertGetId([
-            'user_id' => $ownerId,
-            'name' => 'Stripe',
+        $values = [
             'mode' => $oauth ? 'oauth' : 'api_key',
             'stripe_account_id' => $accountId,
             'livemode' => $livemode,
             'publishable_key' => $settings['stripe_publishable_key'] ?? null,
             'secret_key' => $secretKey,
-            'refresh_token' => $oauth ? $this->readable($settings['stripe_oauth_refresh_token'] ?? null) : null,
-            'webhook_secret' => $webhookSecret,
+            'refresh_token' => $oauth ? $this->readable($settings, 'stripe_oauth_refresh_token') : null,
+            'webhook_secret' => $keyWebhookSecret,
             'legacy_webhook_secret' => $webhookSecret,
-            'webhook_key' => Str::random(40),
-            'answers_legacy_url' => true,
             'account_key' => $accountId ? $accountId . ($livemode ? ':live' : ':test') : null,
-            'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ];
+
+        if ($existing) {
+            $connectionId = $existing->id;
+            DB::table('stripe_connections')->where('id', $connectionId)->update($values);
+        } else {
+            $connectionId = DB::table('stripe_connections')->insertGetId($values + [
+                'user_id' => $ownerId,
+                'name' => 'Stripe',
+                'webhook_key' => Str::random(40),
+                'answers_legacy_url' => true,
+                'created_at' => now(),
+            ]);
+        }
 
         foreach (self::TABLES as $table) {
             DB::table($table)->whereNull('stripe_connection_id')->update(['stripe_connection_id' => $connectionId]);
@@ -148,7 +180,9 @@ return new class extends Migration
 
         // Sign in with Stripe exchanges its code with the platform's key, which
         // so far was the one in the settings
-        if (!$oauth && $secretKey !== null && !empty($settings['stripe_client_id'])
+        $clientId = config('services.stripe.client_id') ?: ($settings['stripe_client_id'] ?? null);
+
+        if (!$oauth && $secretKey !== null && $clientId
             && !DB::table('settings')->where('key', 'stripe_platform_secret_key')->exists()) {
             $this->saveSetting('stripe_platform_secret_key', $secretKey);
         }
@@ -188,23 +222,59 @@ return new class extends Migration
             $this->saveSetting($key, $value);
         }
 
-        DB::table('settings')->where('key', 'stripe_platform_secret_key')->delete();
+        // Only the copy up() made; a platform key entered on its own stays
+        if ($connection->secret_key !== null) {
+            DB::table('settings')
+                ->where('key', 'stripe_platform_secret_key')
+                ->where('value', $connection->secret_key)
+                ->delete();
+        }
     }
 
-    /** The encrypted value, or null when this installation cannot decrypt it. */
-    private function readable(?string $encrypted): ?string
+    /**
+     * A sign-in mode stays behind when a key is typed in afterwards. The secret
+     * key is what was used, so another access token no longer describes it.
+     */
+    private function signedIn(Collection $settings, ?string $plainSecretKey): bool
+    {
+        if (($settings['stripe_connection_mode'] ?? null) !== 'oauth') {
+            return false;
+        }
+
+        $token = $this->readable($settings, 'stripe_oauth_access_token');
+
+        return $token === null || $plainSecretKey === null || Crypt::decryptString($token) === $plainSecretKey;
+    }
+
+    /** The encrypted value of a setting, or null when this installation cannot decrypt it. */
+    private function readable(Collection $settings, string $key): ?string
+    {
+        $encrypted = $settings[$key] ?? null;
+
+        if (empty($encrypted)) {
+            return null;
+        }
+
+        if ($this->decrypted($encrypted) === null) {
+            Log::warning('A Stripe setting could not be decrypted and was left out of the connection.', ['setting' => $key]);
+
+            return null;
+        }
+
+        return $encrypted;
+    }
+
+    private function decrypted(?string $encrypted): ?string
     {
         if (empty($encrypted)) {
             return null;
         }
 
         try {
-            Crypt::decryptString($encrypted);
+            return Crypt::decryptString($encrypted);
         } catch (DecryptException) {
             return null;
         }
-
-        return $encrypted;
     }
 
     private function saveSetting(string $key, string $value): void

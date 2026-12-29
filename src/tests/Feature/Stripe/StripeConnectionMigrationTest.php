@@ -10,6 +10,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -47,6 +48,8 @@ class StripeConnectionMigrationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        config(['services.stripe.client_id' => null]);
 
         $this->table = require database_path('migrations/2026_12_31_100000_create_stripe_connections_table.php');
         $this->data = require database_path('migrations/2026_12_31_100001_add_stripe_connection_to_stripe_tables.php');
@@ -138,8 +141,14 @@ class StripeConnectionMigrationTest extends TestCase
         $owner = User::factory()->create();
         Setting::create(['key' => 'stripe_secret_key', 'value' => 'not encrypted']);
         $this->sale($owner);
+        Log::spy();
 
         $this->migrate();
+
+        Log::shouldHaveReceived('warning')->once()->withArgs(
+            fn (string $message, array $context) => $context === ['setting' => 'stripe_secret_key']
+                && !str_contains($message, 'not encrypted')
+        );
 
         $connection = StripeConnection::sole();
         $this->assertNull($connection->secret_key);
@@ -157,6 +166,157 @@ class StripeConnectionMigrationTest extends TestCase
 
         $this->assertSame($encrypted, Setting::where('key', 'stripe_platform_secret_key')->value('value'));
         $this->assertSame('ca_1', Setting::where('key', 'stripe_client_id')->value('value'));
+    }
+
+    public function test_platform_key_is_kept_when_the_client_id_comes_from_the_environment(): void
+    {
+        config(['services.stripe.client_id' => 'ca_env']);
+        $this->rollBack();
+        User::factory()->create();
+        $this->settings(['stripe_secret_key' => 'sk_test_1']);
+        $encrypted = Setting::where('key', 'stripe_secret_key')->value('value');
+
+        $this->migrate();
+
+        $this->assertSame($encrypted, Setting::where('key', 'stripe_platform_secret_key')->value('value'));
+    }
+
+    public function test_key_entered_after_a_sign_in_is_not_given_the_old_account(): void
+    {
+        $this->rollBack();
+        User::factory()->create();
+        $this->settings([
+            'stripe_connection_mode' => 'oauth',
+            'stripe_oauth_stripe_user_id' => 'acct_old',
+            'stripe_oauth_refresh_token' => 'rt_old',
+            'stripe_oauth_access_token' => 'sk_test_old',
+            'stripe_oauth_publishable_key' => 'pk_test_old',
+            'stripe_publishable_key' => 'pk_test_typed',
+            'stripe_secret_key' => 'sk_test_typed',
+        ]);
+
+        $this->migrate();
+
+        $connection = StripeConnection::sole();
+        $this->assertSame('api_key', $connection->mode);
+        $this->assertSame('sk_test_typed', $connection->secret_key);
+        $this->assertSame('pk_test_typed', $connection->publishable_key);
+        $this->assertNull($connection->stripe_account_id);
+        $this->assertNull($connection->account_key);
+        $this->assertNull($connection->refresh_token);
+
+        $this->rollBack();
+
+        $this->assertEquals(
+            ['stripe_publishable_key' => 'pk_test_typed', 'stripe_secret_key' => 'sk_test_typed'],
+            $this->readSettings()
+        );
+    }
+
+    public function test_sign_in_with_an_unreadable_access_token_stays_a_sign_in(): void
+    {
+        $this->rollBack();
+        User::factory()->create();
+        $this->settings([
+            'stripe_connection_mode' => 'oauth',
+            'stripe_oauth_stripe_user_id' => 'acct_1',
+            'stripe_secret_key' => 'sk_test_1',
+        ]);
+        Setting::create(['key' => 'stripe_oauth_access_token', 'value' => 'not encrypted']);
+        Log::spy();
+
+        $this->migrate();
+
+        $this->assertSame('oauth', StripeConnection::sole()->mode);
+        $this->assertSame('acct_1', StripeConnection::sole()->stripe_account_id);
+        Log::shouldHaveReceived('warning')->once()->withArgs(
+            fn (string $message, array $context) => $context === ['setting' => 'stripe_oauth_access_token']
+        );
+    }
+
+    /** `migrate:rollback --step=1` leaves the table, and its row, in place. */
+    public function test_moving_the_settings_again_keeps_one_connection(): void
+    {
+        foreach (['api_key' => [], 'oauth' => [
+            'stripe_connection_mode' => 'oauth',
+            'stripe_oauth_stripe_user_id' => 'acct_1',
+            'stripe_oauth_access_token' => 'sk_test_1',
+            'stripe_oauth_refresh_token' => 'rt_1',
+        ]] as $mode => $signIn) {
+            $this->rollBack();
+            Setting::query()->delete();
+            DB::table('stripe_transactions')->delete();
+            DB::table('stripe_products')->delete();
+            $owner = User::factory()->create();
+            $this->settings([
+                'stripe_publishable_key' => 'pk_test_1',
+                'stripe_secret_key' => 'sk_test_1',
+                'stripe_webhook_secret' => 'whsec_old',
+                ...$signIn,
+            ]);
+            $this->sale($owner);
+            $this->migrate();
+            // The keyed address has a secret of its own, and the account became known
+            StripeConnection::sole()->update(['webhook_secret' => 'whsec_new', 'stripe_account_id' => 'acct_1']);
+            $first = StripeConnection::sole();
+
+            $this->data->down();
+            $this->data->up();
+
+            $connection = StripeConnection::sole();
+            $this->assertSame($first->id, $connection->id, $mode);
+            $this->assertSame($first->webhook_key, $connection->webhook_key, $mode);
+            $this->assertSame($mode, $connection->mode);
+            $this->assertSame('sk_test_1', $connection->secret_key, $mode);
+            $this->assertSame('pk_test_1', $connection->publishable_key, $mode);
+            $this->assertSame('whsec_new', $connection->webhook_secret, $mode);
+            $this->assertSame('whsec_old', $connection->legacy_webhook_secret, $mode);
+            $this->assertSame($mode === 'oauth' ? 'rt_1' : null, $connection->refresh_token, $mode);
+            $this->assertSame('acct_1', $connection->stripe_account_id, $mode);
+            $this->assertSame('acct_1:test', $connection->account_key, $mode);
+            $this->assertSame([$connection->id], DB::table('stripe_products')->pluck('stripe_connection_id')->all(), $mode);
+            $this->assertSame([$connection->id], DB::table('stripe_transactions')->pluck('stripe_connection_id')->all(), $mode);
+            $this->assertSame(0, Setting::whereIn('key', self::OLD_KEYS)->count(), $mode);
+        }
+    }
+
+    public function test_a_key_changed_before_the_settings_move_again_is_taken_over(): void
+    {
+        $this->rollBack();
+        User::factory()->create();
+        $this->settings(['stripe_secret_key' => 'sk_test_1', 'stripe_webhook_secret' => 'whsec_1']);
+        $this->migrate();
+        StripeConnection::sole()->update(['stripe_account_id' => 'acct_1']);
+        $this->data->down();
+        Setting::query()->whereIn('key', ['stripe_secret_key', 'stripe_webhook_secret'])->delete();
+        $this->settings(['stripe_secret_key' => 'sk_live_2', 'stripe_webhook_secret' => 'whsec_2']);
+
+        $this->data->up();
+
+        $connection = StripeConnection::sole();
+        $this->assertSame('sk_live_2', $connection->secret_key);
+        $this->assertTrue($connection->livemode);
+        $this->assertSame('whsec_2', $connection->webhook_secret);
+        $this->assertSame('whsec_2', $connection->legacy_webhook_secret);
+        $this->assertNull($connection->stripe_account_id);
+        $this->assertNull($connection->account_key);
+    }
+
+    public function test_rolling_back_keeps_a_platform_key_that_was_not_copied(): void
+    {
+        $this->rollBack();
+        User::factory()->create();
+        $this->settings([
+            'stripe_secret_key' => 'sk_test_1',
+            'stripe_client_id' => 'ca_1',
+            'stripe_platform_secret_key' => 'sk_test_platform',
+        ]);
+        $before = $this->readSettings();
+
+        $this->migrate();
+        $this->rollBack();
+
+        $this->assertEquals($before, $this->readSettings());
     }
 
     public function test_rolling_back_restores_the_settings(): void
