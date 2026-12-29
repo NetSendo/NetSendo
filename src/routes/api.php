@@ -505,6 +505,9 @@ Route::prefix('v1/brain')->middleware(['api.key:brain:read', 'throttle:api'])->g
     // Projects
     Route::get('projects', [\App\Http\Controllers\BrainProjectController::class, 'index'])
         ->name('api.v1.brain.projects.index');
+    Route::get('projects/{id}', [\App\Http\Controllers\BrainProjectController::class, 'read'])
+        ->whereNumber('id')
+        ->name('api.v1.brain.projects.show');
 
     // Action Plans
     Route::get('plans', [\App\Http\Controllers\BrainController::class, 'plans'])

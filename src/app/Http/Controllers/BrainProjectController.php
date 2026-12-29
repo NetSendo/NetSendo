@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Licensing\Feature;
-use App\Licensing\FeatureRequiresGold;
 use App\Models\BrainProject;
 use App\Models\Brand;
 use App\Models\KnowledgeEntry;
@@ -55,13 +54,16 @@ class BrainProjectController extends Controller
         return response()->json(['projects' => $this->presented($request, $request->boolean('active'))]);
     }
 
+    /** GET /api/v1/brain/projects/{id} */
+    public function read(Request $request, int $id): JsonResponse
+    {
+        return response()->json(['project' => self::present($this->ownProject($request, $id))]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $data = $this->validated($request);
-
-        if ($refusal = $this->refuseBackgroundWork($data)) {
-            return $refusal;
-        }
+        $this->ensureBackgroundWorkAllowed($data);
 
         $userId = $request->user()->id;
 
@@ -79,10 +81,7 @@ class BrainProjectController extends Controller
     {
         $project = $this->ownProject($request, $id);
         $data = $this->validated($request, $project);
-
-        if ($refusal = $this->refuseBackgroundWork($data)) {
-            return $refusal;
-        }
+        $this->ensureBackgroundWorkAllowed($data);
 
         $project->fill($data)->save();
 
@@ -268,23 +267,13 @@ class BrainProjectController extends Controller
     }
 
     /**
-     * Brain working on a project by itself is background work. Switching it off is free.
+     * Brain working on a project by itself is background work, refused (402) as in the settings.
+     * Switching it off is free.
      */
-    private function refuseBackgroundWork(array $data): ?JsonResponse
+    private function ensureBackgroundWorkAllowed(array $data): void
     {
-        if (! ($data['autonomous'] ?? false) || $this->license->allows(Feature::BrainAutonomy)) {
-            return null;
+        if ($data['autonomous'] ?? false) {
+            $this->license->ensureAllows(Feature::BrainAutonomy);
         }
-
-        $refusal = new FeatureRequiresGold(Feature::BrainAutonomy);
-
-        return response()->json([
-            'error' => 'Forbidden',
-            'code' => 'gold_required',
-            'message' => $refusal->getMessage(),
-            'feature' => $refusal->feature->value,
-            'required_plan' => $refusal->feature->plan(),
-            'upgrade_url' => route('license.index'),
-        ], 403);
     }
 }

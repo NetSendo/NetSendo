@@ -86,12 +86,21 @@ class ProjectHttpTest extends TestCase
     public function test_working_by_itself_needs_gold_and_everything_else_does_not(): void
     {
         $id = $this->project('A')->id;
-        $this->actingAs($this->user)->putJson(route('brain.api.projects.update', $id), ['name' => 'A', 'autonomous' => true])
-            ->assertStatus(403)
+        $this->actingAs($this->user);
+
+        // The panel opens its upgrade dialog on 402 with this code and reads the feature
+        $refused = fn ($response) => $response->assertStatus(402)
             ->assertJsonPath('code', 'gold_required')
             ->assertJsonPath('feature', 'brain_autonomy')
             ->assertJsonPath('message', __('license.gating.requires_gold', ['feature' => Feature::BrainAutonomy->label()]));
-        $this->postJson(route('brain.api.projects.store'), ['name' => 'B', 'autonomous' => true])->assertStatus(403);
+
+        $refused($this->putJson(route('brain.api.projects.update', $id), ['name' => 'A', 'autonomous' => true]));
+        $refused($this->postJson(route('brain.api.projects.store'), ['name' => 'B', 'autonomous' => true]));
+
+        $key = $this->key(['brain:write']);
+        $refused($this->withToken($key)->putJson("/api/v1/brain/projects/{$id}", ['autonomous' => true]));
+        $refused($this->withToken($key)->postJson('/api/v1/brain/projects', ['name' => 'B', 'autonomous' => true]));
+
         $this->assertSame(1, BrainProject::count());
         $this->assertFalse(BrainProject::find($id)->autonomous);
 
@@ -103,16 +112,34 @@ class ProjectHttpTest extends TestCase
 
     public function test_the_public_api_needs_the_brain_scopes(): void
     {
+        $single = '/api/v1/brain/projects/'.$this->project('Read me')->id;
+        $this->getJson($single)->assertUnauthorized();
+        $this->withToken($this->key(['subscribers:read']))->getJson($single)->assertForbidden();
+        $this->withToken($this->key(['brain:read']))->getJson($single)->assertOk();
+        $this->withToken($this->key(['brain:write']))->getJson($single)->assertOk();
+
         $this->withToken($this->key(['brain:read']))->getJson('/api/v1/brain/projects')->assertOk();
         $this->withToken($this->key(['brain:read']))->postJson('/api/v1/brain/projects', ['name' => 'A'])->assertForbidden();
-        $this->assertSame(0, BrainProject::count());
+        $this->assertSame(1, BrainProject::count());
         $id = $this->withToken($this->key(['brain:write']))->postJson('/api/v1/brain/projects', ['name' => 'A'])->assertCreated()->json('project.id');
 
         $write = $this->key(['brain:write']);
         $this->withToken($write)->putJson("/api/v1/brain/projects/{$id}", ['rules' => 'Short'])->assertOk()->assertJsonPath('project.rules', 'Short');
         $this->withToken($write)->postJson("/api/v1/brain/projects/{$id}/archive", ['archived' => true])->assertOk()->assertJsonPath('project.archived', true);
         $this->withToken($write)->deleteJson("/api/v1/brain/projects/{$id}")->assertOk();
-        $this->assertSame(0, BrainProject::count());
+        $this->assertSame(1, BrainProject::count());
+    }
+
+    public function test_one_project_is_read_over_the_public_api(): void
+    {
+        $project = $this->project('A', ['aliases' => ['alias'], 'description' => 'About', 'rules' => 'Rules', 'archived_at' => now()]);
+        $this->entry('One', $project);
+
+        $this->withToken($this->key(['brain:read']))->getJson("/api/v1/brain/projects/{$project->id}")->assertOk()->assertExactJson(['project' => [
+            'id' => $project->id, 'name' => 'A', 'aliases' => ['alias'], 'description' => 'About', 'rules' => 'Rules',
+            'default_mailbox_id' => null, 'brand_id' => null, 'autonomous' => false, 'archived' => true,
+            'counts' => ['knowledge' => 1],
+        ]]);
     }
 
     public function test_a_name_is_taken_whatever_its_case_and_also_by_an_archived_project(): void
@@ -312,6 +339,7 @@ class ProjectHttpTest extends TestCase
         $this->getJson(route('brain.api.projects.index'))->assertOk()->assertJsonCount(0, 'projects');
 
         $token = $this->key(['brain:write']);
+        $this->withToken($token)->getJson("/api/v1/brain/projects/{$foreign->id}")->assertNotFound();
         $this->withToken($token)->putJson("/api/v1/brain/projects/{$foreign->id}", ['name' => 'Y'])->assertNotFound();
         $this->withToken($token)->postJson("/api/v1/brain/projects/{$foreign->id}/archive", ['archived' => true])->assertNotFound();
         $this->withToken($token)->deleteJson("/api/v1/brain/projects/{$foreign->id}")->assertNotFound();
