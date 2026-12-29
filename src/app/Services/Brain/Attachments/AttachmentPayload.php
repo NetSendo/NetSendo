@@ -237,9 +237,10 @@ class AttachmentPayload
     }
 
     /**
-     * The read pages of a PDF the model gets neither as a picture nor as text.
+     * The read pages of a PDF that hold no text and are not sent as pictures. Pages whose text was
+     * cut off are not counted: that has a notice of its own.
      *
-     * @param  array<int, string>  $texts  page => text
+     * @param  array<int, string>  $texts  page => text the model gets
      */
     private function unseenPages(BrainAttachment $file, int $shown, array $texts): int
     {
@@ -247,7 +248,9 @@ class AttachmentPayload
 
         // The pictures of a PDF are always its first pages
         for ($page = $shown + 1; $page <= (int) $file->pages_read; $page++) {
-            $unseen += isset($texts[$page]) ? 0 : 1;
+            if (! isset($texts[$page]) && $this->withoutForgedEnd($file->pageText($page)) === '') {
+                $unseen++;
+            }
         }
 
         return $unseen;

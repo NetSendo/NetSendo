@@ -162,13 +162,23 @@ class AttachmentPayloadTest extends TestCase
         $this->makeLonger($scan, pages: 50, read: 50, text: " \n");
 
         $this->assertSame(
-            ['In scan.pdf, '.(50 - $rendered).' pages have no text I could read and were not shown as pictures.'],
+            ['Pages of scan.pdf with no text I could read that were not shown as pictures: '.(50 - $rendered).'.'],
             $this->files()->notices,
         );
 
         $this->makeLonger($this->say('', 'three-pages.pdf'), pages: 50, read: 50, text: 'Some text');
 
         $this->assertSame([], $this->files()->notices, 'Every page has text, and the scan was answered before');
+    }
+
+    public function test_pages_whose_text_was_cut_are_not_called_pages_without_text(): void
+    {
+        $this->say('Read this', 'three-pages.pdf');
+
+        $this->assertSame([
+            'The text of three-pages.pdf was too long and was cut.',
+            'Pictures that did not fit into the request: 2.',
+        ], $this->files(images: 1, chars: 10)->notices);
     }
 
     public function test_a_page_without_a_text_file_has_no_part(): void
@@ -217,7 +227,10 @@ class AttachmentPayloadTest extends TestCase
         $message = $this->say('Look', 'photo.jpg', 'three-pages.pdf');
         Storage::disk('local')->deleteDirectory($message->attachments[0]->directory);
         $message->attachments[1]->update(['pages' => 240, 'pages_read' => 100]);
-        $this->assertCount(5, $this->files(images: 1, chars: 5)->notices);
+        $notices = $this->files(images: 1, chars: 5)->notices;
+        $this->assertCount(5, $notices);
+        // Pages 2 and 3 have text that was cut, the other 97 have none
+        $this->assertContains('Pages of three-pages.pdf with no text I could read that were not shown as pictures: 97.', $notices);
 
         $this->reply('Seen');
         $this->say('And what next?');
@@ -287,7 +300,6 @@ class AttachmentPayloadTest extends TestCase
         $this->assertCount(2, $files->images);
         $this->assertSame([
             'The text of three-pages.pdf was too long and was cut.',
-            'In three-pages.pdf, 1 pages have no text I could read and were not shown as pictures.',
             'Pictures that did not fit into the request: 1.',
         ], $files->notices);
 
