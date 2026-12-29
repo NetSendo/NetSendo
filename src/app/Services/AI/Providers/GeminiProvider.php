@@ -96,7 +96,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
         } catch (\Exception $e) {
             return [
                 'success' => false,
-                'message' => 'Błąd połączenia: ' . $e->getMessage(),
+                'message' => 'Błąd połączenia: ' . self::withoutKey($e->getMessage()),
             ];
         }
     }
@@ -131,7 +131,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
 
             return $models;
         } catch (\Exception $e) {
-            Log::error('Gemini fetchModels error: ' . $e->getMessage());
+            Log::error('Gemini fetchModels error: ' . self::withoutKey($e->getMessage()));
             return [];
         }
     }
@@ -168,7 +168,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
 
             return $text;
         } catch (\Exception $e) {
-            throw new ProviderError('Gemini Error: ' . $e->getMessage(), $e instanceof ProviderError ? $e->status : null);
+            throw new ProviderError('Gemini Error: ' . self::withoutKey($e->getMessage()), $e instanceof ProviderError ? $e->status : null);
         }
     }
 
@@ -210,7 +210,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 'tokens_output' => (int) ($usage['candidatesTokenCount'] ?? 0) + (int) ($usage['thoughtsTokenCount'] ?? 0),
             ];
         } catch (\Exception $e) {
-            throw new ProviderError('Gemini Error: ' . $e->getMessage(), $e instanceof ProviderError ? $e->status : null);
+            throw new ProviderError('Gemini Error: ' . self::withoutKey($e->getMessage()), $e instanceof ProviderError ? $e->status : null);
         }
     }
 
@@ -328,7 +328,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
 
             return $text;
         } catch (\Exception $e) {
-            throw new \Exception('Gemini Vision Error: ' . $e->getMessage());
+            throw new \Exception('Gemini Vision Error: ' . self::withoutKey($e->getMessage()));
         }
     }
 
@@ -367,7 +367,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
             'Content-Type' => 'application/json',
         ];
 
-        foreach ($this->makeStreamingRequest($url, $data, $headers, PromptImages::timeout($options, 120, 'stream')) as $line) {
+        foreach ($this->streamedLines($url, $data, $headers, PromptImages::timeout($options, 120, 'stream')) as $line) {
             if (!str_starts_with($line, 'data: ')) {
                 continue;
             }
@@ -387,5 +387,25 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 }
             }
         }
+    }
+
+    /**
+     * @return \Generator<string>
+     *
+     * @throws ProviderError
+     */
+    private function streamedLines(string $url, array $data, array $headers, int $timeout): \Generator
+    {
+        try {
+            yield from $this->makeStreamingRequest($url, $data, $headers, $timeout);
+        } catch (ProviderError $e) {
+            throw new ProviderError(self::withoutKey($e->getMessage()), $e->status);
+        }
+    }
+
+    /** The key is a part of the address, and what the HTTP client says about a broken connection holds the address. */
+    private static function withoutKey(string $text): string
+    {
+        return preg_replace('~([?&]key=)[^&\s"\']+~', '$1***', $text) ?? '';
     }
 }

@@ -680,6 +680,7 @@ return [
         'notice_pictures_left_out' => 'Imágenes que no cupieron en la solicitud: :count.',
         'notice_file_missing' => ':name ya no está disponible.',
         'notice_files_unread' => 'No se pudieron leer los archivos, así que esto se hizo sin ellos.',
+        'notice_description_cut' => 'Los archivos contienen más de lo que Brain pudo anotar para esta tarea, así que no se tuvo en cuenta el final. Pregunta por una parte cada vez.',
         'no_model_reads_pictures' => 'Ninguno de los modelos conectados aceptó las imágenes. Conecta o elige uno que lea imágenes en Configuración → Integraciones de IA y vuelve a enviar los archivos.',
         'not_over_api' => 'Los archivos solo se pueden enviar en el panel. Por la API envía solo texto.',
         'telegram_unsupported' => 'Leo fotos y archivos PDF. Este tipo de mensaje no puedo leerlo.',

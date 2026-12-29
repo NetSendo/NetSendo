@@ -7,9 +7,11 @@ use App\Models\BrainAttachment;
 use App\Models\User;
 use App\Services\Brain\Attachments\AttachmentRejected;
 use App\Services\Brain\Attachments\AttachmentStore;
+use App\Services\Brain\Attachments\ImageNormalizer;
 use App\Services\Brain\Attachments\PdfReader;
 use App\Services\Erasure\PersonalDataMap;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -54,6 +56,26 @@ class AttachmentStoreTest extends TestCase
         $this->assertSame('image.jpg', $attachment->mainFile());
         $this->assertSame(['image.jpg'], $attachment->pictureFiles());
         $this->assertTrue($attachment->isAvailable());
+    }
+
+    public function test_without_gd_the_feature_is_off(): void
+    {
+        $this->assertTrue(app(AttachmentStore::class)->enabled());
+        $this->app->instance(ImageNormalizer::class, new class extends ImageNormalizer
+        {
+            protected function hasGd(): bool
+            {
+                return false;
+            }
+        });
+
+        $this->assertFalse(app(AttachmentStore::class)->enabled());
+        $this->assertFalse(app(AttachmentStore::class)->limits()['enabled']);
+        $this->actingAs($this->user)
+            ->post(route('brain.api.attachments.store'), ['file' => new UploadedFile($this->fixture('photo.jpg'), 'photo.jpg', test: true)], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', __('brain.attachments.rejected.disabled'));
+        $this->assertSame(0, BrainAttachment::count());
     }
 
     public function test_a_long_edge_over_the_limit_is_scaled_down(): void

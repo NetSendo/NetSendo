@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Brain\Attachments;
 
+use App\Models\AiActionPlan;
 use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
 use App\Models\AiConversationMessage;
@@ -51,6 +52,8 @@ class FileDescriberTest extends TestCase
 
     private const UNREAD = 'The files could not be read, so this was done without them.';
 
+    private const DESCRIPTION_CUT = 'The files hold more than Brain could write down for this task, so the end of them was not taken into account. Ask about one part at a time.';
+
     private const CRM = '{"requires_agent": true, "agent": "crm", "intent": "add a contact", "task_type": "crm"}';
 
     private const OPERATOR = '{"requires_agent": true, "agent": "operator", "intent": "send a mail", "task_type": "operator"}';
@@ -73,7 +76,12 @@ class FileDescriberTest extends TestCase
 
     private string $description = self::DESCRIPTION;
 
+    /** Output tokens of every answer */
+    private int $tokensWritten = 5;
+
     private string $goal = '{"is_goal": true, "title": "Win back", "description": "Win her back", "confidence": 0.9}';
+
+    private string $agentAnswer = 'Brain answer';
 
     private string $decomposition = 'No plans';
 
@@ -190,6 +198,27 @@ class FileDescriberTest extends TestCase
         $this->assertCount(1, $this->reads);
         $this->assertSame(['files_description' => self::DESCRIPTION], $card->fresh()->metadata);
         $this->assertArrayNotHasKey('files_description', $next->fresh()->metadata ?? []);
+    }
+
+    public function test_a_description_that_met_the_output_limit_says_so(): void
+    {
+        $this->tokensWritten = 7999;
+        $this->assertStringEndsWith(self::FRAMED, $this->withFiles('Add them', $this->say('Add them', $this->attachment('photo.jpg'))));
+        $this->assertSame([], $this->describer->notices());
+
+        $this->tokensWritten = 8000;
+        $list = $this->say('Add them', $this->attachment('photo.jpg'));
+        $cut = self::DESCRIPTION."\n[This description is incomplete: the files hold more than could be written down here.]";
+
+        $text = $this->withFiles('Add them', $list);
+
+        $this->assertStringEndsWith("{$cut}\n[End of file content]", $text);
+        $this->assertSame([self::DESCRIPTION_CUT], $this->describer->notices());
+        $this->assertSame($cut, $list->fresh()->metadata['files_description']);
+
+        // Used again as it is, with its line
+        $this->assertStringEndsWith("{$cut}\n[End of file content]", $this->withFiles('And a deal', $this->say('And a deal')));
+        $this->assertCount(2, $this->reads);
     }
 
     public function test_the_read_counts_towards_the_task_limit(): void
@@ -410,6 +439,23 @@ class FileDescriberTest extends TestCase
         $this->assertStringContainsString("dodaj kontakt do CRM\n\n".self::FRAMED, $this->agentPrompt());
     }
 
+    public function test_the_intent_of_a_plan_fits_its_column(): void
+    {
+        $this->semiAutomatic();
+        // Two bytes a letter, and an odd number of bytes before them
+        $this->description = 'x'.str_repeat('Ж', 40_000);
+        $this->agentAnswer = '{"title": "Contact", "description": "Add her", "steps": [{"action_type": "create_contact", "title": "Add her", "config": {}}]}';
+
+        $this->chat('Add her to the CRM', $this->attachment('photo.jpg'))->assertOk();
+
+        // SQLite does not mind, but a TEXT column of MySQL holds 65,535 bytes
+        $intent = AiActionPlan::sole()->intent;
+        $this->assertLessThanOrEqual(60_000, strlen($intent));
+        $this->assertGreaterThan(59_990, strlen($intent));
+        $this->assertTrue(mb_check_encoding($intent, 'UTF-8'));
+        $this->assertStringContainsString('Add her to the CRM', $intent);
+    }
+
     public function test_a_failed_read_still_lets_the_agent_work(): void
     {
         $this->broken = ['anthropic' => 500];
@@ -619,9 +665,14 @@ class FileDescriberTest extends TestCase
         $this->assertSame(self::FRAMED, BrainOperatorTask::latest('id')->first()->instruction);
     }
 
-    public function test_the_notice_is_in_every_language(): void
+    public function test_the_notices_are_in_every_language(): void
     {
-        $this->assertCount(4, array_unique(array_map(fn ($locale) => __('brain.attachments.notice_files_unread', [], $locale), ['en', 'pl', 'de', 'es'])));
+        foreach (['notice_files_unread', 'notice_description_cut'] as $key) {
+            $sentences = array_map(fn ($locale) => __("brain.attachments.{$key}", [], $locale), ['en', 'pl', 'de', 'es']);
+
+            $this->assertCount(4, array_unique($sentences), $key);
+            $this->assertNotContains("brain.attachments.{$key}", $sentences);
+        }
     }
 
     // --- Helpers -------------------------------------------------------------------------------
@@ -653,12 +704,12 @@ class FileDescriberTest extends TestCase
                 str_contains($text, "Classify the user's intent") => $this->classification,
                 str_contains($text, 'HIGH-LEVEL GOAL') => str_contains($text, 'back') ? $this->goal : '{"is_goal": false}',
                 str_contains($text, 'Decompose this goal') => $this->decomposition,
-                default => 'Brain answer',
+                default => $this->agentAnswer,
             };
         }
 
         return Http::response($provider === 'anthropic'
-            ? ['content' => [['type' => 'text', 'text' => $answer]], 'usage' => ['input_tokens' => 10, 'output_tokens' => 5]]
+            ? ['content' => [['type' => 'text', 'text' => $answer]], 'usage' => ['input_tokens' => 10, 'output_tokens' => $this->tokensWritten]]
             : ['choices' => [['message' => ['content' => $answer]]], 'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 5]]);
     }
 

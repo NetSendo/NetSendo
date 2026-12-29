@@ -11,6 +11,17 @@ use RuntimeException;
  */
 class ImageNormalizer
 {
+    /** Whether this server can read and write pictures at all */
+    public function available(): bool
+    {
+        return $this->hasGd();
+    }
+
+    protected function hasGd(): bool
+    {
+        return function_exists('imagecreatefromstring') && function_exists('imagejpeg') && (imagetypes() & IMG_JPG) !== 0;
+    }
+
     /**
      * @return array{width: int, height: int} of the written file
      *

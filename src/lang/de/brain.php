@@ -680,6 +680,7 @@ return [
         'notice_pictures_left_out' => 'Anzahl der Bilder, die nicht in die Anfrage passten: :count.',
         'notice_file_missing' => ':name ist nicht mehr verfügbar.',
         'notice_files_unread' => 'Die Dateien konnten nicht gelesen werden, daher wurde dies ohne sie erledigt.',
+        'notice_description_cut' => 'Die Dateien enthalten mehr, als Brain für diese Aufgabe aufschreiben konnte, daher wurde ihr Ende nicht berücksichtigt. Fragen Sie jeweils nach einem Teil.',
         'no_model_reads_pictures' => 'Keines der verbundenen Modelle hat die Bilder angenommen. Verbinden oder wählen Sie unter Einstellungen → KI-Integrationen ein Modell, das Bilder liest, und senden Sie die Dateien dann erneut.',
         'not_over_api' => 'Dateien können nur im Panel gesendet werden. Senden Sie über die API nur Text.',
         'telegram_unsupported' => 'Ich lese Fotos und PDF-Dateien. Diese Art von Nachricht kann ich nicht lesen.',

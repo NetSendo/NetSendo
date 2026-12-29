@@ -18,9 +18,11 @@ use App\Services\AI\Providers\OllamaProvider;
 use App\Services\AI\Providers\OpenAiProvider;
 use App\Services\AI\Providers\OpenrouterProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ai\ChatGptPlan\Concerns\FakesChatGptPlan;
 use Tests\Feature\Concerns\ActivatesGold;
@@ -331,6 +333,67 @@ class PromptImagesTest extends TestCase
             $this->assertStringContainsString('{"detail"', $e->getMessage());
             $this->assertStringNotContainsString('THE-TAIL', $e->getMessage());
         }
+    }
+
+    /** A server that does not follow the format must not end the request with an error of PHP */
+    #[DataProvider('keyed')]
+    public function test_an_error_message_that_is_no_text_is_read_as_a_missing_one(string $provider): void
+    {
+        foreach ([['reason' => 'no pictures'], 7] as $message) {
+            Http::swap(new Factory);
+            Http::fake(['*' => Http::response(['error' => ['message' => $message]], 400)]);
+
+            $e = $this->failure(fn () => $this->provider($provider)->generateTextWithUsage(self::PROMPT));
+
+            $this->assertInstanceOf(ProviderError::class, $e);
+            $this->assertSame(400, $e->status);
+            $this->assertStringContainsString(json_encode(['error' => ['message' => $message]]), $e->getMessage());
+        }
+    }
+
+    public function test_the_key_of_gemini_is_in_no_message_and_no_log(): void
+    {
+        $logged = [];
+        Log::listen(function ($line) use (&$logged) {
+            $logged[] = $line->message.json_encode($line->context, JSON_UNESCAPED_SLASHES);
+        });
+        // What the HTTP client says about a connection that broke
+        Http::fake(fn (Request $request) => throw new ConnectionException("cURL error 28: Operation timed out for {$request->url()}"));
+        $gemini = $this->provider('gemini');
+
+        $said = [
+            $this->failure(fn () => $gemini->generateText(self::PROMPT))->getMessage(),
+            $this->failure(fn () => $gemini->generateTextWithUsage(self::PROMPT, null, ['images' => self::IMAGES]))->getMessage(),
+            $this->failure(fn () => $gemini->generateWithImage(self::PROMPT, 'QUJD', 'image/png'))->getMessage(),
+            $gemini->testConnection()['message'],
+        ];
+        $this->assertSame([], $gemini->fetchAvailableModels());
+        $said[] = implode("\n", $logged);
+
+        foreach ($said as $text) {
+            $this->assertStringContainsString('key=***', $text);
+            $this->assertStringNotContainsString('a-test', $text);
+        }
+    }
+
+    public function test_the_key_of_gemini_is_not_in_the_message_of_a_failed_stream(): void
+    {
+        $fake = new class extends GeminiProvider
+        {
+            protected function makeStreamingRequest(string $url, array $data, array $headers = [], int $timeout = 120): \Generator
+            {
+                yield from [];
+                throw new ProviderError("Streaming request failed: no connection to {$url}", 503);
+            }
+        };
+        $fake->setIntegration($this->integration('gemini'));
+
+        $e = $this->failure(fn () => iterator_to_array($fake->generateTextStream(self::PROMPT), false));
+
+        $this->assertInstanceOf(ProviderError::class, $e);
+        $this->assertSame(503, $e->status);
+        $this->assertStringEndsWith('alt=sse&key=***', $e->getMessage());
+        $this->assertNull($e->getPrevious());
     }
 
     #[DataProvider('providers')]

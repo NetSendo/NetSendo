@@ -685,6 +685,7 @@ return [
         'notice_pictures_left_out' => 'Liczba obrazów, które nie zmieściły się w zapytaniu: :count.',
         'notice_file_missing' => 'Plik :name nie jest już dostępny.',
         'notice_files_unread' => 'Nie udało się odczytać plików, więc zostało to zrobione bez nich.',
+        'notice_description_cut' => 'W plikach jest więcej, niż Brain zdołał zapisać na potrzeby tego zadania, więc ich końcówka nie została uwzględniona. Pytaj o jedną część naraz.',
         'no_model_reads_pictures' => 'Żaden z podłączonych modeli nie przyjął obrazów. Podłącz lub wybierz model, który czyta obrazy, w Ustawienia → Integracje AI, a potem wyślij pliki ponownie.',
         'not_over_api' => 'Pliki można wysyłać tylko w panelu. Przez API wyślij sam tekst.',
         'telegram_unsupported' => 'Czytam zdjęcia i pliki PDF. Wiadomości tego rodzaju nie potrafię odczytać.',

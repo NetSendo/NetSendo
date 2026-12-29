@@ -333,7 +333,8 @@ abstract class BaseAgent
             'user_id' => $user->id,
             'ai_conversation_id' => $conversationId,
             'agent_type' => $this->getName(),
-            'intent' => $intent,
+            // With the text of files it can be longer than the 64 KB of a TEXT column
+            'intent' => mb_strcut($intent, 0, 60_000, 'UTF-8'),
             'title' => $title,
             'description' => $description,
             'plan_data' => ['steps' => $steps],

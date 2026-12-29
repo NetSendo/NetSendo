@@ -49,6 +49,21 @@ class PdfReaderTest extends TestCase
         $this->assertStringNotContainsString('Page 2', $this->text(1));
     }
 
+    public function test_a_server_that_starts_no_programs_reads_no_pdf(): void
+    {
+        $reader = new class extends PdfReader
+        {
+            protected function canStartPrograms(): bool
+            {
+                return false;
+            }
+        };
+
+        $this->assertFalse($reader->available());
+        $this->expectExceptionObject(new AttachmentRejected('pdf_unavailable'));
+        $reader->read(base_path('tests/Fixtures/brain-attachments/three-pages.pdf'), $this->target);
+    }
+
     public function test_a_scan_without_text_is_still_read(): void
     {
         $this->useRealPoppler();

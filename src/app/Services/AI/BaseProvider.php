@@ -103,7 +103,8 @@ abstract class BaseProvider implements AiProviderInterface
 
     private static function cleanErrorText(string $body, int $limit): string
     {
-        $text = data_get(json_decode($body, true), 'error.message') ?? mb_substr($body, 0, $limit);
+        $message = data_get(json_decode($body, true), 'error.message');
+        $text = is_string($message) ? $message : mb_substr($body, 0, $limit);
 
         // JSON may escape the slashes
         return preg_replace('~[A-Za-z0-9+/=\\\\]{100,}~', '[...]', $text) ?? '';
