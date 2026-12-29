@@ -9,6 +9,7 @@ use App\Models\AiActionPlan;
 use App\Models\AiActionPlanStep;
 use App\Models\ContactList;
 use App\Models\CrmContact;
+use App\Models\Mailbox;
 use App\Models\Message;
 use App\Models\User;
 use App\Services\AbTestService;
@@ -16,6 +17,7 @@ use App\Services\AI\AiService;
 use App\Services\LicenseService;
 use App\Services\Brain\KnowledgeBaseService;
 use App\Services\Brain\Projects\ProjectLists;
+use App\Services\Brain\Projects\ProjectSender;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
 
@@ -649,6 +651,14 @@ PROMPT;
             ? CrmContact::whereIn('id', $crmContactIds)->get()
             : $message->crmContacts()->get());
 
+        // Lists without a mailbox of their own send from their project's mailbox
+        $sender = [];
+        if (!$message->mailbox_id && $message->channel === 'email'
+            && ($mailboxId = app(ProjectSender::class)->mailboxId($user, $listIds, $message->type))) {
+            $message->mailbox_id = $mailboxId;
+            $sender = ['sender' => Mailbox::find($mailboxId)->from_email];
+        }
+
         $recipients = $message->getUniqueRecipients();
         $recipientsCount = $recipients->count();
 
@@ -720,6 +730,7 @@ PROMPT;
                 'message_id' => $message->id,
                 'dry_run' => true,
                 'recipients' => $recipientsCount,
+                ...$sender,
                 'message' => $immediate
                     ? __('brain.campaign.dry_run_notice_now', [
                         'recipients' => $recipientsCount,
@@ -796,6 +807,7 @@ PROMPT;
             'message_id' => $message->id,
             'recipients' => $recipientsCount,
             'scheduled_for' => $immediate ? now()->toDateTimeString() : $sendTime->toDateTimeString(),
+            ...$sender,
             'message' => $summary,
         ];
     }

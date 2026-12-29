@@ -4,8 +4,10 @@ namespace App\Services\Brain;
 
 use App\Models\AiBrainSettings;
 use App\Models\Funnel;
+use App\Models\Mailbox;
 use App\Models\Message;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectSender;
 use App\Services\Funnels\FunnelService;
 use Illuminate\Support\Facades\Log;
 
@@ -104,7 +106,7 @@ class PlaybookService
      * to activate).
      *
      * @param array $options list_id (required for list_signup), tag, topic, name
-     * @return array{funnel: ?Funnel, message_ids: int[], errors: string[]}
+     * @return array{funnel: ?Funnel, message_ids: int[], errors: string[], sender?: string}
      */
     public function instantiate(User $user, string $playbookKey, array $options = []): array
     {
@@ -130,6 +132,12 @@ class PlaybookService
             $funnelData['trigger_tag'] = $options['tag'] ?? $def['default_tag'];
         }
 
+        // A list playbook writes to that list, so its e-mails send from the mailbox of its project.
+        // A tag can sit on anybody, so there is no list to follow
+        $mailboxId = $triggerType === Funnel::TRIGGER_LIST_SIGNUP
+            ? app(ProjectSender::class)->mailboxId($user, [$funnelData['trigger_list_id']], Mailbox::TYPE_BROADCAST)
+            : null;
+
         // 1. Generate e-mail content for every email item
         $messageIds = [];
         $emailMessages = [];
@@ -141,6 +149,9 @@ class PlaybookService
             $message = $this->generateEmailMessage($user, $def, $item, $options);
             if (!$message) {
                 return ['funnel' => null, 'message_ids' => $messageIds, 'errors' => ["Content generation failed for {$item['key']}"]];
+            }
+            if ($mailboxId && !$message->mailbox_id) {
+                $message->update(['mailbox_id' => $mailboxId]);
             }
             $emailMessages[$item['key']] = $message;
             $messageIds[] = $message->id;
@@ -210,7 +221,8 @@ class PlaybookService
             'validation_errors' => $errors,
         ]);
 
-        return ['funnel' => $funnel->fresh('steps'), 'message_ids' => $messageIds, 'errors' => $errors];
+        return ['funnel' => $funnel->fresh('steps'), 'message_ids' => $messageIds, 'errors' => $errors]
+            + ($mailboxId ? ['sender' => Mailbox::find($mailboxId)->from_email] : []);
     }
 
     /**

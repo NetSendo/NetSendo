@@ -225,6 +225,7 @@ PROMPT;
             'status' => 'completed',
             'funnel_id' => $funnel->id,
             'message_ids' => $result['message_ids'],
+            ...(isset($result['sender']) ? ['sender' => $result['sender']] : []),
             'message' => __('brain.funnel.created', [
                 'name' => $funnel->name,
                 'id' => $funnel->id,
