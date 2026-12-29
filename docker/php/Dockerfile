@@ -14,7 +14,8 @@ RUN apt-get update && apt-get install -y \
     libzip-dev \
     libicu-dev \
     default-mysql-client \
-    rsync
+    rsync \
+    poppler-utils
 
 # Clear cache
 RUN apt-get clean && rm -rf /var/lib/apt/lists/*

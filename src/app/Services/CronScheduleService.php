@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Erasure\PhoneMatcher;
 use App\Services\Erasure\AddressMatcher;
 use App\Models\AbTest;
@@ -869,7 +870,10 @@ class CronScheduleService
             $files->removeOldExports();
             $files->removeAbandonedUploads();
 
-            // 4. Tu można dodać inne operacje dzienne:
+            // 4. Files of the Brain chat that nothing needs any more
+            $this->removeOldBrainAttachments();
+
+            // 5. Tu można dodać inne operacje dzienne:
             // - Przetwarzanie odbitych wiadomości
             // - Archiwizacja starej kolejki
 
@@ -885,6 +889,18 @@ class CronScheduleService
         }
 
         return $results;
+    }
+
+    /** A failure here must not stop the rest of the daily maintenance */
+    private function removeOldBrainAttachments(): void
+    {
+        try {
+            $attachments = app(AttachmentStore::class);
+            $attachments->removeUnsent();
+            $attachments->removeOrphans();
+        } catch (\Throwable $e) {
+            Log::warning('Old files of the Brain chat could not be removed', ['exception' => $e::class]);
+        }
     }
 
     /**

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for poppler's pdftotext: three pages of text, each closed with a form feed
+[ "$1" = "-v" ] && exit 0
+
+printf 'one\ftwo\fthree\f'

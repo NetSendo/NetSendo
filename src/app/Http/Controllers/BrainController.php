@@ -13,6 +13,7 @@ use App\Models\AiPendingApproval;
 use App\Models\AiPerformanceSnapshot;
 use App\Models\KnowledgeEntry;
 use App\Services\Brain\AgentOrchestrator;
+use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\KnowledgeBaseService;
 use App\Services\Brain\ModeController;
 use App\Services\Brain\VoiceTranscriptionService;
@@ -331,6 +332,8 @@ class BrainController extends Controller
             // on the database enforcing them
             AiActionPlan::where('ai_conversation_id', $conversation->id)->update(['ai_conversation_id' => null]);
             AiGoal::where('ai_conversation_id', $conversation->id)->update(['ai_conversation_id' => null]);
+            // Before the messages, whose removal would take the rows and leave the folders
+            app(AttachmentStore::class)->deleteForConversation($conversation);
             $conversation->messages()->delete();
             $conversation->delete();
         });

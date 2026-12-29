@@ -7,6 +7,7 @@ use App\Models\BrainAttachment;
 use App\Models\User;
 use App\Services\Brain\Attachments\AttachmentRejected;
 use App\Services\Brain\Attachments\AttachmentStore;
+use App\Services\Brain\Attachments\PdfReader;
 use App\Services\Erasure\PersonalDataMap;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -256,15 +257,78 @@ class AttachmentStoreTest extends TestCase
             ini_parse_quantity(ini_get('post_max_size')),
         ]);
 
+        config(['netsendo.brain_attachments.poppler_path' => $this->fixture('fake-poppler')]);
+
         $limits = app(AttachmentStore::class)->limits();
 
         $this->assertSame([
             'enabled' => true,
-            'pdf' => false,
+            'pdf' => true,
             'max_files' => 5,
             'max_image_bytes' => min($ini),
             'max_pdf_bytes' => 1000,
         ], $limits);
+    }
+
+    public function test_a_pdf_is_stored_with_its_pages(): void
+    {
+        $this->needPoppler();
+
+        $attachment = $this->store('three-pages.pdf');
+
+        $this->assertSame(BrainAttachment::KIND_PDF, $attachment->kind);
+        $this->assertSame([3, 3, 3], [$attachment->pages, $attachment->pages_read, $attachment->pages_rendered]);
+        $this->assertSame([null, null], [$attachment->width, $attachment->height]);
+        $this->assertSame(filesize($this->fixture('three-pages.pdf')), $attachment->size);
+        $this->assertSame('three-pages.pdf', $attachment->original_name);
+        $this->assertFileEquals($this->fixture('three-pages.pdf'), $attachment->absolutePath('file.pdf'));
+        Storage::disk('local')->assertExists(array_map(
+            fn (string $file) => $attachment->directory.'/'.$file,
+            $attachment->pictureFiles(),
+        ));
+        $this->assertStringContainsString('Page 2 of the offer', $attachment->pageText(2));
+        $this->assertTrue($attachment->isAvailable());
+    }
+
+    public function test_a_pdf_named_like_a_picture_is_still_a_pdf(): void
+    {
+        $this->needPoppler();
+
+        $this->assertSame(BrainAttachment::KIND_PDF, $this->store('three-pages.pdf', 'photo.jpg')->kind);
+    }
+
+    public function test_a_pdf_over_its_limit_is_rejected(): void
+    {
+        config([
+            'netsendo.brain_attachments.max_pdf_bytes' => 1000,
+            'netsendo.brain_attachments.max_image_bytes' => 1,
+        ]);
+
+        $rejection = $this->assertRejected('too_large', 'three-pages.pdf');
+
+        $this->assertSame(['limit' => round(1000 / 1048576, 1)], $rejection->params);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_a_pdf_that_cannot_be_read_leaves_nothing_behind(): void
+    {
+        $this->needPoppler();
+
+        $this->assertRejected('pdf_password', 'password.pdf');
+
+        $this->assertDatabaseCount('brain_attachments', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        $this->assertSame([], Storage::disk('local')->directories("brain-attachments/{$this->user->id}"));
+    }
+
+    public function test_without_poppler_a_pdf_is_refused_and_a_photo_still_works(): void
+    {
+        config(['netsendo.brain_attachments.poppler_path' => $this->fixture('no-such-folder')]);
+
+        $this->assertFalse(app(AttachmentStore::class)->limits()['pdf']);
+        $this->assertRejected('pdf_unavailable', 'three-pages.pdf');
+        $this->assertSame([], Storage::disk('local')->directories("brain-attachments/{$this->user->id}"));
+        $this->assertSame(BrainAttachment::KIND_IMAGE, $this->store('photo.jpg')->kind);
     }
 
     public function test_a_pdf_names_its_page_pictures_and_texts(): void
@@ -309,6 +373,13 @@ class AttachmentStoreTest extends TestCase
     public function test_the_table_is_on_the_personal_data_map(): void
     {
         $this->assertArrayHasKey('brain_attachments', PersonalDataMap::NOT_SEARCHED);
+    }
+
+    private function needPoppler(): void
+    {
+        if (! app(PdfReader::class)->available()) {
+            $this->markTestSkipped('poppler is not installed');
+        }
     }
 
     private function fixture(string $name): string
