@@ -72,7 +72,12 @@ class AiBrainSettings extends Model
      */
     public const SECRET_ATTRIBUTES = ['telegram_bot_token', 'perplexity_api_key', 'serpapi_api_key'];
 
-    protected $hidden = [...self::SECRET_ATTRIBUTES, 'telegram_link_code'];
+    protected $hidden = [...self::SECRET_ATTRIBUTES, 'telegram_link_code', 'general_work_enabled'];
+
+    // The column default is only applied by the database; a new model needs it too
+    protected $attributes = [
+        'general_work_enabled' => true,
+    ];
 
     /** In JSON instead of the secrets: which are set and their last four characters. */
     protected $appends = ['secret_hints'];

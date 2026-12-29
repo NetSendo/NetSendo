@@ -10,6 +10,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 trait BelongsToBrainProject
 {
+    // API bodies stay as they were; an endpoint that shows the project adds it by name
+    public function initializeBelongsToBrainProject(): void
+    {
+        $this->mergeHidden(['brain_project_id']);
+    }
+
     public function project(): BelongsTo
     {
         return $this->belongsTo(BrainProject::class, 'brain_project_id');

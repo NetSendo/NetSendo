@@ -25,6 +25,13 @@ class AiConversation extends Model
         'project_choice',
     ];
 
+    // The column default is only applied by the database; a new model needs it too
+    protected $attributes = [
+        'project_choice' => 'auto',
+    ];
+
+    protected $hidden = ['project_choice'];
+
     protected $casts = [
         'context' => 'array',
         'summary' => 'array',
