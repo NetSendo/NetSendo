@@ -286,7 +286,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::post('/api/chat/voice', [\App\Http\Controllers\BrainController::class, 'chatVoice'])->name('api.chat.voice')->middleware('licensed:brain_autonomy');
         // Files of the chat: photos and PDFs, each only its owner's
         Route::controller(\App\Http\Controllers\BrainAttachmentController::class)->group(function () {
-            Route::post('/api/attachments', 'store')->name('api.attachments.store')->middleware('throttle:30,1');
+            Route::post('/api/attachments', 'store')->name('api.attachments.store')->middleware('throttle:30,1,brain-attachments:');
             Route::delete('/api/attachments/{id}', 'destroy')->name('api.attachments.destroy')->whereNumber('id');
             Route::get('/attachments/{id}/file', 'file')->name('attachments.file')->whereNumber('id');
             Route::get('/attachments/{id}/thumb', 'thumb')->name('attachments.thumb')->whereNumber('id');

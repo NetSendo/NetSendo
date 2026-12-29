@@ -129,9 +129,36 @@ class AttachmentHttpTest extends TestCase
 
             $this->assertStringContainsString('sandbox', $response->headers->get('Content-Security-Policy'));
             $this->assertStringStartsWith('inline', $response->headers->get('Content-Disposition'));
-            $this->assertSame('max-age=3600, private', $response->headers->get('Cache-Control'));
+            $this->assertSame('no-cache, private', $response->headers->get('Cache-Control'));
             $this->assertSame(realpath($attachment->absolutePath($stored)), $response->baseResponse->getFile()->getRealPath());
         }
+    }
+
+    public function test_a_copy_in_the_browser_is_checked_with_the_server(): void
+    {
+        $photo = $this->attachment('photo.jpg');
+        $urls = [
+            route('brain.attachments.file', $photo->id),
+            route('brain.attachments.thumb', $photo->id),
+            route('brain.attachments.file', $this->pdf()->id),
+        ];
+        $stranger = User::factory()->create();
+        $tags = [];
+
+        foreach ($urls as $url) {
+            $first = $this->actingAs($this->user)->get($url)->assertOk()->assertHeader('Cache-Control', 'no-cache, private');
+            $tags[] = $tag = $first->headers->get('ETag');
+
+            foreach (['If-None-Match' => $tag, 'If-Modified-Since' => $first->headers->get('Last-Modified')] as $header => $value) {
+                $this->actingAs($this->user)->get($url, [$header => $value])
+                    ->assertStatus(304)
+                    ->assertHeader('Cache-Control', 'no-cache, private');
+                $this->actingAs($stranger)->get($url, [$header => $value])->assertNotFound();
+            }
+            $this->actingAs($this->user)->get($url, ['If-None-Match' => '"another"'])->assertOk();
+        }
+
+        $this->assertCount(3, array_unique($tags));
     }
 
     public function test_the_photo_policy_is_the_one_nginx_gives_uploads(): void
@@ -298,6 +325,27 @@ class AttachmentHttpTest extends TestCase
         }
 
         $this->postJson(route('brain.api.attachments.store'))->assertStatus(429);
+    }
+
+    public function test_uploads_have_a_counter_of_their_own(): void
+    {
+        $this->actingAs($this->user);
+
+        // Allows six a minute, and counts without a name of its own
+        for ($i = 0; $i < 6; $i++) {
+            $this->post(route('verification.send'))->assertRedirect();
+        }
+        $this->post(route('verification.send'))->assertStatus(429);
+
+        for ($i = 0; $i < 30; $i++) {
+            $this->postJson(route('brain.api.attachments.store'))->assertStatus(422);
+        }
+
+        $this->travel(2)->minutes();
+        for ($i = 0; $i < 6; $i++) {
+            $this->postJson(route('brain.api.attachments.store'))->assertStatus(422);
+        }
+        $this->post(route('verification.send'))->assertRedirect();
     }
 
     private function upload(UploadedFile $file): TestResponse
