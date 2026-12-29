@@ -32,7 +32,7 @@ class AttachmentStore
 
     public function enabled(): bool
     {
-        return (bool) config('netsendo.brain_attachments.enabled');
+        return config('netsendo.brain_attachments.enabled') && $this->normalizer->available();
     }
 
     /**

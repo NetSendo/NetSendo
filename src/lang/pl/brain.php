@@ -49,6 +49,7 @@ return [
     'telegram_new_conversation_btn' => 'Nowa konwersacja',
     'telegram_new_conversation_confirm' => 'Następna wiadomość rozpocznie nową konwersację.',
     'telegram_new_conversation_started' => 'Rozpoczęto nową konwersację!',
+    'telegram_test_failed' => 'Nie udało się połączyć z Telegramem. Spróbuj ponownie za chwilę.',
 
     // === CRM Agent ===
     'crm' => [
@@ -678,14 +679,16 @@ return [
         ],
         'notice_switched' => 'Model :from nie przyjął obrazów. Odpowiedział model :to (:provider).',
         'notice_no_pictures' => 'Żaden z podłączonych modeli nie przyjął obrazów, więc ta odpowiedź powstała na podstawie samego tekstu.',
+        'notice_chosen_without_pictures' => 'Model :from nie przyjął obrazów, więc ta odpowiedź powstała na podstawie samego tekstu.',
         'notice_pages_cut' => 'Z pliku :name odczytano :read z :total stron.',
         'notice_pages_unseen' => 'Liczba stron pliku :name, które nie mają tekstu do odczytania i nie zostały pokazane jako obrazy: :count.',
         'notice_text_cut' => 'Tekst pliku :name był za długi i został przycięty.',
         'notice_pictures_left_out' => 'Liczba obrazów, które nie zmieściły się w zapytaniu: :count.',
         'notice_file_missing' => 'Plik :name nie jest już dostępny.',
         'notice_files_unread' => 'Nie udało się odczytać plików, więc zostało to zrobione bez nich.',
+        'notice_description_cut' => 'W plikach jest więcej, niż Brain zdołał zapisać na potrzeby tego zadania, więc ich końcówka nie została uwzględniona. Pytaj o jedną część naraz.',
         'no_model_reads_pictures' => 'Żaden z podłączonych modeli nie przyjął obrazów. Podłącz lub wybierz model, który czyta obrazy, w Ustawienia → Integracje AI, a potem wyślij pliki ponownie.',
-        'not_over_api' => 'Pliki można wysyłać tylko w panelu. Przez API wyślij sam tekst.',
+        'not_over_api' => 'Pliki można wysyłać w panelu i przez bota w Telegramie, ale nie przez API. Przez API wyślij sam tekst.',
         'telegram_unsupported' => 'Czytam zdjęcia i pliki PDF. Wiadomości tego rodzaju nie potrafię odczytać.',
         'telegram_too_large' => 'Ten plik ma ponad 20 MB, a większych Telegram nie pozwala botowi pobrać.',
         'telegram_download_failed' => 'Nie udało mi się pobrać pliku z Telegrama. Wyślij go jeszcze raz.',

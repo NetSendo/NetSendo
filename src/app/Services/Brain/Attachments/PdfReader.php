@@ -24,6 +24,10 @@ class PdfReader
 
     public function available(): bool
     {
+        if (! $this->canStartPrograms()) {
+            return false;
+        }
+
         foreach (self::BINARIES as $binary) {
             try {
                 [$exit] = $this->run($binary, ['-v']);
@@ -38,6 +42,12 @@ class PdfReader
         }
 
         return true;
+    }
+
+    /** Some hosts switch these functions off, and calling one that is off is an error of PHP */
+    protected function canStartPrograms(): bool
+    {
+        return array_all(['proc_open', 'proc_close', 'proc_get_status', 'proc_terminate'], fn (string $name) => function_exists($name));
     }
 
     /**

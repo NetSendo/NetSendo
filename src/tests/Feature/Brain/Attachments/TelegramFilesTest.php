@@ -9,6 +9,8 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Telegram\TelegramBotService;
+use App\Services\Brain\VoiceTranscriptionService;
+use ArrayObject;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
@@ -20,6 +22,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use RuntimeException;
@@ -55,7 +58,15 @@ class TelegramFilesTest extends TestCase
     /** @var list<string> notices of the next answers, as language keys */
     private array $noticeKeys = [];
 
+    /** Whether sendMessage and answerCallbackQuery lose their connection */
+    private bool $sendLost = false;
+
     private int $messageId = 0;
+
+    private string $answer = 'It is a red car.';
+
+    /** @var list<int> statuses of the next sendMessage requests; 200 when there are none left */
+    private array $sendStatuses = [];
 
     protected function setUp(): void
     {
@@ -130,7 +141,7 @@ class TelegramFilesTest extends TestCase
         $this->assertSame([__('brain.attachments.rejected.unsupported')], $this->texts());
         $this->assertSame(0, BrainAttachment::count());
         $this->assertSame([], $this->asked);
-        $this->assertSame($before, $this->temporaryFiles());
+        $this->assertSame([], array_diff($this->temporaryFiles(), $before));
     }
 
     public function test_a_document_of_another_type_is_refused_without_download(): void
@@ -169,7 +180,7 @@ class TelegramFilesTest extends TestCase
 
         $this->assertSame([__('brain.attachments.telegram_too_large')], $this->texts());
         $this->assertSame(0, BrainAttachment::count());
-        $this->assertSame($before, $this->temporaryFiles());
+        $this->assertSame([], array_diff($this->temporaryFiles(), $before));
     }
 
     public function test_other_kinds_get_a_short_answer(): void
@@ -231,6 +242,75 @@ class TelegramFilesTest extends TestCase
         // A part that comes after the album was taken starts a new one
         $this->receive($this->photo('a') + ['media_group_id' => 'g1']);
         Queue::assertPushed(ProcessTelegramAlbum::class, 2);
+    }
+
+    public function test_a_refused_part_keeps_the_albums_caption(): void
+    {
+        Queue::fake();
+        $this->files = ['a' => $this->fixture('photo.jpg'), 'bad' => $this->fixture('page.html')];
+
+        $this->receive($this->document('bad', 'x.pdf', 'application/pdf') + ['media_group_id' => 'g8', 'caption' => 'What do you think?']);
+        Queue::assertNothingPushed();
+        $this->receive($this->photo('a') + ['media_group_id' => 'g8']);
+        Queue::assertPushed(ProcessTelegramAlbum::class, 1);
+        $this->runAlbum('g8');
+
+        $this->assertSame(['What do you think?'], array_column($this->asked, 'message'));
+        $this->assertSame([[BrainAttachment::sole()->id]], array_column($this->asked, 'ids'));
+    }
+
+    public function test_the_caption_of_an_unreadable_part_is_kept_too(): void
+    {
+        config(['queue.default' => 'sync']);
+        $this->files = ['a' => $this->fixture('photo.jpg')];
+
+        $this->receive(['video' => ['file_id' => 'v'], 'media_group_id' => 'g9', 'caption' => 'And these?']);
+        $this->receive($this->photo('a') + ['media_group_id' => 'g9']);
+
+        $this->assertSame(['And these?'], array_column($this->asked, 'message'));
+    }
+
+    public function test_an_album_with_every_part_refused_asks_brain_nothing(): void
+    {
+        Queue::fake();
+        $this->files = ['bad' => $this->fixture('page.html')];
+
+        $this->receive($this->document('bad', 'x.pdf', 'application/pdf') + ['media_group_id' => 'g10', 'caption' => 'Read it']);
+        $this->receive($this->document('bad', 'y.pdf', 'application/pdf') + ['media_group_id' => 'g10']);
+        $this->runAlbum('g10');
+
+        Queue::assertNothingPushed();
+        $this->assertSame([], $this->asked);
+        $this->assertSame(array_fill(0, 2, __('brain.attachments.rejected.unsupported')), $this->texts());
+    }
+
+    public function test_a_part_that_cannot_be_collected_is_answered(): void
+    {
+        Queue::fake();
+        $this->freezeTime();
+        Sleep::fake(syncWithCarbon: true);
+        $this->files = ['a' => $this->fixture('photo.jpg')];
+        Cache::lock('brain:tg-album:'.self::CHAT.':g11:lock', 60)->get();
+
+        $this->receive($this->photo('a') + ['media_group_id' => 'g11']);
+
+        $this->assertSame([self::FAILURE], $this->texts());
+        Queue::assertNothingPushed();
+    }
+
+    public function test_an_album_that_cannot_be_queued_is_answered_and_forgotten(): void
+    {
+        config(['queue.default' => 'no-such-connection']);
+        $this->files = ['a' => $this->fixture('photo.jpg')];
+
+        $this->receive($this->photo('a') + ['media_group_id' => 'g12']);
+
+        $this->assertSame([self::FAILURE], $this->texts());
+        $this->assertNull(Cache::get('brain:tg-album:'.self::CHAT.':g12'));
+
+        Queue::fake();
+        $this->receive($this->photo('a') + ['media_group_id' => 'g12']);
+        Queue::assertPushed(ProcessTelegramAlbum::class, 1);
     }
 
     public function test_an_album_over_the_limit_takes_the_first_five_and_says_so(): void
@@ -378,7 +458,152 @@ class TelegramFilesTest extends TestCase
         $this->assertStringNotContainsString(self::BOT, implode("\n", $logged));
         $this->assertStringNotContainsString(self::BOT, implode("\n", $this->texts()));
         $this->assertSame(0, BrainAttachment::count());
-        $this->assertSame($before, $this->temporaryFiles());
+        $this->assertSame([], array_diff($this->temporaryFiles(), $before));
+    }
+
+    public function test_an_answer_without_notices_is_sent_as_it_is(): void
+    {
+        $this->receive(['text' => 'Hello']);
+
+        $this->assertSame(['It is a red car.'], $this->texts());
+        $this->assertSame(['chat_id', 'text', 'disable_web_page_preview', 'parse_mode', 'reply_markup'], array_keys(last($this->sent)->data()));
+    }
+
+    public function test_a_long_answer_comes_in_parts(): void
+    {
+        // Lines of 90 characters: a line break is never far from the end of a part
+        $lines = array_map(fn (int $line) => mb_str_pad("Line {$line}", 89, ' ż'), range(1, 100));
+        $this->answer = implode("\n", $lines);
+
+        $this->receive(['text' => 'Hello']);
+
+        $parts = $this->texts();
+        $this->assertCount(3, $parts);
+        $this->assertLessThanOrEqual(4000, max(array_map(mb_strlen(...), $parts)));
+        $this->assertSame($this->answer, implode("\n", $parts));
+        $messages = $this->messages();
+        $this->assertSame([false, false, true], array_map(fn (Request $request) => isset($request['reply_markup']), $messages));
+        $this->assertSame(['Markdown'], array_values(array_unique(array_map(fn (Request $request) => $request['parse_mode'], $messages))));
+    }
+
+    public function test_a_long_answer_without_line_breaks_is_cut_at_a_space_or_anywhere(): void
+    {
+        $this->answer = str_repeat('word ', 1000).'end';
+        $this->receive(['text' => 'Hello']);
+        $this->assertSame([799 * 5 + 4, 5003 - 4000], array_map(mb_strlen(...), $this->texts()));
+        $this->assertSame($this->answer, implode(' ', $this->texts()));
+
+        $this->sent = [];
+        $this->answer = str_repeat('ż', 4001);
+        $this->receive(['text' => 'Hello']);
+        $this->assertSame([str_repeat('ż', 4000), 'ż'], $this->texts());
+
+        $this->sent = [];
+        $this->answer = str_repeat('ż', 4000);
+        $this->receive(['text' => 'Hello']);
+        $this->assertSame([$this->answer], $this->texts());
+    }
+
+    public function test_an_answer_telegram_cannot_parse_is_sent_as_plain_text(): void
+    {
+        $logged = $this->recordLog();
+        $this->answer = 'The total of Faktura_VAT.pdf is 120.';
+        $this->noticeKeys = ['brain.attachments.notice_file_missing'];
+        $this->sendStatuses = [400];
+
+        $this->receive(['text' => 'How much is it?']);
+
+        [$first, $second] = $this->messages();
+        $this->assertSame("The total of Faktura_VAT.pdf is 120.\nmy\_new\*file.pdf is no longer available.", $first['text']);
+        $this->assertSame("The total of Faktura_VAT.pdf is 120.\nmy_new*file.pdf is no longer available.", $second['text']);
+        $this->assertArrayNotHasKey('parse_mode', $second->data());
+        $this->assertSame($first['reply_markup'], $second['reply_markup']);
+        $this->assertCount(2, $this->messages());
+        $this->assertStringNotContainsString('sendMessage failed', implode("\n", $logged->getArrayCopy()));
+    }
+
+    public function test_only_a_refusal_is_sent_again_and_only_once(): void
+    {
+        $logged = $this->recordLog();
+
+        $this->sendStatuses = [400, 400];
+        $this->receive(['text' => 'Hello']);
+        $this->assertCount(2, $this->messages());
+        $this->assertStringContainsString('Telegram sendMessage failed', implode("\n", $logged->getArrayCopy()));
+
+        foreach ([429, 500] as $status) {
+            $this->sent = [];
+            $this->sendStatuses = [$status];
+            $this->receive(['text' => 'Hello']);
+            $this->assertCount(1, $this->messages());
+        }
+
+        // A text without a parse mode has nothing to leave out
+        $this->sent = [];
+        $this->sendStatuses = [400];
+        app(TelegramBotService::class)->sendMessage(self::CHAT, 'Hello', parseMode: null);
+        $this->assertCount(1, $this->messages());
+    }
+
+    public function test_notices_follow_the_answer_to_a_text(): void
+    {
+        $this->noticeKeys = ['brain.attachments.notice_file_missing'];
+
+        $this->receive(['text' => 'And the second page?']);
+
+        $this->assertSame(["It is a red car.\nmy\_new\*file.pdf is no longer available."], $this->texts());
+    }
+
+    public function test_notices_follow_the_answer_to_a_voice_message(): void
+    {
+        $this->noticeKeys = ['brain.attachments.notice_no_pictures'];
+        $this->mock(VoiceTranscriptionService::class)->shouldReceive('transcribeFromUrl')->andReturn('And the second page?');
+
+        $this->receive(['voice' => ['file_id' => 'v']]);
+
+        $this->assertSame("It is a red car.\n".__('brain.attachments.notice_no_pictures'), last($this->texts()));
+    }
+
+    public function test_a_failed_voice_download_does_not_log_the_address(): void
+    {
+        $logged = $this->recordLog();
+        $this->broken = 'lost';
+
+        $this->receive(['voice' => ['file_id' => 'v']]);
+
+        $this->assertStringContainsString('Telegram voice message processing failed', implode("\n", $logged->getArrayCopy()));
+        $this->assertStringNotContainsString(self::BOT, implode("\n", $logged->getArrayCopy()));
+        $this->assertSame('❌ Could not transcribe the voice message. Make sure OpenAI integration is configured.', last($this->texts()));
+    }
+
+    public function test_a_lost_connection_to_the_api_does_not_log_the_address(): void
+    {
+        $logged = $this->recordLog();
+        $this->sendLost = true;
+        $this->broken = 'getFile lost';
+
+        $this->receive($this->photo('a'));
+        $this->postJson('/api/telegram/webhook', ['update_id' => 2, 'callback_query' => [
+            'id' => 'cb', 'data' => 'new_conversation', 'message' => ['chat' => ['id' => (int) self::CHAT]],
+        ]], [TelegramBotService::SECRET_HEADER => TelegramBotService::webhookSecret(self::BOT)])->assertOk();
+        $answer = app(TelegramBotService::class)->setWebhook('https://mail.example.com', $this->user);
+
+        $all = implode("\n", $logged->getArrayCopy());
+        $this->assertStringContainsString('Telegram API error', $all);
+        $this->assertStringContainsString('Telegram getFile failed', $all);
+        $this->assertStringNotContainsString(self::BOT, $all);
+        $this->assertFalse($answer['ok']);
+        $this->assertStringNotContainsString(self::BOT, json_encode($answer));
+    }
+
+    private function recordLog(): ArrayObject
+    {
+        $logged = new ArrayObject;
+        Event::listen(function (MessageLogged $log) use ($logged) {
+            $logged[] = $log->message.' '.json_encode($log->context);
+        });
+
+        return $logged;
     }
 
     private function telegram(Request $request)
@@ -394,6 +619,10 @@ class TelegramFilesTest extends TestCase
             return Http::response(['ok' => true, 'result' => ['file_path' => 'files/'.$request['file_id']]]);
         }
 
+        if ($this->sendLost) {
+            throw new ConnectionException("cURL error 7: no connection to {$url}");
+        }
+
         if (str_contains($url, '/file/bot')) {
             if ($this->broken === 'lost') {
                 throw new ConnectionException("cURL error 28: timed out for {$url}");
@@ -402,6 +631,10 @@ class TelegramFilesTest extends TestCase
             return $this->broken === '404'
                 ? Http::response('Not Found', 404)
                 : Http::response($this->files[basename($url)] ?? '');
+        }
+
+        if (str_ends_with($url, '/sendMessage') && ($status = array_shift($this->sendStatuses) ?? 200) !== 200) {
+            return Http::response(['ok' => false, 'error_code' => $status, 'description' => 'Refused'], $status);
         }
 
         return Http::response(['ok' => true, 'result' => true]);
@@ -417,7 +650,7 @@ class TelegramFilesTest extends TestCase
 
                     return [
                         'type' => 'message',
-                        'message' => 'It is a red car.',
+                        'message' => $this->answer,
                         'notices' => array_map(fn (string $key) => __($key, ['name' => 'my_new*file.pdf']), $this->noticeKeys),
                     ];
                 }
@@ -462,6 +695,12 @@ class TelegramFilesTest extends TestCase
         return collect($this->sent)
             ->filter(fn (Request $r) => str_ends_with($r->url(), '/sendMessage') && (string) $r['chat_id'] === $chatId)
             ->map(fn (Request $r) => $r['text'])->values()->all();
+    }
+
+    /** @return list<Request> */
+    private function messages(): array
+    {
+        return array_values(array_filter($this->sent, fn (Request $request) => str_ends_with($request->url(), '/sendMessage')));
     }
 
     private function actions(): array

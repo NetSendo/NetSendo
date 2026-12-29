@@ -10004,7 +10004,9 @@
             "image_alt": "Photo: {name}",
             "error_too_many": "Too many files. The limit for one message is {max}.",
             "error_too_large": "This file is too large. The limit is {limit} MB.",
-            "error_unsupported": "This kind of file cannot be added.",
+            "error_unsupported": "This kind of file cannot be added. You can add JPG, PNG, WebP, GIF or PDF.",
+            "error_unsupported_no_pdf": "This kind of file cannot be added. You can add JPG, PNG, WebP or GIF.",
+            "error_pdf_unavailable": "This installation cannot read PDF files. You can add pictures.",
             "error_failed": "The file could not be uploaded. Try again."
         },
         "tools": {

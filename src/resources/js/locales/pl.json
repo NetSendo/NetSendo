@@ -9999,7 +9999,9 @@
             "image_alt": "Zdjęcie: {name}",
             "error_too_many": "Za dużo plików. Limit na jedną wiadomość to {max}.",
             "error_too_large": "Ten plik jest za duży. Limit to {limit} MB.",
-            "error_unsupported": "Pliku tego rodzaju nie można dodać.",
+            "error_unsupported": "Takiego pliku nie można dodać. Możesz dodać JPG, PNG, WebP, GIF albo PDF.",
+            "error_unsupported_no_pdf": "Takiego pliku nie można dodać. Możesz dodać JPG, PNG, WebP albo GIF.",
+            "error_pdf_unavailable": "Ta instalacja nie potrafi czytać plików PDF. Możesz dodać zdjęcia.",
             "error_failed": "Nie udało się wgrać pliku. Spróbuj ponownie."
         },
         "tools": {

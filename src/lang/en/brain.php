@@ -49,6 +49,7 @@ return [
     'telegram_new_conversation_btn' => 'New conversation',
     'telegram_new_conversation_confirm' => 'Next message will start a new conversation.',
     'telegram_new_conversation_started' => 'New conversation started!',
+    'telegram_test_failed' => 'Could not connect to Telegram. Try again in a moment.',
 
     // === CRM Agent ===
     'crm' => [
@@ -673,14 +674,16 @@ return [
         ],
         'notice_switched' => 'Model :from did not accept the pictures. Model :to (:provider) answered.',
         'notice_no_pictures' => 'None of the connected models accepted the pictures, so this answer comes from the text alone.',
+        'notice_chosen_without_pictures' => 'Model :from did not accept the pictures, so this answer comes from the text alone.',
         'notice_pages_cut' => 'From :name I read :read of :total pages.',
         'notice_pages_unseen' => 'Pages of :name with no text I could read that were not shown as pictures: :count.',
         'notice_text_cut' => 'The text of :name was too long and was cut.',
         'notice_pictures_left_out' => 'Pictures that did not fit into the request: :count.',
         'notice_file_missing' => ':name is no longer available.',
         'notice_files_unread' => 'The files could not be read, so this was done without them.',
+        'notice_description_cut' => 'The files hold more than Brain could write down for this task, so the end of them was not taken into account. Ask about one part at a time.',
         'no_model_reads_pictures' => 'None of the connected models accepted the pictures. Connect or choose one that reads pictures under Settings → AI integrations, then send the files again.',
-        'not_over_api' => 'Files can be sent only in the panel. Over the API send text alone.',
+        'not_over_api' => 'Files can be sent in the panel and through the Telegram bot, not over the API. Over the API send text alone.',
         'telegram_unsupported' => 'I read photos and PDF files. This kind of message I cannot read.',
         'telegram_too_large' => 'This file is over 20 MB, which is more than Telegram lets a bot download.',
         'telegram_download_failed' => 'I could not download the file from Telegram. Please send it again.',

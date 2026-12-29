@@ -18,9 +18,11 @@ use App\Services\AI\Providers\OllamaProvider;
 use App\Services\AI\Providers\OpenAiProvider;
 use App\Services\AI\Providers\OpenrouterProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ai\ChatGptPlan\Concerns\FakesChatGptPlan;
 use Tests\Feature\Concerns\ActivatesGold;
@@ -60,13 +62,19 @@ class PromptImagesTest extends TestCase
 
     protected function tearDown(): void
     {
+        $this->stopServer();
+
+        parent::tearDown();
+    }
+
+    private function stopServer(): void
+    {
         if ($this->server !== null) {
             proc_terminate($this->server);
             proc_close($this->server);
             unlink($this->router);
+            $this->server = null;
         }
-
-        parent::tearDown();
     }
 
     /** @return array<string, array{string}> */
@@ -327,6 +335,67 @@ class PromptImagesTest extends TestCase
         }
     }
 
+    /** A server that does not follow the format must not end the request with an error of PHP */
+    #[DataProvider('keyed')]
+    public function test_an_error_message_that_is_no_text_is_read_as_a_missing_one(string $provider): void
+    {
+        foreach ([['reason' => 'no pictures'], 7] as $message) {
+            Http::swap(new Factory);
+            Http::fake(['*' => Http::response(['error' => ['message' => $message]], 400)]);
+
+            $e = $this->failure(fn () => $this->provider($provider)->generateTextWithUsage(self::PROMPT));
+
+            $this->assertInstanceOf(ProviderError::class, $e);
+            $this->assertSame(400, $e->status);
+            $this->assertStringContainsString(json_encode(['error' => ['message' => $message]]), $e->getMessage());
+        }
+    }
+
+    public function test_the_key_of_gemini_is_in_no_message_and_no_log(): void
+    {
+        $logged = [];
+        Log::listen(function ($line) use (&$logged) {
+            $logged[] = $line->message.json_encode($line->context, JSON_UNESCAPED_SLASHES);
+        });
+        // What the HTTP client says about a connection that broke
+        Http::fake(fn (Request $request) => throw new ConnectionException("cURL error 28: Operation timed out for {$request->url()}"));
+        $gemini = $this->provider('gemini');
+
+        $said = [
+            $this->failure(fn () => $gemini->generateText(self::PROMPT))->getMessage(),
+            $this->failure(fn () => $gemini->generateTextWithUsage(self::PROMPT, null, ['images' => self::IMAGES]))->getMessage(),
+            $this->failure(fn () => $gemini->generateWithImage(self::PROMPT, 'QUJD', 'image/png'))->getMessage(),
+            $gemini->testConnection()['message'],
+        ];
+        $this->assertSame([], $gemini->fetchAvailableModels());
+        $said[] = implode("\n", $logged);
+
+        foreach ($said as $text) {
+            $this->assertStringContainsString('key=***', $text);
+            $this->assertStringNotContainsString('a-test', $text);
+        }
+    }
+
+    public function test_the_key_of_gemini_is_not_in_the_message_of_a_failed_stream(): void
+    {
+        $fake = new class extends GeminiProvider
+        {
+            protected function makeStreamingRequest(string $url, array $data, array $headers = [], int $timeout = 120): \Generator
+            {
+                yield from [];
+                throw new ProviderError("Streaming request failed: no connection to {$url}", 503);
+            }
+        };
+        $fake->setIntegration($this->integration('gemini'));
+
+        $e = $this->failure(fn () => iterator_to_array($fake->generateTextStream(self::PROMPT), false));
+
+        $this->assertInstanceOf(ProviderError::class, $e);
+        $this->assertSame(503, $e->status);
+        $this->assertStringEndsWith('alt=sse&key=***', $e->getMessage());
+        $this->assertNull($e->getPrevious());
+    }
+
     #[DataProvider('providers')]
     public function test_a_refused_stream_carries_its_status(string $provider): void
     {
@@ -342,15 +411,33 @@ class PromptImagesTest extends TestCase
         }
 
         // Http::fake() does not reach cURL, so the real stream meets a server of our own
-        $url = $this->serverAnswering(400);
+        $url = $this->serverAnswering(400, '{"error": {"message": "bad picture"}}');
         $this->app['env'] = 'production';
 
         $e = $this->failure(fn () => iterator_to_array($this->pointedAt($provider, $url)->generateTextStream(self::PROMPT, null, ['images' => self::IMAGES]), false));
 
         $this->assertInstanceOf(ProviderError::class, $e);
-        $this->assertSame('Streaming request failed with HTTP 400', $e->getMessage());
+        $this->assertSame('Streaming request failed with HTTP 400: bad picture', $e->getMessage());
         $this->assertSame(400, $e->status);
         $this->assertTrue(ImagesRefused::matches($e));
+    }
+
+    public function test_the_body_of_a_refused_stream_is_cut_and_cleaned(): void
+    {
+        $this->app['env'] = 'production';
+        $ask = fn (string $url) => iterator_to_array($this->pointedAt('openai', $url)->generateTextStream(self::PROMPT), false);
+        $base64 = str_repeat('QUJD', 2000);
+        $said = fn (string $body, int $status = 400) => $this->failure(fn () => $ask($this->serverAnswering($status, $body)))->getMessage();
+
+        $this->assertSame('Streaming request failed with HTTP 500', $said('', 500));
+        $this->assertSame('Streaming request failed with HTTP 404: No endpoints found', $said("No endpoints found\n", 404));
+        $this->assertSame('Streaming request failed with HTTP 400: '.str_repeat('a b ', 75), $said(str_repeat('a b ', 5000)));
+        // Pictures sent back, the second one cut where the reading stopped
+        $first = str_repeat('QUJD', 990);
+        $this->assertStringNotContainsString('QUJDQUJD', $said("url: {$first}, url: {$base64}"));
+
+        // An answer that arrives is not an error text
+        $this->assertSame(['Hi'], $ask($this->serverAnswering(200, "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n")));
     }
 
     public function test_a_plan_limit_is_not_a_refusal_but_a_plan_refusal_is(): void
@@ -430,10 +517,11 @@ class PromptImagesTest extends TestCase
         return $gemini->setIntegration($integration);
     }
 
-    private function serverAnswering(int $status): string
+    private function serverAnswering(int $status, string $body): string
     {
+        $this->stopServer();
         $this->router = tempnam(sys_get_temp_dir(), 'router');
-        file_put_contents($this->router, "<?php http_response_code({$status}); echo '{\"error\":\"no\"}';");
+        file_put_contents($this->router, "<?php http_response_code({$status}); echo ".var_export($body, true).';');
 
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         $address = stream_socket_get_name($socket, false);

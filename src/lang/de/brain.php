@@ -49,6 +49,7 @@ return [
     'telegram_new_conversation_btn' => 'Neue Unterhaltung',
     'telegram_new_conversation_confirm' => 'Die nächste Nachricht startet eine neue Unterhaltung.',
     'telegram_new_conversation_started' => 'Neue Unterhaltung gestartet!',
+    'telegram_test_failed' => 'Die Verbindung zu Telegram ist fehlgeschlagen. Versuchen Sie es gleich noch einmal.',
 
     // === CRM Agent ===
     'crm' => [
@@ -673,14 +674,16 @@ return [
         ],
         'notice_switched' => 'Das Modell :from hat die Bilder nicht angenommen. Geantwortet hat das Modell :to (:provider).',
         'notice_no_pictures' => 'Keines der verbundenen Modelle hat die Bilder angenommen, daher beruht diese Antwort nur auf dem Text.',
+        'notice_chosen_without_pictures' => 'Das Modell :from hat die Bilder nicht angenommen, daher beruht diese Antwort nur auf dem Text.',
         'notice_pages_cut' => 'Aus :name habe ich :read von :total Seiten gelesen.',
         'notice_pages_unseen' => 'Anzahl der Seiten von :name, die keinen lesbaren Text haben und nicht als Bilder gezeigt wurden: :count.',
         'notice_text_cut' => 'Der Text von :name war zu lang und wurde gekürzt.',
         'notice_pictures_left_out' => 'Anzahl der Bilder, die nicht in die Anfrage passten: :count.',
         'notice_file_missing' => ':name ist nicht mehr verfügbar.',
         'notice_files_unread' => 'Die Dateien konnten nicht gelesen werden, daher wurde dies ohne sie erledigt.',
+        'notice_description_cut' => 'Die Dateien enthalten mehr, als Brain für diese Aufgabe aufschreiben konnte, daher wurde ihr Ende nicht berücksichtigt. Fragen Sie jeweils nach einem Teil.',
         'no_model_reads_pictures' => 'Keines der verbundenen Modelle hat die Bilder angenommen. Verbinden oder wählen Sie unter Einstellungen → KI-Integrationen ein Modell, das Bilder liest, und senden Sie die Dateien dann erneut.',
-        'not_over_api' => 'Dateien können nur im Panel gesendet werden. Senden Sie über die API nur Text.',
+        'not_over_api' => 'Dateien können im Panel und über den Telegram-Bot gesendet werden, nicht über die API. Senden Sie über die API nur Text.',
         'telegram_unsupported' => 'Ich lese Fotos und PDF-Dateien. Diese Art von Nachricht kann ich nicht lesen.',
         'telegram_too_large' => 'Diese Datei ist größer als 20 MB. Mehr lässt Telegram einen Bot nicht herunterladen.',
         'telegram_download_failed' => 'Ich konnte die Datei nicht von Telegram herunterladen. Bitte senden Sie sie noch einmal.',

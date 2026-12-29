@@ -49,7 +49,7 @@ class BrainAttachmentController extends Controller
     {
         $attachment = BrainAttachment::forUser($request->user()->id)->findOrFail($id);
 
-        return $this->serve($attachment, $attachment->mainFile(), $attachment->isPdf() ? 'application/pdf' : 'image/jpeg');
+        return $this->serve($request, $attachment, $attachment->mainFile(), $attachment->isPdf() ? 'application/pdf' : 'image/jpeg');
     }
 
     /** GET /brain/attachments/{id}/thumb */
@@ -58,7 +58,7 @@ class BrainAttachmentController extends Controller
         $attachment = BrainAttachment::forUser($request->user()->id)->findOrFail($id);
         abort_unless($attachment->isImage(), 404);
 
-        return $this->serve($attachment, 'thumb.jpg', 'image/jpeg');
+        return $this->serve($request, $attachment, 'thumb.jpg', 'image/jpeg');
     }
 
     /**
@@ -88,7 +88,7 @@ class BrainAttachmentController extends Controller
         throw new AttachmentRejected('corrupt');
     }
 
-    private function serve(BrainAttachment $attachment, string $file, string $type): BinaryFileResponse
+    private function serve(Request $request, BrainAttachment $attachment, string $file, string $type): BinaryFileResponse
     {
         $path = $attachment->absolutePath($file);
         abort_unless(is_file($path), 404);
@@ -97,7 +97,9 @@ class BrainAttachmentController extends Controller
             'Content-Type' => $type,
             'Content-Disposition' => $this->disposition($attachment),
             'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'max-age=3600',
+            // The browser asks each time: the next one signed in there may be somebody else, and a
+            // deleted file must be gone
+            'Cache-Control' => 'no-cache',
         ];
 
         // The PDF viewer of a browser does not work under the policy
@@ -106,7 +108,12 @@ class BrainAttachmentController extends Controller
         }
 
         // A file response is public unless told otherwise
-        return response()->file($path, $headers)->setPrivate();
+        $response = response()->file($path, $headers)->setPrivate();
+        // From the state of the file, because a PDF of many megabytes would be read for a hash
+        $response->setEtag(sha1(implode('|', [$attachment->directory, $file, filesize($path), filemtime($path)])));
+        $response->isNotModified($request);
+
+        return $response;
     }
 
     private function disposition(BrainAttachment $attachment): string

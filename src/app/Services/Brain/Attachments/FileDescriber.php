@@ -27,6 +27,11 @@ class FileDescriber
 
     private const FRAME_END = 'End of file content';
 
+    /** Output tokens one description may take */
+    private const MAX_TOKENS = 8000;
+
+    private const INCOMPLETE = '[This description is incomplete: the files hold more than could be written down here.]';
+
     /** @var list<string> */
     private array $notices = [];
 
@@ -123,7 +128,7 @@ class FileDescriber
         try {
             $result = (new PictureWalk($this->aiService, $settings, $answer))->ask(
                 fn () => $prompt.($answer->picturesDropped() ? "\n".ConversationFiles::PICTURES_NOT_SENT : ''),
-                ['max_tokens' => 8000, 'temperature' => 0.2],
+                ['max_tokens' => self::MAX_TOKENS, 'temperature' => 0.2],
             );
         } catch (Throwable $e) {
             Log::warning('Brain could not read the files of a message', [
@@ -150,6 +155,12 @@ class FileDescriber
         }
 
         $this->notices = $answer->notices();
+
+        // The model stopped where it ran out of room, not where the files end
+        if ($result['tokens_output'] >= self::MAX_TOKENS) {
+            $description .= "\n".self::INCOMPLETE;
+            $this->notices[] = __('brain.attachments.notice_description_cut');
+        }
 
         // Without the pictures it is not the whole of the files: a model that reads them may be
         // connected before the next request

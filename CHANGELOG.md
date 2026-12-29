@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - Of a PDF Brain reads the first 100 pages, the first 20 also as pictures. Files of the last 20 messages go to the model with each question, which costs tokens each time: about 1,000–1,500 per picture.
   - Agents, tool tasks and goals get a written description of the files, not the files. Reading them for that is one more model call.
   - What a file contains is treated as data, not as instructions, but a hostile document may still try to steer the model. This matters most in full automatic.
-  - Files are kept on the private disk, served only to their owner and deleted with the conversation. Uploads never sent are removed after 24 hours.
+  - Files are kept on the private disk, served only to their owner and deleted with the conversation. Uploads never sent are removed by the daily maintenance once they are 24 hours old.
   - Files cannot be added over the API or the MCP connector.
   - Guide: [`docs/BRAIN_CHAT_FILES.md`](docs/BRAIN_CHAT_FILES.md).
 - **The Telegram bot reads photos and PDFs** (GOLD), also pictures sent as a file and albums.
@@ -37,7 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **A tool task answered on a ChatGPT plan is recorded under the plan's name.** The answer of such a task was stored under the bare model name, so the chat showed it without the plan mark and cost summaries priced its tokens as API usage.
 - **The Telegram bot no longer drops photos, documents and captions without a word.**
 - **A failed or empty answer in the Brain chat no longer leaves an empty bubble:** the chat shows the sentence that says what went wrong.
-- **Error lines of the Telegram bot in the log no longer contain the address the bot uses to reach Telegram.**
+- **The Telegram bot sends a long answer in parts and no longer loses an answer Telegram cannot parse:** that one is sent as plain text.
+- **Error lines in the log and error answers of the Telegram bot no longer contain the address the bot uses to reach Telegram.**
 
 ### Changed
 

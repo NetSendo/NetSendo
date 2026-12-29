@@ -9,6 +9,9 @@ use Illuminate\Support\Facades\Log;
 
 abstract class BaseProvider implements AiProviderInterface
 {
+    /** How much of the body of a failed stream is read: enough for the message in it */
+    private const STREAM_ERROR_BYTES = 4096;
+
     protected AiIntegration $integration;
 
     public function setIntegration(AiIntegration $integration): self
@@ -95,10 +98,28 @@ abstract class BaseProvider implements AiProviderInterface
      */
     protected function errorText(Response $response): string
     {
-        $text = $response->json('error.message') ?? mb_substr($response->body(), 0, 500);
+        return self::cleanErrorText($response->body(), 500);
+    }
+
+    private static function cleanErrorText(string $body, int $limit): string
+    {
+        $message = data_get(json_decode($body, true), 'error.message');
+        $text = is_string($message) ? $message : mb_substr($body, 0, $limit);
 
         // JSON may escape the slashes
         return preg_replace('~[A-Za-z0-9+/=\\\\]{100,}~', '[...]', $text) ?? '';
+    }
+
+    /** The same for a failed stream, of whose body only the beginning was read. */
+    private static function streamErrorText(string $body): string
+    {
+        // Base64 cut where the reading stopped can be too short to be known as such
+        if (strlen($body) >= self::STREAM_ERROR_BYTES) {
+            $body = preg_replace('~[A-Za-z0-9+/=\\\\]{20,}$~', '', $body) ?? '';
+        }
+
+        // The bytes may end in the middle of a character
+        return mb_substr(self::cleanErrorText(trim(mb_scrub($body, 'UTF-8')), self::STREAM_ERROR_BYTES), 0, 300);
     }
 
     /**
@@ -197,8 +218,16 @@ abstract class BaseProvider implements AiProviderInterface
         // Buffer for partial lines
         $buffer = '';
         $lines = [];
+        $refusal = '';
 
-        curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$buffer, &$lines) {
+        curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$buffer, &$lines, &$refusal) {
+            // Nothing in a failed answer is a line of the stream
+            if (curl_getinfo($ch, CURLINFO_HTTP_CODE) >= 400) {
+                $refusal .= substr($chunk, 0, self::STREAM_ERROR_BYTES - strlen($refusal));
+
+                return strlen($chunk);
+            }
+
             $buffer .= $chunk;
 
             // Split by newlines, keeping incomplete last line in buffer
@@ -255,7 +284,9 @@ abstract class BaseProvider implements AiProviderInterface
         }
 
         if ($httpCode >= 400) {
-            throw new ProviderError("Streaming request failed with HTTP {$httpCode}", $httpCode);
+            $text = self::streamErrorText($refusal);
+
+            throw new ProviderError("Streaming request failed with HTTP {$httpCode}" . ($text === '' ? '' : ": {$text}"), $httpCode);
         }
     }
 

@@ -49,6 +49,7 @@ return [
     'telegram_new_conversation_btn' => 'Nueva conversación',
     'telegram_new_conversation_confirm' => 'El próximo mensaje iniciará una nueva conversación.',
     'telegram_new_conversation_started' => '¡Nueva conversación iniciada!',
+    'telegram_test_failed' => 'No se pudo conectar con Telegram. Inténtalo de nuevo en un momento.',
 
     // === CRM Agent ===
     'crm' => [
@@ -673,14 +674,16 @@ return [
         ],
         'notice_switched' => 'El modelo :from no aceptó las imágenes. Respondió el modelo :to (:provider).',
         'notice_no_pictures' => 'Ninguno de los modelos conectados aceptó las imágenes, así que esta respuesta se basa solo en el texto.',
+        'notice_chosen_without_pictures' => 'El modelo :from no aceptó las imágenes, así que esta respuesta se basa solo en el texto.',
         'notice_pages_cut' => 'De :name he leído :read de :total páginas.',
         'notice_pages_unseen' => 'Páginas de :name sin texto que se pudiera leer y que no se mostraron como imágenes: :count.',
         'notice_text_cut' => 'El texto de :name era demasiado largo y se ha recortado.',
         'notice_pictures_left_out' => 'Imágenes que no cupieron en la solicitud: :count.',
         'notice_file_missing' => ':name ya no está disponible.',
         'notice_files_unread' => 'No se pudieron leer los archivos, así que esto se hizo sin ellos.',
+        'notice_description_cut' => 'Los archivos contienen más de lo que Brain pudo anotar para esta tarea, así que no se tuvo en cuenta el final. Pregunta por una parte cada vez.',
         'no_model_reads_pictures' => 'Ninguno de los modelos conectados aceptó las imágenes. Conecta o elige uno que lea imágenes en Configuración → Integraciones de IA y vuelve a enviar los archivos.',
-        'not_over_api' => 'Los archivos solo se pueden enviar en el panel. Por la API envía solo texto.',
+        'not_over_api' => 'Los archivos se pueden enviar en el panel y por el bot de Telegram, no por la API. Por la API envía solo texto.',
         'telegram_unsupported' => 'Leo fotos y archivos PDF. Este tipo de mensaje no puedo leerlo.',
         'telegram_too_large' => 'Este archivo supera los 20 MB, que es lo máximo que Telegram permite descargar a un bot.',
         'telegram_download_failed' => 'No he podido descargar el archivo de Telegram. Vuelve a enviarlo.',
