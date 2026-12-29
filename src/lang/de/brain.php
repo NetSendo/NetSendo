@@ -688,4 +688,14 @@ return [
         'telegram_too_large' => 'Diese Datei ist größer als 20 MB. Mehr lässt Telegram einen Bot nicht herunterladen.',
         'telegram_download_failed' => 'Ich konnte die Datei nicht von Telegram herunterladen. Bitte senden Sie sie noch einmal.',
     ],
+    'projects' => [
+        'notice' => [
+            'adopted' => 'Brain hat dafür das Projekt :name angenommen.',
+            'moved' => 'Brain ist zum Projekt :name gewechselt.',
+            'unrecognised' => 'Ich habe kein Projekt erkannt und arbeite allgemein.',
+            'hint' => 'Diese Nachricht klingt nach dem Projekt :other. Die Unterhaltung läuft im Projekt :name.',
+            'gone' => 'Das Projekt :other ist nicht mehr verfügbar, ich arbeite allgemein.',
+            'inherited' => 'Weiter geht es im Projekt :name.',
+        ],
+    ],
 ];

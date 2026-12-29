@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectRecognition;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -47,6 +48,7 @@ class BrainProject extends Model
         // The directory keeps what it read; a change has to be seen in the same request
         $forget = fn (self $project) => app(ProjectDirectory::class)->forget($project->user_id);
 
+        static::deleting(fn (self $project) => app(ProjectRecognition::class)->releaseConversations($project));
         static::saved($forget);
         static::deleted($forget);
     }
