@@ -13,6 +13,7 @@ use App\Models\TpayProduct;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -58,7 +59,9 @@ final class ProjectResources
     /** @return int[] as stored: a resource deleted since may still be among them */
     public function ids(BrainProject $project, string $type): array
     {
-        return $this->assigned($project)[$type] ?? [];
+        $this->ensureKnown($type);
+
+        return $this->assigned($project)[$type];
     }
 
     /** @return array<string, int[]> the stored ids of every type */
@@ -127,6 +130,8 @@ final class ProjectResources
     /** @return array<int, BrainProject> resource id => its active project; the others are left out */
     public function projectsOf(int $userId, string $type, array $ids): array
     {
+        $this->ensureKnown($type);
+
         if ($type === self::SHARED) {
             return [];
         }
@@ -253,16 +258,19 @@ final class ProjectResources
     /**
      * Two saves at once could give one list to two projects, which no index forbids: the user's
      * projects are locked first, so the second waits for the first.
+     *
+     * @throws ModelNotFoundException when another request has deleted the project in the meantime
      */
     private function writing(BrainProject $project, callable $write): void
     {
         DB::transaction(function () use ($project, $write) {
             $projects = BrainProject::forUser((int) $project->user_id)->lockForUpdate()->pluck('id');
 
-            // Deleted by another request in the meantime
-            if ($projects->contains($project->id)) {
-                $write();
+            if (! $projects->contains($project->id)) {
+                throw (new ModelNotFoundException)->setModel(BrainProject::class, $project->id);
             }
+
+            $write();
         });
 
         $this->forget((int) $project->user_id);

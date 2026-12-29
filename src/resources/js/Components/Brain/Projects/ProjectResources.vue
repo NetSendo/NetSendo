@@ -132,7 +132,13 @@ const submit = async () => {
                 <p v-if="productsWait">{{ t("brain.projects.resources.suggested_offer") }}</p>
             </Notice>
 
-            <div class="grid grid-cols-1 gap-x-6 gap-y-8" :class="{ 'lg:grid-cols-2': pickers.length > 1 }">
+            <!-- Closed while a save runs: its answer replaces the ticks -->
+            <fieldset
+                :disabled="state.saving"
+                :aria-label="title"
+                class="grid min-w-0 grid-cols-1 gap-x-6 gap-y-8 transition-opacity disabled:opacity-60"
+                :class="{ 'lg:grid-cols-2': pickers.length > 1 }"
+            >
                 <template v-for="picker in pickers" :key="picker.key">
                     <ProjectResourcesPicker
                         v-if="options[picker.key].length"
@@ -154,7 +160,7 @@ const submit = async () => {
                         </Link>
                     </EmptyState>
                 </template>
-            </div>
+            </fieldset>
 
             <template v-if="hasOptions">
                 <Notice v-if="state.refusal" tone="danger" class="mt-5">{{ state.refusal }}</Notice>

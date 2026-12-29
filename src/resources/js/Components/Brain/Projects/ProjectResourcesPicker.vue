@@ -95,7 +95,7 @@ const toggle = (id) =>
         >
             <li v-for="option in shown" :key="option.id">
                 <label
-                    class="flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors hover:bg-slate-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-indigo-500 dark:hover:bg-slate-700/40"
+                    class="flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors hover:bg-slate-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-indigo-500 has-[:disabled]:cursor-not-allowed dark:hover:bg-slate-700/40"
                 >
                     <input
                         type="checkbox"

@@ -14,9 +14,12 @@ use App\Models\Subscriber;
 use App\Models\TpayProduct;
 use App\Models\User;
 use App\Services\Brain\Projects\ProjectResources;
+use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Brain\Projects\Concerns\WorksWithProjects;
 use Tests\TestCase;
 
@@ -123,10 +126,28 @@ class ProjectResourcesTest extends TestCase
         $this->assertNotNull($first->fresh());
     }
 
-    public function test_an_unknown_type_is_a_mistake_of_the_caller(): void
+    /** A read that answered "nothing" would hide a misspelled type. */
+    #[DataProvider('methodsWithAType')]
+    public function test_an_unknown_type_is_a_mistake_of_the_caller(Closure $call): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->resources->sync($this->project('A'), 'segment', [1]);
+        $project = $this->project('A');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('stripe');
+        $call($this->resources, $project, 'stripe');
+    }
+
+    /** @return array<string, array{Closure}> every public method that takes a type */
+    public static function methodsWithAType(): array
+    {
+        return [
+            'ids' => [fn (ProjectResources $resources, BrainProject $project, string $type) => $resources->ids($project, $type)],
+            'sync' => [fn (ProjectResources $resources, BrainProject $project, string $type) => $resources->sync($project, $type, [1])],
+            'claim' => [fn (ProjectResources $resources, BrainProject $project, string $type) => $resources->claim($project, $type, 1)],
+            'projectOf' => [fn (ProjectResources $resources, BrainProject $project, string $type) => $resources->projectOf($project->user_id, $type, 1)],
+            'projectsOf' => [fn (ProjectResources $resources, BrainProject $project, string $type) => $resources->projectsOf($project->user_id, $type, [1])],
+            'projectsOf without ids' => [fn (ProjectResources $resources, BrainProject $project, string $type) => $resources->projectsOf($project->user_id, $type, [])],
+        ];
     }
 
     public function test_deleting_a_project_frees_its_resources(): void
@@ -468,6 +489,31 @@ class ProjectResourcesTest extends TestCase
         $this->withToken($this->key(['brain:write']))->putJson($url, ['nothing' => []])->assertUnprocessable();
     }
 
+    public function test_a_save_to_a_project_deleted_meanwhile_is_not_found(): void
+    {
+        [$other, $gone] = [$this->project('Other'), $this->project('Gone')];
+        $list = $this->listIn($other, 'L');
+        $this->deleteOnceFound($gone);
+
+        $this->actingAs($this->user)
+            ->putJson(route('brain.api.projects.resources.update', $gone->id), ['list' => [$list->id]])->assertNotFound();
+
+        // The list was not taken from the project that has it
+        $this->assertSame([$list->id], $this->resources->ids($other, 'list'));
+    }
+
+    public function test_the_public_api_does_not_find_a_project_deleted_meanwhile_either(): void
+    {
+        [$other, $gone] = [$this->project('Other'), $this->project('Gone')];
+        $list = $this->listIn($other, 'L');
+        $this->deleteOnceFound($gone);
+
+        $this->withToken($this->key(['brain:write']))
+            ->putJson("/api/v1/brain/projects/{$gone->id}/resources", ['list' => [$list->id]])->assertNotFound();
+
+        $this->assertSame([$list->id], $this->resources->ids($other, 'list'));
+    }
+
     // --- The default mailbox --------------------------------------------------------------
 
     public function test_a_free_default_mailbox_is_assigned_to_the_project(): void
@@ -543,6 +589,16 @@ class ProjectResourcesTest extends TestCase
     }
 
     // --- Helpers --------------------------------------------------------------------------
+
+    /** Another request deletes the project after this one has found it and before it saves. */
+    private function deleteOnceFound(BrainProject $project): void
+    {
+        BrainProject::retrieved(function (BrainProject $found) use ($project) {
+            if ($found->is($project)) {
+                DB::table('brain_projects')->where('id', $project->id)->delete();
+            }
+        });
+    }
 
     /** @return array<string, int> type => the id of one resource of the user, in the order of TYPES */
     private function oneOfEach(): array

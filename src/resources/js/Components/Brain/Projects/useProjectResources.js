@@ -46,14 +46,18 @@ export function useProjectResources(project, types, t) {
         return answer?.suggested ?? {};
     };
 
-    /** Reads everything again. What was ticked or unticked and not saved yet stays that way. */
+    /**
+     * Reads everything again. What was ticked or unticked and not saved yet stays that way.
+     * Suggestions are only for the first picture: later they would tick again what the owner refused.
+     */
     const load = async ({ suggest = false } = {}) => {
         if (state.loading) return;
 
+        const first = suggest && state.options === null;
         Object.assign(state, { loading: true, failure: "" });
         const [{ answer, failure }, suggestions] = await Promise.all([
             askProjects(window.axios.get(route("brain.api.projects.resources", project().id)), t),
-            suggest ? askForSuggestions() : {},
+            first ? askForSuggestions() : {},
         ]);
         state.loading = false;
 
@@ -68,12 +72,14 @@ export function useProjectResources(project, types, t) {
         state.options = Object.fromEntries(types.map((type) => [type, optionsOf(type, answer.options[type])]));
         saved = existing(keysOf(types, answer.assigned));
 
-        if (suggest) {
+        if (first) {
             state.suggested = existing(keysOf(types, suggestions)).filter((key) => !saved.includes(key));
             state.suggestedTypes = Object.keys(suggestions).filter((type) => suggestions[type].length);
         }
 
-        state.picked = existing([...new Set([...saved, ...added, ...state.suggested])]).filter((key) => !removed.includes(key));
+        // On a later load the suggestions still ticked are among the added ones
+        const ticked = [...saved, ...added, ...(first ? state.suggested : [])];
+        state.picked = existing([...new Set(ticked)]).filter((key) => !removed.includes(key));
     };
 
     /** Whether the server took it. */

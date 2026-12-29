@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import ProjectAutonomy from "@/Components/Brain/Projects/ProjectAutonomy.vue";
 import ProjectForm from "@/Components/Brain/Projects/ProjectForm.vue";
+import { leaveNote, takeNote } from "@/Components/Brain/Projects/nextPageNote";
 import { askProjects, reloadProps } from "@/Components/Brain/Projects/requests";
 import { useProjectForm } from "@/Components/Brain/Projects/useProjectForm";
 import GoldNotice from "@/Components/License/GoldNotice.vue";
@@ -65,6 +66,8 @@ const sync = () => reloadProps("projects");
 // --- A new project --------------------------------------------------------------------
 const { form, errors, failure, processing, fill, save } = useProjectForm(t);
 const adding = ref(false);
+// From the first request until the page of the new project is there
+const creating = ref(false);
 
 const openForm = () => {
     dismiss();
@@ -86,20 +89,35 @@ const suggestedTab = async ({ id, name, aliases }) => {
 };
 
 const create = async () => {
+    if (creating.value) return;
+
+    creating.value = true;
     const project = await save();
-    if (!project) return;
-
-    adding.value = false;
-
-    // What its name points to is ticked on the project's page, for the owner to check and save
-    const tab = await suggestedTab(project);
-    if (tab) {
-        router.visit(route("brain.projects.show", { id: project.id, tab, suggest: 1 }));
+    if (!project) {
+        creating.value = false;
         return;
     }
 
-    await sync();
-    showToast(t("brain.projects.notes.created", { name: project.name }));
+    // What its name points to is ticked on the project's page, for the owner to check and save
+    const tab = await suggestedTab(project);
+    let opened = false;
+
+    leaveNote(t("brain.projects.notes.created", { name: project.name }));
+
+    router.visit(route("brain.projects.show", { id: project.id, ...(tab && { tab, suggest: 1 }) }), {
+        onSuccess: () => (opened = true),
+        // Told below, without the error of Inertia
+        onNetworkError: () => false,
+        onFinish: async () => {
+            if (opened) return;
+
+            // The project exists all the same
+            creating.value = false;
+            adding.value = false;
+            await sync();
+            showToast(takeNote());
+        },
+    });
 };
 
 // --- The archive ----------------------------------------------------------------------
@@ -239,7 +257,7 @@ const restore = async (project) => {
             :show="adding"
             max-width="2xl"
             :title="t('brain.projects.new')"
-            :processing="processing"
+            :processing="processing || creating"
             :submit-label="t('brain.projects.create')"
             :errors="[...new Set(Object.values(errors))]"
             :toast="failure ? { message: failure, success: false } : null"

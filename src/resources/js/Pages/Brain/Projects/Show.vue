@@ -6,6 +6,7 @@ import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import ProjectKnowledge from "@/Components/Brain/Projects/ProjectKnowledge.vue";
 import ProjectProfile from "@/Components/Brain/Projects/ProjectProfile.vue";
 import ProjectResources from "@/Components/Brain/Projects/ProjectResources.vue";
+import { takeNote } from "@/Components/Brain/Projects/nextPageNote";
 import { askProjects, reloadProps } from "@/Components/Brain/Projects/requests";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
 import Notice from "@/Components/Ui/Notice.vue";
@@ -80,6 +81,7 @@ const showOpenTab = async () => {
 
 watch(() => props.tab, showOpenTab);
 onMounted(showOpenTab);
+onMounted(() => showToast(takeNote()));
 
 const sync = () => reloadProps("project");
 
