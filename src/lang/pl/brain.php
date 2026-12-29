@@ -686,5 +686,8 @@ return [
         'notice_files_unread' => 'Nie udało się odczytać plików, więc zostało to zrobione bez nich.',
         'no_model_reads_pictures' => 'Żaden z podłączonych modeli nie przyjął obrazów. Podłącz lub wybierz model, który czyta obrazy, w Ustawienia → Integracje AI, a potem wyślij pliki ponownie.',
         'not_over_api' => 'Pliki można wysyłać tylko w panelu. Przez API wyślij sam tekst.',
+        'telegram_unsupported' => 'Czytam zdjęcia i pliki PDF. Wiadomości tego rodzaju nie potrafię odczytać.',
+        'telegram_too_large' => 'Ten plik ma ponad 20 MB, a większych Telegram nie pozwala botowi pobrać.',
+        'telegram_download_failed' => 'Nie udało mi się pobrać pliku z Telegrama. Wyślij go jeszcze raz.',
     ],
 ];

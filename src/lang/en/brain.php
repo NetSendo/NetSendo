@@ -681,5 +681,8 @@ return [
         'notice_files_unread' => 'The files could not be read, so this was done without them.',
         'no_model_reads_pictures' => 'None of the connected models accepted the pictures. Connect or choose one that reads pictures under Settings → AI integrations, then send the files again.',
         'not_over_api' => 'Files can be sent only in the panel. Over the API send text alone.',
+        'telegram_unsupported' => 'I read photos and PDF files. This kind of message I cannot read.',
+        'telegram_too_large' => 'This file is over 20 MB, which is more than Telegram lets a bot download.',
+        'telegram_download_failed' => 'I could not download the file from Telegram. Please send it again.',
     ],
 ];

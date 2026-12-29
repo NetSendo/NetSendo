@@ -681,5 +681,8 @@ return [
         'notice_files_unread' => 'No se pudieron leer los archivos, así que esto se hizo sin ellos.',
         'no_model_reads_pictures' => 'Ninguno de los modelos conectados aceptó las imágenes. Conecta o elige uno que lea imágenes en Configuración → Integraciones de IA y vuelve a enviar los archivos.',
         'not_over_api' => 'Los archivos solo se pueden enviar en el panel. Por la API envía solo texto.',
+        'telegram_unsupported' => 'Leo fotos y archivos PDF. Este tipo de mensaje no puedo leerlo.',
+        'telegram_too_large' => 'Este archivo supera los 20 MB, que es lo máximo que Telegram permite descargar a un bot.',
+        'telegram_download_failed' => 'No he podido descargar el archivo de Telegram. Vuelve a enviarlo.',
     ],
 ];
