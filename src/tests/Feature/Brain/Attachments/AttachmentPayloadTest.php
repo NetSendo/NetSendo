@@ -97,7 +97,7 @@ class AttachmentPayloadTest extends TestCase
         $files = $this->files(images: 1);
 
         $this->assertStringContainsString("\nimage 1: three-pages.pdf, page 1\n", $files->texts[$second->id]);
-        $this->assertSame(['2 pictures did not fit into the request.'], $files->notices);
+        $this->assertSame(['Pictures that did not fit into the request: 2.'], $files->notices);
     }
 
     public function test_a_pdf_without_room_for_its_pages_is_text_only(): void
@@ -123,7 +123,7 @@ class AttachmentPayloadTest extends TestCase
 
         $this->assertCount(1, $files->images);
         $this->assertStringContainsString("\nimage 1: photo.jpg\npicture.webp: not shown\n", $files->texts[$message->id]);
-        $this->assertSame(['1 pictures did not fit into the request.'], $files->notices);
+        $this->assertSame(['Pictures that did not fit into the request: 1.'], $files->notices);
     }
 
     public function test_pdf_text_stops_at_the_character_cap_and_says_so(): void
@@ -150,9 +150,25 @@ class AttachmentPayloadTest extends TestCase
     public function test_pages_beyond_the_read_limit_are_reported(): void
     {
         $message = $this->say('Read this', 'three-pages.pdf');
-        $message->attachments->first()->update(['pages' => 240, 'pages_read' => 100]);
+        $this->makeLonger($message, pages: 240, read: 100, text: 'Some text');
 
         $this->assertSame(['From three-pages.pdf I read 100 of 240 pages.'], $this->files()->notices);
+    }
+
+    public function test_read_pages_the_model_gets_in_no_form_are_reported(): void
+    {
+        $scan = $this->say('', 'scan.pdf');
+        $rendered = $scan->attachments->first()->pages_rendered;
+        $this->makeLonger($scan, pages: 50, read: 50, text: " \n");
+
+        $this->assertSame(
+            ['In scan.pdf, '.(50 - $rendered).' pages have no text I could read and were not shown as pictures.'],
+            $this->files()->notices,
+        );
+
+        $this->makeLonger($this->say('', 'three-pages.pdf'), pages: 50, read: 50, text: 'Some text');
+
+        $this->assertSame([], $this->files()->notices, 'Every page has text, and the scan was answered before');
     }
 
     public function test_a_page_without_a_text_file_has_no_part(): void
@@ -201,7 +217,7 @@ class AttachmentPayloadTest extends TestCase
         $message = $this->say('Look', 'photo.jpg', 'three-pages.pdf');
         Storage::disk('local')->deleteDirectory($message->attachments[0]->directory);
         $message->attachments[1]->update(['pages' => 240, 'pages_read' => 100]);
-        $this->assertCount(4, $this->files(images: 1, chars: 5)->notices);
+        $this->assertCount(5, $this->files(images: 1, chars: 5)->notices);
 
         $this->reply('Seen');
         $this->say('And what next?');
@@ -269,7 +285,11 @@ class AttachmentPayloadTest extends TestCase
         $files = app(AttachmentPayload::class)->forConversation($this->conversation);
 
         $this->assertCount(2, $files->images);
-        $this->assertCount(2, $files->notices);
+        $this->assertSame([
+            'The text of three-pages.pdf was too long and was cut.',
+            'In three-pages.pdf, 1 pages have no text I could read and were not shown as pictures.',
+            'Pictures that did not fit into the request: 1.',
+        ], $files->notices);
 
         config(['netsendo.brain_attachments.request_image_bytes' => 1]);
 
@@ -321,6 +341,18 @@ class AttachmentPayloadTest extends TestCase
         }
 
         return $message;
+    }
+
+    /** Gives the PDF of a message more pages than its file has; the added ones hold $text */
+    private function makeLonger(AiConversationMessage $message, int $pages, int $read, string $text): void
+    {
+        $file = $message->attachments->first();
+
+        for ($page = $file->pages_read + 1; $page <= $read; $page++) {
+            file_put_contents($file->absolutePath(sprintf('text-%03d.txt', $page)), $text);
+        }
+
+        $file->update(['pages' => $pages, 'pages_read' => $read]);
     }
 
     private function reply(string $text): void

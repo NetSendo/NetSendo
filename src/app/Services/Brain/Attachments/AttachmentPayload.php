@@ -90,6 +90,10 @@ class AttachmentPayload
                 if ($cut) {
                     $notices[] = __('brain.attachments.notice_text_cut', $name);
                 }
+
+                if ($unseen = $this->unseenPages($file, count($taken), $pageTexts[$file->id])) {
+                    $notices[] = __('brain.attachments.notice_pages_unseen', $name + ['count' => $unseen]);
+                }
             }
         }
 
@@ -230,6 +234,23 @@ class AttachmentPayload
         }
 
         return $pages;
+    }
+
+    /**
+     * The read pages of a PDF the model gets neither as a picture nor as text.
+     *
+     * @param  array<int, string>  $texts  page => text
+     */
+    private function unseenPages(BrainAttachment $file, int $shown, array $texts): int
+    {
+        $unseen = 0;
+
+        // The pictures of a PDF are always its first pages
+        for ($page = $shown + 1; $page <= (int) $file->pages_read; $page++) {
+            $unseen += isset($texts[$page]) ? 0 : 1;
+        }
+
+        return $unseen;
     }
 
     /** A file cannot end the frame around it and go on as if the user was writing */

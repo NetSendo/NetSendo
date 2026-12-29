@@ -674,6 +674,7 @@ return [
         'notice_switched' => 'El modelo :from no aceptó las imágenes. Respondió el modelo :to (:provider).',
         'notice_no_pictures' => 'Ninguno de los modelos conectados aceptó las imágenes, así que esta respuesta se basa solo en el texto.',
         'notice_pages_cut' => 'De :name he leído :read de :total páginas.',
+        'notice_pages_unseen' => 'Páginas de :name sin texto que se pudiera leer y que no se mostraron como imágenes: :count.',
         'notice_text_cut' => 'El texto de :name era demasiado largo y se ha recortado.',
         'notice_pictures_left_out' => 'Imágenes que no cupieron en la solicitud: :count.',
         'notice_file_missing' => ':name ya no está disponible.',

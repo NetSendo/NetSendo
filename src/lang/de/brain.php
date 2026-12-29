@@ -674,6 +674,7 @@ return [
         'notice_switched' => 'Das Modell :from hat die Bilder nicht angenommen. Geantwortet hat das Modell :to (:provider).',
         'notice_no_pictures' => 'Keines der verbundenen Modelle hat die Bilder angenommen, daher beruht diese Antwort nur auf dem Text.',
         'notice_pages_cut' => 'Aus :name habe ich :read von :total Seiten gelesen.',
+        'notice_pages_unseen' => 'Anzahl der Seiten von :name, die keinen lesbaren Text haben und nicht als Bilder gezeigt wurden: :count.',
         'notice_text_cut' => 'Der Text von :name war zu lang und wurde gekürzt.',
         'notice_pictures_left_out' => 'Anzahl der Bilder, die nicht in die Anfrage passten: :count.',
         'notice_file_missing' => ':name ist nicht mehr verfügbar.',

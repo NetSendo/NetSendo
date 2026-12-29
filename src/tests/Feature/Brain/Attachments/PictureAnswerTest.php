@@ -50,6 +50,7 @@ class PictureAnswerTest extends TestCase
         $this->assertSame([], $answer->images());
         $this->assertFalse($answer->nothingReadsPictures());
         $this->assertSame(['a.pdf is no longer available.'], $answer->notices());
+        $this->assertFalse($answer->picturesDropped());
     }
 
     public function test_a_refusal_moves_to_the_stand_in_then_to_the_other_providers(): void
@@ -122,6 +123,7 @@ class PictureAnswerTest extends TestCase
 
         $this->assertPair($chosen, null, $answer);
         $this->assertSame([], $answer->images());
+        $this->assertTrue($answer->picturesDropped());
         $this->assertSame([self::NO_PICTURES], $answer->notices());
         $this->assertFalse($answer->retryAfter($this->refusal()));
         $this->assertFalse($answer->nothingReadsPictures());
@@ -181,8 +183,10 @@ class PictureAnswerTest extends TestCase
 
         $this->assertTrue($answer->retryAfter($this->refusal()));
         $this->assertPair($other, null, $answer);
+        $this->assertFalse($answer->picturesDropped());
         $this->assertTrue($answer->retryAfter($this->refusal()));
 
+        $this->assertTrue($answer->picturesDropped());
         $this->assertPair($chosen, 'openai-model', $answer);
         $this->assertSame([], $answer->images());
         $this->assertSame([self::NO_PICTURES], $answer->notices());
@@ -200,6 +204,7 @@ class PictureAnswerTest extends TestCase
         $this->assertFalse($answer->retryAfter($this->refusal()));
 
         $this->assertTrue($answer->nothingReadsPictures());
+        $this->assertFalse($answer->picturesDropped());
         $this->assertSame([], $answer->notices(), 'Nobody answered');
     }
 
@@ -249,7 +254,7 @@ class PictureAnswerTest extends TestCase
 
     public function test_the_sentences_exist_in_every_language(): void
     {
-        foreach (['switched', 'no_pictures', 'pages_cut', 'text_cut', 'pictures_left_out', 'file_missing'] as $notice) {
+        foreach (['switched', 'no_pictures', 'pages_cut', 'pages_unseen', 'text_cut', 'pictures_left_out', 'file_missing'] as $notice) {
             $keys[] = 'brain.attachments.notice_'.$notice;
         }
 

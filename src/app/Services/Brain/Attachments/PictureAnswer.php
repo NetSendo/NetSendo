@@ -76,6 +76,12 @@ class PictureAnswer
         return $this->dropped ? [] : $this->files->images;
     }
 
+    /** The files have pictures, but the answer is asked for without them */
+    public function picturesDropped(): bool
+    {
+        return $this->dropped;
+    }
+
     /** True: call again with integration(), model() and images() */
     public function retryAfter(Throwable $e): bool
     {
