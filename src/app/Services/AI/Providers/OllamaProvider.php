@@ -5,6 +5,8 @@ namespace App\Services\AI\Providers;
 use App\Services\AI\BaseProvider;
 use App\Services\AI\Contracts\CallsTools;
 use App\Services\AI\EmbeddingProviderInterface;
+use App\Services\AI\PromptImages;
+use App\Services\AI\ProviderError;
 use App\Services\AI\Tools\OllamaToolFormat;
 use App\Services\AI\Tools\ToolTurn;
 use Illuminate\Support\Facades\Http;
@@ -122,10 +124,10 @@ class OllamaProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 'num_predict' => $options['max_tokens'] ?? 65536,
                 'temperature' => $options['temperature'] ?? 0.7,
             ],
-        ]);
+        ] + self::images($options), timeout: PromptImages::timeout($options, 30, 'plain'));
 
         if (!$response['success']) {
-            throw new \Exception('Ollama Error: ' . ($response['error'] ?? 'Unknown error'));
+            throw new ProviderError('Ollama Error: ' . ($response['error'] ?? 'Unknown error'), $response['status'] ?? null);
         }
 
         return $response['data']['response'] ?? '';
@@ -141,10 +143,10 @@ class OllamaProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 'num_predict' => $options['max_tokens'] ?? 65536,
                 'temperature' => $options['temperature'] ?? 0.7,
             ],
-        ]);
+        ] + self::images($options), timeout: PromptImages::timeout($options, 30, 'plain'));
 
         if (!$response['success']) {
-            throw new \Exception('Ollama Error: ' . ($response['error'] ?? 'Unknown error'));
+            throw new ProviderError('Ollama Error: ' . ($response['error'] ?? 'Unknown error'), $response['status'] ?? null);
         }
 
         return [
@@ -152,6 +154,14 @@ class OllamaProvider extends BaseProvider implements CallsTools, EmbeddingProvid
             'tokens_input' => (int) ($response['data']['prompt_eval_count'] ?? 0),
             'tokens_output' => (int) ($response['data']['eval_count'] ?? 0),
         ];
+    }
+
+    /** @return array{images?: list<string>} /api/generate takes the bare base64 of each picture */
+    private static function images(array $options): array
+    {
+        $images = PromptImages::from($options);
+
+        return $images === [] ? [] : ['images' => array_column($images, 'data')];
     }
 
     private function formatModelName(string $modelId): string
@@ -211,9 +221,9 @@ class OllamaProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 'num_predict' => $options['max_tokens'] ?? 65536,
                 'temperature' => $options['temperature'] ?? 0.7,
             ],
-        ];
+        ] + self::images($options);
 
-        foreach ($this->makeStreamingRequest($url, $data) as $line) {
+        foreach ($this->makeStreamingRequest($url, $data, timeout: PromptImages::timeout($options, 120, 'stream')) as $line) {
             // Ollama sends newline-delimited JSON (no "data: " prefix)
             $json = json_decode($line, true);
 

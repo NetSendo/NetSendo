@@ -68,7 +68,7 @@ class OperatorChatTest extends TestCase
             {
                 return (new class extends AnthropicProvider
                 {
-                    protected function makeStreamingRequest(string $url, array $data, array $headers = []): Generator
+                    protected function makeStreamingRequest(string $url, array $data, array $headers = [], int $timeout = 120): Generator
                     {
                         yield 'data: {"type": "content_block_delta", "delta": {"text": "Brain answer"}}';
                     }

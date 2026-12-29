@@ -47,8 +47,10 @@ abstract class BaseProvider implements AiProviderInterface
 
     /**
      * Make an HTTP request to the provider API.
+     *
+     * @param  int  $timeout  seconds
      */
-    protected function makeRequest(string $method, string $endpoint, array $data = [], array $headers = []): array
+    protected function makeRequest(string $method, string $endpoint, array $data = [], array $headers = [], int $timeout = 30): array
     {
         $url = rtrim($this->getBaseUrl(), '/') . '/' . ltrim($endpoint, '/');
 
@@ -57,7 +59,7 @@ abstract class BaseProvider implements AiProviderInterface
 
         try {
             $response = Http::withHeaders($allHeaders)
-                ->timeout(30)
+                ->timeout($timeout)
                 ->$method($url, $data);
 
             if ($response->successful()) {
@@ -145,9 +147,12 @@ abstract class BaseProvider implements AiProviderInterface
      *
      * Uses cURL directly because Laravel's Http facade buffers the entire response.
      *
+     * @param  int  $timeout  seconds for the whole answer
      * @return \Generator<string> Yields raw data lines from SSE stream
+     *
+     * @throws ProviderError
      */
-    protected function makeStreamingRequest(string $url, array $data, array $headers = []): \Generator
+    protected function makeStreamingRequest(string $url, array $data, array $headers = [], int $timeout = 120): \Generator
     {
         // Http::fake() does not reach cURL, so a test has to replace this method
         if (app()->runningUnitTests()) {
@@ -170,7 +175,7 @@ abstract class BaseProvider implements AiProviderInterface
             CURLOPT_POSTFIELDS => json_encode($data),
             CURLOPT_HTTPHEADER => $curlHeaders,
             CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_TIMEOUT => 120,
+            CURLOPT_TIMEOUT => $timeout,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_SSL_VERIFYPEER => true,
         ]);
@@ -232,11 +237,11 @@ abstract class BaseProvider implements AiProviderInterface
         curl_multi_close($mh);
 
         if ($error) {
-            throw new \Exception("Streaming request failed: {$error}");
+            throw new ProviderError("Streaming request failed: {$error}");
         }
 
         if ($httpCode >= 400) {
-            throw new \Exception("Streaming request failed with HTTP {$httpCode}");
+            throw new ProviderError("Streaming request failed with HTTP {$httpCode}", $httpCode);
         }
     }
 

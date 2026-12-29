@@ -126,7 +126,7 @@ class PlanStandInTest extends TestCase
             {
                 return $integration->provider !== 'openai' ? parent::getProvider($integration) : (new class extends OpenAiProvider
                 {
-                    protected function makeStreamingRequest(string $url, array $data, array $headers = []): \Generator
+                    protected function makeStreamingRequest(string $url, array $data, array $headers = [], int $timeout = 120): \Generator
                     {
                         yield 'data: '.json_encode(['choices' => [['delta' => ['content' => "Streamed by {$data['model']}"]]]]);
                         yield 'data: [DONE]';
