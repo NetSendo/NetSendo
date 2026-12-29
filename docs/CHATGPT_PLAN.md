@@ -25,7 +25,7 @@ While it works, the plan is the first choice for AI text work in the installatio
 - Brain's work with [connected tools](BRAIN_TOOL_CONNECTIONS.md), which still needs what that guide lists;
 - the other AI features that generate text with the default provider.
 
-The first connection makes the plan Brain's model for the administrator who made it; signing in again changes nothing in Brain's settings. Users who had explicitly chosen another AI integration as their Brain model keep their choice. Everyone else, team members included, works on the plan: their requests go to the same ChatGPT account and count against its limits.
+The first connection moves Brain to the plan for everybody in the installation, team members included: the Brain model, and the models assigned to kinds of tasks under **Brain → Settings → Advanced model settings**, are reset so that every task uses the plan. All requests then go to the same ChatGPT account and count against its limits. After that, anybody can choose another Brain model or assign another provider to a kind of task, and that choice is kept. Signing in again changes nothing in Brain's settings.
 
 The AI assistants in the message, subject, SMS and template editors let you pick a provider. While the plan works it is preselected there. A provider you chose in the settings of a particular feature also stays.
 

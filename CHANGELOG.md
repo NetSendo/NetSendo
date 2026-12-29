@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+## [2.16.1] – A connected ChatGPT plan takes over all Brain tasks - 2026-12-29
+
+**Release date:** 2026-12-29
+
+### Fixed
+
+- **Connecting a ChatGPT plan now moves all of Brain to the plan.** Until now only the Brain model changed, so a kind of task with its own provider under *Brain → Settings → Advanced model settings* kept using that provider and its API key. The first connection now resets the Brain model and the models assigned to kinds of tasks, for everybody in the installation; the sign-in window says so. Afterwards you can assign another provider to a task again and it is kept. Signing in again changes nothing.
+  - If you connected a plan on 2.16.0, set the tasks under *Advanced model settings* to *Default* yourself and save.
+
 ## [2.16.0] – Brain works on your ChatGPT plan - 2026-12-29
 
 **Release date:** 2026-12-29
