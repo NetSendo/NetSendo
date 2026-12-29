@@ -196,7 +196,7 @@ PROMPT;
         if (isset($config['list_id'])) {
             $this->onlyMembersOf($query, $config['list_id']);
         } else {
-            app(ProjectLists::class)->onProjectLists($query);
+            app(ProjectLists::class)->everOnProjectLists($query);
         }
 
         $count = $query->count();

@@ -152,7 +152,9 @@ class MarketingSalesSkill
         $now = now();
 
         // 1. Check for contacts without recent campaigns
-        $contactLists = app(ProjectLists::class)->defaults($user, 1000) ?? ContactList::where('user_id', $user->id)
+        $projectLists = app(ProjectLists::class);
+        $picked = $projectLists->defaults($user, 1000);
+        $contactLists = $picked ?? ContactList::where('user_id', $user->id)
             ->withCount('subscribers')
             ->get();
         $totalSubscribers = $contactLists->sum('subscribers_count');
@@ -170,12 +172,19 @@ class MarketingSalesSkill
             if ($recentCampaigns === 0 && $totalSubscribers >= 10) {
                 // Pick the largest list for targeting
                 $targetList = $contactLists->sortByDesc('subscribers_count')->first();
+                $numbers = ['lists' => $listCount, 'count' => $totalSubscribers];
+                $project = $projectLists->pickingFor($user);
                 $tasks[] = [
                     'id' => 'suggest_campaign_' . $now->timestamp,
                     'category' => 'promotional_blast',
                     'icon' => '🎯',
                     'title' => __('brain.suggested.campaign_title', ['count' => $totalSubscribers]),
-                    'description' => __('brain.suggested.campaign_desc', ['lists' => $listCount, 'count' => $totalSubscribers]),
+                    // Says whose numbers these are when they are not those of the whole account
+                    'description' => match (true) {
+                        $project !== null => __('brain.projects.suggested.of_project', ['name' => $project->name, ...$numbers]),
+                        $picked !== null => __('brain.projects.suggested.general', $numbers),
+                        default => __('brain.suggested.campaign_desc', $numbers),
+                    },
                     'priority' => 'high',
                     'action' => "Create a professional email campaign about product updates and value highlights. Target list: \"{$targetList->name}\" ({$targetList->subscribers_count} subscribers). Tone: professional and engaging. Goal: re-engage subscribers and drive product interest. Include a compelling subject line and clear CTA.",
                     'agent' => 'campaign',

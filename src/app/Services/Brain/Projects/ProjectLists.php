@@ -4,6 +4,7 @@ namespace App\Services\Brain\Projects;
 
 use App\Models\BrainProject;
 use App\Models\ContactList;
+use App\Models\Subscriber;
 use App\Models\User;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -131,7 +132,9 @@ final class ProjectLists
     }
 
     /**
-     * Narrows a query to the people, messages or contacts of the current project's lists.
+     * Narrows a query to the people on the current project's lists. Someone who unsubscribed keeps
+     * a row on the list and is not on it any more. For every pick of people to write to or to tag:
+     * a CRM segment, tag_subscribers and apply_tag.
      *
      * @param  string  $relation  the path from the queried model to its contact lists
      */
@@ -139,12 +142,24 @@ final class ProjectLists
     {
         $ids = $this->idsToPickFrom();
 
-        return $ids === null ? $query : $query->whereHas($relation, $this->among($ids));
+        return $ids === null ? $query : $query->whereHas($relation, fn ($lists) => $this->among($ids)($lists)
+            ->where('contact_list_subscriber.status', Subscriber::STATUS_ACTIVE));
     }
 
     /**
-     * For messages: also those addressed to no list yet. Brain gives its own drafts their lists
-     * only when it sends them.
+     * Also the people who left those lists or bounced on them. Only for clean_bounced: the people
+     * it looks for are often no longer active on the list.
+     */
+    public function everOnProjectLists(Builder $query): Builder
+    {
+        $ids = $this->idsToPickFrom();
+
+        return $ids === null ? $query : $query->whereHas('contactLists', $this->among($ids));
+    }
+
+    /**
+     * For messages: those addressed to a list of the project, or to no list yet. Brain gives its
+     * own drafts their lists only when it sends them.
      */
     public function onProjectListsOrNone(Builder $query): Builder
     {
@@ -159,6 +174,7 @@ final class ProjectLists
     /**
      * In general background work, leaves out the people on the lists of skippedByGeneralWork().
      * Someone who is on another list too is left out as well: the project's own run writes to them.
+     * Any membership counts, also one that ended: leaving out a person too many mails nobody.
      *
      * @param  string  $relation  the path from the queried model to its contact lists
      */
@@ -187,11 +203,9 @@ final class ProjectLists
      */
     public function skippedByGeneralWork(User $user): array
     {
-        return $this->directory->active($user->id)
-            ->where('autonomous', true)
-            ->flatMap(fn (BrainProject $project) => $this->resources->ids($project, 'list'))
-            ->values()
-            ->all();
+        $projects = $this->directory->active($user->id)->where('autonomous', true);
+
+        return $projects->isEmpty() ? [] : $this->resources->heldBy($user->id, 'list', $projects->pluck('id')->all());
     }
 
     /** The project the default picks are taken from; null means the whole account. */

@@ -297,17 +297,17 @@ PROMPT;
     {
         try {
             // Counts what a segment would take
-            $contacts = fn () => $this->crmContactsToPickFrom($user);
+            $contacts = $this->crmContactsToPickFrom($user);
             $where = app(ProjectLists::class)->pickedFrom($user);
 
-            $totalContacts = $contacts()->count();
+            $totalContacts = (clone $contacts)->count();
             if ($totalContacts === 0) {
                 return "CRM CONTACTS: none{$where}";
             }
 
-            $hotLeads = $contacts()->hotLeads(\App\Models\AiBrainSettings::hotLeadScore($user->id))->count();
-            $qualified = $contacts()->withStatus('qualified')->count();
-            $leads = $contacts()->withStatus('lead')->count();
+            $hotLeads = (clone $contacts)->hotLeads(\App\Models\AiBrainSettings::hotLeadScore($user->id))->count();
+            $qualified = (clone $contacts)->withStatus('qualified')->count();
+            $leads = (clone $contacts)->withStatus('lead')->count();
 
             $block = "CRM CONTACT SEGMENTS{$where} (can be targeted via crm_segment in select_audience):\n";
             $block .= "  - all: {$totalContacts} total CRM contacts\n";

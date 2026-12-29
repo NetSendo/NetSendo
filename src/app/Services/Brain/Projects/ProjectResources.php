@@ -136,16 +136,30 @@ final class ProjectResources
             return [];
         }
 
-        $holders = $this->holders[$userId][$type] ??= BrainProjectResource::where('user_id', $userId)
-            ->where('resource_type', $type)
-            ->pluck('brain_project_id', 'resource_id')
-            ->all();
+        $holders = $this->holdersOf($userId, $type);
 
         // Asked of the directory every time, so a project archived or renamed meanwhile is never stale
         return collect($ids)
             ->mapWithKeys(fn ($id) => [(int) $id => $this->directory->find($userId, $holders[(int) $id] ?? null)])
             ->filter()
             ->all();
+    }
+
+    /**
+     * The resources that any of these projects holds, however many projects in one read.
+     *
+     * @param  int[]  $projectIds
+     * @return int[] as stored: a resource deleted since may still be among them
+     */
+    public function heldBy(int $userId, string $type, array $projectIds): array
+    {
+        $this->ensureKnown($type);
+
+        if ($type === self::SHARED) {
+            throw new InvalidArgumentException("A {$type} may belong to several projects");
+        }
+
+        return array_keys(array_intersect($this->holdersOf($userId, $type), $projectIds));
     }
 
     /**
@@ -287,6 +301,15 @@ final class ProjectResources
                 'resource_id' => $id,
             ]);
         }
+    }
+
+    /** @return array<int, int> resource id => project id, archived projects included */
+    private function holdersOf(int $userId, string $type): array
+    {
+        return $this->holders[$userId][$type] ??= BrainProjectResource::where('user_id', $userId)
+            ->where('resource_type', $type)
+            ->pluck('brain_project_id', 'resource_id')
+            ->all();
     }
 
     private function owns(int $userId, string $type): Builder

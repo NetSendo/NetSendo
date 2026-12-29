@@ -327,6 +327,77 @@ class ProjectDefaultsTest extends TestCase
         $this->assertStringContainsString("{$header}\n  - all: 2 total CRM contacts\n", $prompt(null));
     }
 
+    // --- People who left a list -----------------------------------------------------------
+
+    /**
+     * One person who unsubscribed from the project's list and still reads another project's, and
+     * one who reads the project's.
+     *
+     * @return array{0: BrainProject, 1: Subscriber, 2: Subscriber}
+     */
+    private function oneLeftOneStays(): array
+    {
+        $gapli = $this->project('GAPLI');
+        $mine = $this->listIn($gapli, 'Mine');
+        $left = $this->person('left@example.com', $mine);
+        $left->contactLists()->updateExistingPivot($mine->id, ['status' => 'unsubscribed', 'unsubscribed_at' => now()]);
+        $left->contactLists()->attach($this->listIn($this->project('NetSendo'), 'Old licence')->id, ['status' => 'active']);
+
+        return [$gapli, $left, $this->person('stays@example.com', $mine)];
+    }
+
+    public function test_a_crm_segment_does_not_mail_people_who_unsubscribed_from_the_projects_list(): void
+    {
+        [$gapli, $left, $stays] = $this->oneLeftOneStays();
+        $this->contact($left);
+        $kept = $this->contact($stays);
+
+        $this->runCampaignIn($gapli, ['crm_segment' => 'all']);
+
+        $message = Message::latest('id')->first();
+        $this->assertSame('scheduled', $message->status);
+        $this->assertSame([$kept->id], $message->crmContacts()->pluck('crm_contacts.id')->all());
+        $this->assertSame(['stays@example.com'], $message->getUniqueRecipients()->pluck('email')->all());
+
+        $this->prompts = [];
+        CurrentProject::run($gapli, fn () => app(CampaignAgent::class)->plan(['intent' => 'Write to our leads'], $this->user));
+        $this->assertStringContainsString('  - all: 1 total CRM contacts', $this->promptWith('email marketing expert'));
+    }
+
+    #[DataProvider('taggingSteps')]
+    public function test_tagging_in_a_project_leaves_out_people_who_unsubscribed_from_its_list(string $agent, string $action): void
+    {
+        [$gapli] = $this->oneLeftOneStays();
+
+        $this->runStepIn($gapli, $agent, $action, ['tag_name' => 'picked']);
+
+        $this->assertSame(['stays@example.com'], $this->tagged('picked'));
+    }
+
+    public function test_cleaning_bounces_in_a_project_reaches_people_no_longer_active_on_its_list(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $mine = $this->listIn($gapli, 'Mine');
+        $bounced = $this->person('bounced@example.com', $mine, 'bounced');
+        $bounced->contactLists()->updateExistingPivot($mine->id, ['status' => 'bounced']);
+
+        $this->runStepIn($gapli, 'list', 'clean_bounced');
+
+        $this->assertSame('unsubscribed', $bounced->fresh()->status);
+    }
+
+    public function test_general_background_work_also_leaves_out_people_who_left_an_autonomous_projects_list(): void
+    {
+        [$gapli, $left] = $this->oneLeftOneStays();
+        $gapli->update(['autonomous' => true]);
+        $this->contact($left);
+        $loose = $this->contact($this->person('loose@example.com', $this->listIn(null, 'Loose')));
+
+        $step = CurrentProject::run(null, fn () => $this->runStepIn(null, 'campaign', 'select_audience', ['crm_segment' => 'all']), true);
+
+        $this->assertSame([$loose->id], $step->result['crm_contact_ids']);
+    }
+
     // --- The list agent -------------------------------------------------------------------
 
     public function test_cleaning_bounces_in_a_project_touches_only_people_on_its_lists(): void
@@ -538,7 +609,7 @@ class ProjectDefaultsTest extends TestCase
 
         $campaign = $this->suggested($gapli, 'promotional_blast');
         $this->assertSame([$large->id], $campaign['parameters']['list_ids']);
-        $this->assertSame(__('brain.suggested.campaign_desc', ['lists' => 2, 'count' => 22]), $campaign['description']);
+        $this->assertSame('Project GAPLI has 2 lists with 22 subscribers and no campaigns in the last 7 days.', $campaign['description']);
 
         $segmentation = $this->suggested($gapli, 'segmentation');
         $this->assertEqualsCanonicalizing([$small->id, $large->id], $segmentation['parameters']['list_ids']);
@@ -552,7 +623,9 @@ class ProjectDefaultsTest extends TestCase
         $small = $this->listIn(null, 'Small', 8);
         $large = $this->listIn(null, 'Larger', 14);
 
-        $this->assertSame([$large->id], $this->suggested(null, 'promotional_blast')['parameters']['list_ids']);
+        $campaign = $this->suggested(null, 'promotional_blast');
+        $this->assertSame([$large->id], $campaign['parameters']['list_ids']);
+        $this->assertSame('You have 2 lists with 22 subscribers and no campaigns in the last 7 days.', $campaign['description']);
         $segmentation = $this->suggested(null, 'segmentation');
         $this->assertSame([$small->id, $large->id], $segmentation['parameters']['list_ids']);
         $this->assertSame(22, $segmentation['parameters']['total_subscribers']);
@@ -566,7 +639,16 @@ class ProjectDefaultsTest extends TestCase
         $campaign = $this->suggested(null, 'promotional_blast', background: true);
 
         $this->assertSame([$loose->id], $campaign['parameters']['list_ids']);
-        $this->assertSame(__('brain.suggested.campaign_desc', ['lists' => 1, 'count' => 12]), $campaign['description']);
+        $this->assertSame(
+            'Outside the projects that Brain works on by itself, there are 1 lists with 12 subscribers and no campaigns in the last 7 days.',
+            $campaign['description'],
+        );
+
+        // A conversation without a project speaks of the whole account, as before
+        $this->assertSame(
+            'You have 2 lists with 27 subscribers and no campaigns in the last 7 days.',
+            $this->suggested(null, 'promotional_blast')['description'],
+        );
     }
 
     // --- General background work ----------------------------------------------------------
@@ -679,6 +761,33 @@ class ProjectDefaultsTest extends TestCase
         $this->assertSame([], $this->lists()->skippedByGeneralWork(User::factory()->create()));
     }
 
+    public function test_the_lists_left_out_are_read_once_however_many_projects_there_are(): void
+    {
+        $expected = [];
+
+        foreach (['One', 'Two', 'Three'] as $name) {
+            $expected[] = $this->listIn($this->project($name, ['autonomous' => true]), $name)->id;
+        }
+
+        $reads = function (callable $work): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $work();
+            DB::disableQueryLog();
+
+            return collect(DB::getQueryLog())->filter(fn (array $query) => str_contains($query['query'], 'brain_project_resources'))->count();
+        };
+
+        $this->assertSame(1, $reads(function () use ($expected) {
+            $this->assertEqualsCanonicalizing($expected, $this->lists()->skippedByGeneralWork($this->user));
+            CurrentProject::run(null, fn () => app(CampaignAgent::class)->plan(['intent' => 'Write'], $this->user), true);
+        }));
+
+        // An assignment made in the same request is seen
+        $expected[] = $this->listIn(BrainProject::where('name', 'One')->first(), 'Late')->id;
+        $this->assertEqualsCanonicalizing($expected, $this->lists()->skippedByGeneralWork($this->user));
+    }
+
     // --- An account without active projects -----------------------------------------------
 
     public function test_an_account_without_projects_costs_one_cached_query_and_changes_no_query(): void
@@ -691,6 +800,7 @@ class ProjectDefaultsTest extends TestCase
         $this->assertNull($this->lists()->defaults($this->user, 3));
         $this->assertNull(CurrentProject::run(null, fn () => $this->lists()->defaults($this->user, 3), true));
         $this->assertSame($people, $this->lists()->onProjectLists($people));
+        $this->assertSame($people, $this->lists()->everOnProjectLists($people));
         $this->assertSame($people, $this->lists()->onProjectListsOrNone($people));
         $this->assertSame($people, CurrentProject::run(null, fn () => $this->lists()->withoutPeopleOfAutonomousProjects($people, $this->user), true));
         $this->assertSame('', CurrentProject::run(null, fn () => $this->lists()->pickedFrom($this->user), true));

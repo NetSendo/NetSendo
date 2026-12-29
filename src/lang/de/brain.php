@@ -742,5 +742,10 @@ return [
             'more' => '(+ :count weitere Liste dieses Projekts nicht angezeigt)|(+ :count weitere Listen dieses Projekts nicht angezeigt)',
         ],
         'no_lists' => 'Das Projekt :name hat keine Kontaktlisten, daher wurde nichts gesendet. Fügen Sie dem Projekt Listen hinzu oder nennen Sie die Listen in der Anfrage.',
+        // The suggested campaign, when its numbers are not those of the whole account
+        'suggested' => [
+            'of_project' => 'Das Projekt :name hat :lists Listen mit :count Abonnenten und in den letzten 7 Tagen keine Kampagne.',
+            'general' => 'Außerhalb der Projekte, an denen Brain selbstständig arbeitet, gibt es :lists Listen mit :count Abonnenten und in den letzten 7 Tagen keine Kampagne.',
+        ],
     ],
 ];
