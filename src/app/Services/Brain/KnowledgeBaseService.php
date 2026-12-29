@@ -250,8 +250,9 @@ class KnowledgeBaseService
     }
 
     /**
-     * In a project its own entries come first and shared ones fill what is left of the limit.
-     * The entries of a project named in the text are added on top.
+     * In a project the core entries come first, its own and then the shared ones it has no
+     * replacement for, so that its other entries never push out the voice. Then its other entries
+     * and the other shared ones. The entries of a project named in the text are added on top.
      *
      * @param  list<string>  $categories
      */
@@ -263,13 +264,20 @@ class KnowledgeBaseService
             return $this->bestPerCategory($query, $categories)->take($maxEntries);
         }
 
-        return $this->bestPerCategory($query->clone()->inProject($scope->projectId), $categories)
-            ->concat($this->bestPerCategory($query->clone()->inProject(null), $categories))
+        $core = array_intersect($categories, self::CORE_CATEGORIES);
+        $other = array_diff($categories, self::CORE_CATEGORIES);
+        $own = $query->clone()->inProject($scope->projectId);
+        $shared = $query->clone()->inProject(null);
+
+        return $this->bestPerCategory($own, $core)
+            ->concat($this->bestPerCategory($shared, $core))
+            ->concat($this->bestPerCategory($own, $other))
+            ->concat($this->bestPerCategory($shared, $other))
             ->take($maxEntries)
             ->concat($this->ofNamedProjects($query->clone()->whereIn('category', $categories), $scope));
     }
 
-    /** @param  list<string>  $categories */
+    /** @param  array<int, string>  $categories */
     private function bestPerCategory(Builder $query, array $categories): Collection
     {
         return collect($categories)->flatMap(

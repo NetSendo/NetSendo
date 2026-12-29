@@ -146,16 +146,18 @@ class ProjectKnowledgeTest extends TestCase
         [$gapli, $netsendo] = [$this->project('GAPLI', ['description' => 'Dropshipping', 'rules' => 'Formal tone']), $this->project('NetSendo')];
         $this->entry('Gapli offer', $gapli, 'products');
         $this->entry('NetSendo pricing', $netsendo, 'products');
-        // Company is read before products, so only the project can put its entry first
+        // Goals are read after products and company is a core category the project has nothing in
         $this->entry('Company address', null);
+        $this->entry('Shared goal', null, 'goals');
 
         $context = CurrentProject::run($gapli, fn () => $this->knowledge->getContext($this->user, 'general'));
 
         $this->assertSame(
             "--- PROJECT: GAPLI ---\nWhat it sells and to whom: Dropshipping\nRules for this project (they come before the general strategy): Formal tone\n--- END PROJECT ---\n"
             ."--- KNOWLEDGE BASE ---\n"
+            ."[~] [company] [shared] Company address: Company address\n"
             ."[~] [products] [project: GAPLI] Gapli offer: Gapli offer\n"
-            ."[~] [company] [shared] Company address: Company address\n",
+            ."[~] [goals] [shared] Shared goal: Shared goal\n",
             $context,
         );
     }
@@ -174,6 +176,35 @@ class ProjectKnowledgeTest extends TestCase
         $this->assertSame(['Gapli product'], $titles(1));
     }
 
+    public function test_a_shared_voice_is_not_squeezed_out_by_the_projects_other_entries(): void
+    {
+        $gapli = $this->project('GAPLI');
+        foreach (range(1, 3) as $number) {
+            $this->entry("Gapli product {$number}", $gapli, 'products')->update(['confidence' => 1 - $number / 10]);
+            $this->entry("Gapli goal {$number}", $gapli, 'goals')->update(['confidence' => 1 - $number / 10]);
+        }
+        $this->entry('Shared voice', null, 'brand_voice');
+        $this->entry('Shared product', null, 'products');
+        $titles = fn (int $limit = 5) => $this->titlesIn(CurrentProject::run($gapli, fn () => $this->knowledge->getContext($this->user, 'general', $limit)));
+
+        $this->assertSame(['Shared voice', 'Gapli product 1', 'Gapli product 2', 'Gapli product 3', 'Gapli goal 1'], $titles());
+
+        // Core entries of the project, shared core ones it lacks, its other entries, other shared ones
+        $this->entry('Shared company', null);
+        $this->entry('Gapli voice', $gapli, 'brand_voice');
+
+        $this->assertSame(['Gapli voice', 'Shared company', 'Gapli product 1', 'Gapli product 2', 'Gapli product 3'], $titles());
+        $this->assertSame([
+            'Gapli voice', 'Shared company',
+            'Gapli product 1', 'Gapli product 2', 'Gapli product 3', 'Gapli goal 1', 'Gapli goal 2', 'Gapli goal 3',
+            'Shared product',
+        ], $titles(20));
+
+        // A task that reads no core category gets none
+        $list = CurrentProject::run($gapli, fn () => $this->knowledge->getContext($this->user, 'list'));
+        $this->assertStringNotContainsString('voice', $list);
+    }
+
     public function test_another_project_named_in_the_request_adds_its_knowledge_with_a_label(): void
     {
         [$gapli, $netsendo] = [$this->project('GAPLI'), $this->project('NetSendo', ['aliases' => ['the mailer']])];
@@ -186,14 +217,14 @@ class ProjectKnowledgeTest extends TestCase
 
         // At most two, also when the project fills the limit by itself
         foreach (['compare with NetSendo pricing', 'as in the mailer'] as $query) {
-            $context = CurrentProject::run($gapli, fn () => $this->knowledge->getContext($this->user, 'general', 1, $query));
+            $context = CurrentProject::run($gapli, fn () => $this->knowledge->getContext($this->user, 'general', 2, $query));
 
             $this->assertStringContainsString('[project: NetSendo] NetSendo pricing: ', $context);
-            $this->assertSame(['Gapli offer', 'NetSendo pricing', 'NetSendo voice'], $this->titlesIn($context));
+            $this->assertSame(['Company address', 'Gapli offer', 'NetSendo pricing', 'NetSendo voice'], $this->titlesIn($context));
         }
 
         $own = CurrentProject::run($gapli, fn () => $this->knowledge->getContext($this->user, 'general', query: 'a mail about GAPLI'));
-        $this->assertSame(['Gapli offer', 'Company address'], $this->titlesIn($own));
+        $this->assertSame(['Company address', 'Gapli offer'], $this->titlesIn($own));
     }
 
     public function test_without_a_project_everything_is_read_and_labelled(): void
@@ -240,7 +271,7 @@ class ProjectKnowledgeTest extends TestCase
         $context = CurrentProject::run($gapli, fn () => $this->knowledge->getContext($this->user, 'general'));
 
         // Only core categories are replaced: the shared product stays next to the project's
-        $this->assertSame(['Gapli product', 'Gapli voice', 'Shared company', 'Shared product'], $this->titlesIn($context));
+        $this->assertSame(['Gapli voice', 'Shared company', 'Gapli product', 'Shared product'], $this->titlesIn($context));
     }
 
     public function test_a_project_without_any_knowledge_still_has_its_block(): void
@@ -268,12 +299,23 @@ class ProjectKnowledgeTest extends TestCase
 
         $this->assertStringStartsWith("--- PROJECT: GAPLI ---\n", $context);
         $this->assertStringContainsString('[project: GAPLI] Gapli offer', $context);
-        $this->assertSame(['Gapli offer', 'Company address'], $this->titlesIn($context));
+        $this->assertSame(['Company address', 'Gapli offer'], $this->titlesIn($context));
+    }
 
-        // With no active project left the account reads as before projects
-        $netsendo->update(['archived_at' => now()]);
-        $context = CurrentProject::runId($gapli->id, fn () => $this->knowledge->getContext($this->user, 'general', 1));
-        $this->assertSame("--- KNOWLEDGE BASE ---\n[~] [company] Company address: Company address\n", $context);
+    public function test_an_archived_current_project_with_no_active_project_left_reads_as_before_projects(): void
+    {
+        $gapli = $this->project('GAPLI', ['rules' => 'Formal tone', 'archived_at' => now()]);
+        $this->entry('Gapli offer', $gapli, 'products');
+        $this->entry('NetSendo pricing', $this->project('NetSendo', ['archived_at' => now()]), 'goals');
+        $this->entry('Company address', null);
+
+        $this->assertSame(
+            "--- KNOWLEDGE BASE ---\n"
+            ."[~] [company] Company address: Company address\n"
+            ."[~] [products] Gapli offer: Gapli offer\n"
+            ."[~] [goals] NetSendo pricing: NetSendo pricing\n",
+            CurrentProject::runId($gapli->id, fn () => $this->knowledge->getContext($this->user, 'general')),
+        );
     }
 
     public function test_a_project_deleted_during_its_work_counts_as_none(): void
