@@ -97,6 +97,22 @@ class BrainCronWeeklyDigestTest extends TestCase
         $this->assertCount(1, $this->digestsSentTo('222'));
     }
 
+    public function test_the_digest_goes_out_on_a_run_that_finds_no_tasks(): void
+    {
+        // No subscribers, no CRM, no AI integration: the run has nothing to suggest
+        $user = $this->account('333');
+
+        $this->artisan('brain:run-cron')->assertSuccessful();
+
+        $run = AiBrainActivityLog::where('user_id', $user->id)->where('event_type', 'cron_run')->sole();
+        $this->assertSame(0, $run->metadata['eligible_count']);
+
+        // The run still reports the cycle, and the week's digest is due all the same
+        $this->assertCount(1, array_filter($this->sent, fn (array $message) => str_contains($message['text'], 'Brain CRON Report')));
+        $this->assertCount(1, $this->digestsSentTo('333'));
+        $this->assertSame(1, AiBrainActivityLog::where('user_id', $user->id)->where('event_type', 'weekly_digest')->count());
+    }
+
     public function test_a_digest_that_breaks_for_one_account_does_not_stop_the_run(): void
     {
         $first = $this->account('111', subscribers: 20);

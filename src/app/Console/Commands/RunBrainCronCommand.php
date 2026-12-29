@@ -276,6 +276,7 @@ class RunBrainCronCommand extends Command
             );
 
             $this->sendTelegramReport($settings, $user, collect(), [], $cronResults);
+            $this->sendWeeklyDigestIfDue($user);
             return;
         }
 
@@ -424,26 +425,41 @@ class RunBrainCronCommand extends Command
         // Telegram report
         $this->sendTelegramReport($settings, $user, $eligibleTasks, $cronResults['tasks_executed'], $cronResults);
 
-        // Weekly digest — auto-send if due
+        if ($this->sendWeeklyDigestIfDue($user)) {
+            $cronResults['weekly_digest'] = 'sent';
+        }
+
+        $executedCount = count(array_filter($cronResults['tasks_executed'], fn($r) => $r === 'success'));
+        $pendingCount = count($cronResults['tasks_pending_approval']);
+        $this->info("[Brain CRON] User #{$user->id}: Executed: {$executedCount}, Pending approval: {$pendingCount}");
+    }
+
+    /**
+     * Weekly digest — generated and sent when it is due. It sums up the account's week, not
+     * the tasks of one cycle, so a cycle that found no tasks sends it as well.
+     */
+    private function sendWeeklyDigestIfDue(User $user): bool
+    {
         try {
             $digestService = app(WeeklyDigestService::class);
-            if ($digestService->shouldSendDigest($user)) {
-                $digest = $digestService->generateDigest($user);
-                $digestService->sendViaTelegram($user, $digest);
-                $cronResults['weekly_digest'] = 'sent';
-                $this->info("[Brain CRON] User #{$user->id}: Weekly digest sent via Telegram.");
+            if (!$digestService->shouldSendDigest($user)) {
+                return false;
             }
+
+            $digest = $digestService->generateDigest($user);
+            $digestService->sendViaTelegram($user, $digest);
+            $this->info("[Brain CRON] User #{$user->id}: Weekly digest sent via Telegram.");
+
+            return true;
         } catch (\Throwable $e) {
             // An Error as well: one account's digest must not end the run for the accounts after it
             Log::warning('Brain CRON weekly digest failed', [
                 'user_id' => $user->id,
                 'error' => $e->getMessage(),
             ]);
-        }
 
-        $executedCount = count(array_filter($cronResults['tasks_executed'], fn($r) => $r === 'success'));
-        $pendingCount = count($cronResults['tasks_pending_approval']);
-        $this->info("[Brain CRON] User #{$user->id}: Executed: {$executedCount}, Pending approval: {$pendingCount}");
+            return false;
+        }
     }
 
     /**
