@@ -102,6 +102,7 @@ class GrokProvider extends BaseProvider implements CallsTools
             'text' => $response['data']['choices'][0]['message']['content'] ?? '',
             'tokens_input' => (int) ($usage['prompt_tokens'] ?? 0),
             'tokens_output' => (int) ($usage['completion_tokens'] ?? 0),
+            'cut' => ($response['data']['choices'][0]['finish_reason'] ?? null) === 'length',
         ];
     }
 

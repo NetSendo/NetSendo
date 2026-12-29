@@ -25,6 +25,7 @@ use Closure;
 use Generator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -73,7 +74,7 @@ class ChatWithFilesTest extends TestCase
     /** What a refusal of the pictures says */
     private string $refusal = 'This model does not support images';
 
-    private int $refusalStatus = 400;
+    private ?int $refusalStatus = 400;
 
     /** @var ?Closure(): iterable<string> texts of a stream instead of the answer */
     private ?Closure $streamed = null;
@@ -560,14 +561,17 @@ class ChatWithFilesTest extends TestCase
         $this->assertFalse(app(PictureRoute::class)->refuses($this->anthropic, null), 'It was broken, not blind');
     }
 
-    /** @return array<string, array{string, int}> */
+    /** @return array<string, array{string, ?int, bool}> no status is a time-out */
     public static function unclearRefusals(): array
     {
-        return ['chat 404' => ['chat', 404], 'chat 500' => ['chat', 500], 'stream 404' => ['streamed', 404], 'stream 500' => ['streamed', 500]];
+        return [
+            'chat 404' => ['chat', 404, true], 'chat 500' => ['chat', 500, false], 'chat time-out' => ['chat', null, false],
+            'stream 404' => ['streamed', 404, true], 'stream 500' => ['streamed', 500, false], 'stream time-out' => ['streamed', null, false],
+        ];
     }
 
     #[DataProvider('unclearRefusals')]
-    public function test_a_chosen_model_that_fails_only_with_pictures_answers_the_text(string $path, int $status): void
+    public function test_a_chosen_model_that_fails_only_with_pictures_answers_the_text(string $path, ?int $status, bool $remembered): void
     {
         $this->openAi();
         $this->refusing = ['anthropic'];
@@ -581,12 +585,13 @@ class ChatWithFilesTest extends TestCase
         $answer = $this->said('assistant')[0];
         $this->assertSame(['It is a red car.', 'claude-sonnet-4-5', [$notice]], [$answer->content, $answer->model_used, $answer->metadata['file_notices']]);
         $this->assertSame([$notice], $path === 'chat' ? $result->json('notices') : end($result)['notices']);
-        $this->assertTrue(app(PictureRoute::class)->refuses($this->anthropic, null));
+        $this->assertSame($remembered, app(PictureRoute::class)->refuses($this->anthropic, null));
 
-        // The next question goes straight to the other one, with the pictures
+        // The next question goes straight to the other one, or to the chosen one again when its error may have passed
+        $this->refusing = [];
         $this->asked = [];
         $this->{$path}('And which colour is it exactly, please?');
-        $this->assertSame([['openai', 1]], $this->walk());
+        $this->assertSame([[$remembered ? 'openai' : 'anthropic', 1]], $this->walk());
     }
 
     #[DataProvider('paths')]
@@ -877,6 +882,10 @@ class ChatWithFilesTest extends TestCase
         try {
             $text = $this->respond($provider, $data, false);
         } catch (ProviderError $e) {
+            if ($e->status === null) {
+                throw new ConnectionException($e->getMessage());
+            }
+
             return Http::response(['error' => ['message' => $e->getMessage()]], $e->status);
         }
 

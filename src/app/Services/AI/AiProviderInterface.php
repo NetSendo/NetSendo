@@ -46,7 +46,8 @@ interface AiProviderInterface
      * @param string $prompt The input prompt
      * @param string|null $model The model to use (or default)
      * @param array $options Additional options
-     * @return array{text: string, tokens_input: int, tokens_output: int}
+     * @return array{text: string, tokens_input: int, tokens_output: int, cut?: bool} cut: the provider
+     *         said that the output limit ended the answer; a provider that does not know leaves it out
      */
     public function generateTextWithUsage(string $prompt, ?string $model = null, array $options = []): array;
 

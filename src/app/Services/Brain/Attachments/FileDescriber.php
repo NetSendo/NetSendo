@@ -156,8 +156,8 @@ class FileDescriber
 
         $this->notices = $answer->notices();
 
-        // The model stopped where it ran out of room, not where the files end
-        if ($result['tokens_output'] >= self::MAX_TOKENS) {
+        // Only the provider knows this: some raise the limit, some count thinking as output
+        if ($result['cut']) {
             $description .= "\n".self::INCOMPLETE;
             $this->notices[] = __('brain.attachments.notice_description_cut');
         }

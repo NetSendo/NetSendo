@@ -212,6 +212,25 @@ class PromptImagesTest extends TestCase
         $this->assertTrue($this->sent[0]['data']['stream']);
     }
 
+    #[DataProvider('keyed')]
+    public function test_an_answer_says_when_the_output_limit_ended_it(string $provider): void
+    {
+        $answer = fn (?string $reason) => match ($provider) {
+            'openai', 'grok', 'openrouter' => ['choices' => [['message' => ['content' => 'ok'], 'finish_reason' => $reason ?? 'stop']]],
+            'anthropic' => ['content' => [['type' => 'text', 'text' => 'ok']], 'stop_reason' => $reason ?? 'end_turn'],
+            'gemini' => ['candidates' => [['content' => ['parts' => [['text' => 'ok']]], 'finishReason' => $reason ?? 'STOP']]],
+            'ollama' => ['response' => 'ok', 'done_reason' => $reason ?? 'stop'],
+        };
+        $limit = ['anthropic' => 'max_tokens', 'gemini' => 'MAX_TOKENS'][$provider] ?? 'length';
+        Http::fakeSequence()->push($answer($limit))->push($answer(null))->push(['usage' => []]);
+
+        $cut = fn () => $this->provider($provider)->generateTextWithUsage(self::PROMPT)['cut'] ?? false;
+
+        $this->assertTrue($cut());
+        $this->assertFalse($cut());
+        $this->assertFalse($cut(), 'Nothing is said without a reason');
+    }
+
     #[DataProvider('providers')]
     public function test_text_with_pictures_is_sent_in_the_providers_format(string $provider): void
     {

@@ -62,7 +62,7 @@ Brain says under an answer what happened to the files of your message:
 | *The text of … was too long and was cut.* | The end of the text did not fit into the request. |
 | *Pictures that did not fit into the request: …* | Some pictures of this message were not sent. |
 | *… is no longer available.* | The stored file is missing. |
-| *The files hold more than Brain could write down for this task, …* | The description made for an agent, tool task or goal reached its size limit. |
+| *The files hold more than Brain could write down for this task, …* | The model stopped at its output limit while it wrote the description for an agent, tool task or goal. |
 | *The files could not be read, so this was done without them.* | An agent, tool task or goal went on without the content of the files. |
 
 The notices speak about the files of the message being answered. Older files that no longer fit are left out without a notice.
@@ -74,12 +74,13 @@ When no connected model reads pictures and there is no text to answer from, the 
 When a model turns a request with pictures down, Brain tries its stand-in model and then the default model of each other connected provider, and says under the answer which one answered.
 
 - **This can be a paid API key,** also when you chose your ChatGPT plan. It happens again with each question as long as the picture is among the last 20 messages.
-- **Your files can then go to another company** than the one you chose: the provider of the model that answers gets the pictures, the text of the PDFs and the conversation. To prevent this, keep only providers connected that may see your files.
+- **Your files can then go to another company** than the one you chose: every model Brain asks on the way gets the pictures, the text of the PDFs and the conversation, also one that then turns them down or fails. To prevent this, keep only providers connected that may see your files.
 - Brain remembers for 24 hours that a model turned pictures down and sends pictures straight to the next model. It drops that memory as soon as the model accepts pictures.
 - When no other model is left, Brain asks the model you chose again with the pictures after an hour. A photo without any text to answer from is sent to it at once. So after you change something at the provider, send the photo again without text, or wait an hour.
 - When no connected model accepts pictures, a PDF with text is answered from the text alone and the answer says so. Photos alone get the sentence that no connected model reads pictures.
-- A limit, a wrong key or a network error is usually not taken as a refusal of pictures. Some providers answer a wrong key or an empty balance the same way as a refusal, and then Brain moves to the next model.
-- When the model you chose fails with the pictures for another reason, such as a server error, Brain asks the same model once more without them, if there is text to answer from. If that works, the answer says that it comes from the text alone, and the model is remembered as one that turns pictures down. If it fails too, you see an error. A wrong key, an empty balance or a limit gets no second try.
+- A limit or a wrong key is usually not taken as a refusal of pictures. Some providers answer a wrong key or an empty balance the same way as a refusal, and then Brain moves to the next model.
+- When the model you chose fails with the pictures for another reason, such as a time-out, a server error or a "not found" answer, Brain asks the same model once more without them, if there is text to answer from. If that works, the answer says that it comes from the text alone. If it fails too, you see an error. A wrong key, an empty balance or a limit gets no second try.
+- After a time-out or a server error Brain asks that model with the pictures again at your next question. Only a refusal, and a "not found" answer that goes away without the pictures, is remembered.
 - **A model that accepts pictures and silently ignores them cannot be detected.** Choose a model that reads them.
 
 ## What it costs in tokens
@@ -95,7 +96,7 @@ To stop paying for a long file, start a new conversation.
 They do not get the files themselves. Brain reads the files once, with one more model call that is counted in the tokens, writes down what they contain and passes that text on.
 
 - It reads the files of the newest message that has any, among the last 6 messages: at most 20 pictures and 80,000 characters of PDF text.
-- The description has a size limit of about 8,000 tokens. When the files hold more, the answer says so. Ask about one part of a long file at a time.
+- A model can stop at its output limit before it has written everything down. When the provider reports that, the answer to that request says that the description is incomplete. Later requests use the same description again, with a line in it that says so, but the notice is shown once. When the provider does not report it, nothing is said. A ChatGPT plan reports a cut answer as an error instead: Brain then asks once more without the pictures, and the answer says that it comes from the text alone or, when that fails too, that the files could not be read. Ask about one part of a long file at a time.
 - The description is kept with the message and used again for later requests. A description made without the pictures is not kept.
 - A copy stays in the plan, goal or tool task also after the conversation is deleted.
 
