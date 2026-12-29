@@ -4,25 +4,30 @@ namespace App\Services\Brain\Attachments;
 
 use Closure;
 use RuntimeException;
-use Symfony\Component\Process\Exception\ExceptionInterface as ProcessException;
-use Symfony\Component\Process\Process;
 
 /**
  * Turns a PDF into page pictures and page texts with the programs of poppler. They get their
- * arguments as a list, so nothing in a file name is ever read by a shell.
+ * arguments as a list, so nothing in a file name is ever read by a shell. Their output is read
+ * here and not through Symfony's Process, which hands over all that arrived since it last looked
+ * as one string of any size.
  */
 class PdfReader
 {
     private const BINARIES = ['pdfinfo', 'pdftotext', 'pdftoppm'];
 
+    private const PIECE_BYTES = 65536;
+
     private const COMPLAINT_BYTES = 4096;
+
+    /** Of pdfinfo only the page count and the line about encryption are wanted */
+    private const ANSWER_BYTES = 65536;
 
     public function available(): bool
     {
         foreach (self::BINARIES as $binary) {
             try {
-                $exit = $this->process($binary, ['-v'])->run();
-            } catch (ProcessException) {
+                [$exit] = $this->run($binary, ['-v']);
+            } catch (AttachmentRejected) {
                 return false;
             }
 
@@ -163,7 +168,7 @@ class PdfReader
     }
 
     /**
-     * All a program printed, for the ones that print little.
+     * The beginning of what a program printed, for the ones that print little.
      *
      * @param  array<int, string>  $arguments
      */
@@ -171,7 +176,7 @@ class PdfReader
     {
         $output = '';
         $this->stream($binary, $arguments, function (string $piece) use (&$output): bool {
-            $output .= $piece;
+            $output = substr($output.$piece, 0, self::ANSWER_BYTES);
 
             return true;
         });
@@ -180,45 +185,34 @@ class PdfReader
     }
 
     /**
-     * Runs a program and hands what it prints to $take piece by piece, keeping none of it. When
-     * $take answers false the program is stopped. Its complaints may quote the file, so they are
-     * never passed on.
+     * Runs a program that has to succeed, unless $take stopped it. Its complaints may quote the
+     * file, so they are never passed on.
      *
      * @param  array<int, string>  $arguments
      * @param  (Closure(string): bool)|null  $take
      */
     private function stream(string $binary, array $arguments, ?Closure $take = null): void
     {
-        $process = $this->process($binary, $arguments);
-        $complaint = '';
+        [$exit, $complaint] = $this->run($binary, $arguments, $take);
 
-        try {
-            $process->start();
-
-            // The iterator empties the output buffer of the process as it goes
-            foreach ($process as $type => $piece) {
-                if ($type === Process::ERR) {
-                    $complaint = substr($complaint.$piece, 0, self::COMPLAINT_BYTES);
-                } elseif ($take !== null && ! $take($piece)) {
-                    $process->stop(0);
-
-                    return;
-                }
-            }
-
-            $process->wait();
-        } catch (ProcessException) {
-            // Too slow, or killed for what it took from the server
-            throw new AttachmentRejected('corrupt');
-        }
-
-        if (! $process->isSuccessful()) {
+        // Null: stopped because nothing more of it was wanted
+        if ($exit !== null && $exit !== 0) {
             throw new AttachmentRejected(str_contains($complaint, 'Incorrect password') ? 'pdf_password' : 'corrupt');
         }
     }
 
-    /** @param  array<int, string>  $arguments */
-    private function process(string $binary, array $arguments): Process
+    /**
+     * Runs a program and hands what it prints to $take in pieces of at most PIECE_BYTES, keeping
+     * none of it. When $take answers false the program is stopped. It never outlives this method.
+     *
+     * @param  array<int, string>  $arguments
+     * @param  (Closure(string): bool)|null  $take
+     * @return array{?int, string} the exit code (null when stopped) and the start of its complaints
+     *
+     * @throws AttachmentRejected pdf_unavailable when it cannot be started, corrupt when it takes
+     *                            too long or something else ends it
+     */
+    private function run(string $binary, array $arguments, ?Closure $take = null): array
     {
         $folder = (string) config('netsendo.brain_attachments.poppler_path');
 
@@ -226,9 +220,107 @@ class PdfReader
             $binary = rtrim($folder, '/').'/'.$binary;
         }
 
-        $process = new Process([$binary, ...$arguments]);
-        $process->setTimeout((int) config('netsendo.brain_attachments.process_timeout'));
+        $deadline = microtime(true) + (int) config('netsendo.brain_attachments.process_timeout');
 
-        return $process;
+        // A missing program raises a warning besides returning false
+        $process = @proc_open(
+            [$binary, ...$arguments],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+
+        if ($process === false) {
+            throw new AttachmentRejected('pdf_unavailable');
+        }
+
+        try {
+            foreach ($pipes as $pipe) {
+                stream_set_blocking($pipe, false);
+                // Data waiting in PHP's own buffer would be invisible to stream_select()
+                stream_set_read_buffer($pipe, 0);
+            }
+
+            $open = $pipes;
+            $complaint = '';
+
+            // Both pipes are emptied: a program blocks for good on the one nobody reads
+            while ($open !== []) {
+                if (microtime(true) > $deadline) {
+                    throw new AttachmentRejected('corrupt');
+                }
+
+                $status = proc_get_status($process);
+                $ready = $open;
+                $write = $except = null;
+
+                // A signal to PHP interrupts the wait with a warning, then it is simply asked again
+                if (! @stream_select($ready, $write, $except, 0, 50_000)) {
+                    // Nothing left to read from a program that had ended before the wait
+                    if (! $status['running']) {
+                        break;
+                    }
+
+                    continue;
+                }
+
+                foreach ($ready as $key => $pipe) {
+                    // stream_select() keeps the keys: 1 is the output, 2 the complaints
+                    $piece = (string) fread($pipe, self::PIECE_BYTES);
+
+                    if ($piece === '') {
+                        if (feof($pipe)) {
+                            unset($open[$key]);
+                        }
+                    } elseif ($key === 2) {
+                        $complaint = substr($complaint.$piece, 0, self::COMPLAINT_BYTES);
+                    } elseif ($take !== null && ! $take($piece)) {
+                        return [null, $complaint];
+                    }
+                }
+            }
+
+            // It may have closed its pipes and still be at work
+            while (($status = proc_get_status($process))['running']) {
+                if (microtime(true) > $deadline) {
+                    throw new AttachmentRejected('corrupt');
+                }
+
+                usleep(1000);
+            }
+
+            // Killed, for example for what it took from the server
+            if ($status['signaled']) {
+                throw new AttachmentRejected('corrupt');
+            }
+
+            return [$status['exitcode'], $complaint];
+        } finally {
+            $this->end($process);
+            array_map(fclose(...), $pipes);
+            proc_close($process);
+        }
+    }
+
+    /** Asks a program that still runs to stop and, if it does not, kills it */
+    private function end($process): void
+    {
+        // Its process number may belong to another program once it has ended
+        if (! proc_get_status($process)['running']) {
+            return;
+        }
+
+        proc_terminate($process);
+        $patience = microtime(true) + 0.2;
+
+        while (proc_get_status($process)['running']) {
+            if (microtime(true) > $patience) {
+                // SIGKILL, by number: the constant comes with pcntl, which a web server may not load
+                proc_terminate($process, 9);
+
+                return;
+            }
+
+            usleep(1000);
+        }
     }
 }

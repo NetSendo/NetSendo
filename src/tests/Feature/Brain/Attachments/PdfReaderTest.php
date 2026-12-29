@@ -156,6 +156,59 @@ class PdfReaderTest extends TestCase
         $this->assertFileDoesNotExist($this->target.'/text-003.txt');
     }
 
+    public function test_a_flood_of_complaints_does_not_hang_the_reader(): void
+    {
+        // Far more than a pipe holds, between two parts of the text
+        $this->usePoppler($this->popplerWithTextProgram(<<<'SH'
+            printf 'one\f'
+            yes 'Syntax Warning: something odd' | head -c 300000 >&2
+            printf 'two\fthree\f'
+            SH));
+        config(['netsendo.brain_attachments.process_timeout' => 10]);
+
+        $result = $this->read('three-pages.pdf');
+
+        $this->assertSame(3, $result['pages_read']);
+        $this->assertSame(['one', 'two', 'three'], array_map($this->text(...), [1, 2, 3]));
+    }
+
+    public function test_a_program_that_does_not_end_is_killed_at_the_timeout(): void
+    {
+        // It also ignores the polite request to stop
+        $this->usePoppler($this->popplerWithTextProgram(<<<'SH'
+            trap '' TERM
+            echo $$ > "${0%/*}/pid"
+            exec sleep 30
+            SH));
+        config(['netsendo.brain_attachments.process_timeout' => 1]);
+        $started = microtime(true);
+
+        $this->assertRejected('corrupt', $this->fixture('three-pages.pdf'));
+
+        $this->assertLessThan(10, microtime(true) - $started);
+        $this->assertProgramIsGone();
+    }
+
+    public function test_a_failure_while_writing_leaves_no_program_running(): void
+    {
+        $this->usePoppler($this->popplerWithTextProgram(<<<'SH'
+            echo $$ > "${0%/*}/pid"
+            printf 'one\f'
+            exec sleep 30
+            SH));
+        config(['netsendo.brain_attachments.process_timeout' => 10]);
+        $failed = false;
+
+        try {
+            (new PdfReader)->read($this->fixture('three-pages.pdf'), $this->folder.'/no-such-folder');
+        } catch (\ErrorException) {
+            $failed = true;
+        }
+
+        $this->assertTrue($failed);
+        $this->assertProgramIsGone();
+    }
+
     public function test_a_missing_binary_means_pdf_reading_is_unavailable(): void
     {
         $this->usePoppler($this->folder);
@@ -215,21 +268,34 @@ class PdfReaderTest extends TestCase
 
     private function floodingPoppler(): string
     {
-        foreach (['pdfinfo', 'pdftoppm'] as $binary) {
-            copy($this->fixture('fake-poppler/'.$binary), $this->folder.'/'.$binary);
-            chmod($this->folder.'/'.$binary, 0755);
-        }
         // 20 MB, not endless: a reader that keeps everything must not fill the disk
-        file_put_contents($this->folder.'/pdftotext', <<<'SH'
-            #!/bin/sh
-            [ "$1" = "-v" ] && exit 0
+        return $this->popplerWithTextProgram(<<<'SH'
             printf 'short\f'
             yes 'zażółć gęślą jaźń' | head -c 20000000
             exec sleep 20
             SH);
+    }
+
+    /** The fake programs, with a pdftotext that runs the given lines */
+    private function popplerWithTextProgram(string $lines): string
+    {
+        foreach (['pdfinfo', 'pdftoppm'] as $binary) {
+            copy($this->fixture('fake-poppler/'.$binary), $this->folder.'/'.$binary);
+            chmod($this->folder.'/'.$binary, 0755);
+        }
+        file_put_contents($this->folder.'/pdftotext', "#!/bin/sh\n[ \"\$1\" = \"-v\" ] && exit 0\n".$lines."\n");
         chmod($this->folder.'/pdftotext', 0755);
 
         return $this->folder;
+    }
+
+    /** A zombie would still answer the signal, so this also says it was collected */
+    private function assertProgramIsGone(): void
+    {
+        $pid = (int) file_get_contents($this->folder.'/pid');
+
+        $this->assertGreaterThan(0, $pid);
+        $this->assertFalse(posix_kill($pid, 0), "Program {$pid} is still there.");
     }
 
     private function slowPoppler(): string
