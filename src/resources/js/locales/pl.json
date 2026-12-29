@@ -10326,6 +10326,99 @@
                 "not_owner": "Może to zrobić tylko właściciel konta.",
                 "no_licence": "Do tego potrzebna jest aktywna licencja GOLD."
             }
+        },
+        "projects": {
+            "nav": "Projekty",
+            "title": "Projekty",
+            "subtitle": "Twoje osobne biznesy, każdy z własnym opisem, zasadami i wiedzą",
+            "new": "Nowy projekt",
+            "create": "Utwórz projekt",
+            "no_description": "Nie ma jeszcze opisu",
+            "empty": {
+                "title": "Nie masz jeszcze projektów",
+                "archived_title": "Wszystkie projekty są w archiwum",
+                "text": "Jeśli prowadzisz więcej niż jeden biznes, dodaj każdy jako projekt. Brain będzie wtedy wiedział, co sprzedaje, komu i jak o nim pisać."
+            },
+            "counts": {
+                "knowledge": "Wiedza",
+                "lists": "Listy",
+                "mailboxes": "Skrzynki",
+                "offers": "Oferta",
+                "tools": "Narzędzia"
+            },
+            "stats": {
+                "revenue": "30 dni: {amount}",
+                "sends": "wysyłki w tym tygodniu {count} z {limit}"
+            },
+            "autonomous": {
+                "title": "Praca w tle",
+                "label": "Brain pracuje sam",
+                "hint": "Gdy to włączysz, Brain sam szuka, co zrobić dla tego projektu. Gdy jest wyłączone, robi tylko to, o co poprosisz.",
+                "locked": "Samodzielna praca Braina jest w planie GOLD. Wszystko inne w projektach działa bez GOLD."
+            },
+            "archived": {
+                "title": "Archiwum",
+                "restore": "Przywróć",
+                "notice_title": "Ten projekt jest w archiwum",
+                "notice_text": "Brain nie rozpoznaje go w rozmowach i nie pracuje nad nim w tle. Dane projektu zostają."
+            },
+            "tabs": {
+                "label": "Części projektu",
+                "profile": "Opis i zasady",
+                "knowledge": "Wiedza",
+                "resources": "Listy i skrzynki",
+                "offer": "Oferta",
+                "tools": "Narzędzia",
+                "results": "Praca i wyniki"
+            },
+            "soon": {
+                "knowledge": "Tu będzie wiedza, którą Brain ma tylko o tym projekcie.",
+                "resources": "Tu będą listy kontaktów i skrzynki tego projektu.",
+                "offer": "Tu będą produkty, które sprzedaje ten projekt.",
+                "tools": "Tu będą podłączone narzędzia, których Brain używa w tym projekcie.",
+                "results": "Tu będzie widać, co Brain zrobił dla tego projektu i ile projekt sprzedał."
+            },
+            "form": {
+                "name": "Nazwa",
+                "aliases": "Inne nazwy",
+                "aliases_hint": "Domeny i inne wersje nazwy, na przykład gapli.com. Po nich Brain rozpoznaje projekt. Najwyżej {count}, każda od {min} do {max} znaków.",
+                "alias_remove": "Usuń {name}",
+                "description": "Opis",
+                "description_hint": "Co projekt sprzedaje i komu.",
+                "rules": "Zasady",
+                "rules_hint": "Jak Brain ma pisać i czego nie wolno: ton, język, zakazane obietnice, podpis.",
+                "mailbox": "Domyślna skrzynka",
+                "mailbox_none": "Brak",
+                "mailbox_hint": "Skrzynka, z której wysyła ten projekt.",
+                "brand": "Marka (opcjonalnie)",
+                "brand_none": "Brak",
+                "brand_hint": "Z biblioteki mediów. Jej logo widać przy projekcie."
+            },
+            "end": {
+                "title": "Archiwum i usuwanie",
+                "archive": "Archiwizuj",
+                "archive_text": "Projekt w archiwum nie jest już rozpoznawany, a jego cele i praca w tle stają. Dane zostają i możesz go przywrócić.",
+                "delete_text": "Usuniętego projektu nie da się przywrócić."
+            },
+            "delete": {
+                "title": "Usunąć ten projekt?",
+                "text": "Opis i zasady przepadną na zawsze. Rozmowy, plany, cele i sprzedaż zostaną bez projektu.",
+                "knowledge": "Co zrobić z wiedzą projektu (wpisy: {count})",
+                "share": "Zostaw jako wspólną wiedzę",
+                "share_hint": "Brain będzie z niej korzystał w każdym projekcie.",
+                "remove": "Usuń ją razem z projektem",
+                "remove_hint": "Wpisów nie da się przywrócić.",
+                "submit": "Usuń projekt"
+            },
+            "notes": {
+                "created": "Projekt {name} został utworzony.",
+                "saved": "Projekt został zapisany.",
+                "archived": "Projekt trafił do archiwum.",
+                "restored": "Projekt został przywrócony."
+            },
+            "failures": {
+                "gone": "Tego projektu już nie ma. Odśwież stronę."
+            }
         }
     },
     "Pole o tej nazwie już istnieje.": "Pole o tej nazwie już istnieje.",

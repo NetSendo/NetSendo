@@ -9916,6 +9916,99 @@
                 "not_owner": "Solo puede hacerlo el propietario de la cuenta.",
                 "no_licence": "Para esto hace falta una licencia GOLD activa."
             }
+        },
+        "projects": {
+            "nav": "Proyectos",
+            "title": "Proyectos",
+            "subtitle": "Tus negocios por separado, cada uno con su descripción, sus reglas y su conocimiento",
+            "new": "Nuevo proyecto",
+            "create": "Crear proyecto",
+            "no_description": "Aún sin descripción",
+            "empty": {
+                "title": "Aún no tienes proyectos",
+                "archived_title": "Todos tus proyectos están archivados",
+                "text": "Si tienes más de un negocio, añade cada uno como proyecto. Así Brain sabrá qué vende, a quién y cómo escribir sobre él."
+            },
+            "counts": {
+                "knowledge": "Conocimiento",
+                "lists": "Listas",
+                "mailboxes": "Buzones",
+                "offers": "Oferta",
+                "tools": "Herramientas"
+            },
+            "stats": {
+                "revenue": "30 días: {amount}",
+                "sends": "envíos esta semana {count} de {limit}"
+            },
+            "autonomous": {
+                "title": "Trabajo en segundo plano",
+                "label": "Brain trabaja solo",
+                "hint": "Si está activado, Brain busca por su cuenta qué hacer para este proyecto. Si está desactivado, solo hace lo que le pides.",
+                "locked": "Que Brain trabaje solo forma parte de GOLD. Todo lo demás de los proyectos funciona sin GOLD."
+            },
+            "archived": {
+                "title": "Archivados",
+                "restore": "Recuperar",
+                "notice_title": "Este proyecto está archivado",
+                "notice_text": "Brain no lo reconoce en las conversaciones ni trabaja en él en segundo plano. Sus datos se conservan."
+            },
+            "tabs": {
+                "label": "Partes del proyecto",
+                "profile": "Descripción y reglas",
+                "knowledge": "Conocimiento",
+                "resources": "Listas y buzones",
+                "offer": "Oferta",
+                "tools": "Herramientas",
+                "results": "Trabajo y resultados"
+            },
+            "soon": {
+                "knowledge": "Aquí estará lo que Brain sabe solo de este proyecto.",
+                "resources": "Aquí estarán las listas de contactos y los buzones de este proyecto.",
+                "offer": "Aquí estarán los productos que vende este proyecto.",
+                "tools": "Aquí estarán las herramientas conectadas que Brain usa en este proyecto.",
+                "results": "Aquí verás qué ha hecho Brain para este proyecto y cuánto ha vendido."
+            },
+            "form": {
+                "name": "Nombre",
+                "aliases": "Otros nombres",
+                "aliases_hint": "Dominios y otras formas del nombre, por ejemplo gapli.com. Con ellos Brain reconoce el proyecto. Hasta {count}, de {min} a {max} caracteres cada uno.",
+                "alias_remove": "Eliminar {name}",
+                "description": "Descripción",
+                "description_hint": "Qué vende el proyecto y a quién.",
+                "rules": "Reglas",
+                "rules_hint": "Cómo debe escribir Brain y qué no puede hacer: tono, idioma, promesas prohibidas, firma.",
+                "mailbox": "Buzón predeterminado",
+                "mailbox_none": "Ninguno",
+                "mailbox_hint": "El buzón desde el que envía este proyecto.",
+                "brand": "Marca (opcional)",
+                "brand_none": "Ninguna",
+                "brand_hint": "De la biblioteca de medios. Su logotipo se muestra en el proyecto."
+            },
+            "end": {
+                "title": "Archivar o eliminar",
+                "archive": "Archivar",
+                "archive_text": "Un proyecto archivado deja de reconocerse y sus objetivos y su trabajo en segundo plano se detienen. Los datos se conservan y puedes recuperarlo.",
+                "delete_text": "Un proyecto eliminado no se puede recuperar."
+            },
+            "delete": {
+                "title": "¿Eliminar este proyecto?",
+                "text": "Su descripción y sus reglas se pierden para siempre. Las conversaciones, los planes, los objetivos y las ventas se quedan, sin proyecto.",
+                "knowledge": "Qué hacer con el conocimiento del proyecto (entradas: {count})",
+                "share": "Conservarlo como conocimiento común",
+                "share_hint": "Brain lo usará en todos los proyectos.",
+                "remove": "Eliminarlo también",
+                "remove_hint": "Las entradas no se pueden recuperar.",
+                "submit": "Eliminar proyecto"
+            },
+            "notes": {
+                "created": "Proyecto {name} creado.",
+                "saved": "Proyecto guardado.",
+                "archived": "Proyecto archivado.",
+                "restored": "Proyecto recuperado."
+            },
+            "failures": {
+                "gone": "Este proyecto ya no existe. Recarga la página."
+            }
         }
     },
     "mcp": {

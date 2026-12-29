@@ -10331,6 +10331,99 @@
                 "not_owner": "Only the account owner can do this.",
                 "no_licence": "This needs an active GOLD licence."
             }
+        },
+        "projects": {
+            "nav": "Projects",
+            "title": "Projects",
+            "subtitle": "Your separate businesses, each with its own description, rules and knowledge",
+            "new": "New project",
+            "create": "Create project",
+            "no_description": "No description yet",
+            "empty": {
+                "title": "You have no projects yet",
+                "archived_title": "All your projects are archived",
+                "text": "If you run more than one business, add each as a project. Brain will then know what it sells, to whom and how to write about it."
+            },
+            "counts": {
+                "knowledge": "Knowledge",
+                "lists": "Lists",
+                "mailboxes": "Mailboxes",
+                "offers": "Offer",
+                "tools": "Tools"
+            },
+            "stats": {
+                "revenue": "30 days: {amount}",
+                "sends": "sends this week {count} of {limit}"
+            },
+            "autonomous": {
+                "title": "Background work",
+                "label": "Brain works by itself",
+                "hint": "When this is on, Brain looks for things to do for this project on its own. When it is off, it only does what you ask for.",
+                "locked": "Brain working by itself is part of GOLD. Everything else in projects works without it."
+            },
+            "archived": {
+                "title": "Archived",
+                "restore": "Bring back",
+                "notice_title": "This project is archived",
+                "notice_text": "Brain does not recognise it in conversations and does not work on it in the background. Its data is kept."
+            },
+            "tabs": {
+                "label": "Parts of the project",
+                "profile": "Description and rules",
+                "knowledge": "Knowledge",
+                "resources": "Lists and mailboxes",
+                "offer": "Offer",
+                "tools": "Tools",
+                "results": "Work and results"
+            },
+            "soon": {
+                "knowledge": "What Brain knows about this project only will be here.",
+                "resources": "The contact lists and mailboxes of this project will be here.",
+                "offer": "The products this project sells will be here.",
+                "tools": "The connected tools Brain uses for this project will be here.",
+                "results": "What Brain has done for this project and how much it has sold will be here."
+            },
+            "form": {
+                "name": "Name",
+                "aliases": "Other names",
+                "aliases_hint": "Domains and other spellings, for example gapli.com. Brain recognises the project by them. Up to {count}, each {min} to {max} characters.",
+                "alias_remove": "Remove {name}",
+                "description": "Description",
+                "description_hint": "What the project sells and to whom.",
+                "rules": "Rules",
+                "rules_hint": "How Brain should write and what it must not do: tone, language, forbidden promises, signature.",
+                "mailbox": "Default mailbox",
+                "mailbox_none": "None",
+                "mailbox_hint": "The mailbox this project sends from.",
+                "brand": "Brand (optional)",
+                "brand_none": "None",
+                "brand_hint": "From the media library. Its logo is shown on the project."
+            },
+            "end": {
+                "title": "Archive or delete",
+                "archive": "Archive",
+                "archive_text": "An archived project is no longer recognised and its goals and background work stop. All data is kept and you can bring the project back.",
+                "delete_text": "A deleted project cannot be brought back."
+            },
+            "delete": {
+                "title": "Delete this project?",
+                "text": "Its description and rules are lost for good. Conversations, plans, goals and sales stay, without a project.",
+                "knowledge": "What to do with the project's knowledge (entries: {count})",
+                "share": "Keep it as shared knowledge",
+                "share_hint": "Brain will use it in every project.",
+                "remove": "Delete it too",
+                "remove_hint": "The entries cannot be brought back.",
+                "submit": "Delete project"
+            },
+            "notes": {
+                "created": "Project {name} created.",
+                "saved": "Project saved.",
+                "archived": "Project archived.",
+                "restored": "Project brought back."
+            },
+            "failures": {
+                "gone": "This project no longer exists. Reload the page."
+            }
         }
     },
     "telemetry": {

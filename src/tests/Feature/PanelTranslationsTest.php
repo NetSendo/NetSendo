@@ -65,6 +65,13 @@ class PanelTranslationsTest extends TestCase
         'js/Components/Brain/Attachments/ImageLightbox.vue',
         'js/Components/Brain/Attachments/MessageFiles.vue',
         'js/Components/Brain/Attachments/useAttachments.js',
+        // Projects of Brain
+        'js/Pages/Brain/Projects/Index.vue',
+        'js/Pages/Brain/Projects/Show.vue',
+        'js/Components/Brain/Projects/ProjectAutonomy.vue',
+        'js/Components/Brain/Projects/ProjectForm.vue',
+        'js/Components/Brain/Projects/ProjectProfile.vue',
+        'js/Components/Brain/Projects/requests.js',
     ];
 
     public function test_the_listed_php_files_have_no_polish_texts_in_string_literals(): void

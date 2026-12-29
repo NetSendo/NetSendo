@@ -9565,6 +9565,99 @@
                 "not_owner": "Das kann nur der Kontoinhaber tun.",
                 "no_licence": "Dafür ist eine aktive GOLD-Lizenz nötig."
             }
+        },
+        "projects": {
+            "nav": "Projekte",
+            "title": "Projekte",
+            "subtitle": "Ihre einzelnen Geschäfte, jedes mit eigener Beschreibung, eigenen Regeln und eigenem Wissen",
+            "new": "Neues Projekt",
+            "create": "Projekt erstellen",
+            "no_description": "Noch keine Beschreibung",
+            "empty": {
+                "title": "Sie haben noch keine Projekte",
+                "archived_title": "Alle Ihre Projekte sind archiviert",
+                "text": "Wenn Sie mehr als ein Geschäft führen, legen Sie jedes als Projekt an. Brain weiß dann, was es verkauft, an wen und wie es darüber schreiben soll."
+            },
+            "counts": {
+                "knowledge": "Wissen",
+                "lists": "Listen",
+                "mailboxes": "Postfächer",
+                "offers": "Angebot",
+                "tools": "Werkzeuge"
+            },
+            "stats": {
+                "revenue": "30 Tage: {amount}",
+                "sends": "Sendungen diese Woche {count} von {limit}"
+            },
+            "autonomous": {
+                "title": "Arbeit im Hintergrund",
+                "label": "Brain arbeitet selbstständig",
+                "hint": "Ist dies eingeschaltet, sucht Brain selbst nach Aufgaben für dieses Projekt. Ist es ausgeschaltet, tut es nur, worum Sie bitten.",
+                "locked": "Das selbstständige Arbeiten von Brain ist Teil von GOLD. Alles andere in den Projekten funktioniert ohne GOLD."
+            },
+            "archived": {
+                "title": "Archiv",
+                "restore": "Wiederherstellen",
+                "notice_title": "Dieses Projekt ist archiviert",
+                "notice_text": "Brain erkennt es in Unterhaltungen nicht und arbeitet nicht im Hintergrund daran. Die Daten bleiben erhalten."
+            },
+            "tabs": {
+                "label": "Bereiche des Projekts",
+                "profile": "Beschreibung und Regeln",
+                "knowledge": "Wissen",
+                "resources": "Listen und Postfächer",
+                "offer": "Angebot",
+                "tools": "Werkzeuge",
+                "results": "Arbeit und Ergebnisse"
+            },
+            "soon": {
+                "knowledge": "Hier steht künftig, was Brain nur über dieses Projekt weiß.",
+                "resources": "Hier stehen künftig die Kontaktlisten und Postfächer dieses Projekts.",
+                "offer": "Hier stehen künftig die Produkte, die dieses Projekt verkauft.",
+                "tools": "Hier stehen künftig die verbundenen Werkzeuge, die Brain für dieses Projekt nutzt.",
+                "results": "Hier sehen Sie künftig, was Brain für dieses Projekt getan hat und wie viel es verkauft hat."
+            },
+            "form": {
+                "name": "Name",
+                "aliases": "Andere Namen",
+                "aliases_hint": "Domains und andere Schreibweisen, zum Beispiel gapli.com. Daran erkennt Brain das Projekt. Höchstens {count}, jeweils {min} bis {max} Zeichen.",
+                "alias_remove": "{name} entfernen",
+                "description": "Beschreibung",
+                "description_hint": "Was das Projekt verkauft und an wen.",
+                "rules": "Regeln",
+                "rules_hint": "Wie Brain schreiben soll und was es nicht darf: Ton, Sprache, verbotene Versprechen, Signatur.",
+                "mailbox": "Standard-Postfach",
+                "mailbox_none": "Keines",
+                "mailbox_hint": "Das Postfach, über das dieses Projekt sendet.",
+                "brand": "Marke (optional)",
+                "brand_none": "Keine",
+                "brand_hint": "Aus der Medienbibliothek. Ihr Logo wird beim Projekt angezeigt."
+            },
+            "end": {
+                "title": "Archivieren oder löschen",
+                "archive": "Archivieren",
+                "archive_text": "Ein archiviertes Projekt wird nicht mehr erkannt, seine Ziele und die Hintergrundarbeit ruhen. Alle Daten bleiben und Sie können es wiederherstellen.",
+                "delete_text": "Ein gelöschtes Projekt kann nicht wiederhergestellt werden."
+            },
+            "delete": {
+                "title": "Dieses Projekt löschen?",
+                "text": "Beschreibung und Regeln gehen endgültig verloren. Unterhaltungen, Pläne, Ziele und Verkäufe bleiben, ohne Projekt.",
+                "knowledge": "Was soll mit dem Wissen des Projekts geschehen (Einträge: {count})",
+                "share": "Als gemeinsames Wissen behalten",
+                "share_hint": "Brain nutzt es in jedem Projekt.",
+                "remove": "Ebenfalls löschen",
+                "remove_hint": "Die Einträge können nicht wiederhergestellt werden.",
+                "submit": "Projekt löschen"
+            },
+            "notes": {
+                "created": "Projekt {name} wurde erstellt.",
+                "saved": "Projekt gespeichert.",
+                "archived": "Projekt archiviert.",
+                "restored": "Projekt wiederhergestellt."
+            },
+            "failures": {
+                "gone": "Dieses Projekt gibt es nicht mehr. Laden Sie die Seite neu."
+            }
         }
     },
     "mailboxes": {
