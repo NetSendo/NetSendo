@@ -295,16 +295,21 @@ PROMPT;
     protected function buildCrmSegmentsContext(User $user): string
     {
         try {
-            $totalContacts = CrmContact::forUser($user->id)->count();
+            // In a project a segment takes only the people on its lists, so only they are counted
+            $projectLists = app(ProjectLists::class);
+            $contacts = fn () => $projectLists->onProjectLists(CrmContact::forUser($user->id), 'subscriber.contactLists');
+            $where = $projectLists->pickingFor($user) ? " on this project's lists" : '';
+
+            $totalContacts = $contacts()->count();
             if ($totalContacts === 0) {
-                return "CRM CONTACTS: none";
+                return "CRM CONTACTS: none{$where}";
             }
 
-            $hotLeads = CrmContact::forUser($user->id)->hotLeads(\App\Models\AiBrainSettings::hotLeadScore($user->id))->count();
-            $qualified = CrmContact::forUser($user->id)->withStatus('qualified')->count();
-            $leads = CrmContact::forUser($user->id)->withStatus('lead')->count();
+            $hotLeads = $contacts()->hotLeads(\App\Models\AiBrainSettings::hotLeadScore($user->id))->count();
+            $qualified = $contacts()->withStatus('qualified')->count();
+            $leads = $contacts()->withStatus('lead')->count();
 
-            $block = "CRM CONTACT SEGMENTS (can be targeted via crm_segment in select_audience):\n";
+            $block = "CRM CONTACT SEGMENTS{$where} (can be targeted via crm_segment in select_audience):\n";
             $block .= "  - all: {$totalContacts} total CRM contacts\n";
             $block .= "  - hot_leads: {$hotLeads} contacts (score ≥ 50, recently active)\n";
             $block .= "  - warm: {$qualified} contacts (qualified status)\n";
@@ -387,7 +392,19 @@ PROMPT;
                 ->get();
         } elseif (empty($crmContactIds) && empty($crmSegment)) {
             // Auto-select best lists if nothing specified
-            $selectedLists = ContactList::where('user_id', $user->id)
+            $projectLists = app(ProjectLists::class);
+            $selectedLists = $projectLists->defaults($user, 3);
+
+            // Never fall back to the rest of the account: these people belong to another business
+            if ($selectedLists?->isEmpty()) {
+                $project = $projectLists->pickingFor($user);
+
+                return ['status' => 'failed', 'message' => $project
+                    ? __('brain.projects.no_lists', ['name' => $project->name])
+                    : __('brain.campaign.send_no_lists')];
+            }
+
+            $selectedLists ??= ContactList::where('user_id', $user->id)
                 ->withCount('subscribers')
                 ->orderByDesc('subscribers_count')
                 ->limit(3)
@@ -410,9 +427,10 @@ PROMPT;
             $messages[] = __('brain.campaign.crm_contacts_selected', ['count' => $crmContacts->count()]);
         }
 
-        // Select CRM contacts by segment
+        // Select CRM contacts by segment. A segment names no people, only a rule for picking
+        // them, so in a project it picks from the people on the project's lists
         if ($crmSegment && empty($crmContactIds)) {
-            $query = CrmContact::forUser($user->id);
+            $query = app(ProjectLists::class)->onProjectLists(CrmContact::forUser($user->id), 'subscriber.contactLists');
             $segmentLabel = $crmSegment;
 
             switch ($crmSegment) {

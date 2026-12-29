@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Brain\Projects\Concerns;
 
+use App\Models\AiActionPlan;
+use App\Models\AiActionPlanStep;
 use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
 use App\Models\AiIntegration;
@@ -15,6 +17,7 @@ use App\Models\User;
 use App\Services\AI\AiProviderInterface;
 use App\Services\AI\AiService;
 use App\Services\AI\Providers\AnthropicProvider;
+use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Projects\ProjectResources;
 use Closure;
 use Generator;
@@ -190,6 +193,44 @@ trait WorksWithProjects
     protected function goalFields(): array
     {
         return ['user_id' => $this->user->id, 'title' => 'Grow the newsletter'];
+    }
+
+    /** @param  list<array{0: string, 1: array}>  $steps  action type and config */
+    protected function planIn(?BrainProject $project, string $agent, array $steps, string $mode = 'autonomous'): AiActionPlan
+    {
+        $plan = AiActionPlan::create([
+            'user_id' => $this->user->id, 'agent_type' => $agent, 'intent' => 'Test plan', 'title' => 'Test plan',
+            'plan_data' => ['steps' => []], 'work_mode' => $mode, 'status' => 'approved', 'total_steps' => count($steps),
+            'brain_project_id' => $project?->id,
+        ]);
+
+        foreach ($steps as $i => [$action, $config]) {
+            AiActionPlanStep::create([
+                'ai_action_plan_id' => $plan->id, 'step_order' => $i + 1, 'action_type' => $action,
+                'title' => $action, 'config' => $config,
+            ]);
+        }
+
+        return $plan;
+    }
+
+    /**
+     * Pick an audience, write a message and send it, as a plan of the project. The fake model has
+     * to answer the prompt with "marketing message content".
+     *
+     * @param  array  $config  what the plan names as its audience
+     * @return array<string, mixed> the result the owner reads
+     */
+    protected function runCampaignIn(?BrainProject $project, array $config = [], string $mode = 'autonomous'): array
+    {
+        AiBrainSettings::getForUser($this->user->id)->setWorkMode($mode);
+
+        return app(AgentOrchestrator::class)->executePlan($this->planIn($project, 'campaign', [
+            ['select_audience', $config],
+            ['generate_content', ['topic' => 'News']],
+            ['create_message', ['subject' => 'News']],
+            ['schedule_send', ['send_at' => 'immediate']],
+        ], $mode), $this->user);
     }
 
     protected function chat(string $message, array $extra = []): TestResponse

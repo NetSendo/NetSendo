@@ -5,11 +5,15 @@ namespace App\Services\Brain\Projects;
 use App\Models\BrainProject;
 use App\Models\ContactList;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * The contact lists as Brain shows them: the current project's first, with their notes, and the
- * others under the name of their project. It changes what is shown, never what is picked.
+ * The contact lists as Brain shows them and as it picks them when a request names none.
+ *
+ * Shown: the current project's first, with their notes, and the others under the name of their
+ * project. Picked: only the current project's lists and the people on them. What a request names
+ * is used as it is and never comes here.
  *
  * suffix() and moreLine() are for text only a model reads; the owner gets the translated forms.
  *
@@ -109,6 +113,66 @@ final class ProjectLists
     }
 
     /**
+     * The lists to take when a request names none. Null keeps the caller's own pick from the whole
+     * account. An empty collection means there is nothing to take, never "take the account".
+     *
+     * @return ?Collection<int, ContactList> the largest first, with subscribers_count
+     */
+    public function defaults(User $user, int $limit): ?Collection
+    {
+        if ($project = $this->pickingFor($user)) {
+            return $this->listsOf($project, $user)->take($limit)->values();
+        }
+
+        if (! CurrentProject::inBackground()) {
+            return null;
+        }
+
+        $skipped = $this->skippedByGeneralWork($user);
+
+        return $skipped === [] ? null : $this->bySize($user)->whereNotIn('id', $skipped)->limit($limit)->get();
+    }
+
+    /**
+     * Narrows a query to the people, messages or contacts of the current project's lists.
+     *
+     * @param  string  $relation  the path from the queried model to its contact lists
+     */
+    public function onProjectLists(Builder $query, string $relation = 'contactLists'): Builder
+    {
+        $project = CurrentProject::get();
+
+        if (! $project || ! $this->directory->hasAny((int) $project->user_id)) {
+            return $query;
+        }
+
+        $ids = $this->resources->ids($project, 'list');
+
+        return $query->whereHas($relation, fn ($lists) => $lists->whereIn('contact_lists.id', $ids));
+    }
+
+    /**
+     * Projects that work by themselves write to their own lists, so general background work must
+     * not write to the same people.
+     *
+     * @return int[] a list deleted since may still be among them
+     */
+    public function skippedByGeneralWork(User $user): array
+    {
+        return $this->directory->active($user->id)
+            ->where('autonomous', true)
+            ->flatMap(fn (BrainProject $project) => $this->resources->ids($project, 'list'))
+            ->values()
+            ->all();
+    }
+
+    /** The project the default picks are taken from; null means the whole account. */
+    public function pickingFor(User $user): ?BrainProject
+    {
+        return $this->directory->hasAny($user->id) ? $this->currentProject($user) : null;
+    }
+
+    /**
      * Work started for a project that was archived since still belongs to it. A project of
      * another account is none.
      */
@@ -122,12 +186,16 @@ final class ProjectLists
     /** @return Collection<int, ContactList> the largest first; a deleted list is left out */
     private function listsOf(BrainProject $project, User $user): Collection
     {
+        return $this->bySize($user)->whereIn('id', $this->resources->ids($project, 'list'))->get();
+    }
+
+    /** The user's lists, the largest first. */
+    private function bySize(User $user): Builder
+    {
         return ContactList::where('user_id', $user->id)
-            ->whereIn('id', $this->resources->ids($project, 'list'))
             ->withCount('subscribers')
             ->orderByDesc('subscribers_count')
-            ->orderBy('id')
-            ->get();
+            ->orderBy('id');
     }
 
     /**
@@ -146,11 +214,8 @@ final class ProjectLists
             return collect();
         }
 
-        return ContactList::where('user_id', $user->id)
+        return $this->bySize($user)
             ->whereNotIn('id', $lists->pluck('id')->concat($own->pluck('id'))->all())
-            ->withCount('subscribers')
-            ->orderByDesc('subscribers_count')
-            ->orderBy('id')
             ->limit($taken)
             ->get();
     }

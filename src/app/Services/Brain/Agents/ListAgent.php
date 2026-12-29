@@ -195,6 +195,8 @@ PROMPT;
 
         if (isset($config['list_id'])) {
             $this->onlyMembersOf($query, $config['list_id']);
+        } else {
+            app(ProjectLists::class)->onProjectLists($query);
         }
 
         $count = $query->count();
@@ -220,6 +222,8 @@ PROMPT;
         $query = Subscriber::where('user_id', $user->id);
         if (isset($config['list_id'])) {
             $this->onlyMembersOf($query, $config['list_id']);
+        } else {
+            app(ProjectLists::class)->onProjectLists($query);
         }
 
         $subscribers = $query->limit(1000)->get();

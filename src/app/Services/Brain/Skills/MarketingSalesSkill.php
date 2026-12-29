@@ -8,6 +8,7 @@ use App\Models\ContactList;
 use App\Models\CrmContact;
 use App\Models\CrmDeal;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectLists;
 
 /**
  * MarketingSalesSkill — World-class email & SMS marketing/sales expertise
@@ -151,7 +152,7 @@ class MarketingSalesSkill
         $now = now();
 
         // 1. Check for contacts without recent campaigns
-        $contactLists = ContactList::where('user_id', $user->id)
+        $contactLists = app(ProjectLists::class)->defaults($user, 1000) ?? ContactList::where('user_id', $user->id)
             ->withCount('subscribers')
             ->get();
         $totalSubscribers = $contactLists->sum('subscribers_count');

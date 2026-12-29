@@ -11,6 +11,7 @@ use App\Models\CrmContact;
 use App\Models\Subscriber;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectLists;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -237,7 +238,7 @@ PROMPT;
         $tag = Tag::where('name', $tagName)->where('user_id', $user->id)->first();
         if (!$tag) $tag = Tag::create(['name' => $tagName, 'user_id' => $user->id, 'color' => '#6366f1']);
 
-        $query = Subscriber::where('user_id', $user->id)->active();
+        $query = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id)->active());
         $criteria = $step->config['criteria'] ?? [];
 
         if (!empty($criteria['min_score'])) {

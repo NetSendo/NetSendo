@@ -741,5 +741,6 @@ return [
             'suffix' => ' (Projekt: :project)',
             'more' => '(+ :count weitere Liste dieses Projekts nicht angezeigt)|(+ :count weitere Listen dieses Projekts nicht angezeigt)',
         ],
+        'no_lists' => 'Das Projekt :name hat keine Kontaktlisten, daher wurde nichts gesendet. Fügen Sie dem Projekt Listen hinzu oder nennen Sie die Listen in der Anfrage.',
     ],
 ];

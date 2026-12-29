@@ -746,5 +746,6 @@ return [
             'suffix' => ' (projekt: :project)',
             'more' => '(+ :count listy tego projektu nie pokazano)|(+ :count list tego projektu nie pokazano)|(+ :count list tego projektu nie pokazano)',
         ],
+        'no_lists' => 'Projekt :name nie ma list kontaktów, więc nic nie zostało wysłane. Dodaj listy do projektu albo wskaż listy w poleceniu.',
     ],
 ];

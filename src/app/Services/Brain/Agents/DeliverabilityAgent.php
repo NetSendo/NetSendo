@@ -9,6 +9,8 @@ use App\Models\Mailbox;
 use App\Models\Message;
 use App\Models\User;
 use App\Services\Brain\DeliverabilityGuardService;
+use App\Services\Brain\Projects\ProjectLists;
+use App\Services\Brain\Projects\ProjectResources;
 use App\Services\Deliverability\InboxPassportService;
 use App\Services\Deliverability\SpamTriggerAnalyzer;
 use Illuminate\Support\Facades\Log;
@@ -167,6 +169,12 @@ PROMPT;
 
         try {
             $mailboxes = Mailbox::where('user_id', $user->id)->get();
+
+            if ($project = app(ProjectLists::class)->pickingFor($user)) {
+                $own = $mailboxes->whereIn('id', app(ProjectResources::class)->ids($project, 'mailbox'));
+                $mailboxes = $own->isNotEmpty() ? $own : $mailboxes;
+            }
+
             foreach ($mailboxes as $mailbox) {
                 $rep = $mailbox->reputation_overall ?? 'unchecked';
                 $icon = match ($rep) {
@@ -217,7 +225,10 @@ PROMPT;
 
         $message = $messageId
             ? Message::where('user_id', $user->id)->find($messageId)
-            : Message::where('user_id', $user->id)->where('status', 'draft')->latest()->first();
+            : app(ProjectLists::class)
+                ->onProjectLists(Message::where('user_id', $user->id)->where('status', 'draft'))
+                ->latest()
+                ->first();
 
         if (!$message) {
             return ['status' => 'failed', 'message' => __('brain.deliverability.no_message')];
