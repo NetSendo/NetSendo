@@ -26,6 +26,7 @@ class StripeTransaction extends Model implements LedgerTransaction
         'stripe_invoice_id',
         'stripe_subscription_id',
         'stripe_customer_id',
+        'stripe_connection_id',
     ];
 
     // The column default is not read back after create().
@@ -62,6 +63,16 @@ class StripeTransaction extends Model implements LedgerTransaction
     public function subscriber(): BelongsTo
     {
         return $this->belongsTo(Subscriber::class);
+    }
+
+    /**
+     * The Stripe account the payment came from.
+     * Inside a model, read it with getRelationValue('connection'): the property
+     * `$connection` of Eloquent is the name of the database connection.
+     */
+    public function connection(): BelongsTo
+    {
+        return $this->belongsTo(StripeConnection::class, 'stripe_connection_id');
     }
 
     /**

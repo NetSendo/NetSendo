@@ -151,6 +151,7 @@ final class PersonalDataMap
         'ab_test_variants' => 'The sender name and address of a variant are those of the account.',
         'names' => 'This is a dictionary of first names used for greetings.',
         'media' => 'These are the files the account uploaded to use in its content.',
+        'stripe_connections' => 'These are the Stripe accounts and keys the account takes payments with.',
     ];
 
     public const NO_PERSONAL_DATA = [

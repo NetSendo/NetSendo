@@ -17,6 +17,7 @@ use App\Models\Message;
 use App\Models\PluginConnection;
 use App\Models\Setting;
 use App\Models\SmsProvider;
+use App\Models\StripeConnection;
 use App\Models\Subscriber;
 use App\Models\SubscriptionForm;
 use App\Models\User;
@@ -105,7 +106,7 @@ class TelemetryReport
                 'shopify' => $this->flag(fn () => Subscriber::where('source', 'shopify')->exists()),
                 'wordpress' => $this->flag(fn () => PluginConnection::where('plugin_type', 'wordpress')->where('is_active', true)->exists()),
                 'n8n' => $this->flag(fn () => PluginConnection::where('plugin_type', 'n8n')->where('is_active', true)->exists()),
-                'stripe' => $this->flag(fn () => $this->settingSet(['stripe_secret_key', 'stripe_oauth_stripe_user_id'])),
+                'stripe' => $this->flag(fn () => StripeConnection::active()->exists()),
                 'polar' => $this->flag(fn () => $this->settingSet(['polar_access_token'])),
                 'calendly' => $this->flag(fn () => CalendlyIntegration::query()->active()->exists()),
                 'google_calendar' => $this->flag(fn () => UserCalendarConnection::where('is_active', true)->exists()),

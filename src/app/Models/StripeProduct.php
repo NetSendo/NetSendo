@@ -24,6 +24,7 @@ class StripeProduct extends Model
         'is_active',
         'metadata',
         'sales_funnel_id',
+        'stripe_connection_id',
     ];
 
     protected $casts = [
@@ -54,6 +55,16 @@ class StripeProduct extends Model
     public function salesFunnel(): BelongsTo
     {
         return $this->belongsTo(SalesFunnel::class);
+    }
+
+    /**
+     * The Stripe account the product is sold on.
+     * Inside a model, read it with getRelationValue('connection'): the property
+     * `$connection` of Eloquent is the name of the database connection.
+     */
+    public function connection(): BelongsTo
+    {
+        return $this->belongsTo(StripeConnection::class, 'stripe_connection_id');
     }
 
     /**
