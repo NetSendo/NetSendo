@@ -416,6 +416,15 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::delete('/{integration}/models/{model}', [\App\Http\Controllers\AiIntegrationController::class, 'removeModel'])->name('models.remove');
     });
 
+    // Sign-in to the ChatGPT plan. The counters have names of their own: without them the
+    // questions about one code would use up the starts
+    Route::prefix('settings/chatgpt-plan')->name('settings.chatgpt-plan.')->group(function () {
+        Route::post('/login', [\App\Http\Controllers\ChatGptPlanController::class, 'start'])->name('login.start')->middleware('throttle:6,1,chatgpt-plan-start:');
+        Route::get('/login', [\App\Http\Controllers\ChatGptPlanController::class, 'poll'])->name('login.poll')->middleware('throttle:40,1,chatgpt-plan-poll:');
+        Route::delete('/login', [\App\Http\Controllers\ChatGptPlanController::class, 'cancel'])->name('login.cancel');
+        Route::delete('/', [\App\Http\Controllers\ChatGptPlanController::class, 'disconnect'])->name('disconnect');
+    });
+
     // Integrations Settings (Google OAuth, etc.)
     Route::prefix('settings/integrations')->name('settings.integrations.')->group(function () {
         Route::get('/', [\App\Http\Controllers\IntegrationSettingsController::class, 'index'])->name('index');

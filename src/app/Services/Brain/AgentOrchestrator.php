@@ -13,6 +13,7 @@ use App\Models\AiIntegration;
 use App\Models\BrainOperatorTask;
 use App\Models\User;
 use App\Services\AI\AiService;
+use App\Services\AI\ChatGptPlan\PlanException;
 use App\Services\Brain\Agents\BaseAgent;
 use App\Services\Brain\Agents\AnalyticsAgent;
 use App\Services\Brain\Agents\CampaignAgent;
@@ -295,7 +296,7 @@ class AgentOrchestrator
             $modelUsed = $result['model'] ?? null;
             if (!$modelUsed && ($result['type'] ?? '') !== 'info_request') {
                 // Agent responses use the preferred model or integration default
-                $modelUsed = $conversationModel ?: ($integration->default_model ?? null);
+                $modelUsed = $integration?->usageModel($conversationModel ?: $integration->default_model);
             }
             if (!$modelUsed) {
                 $modelUsed = ($result['type'] ?? '') === 'info_request' ? 'Brain' : 'unknown';
@@ -1450,7 +1451,8 @@ PROMPT;
             ['max_tokens' => 8000, 'temperature' => 0.7]
         );
 
-        $actualModel = $modelToUse ?: ($integration->default_model ?: 'unknown');
+        // A provider may have used another model, or name it differently in usage records
+        $actualModel = $result['model'] ?? $integration->usageModel($modelToUse ?: ($integration->default_model ?: 'unknown'));
 
         return [
             'type' => 'message',
@@ -1565,7 +1567,7 @@ PROMPT;
         $messages = $this->conversationManager->buildAiPayload($conversation, $user, $knowledgeContext);
         $provider = $this->aiService->getProvider($integration);
         $modelToUse = $conversationModel;
-        $actualModel = $modelToUse ?: ($integration->default_model ?: 'unknown');
+        $actualModel = $integration->usageModel($modelToUse ?: ($integration->default_model ?: 'unknown'));
 
         // Return a generator that yields chunks and persists on completion
         return (function () use (
@@ -1592,7 +1594,12 @@ PROMPT;
                     'text_length' => strlen($fullText),
                 ]);
                 if (empty($fullText)) {
-                    $fullText = __('brain.processing_error');
+                    $fullText = $e instanceof PlanException ? $e->getMessage() : __('brain.processing_error');
+
+                    // What the plan says is for the person waiting, not only for the history
+                    if ($e instanceof PlanException) {
+                        yield $fullText;
+                    }
                 }
             } finally {
                 // Estimate tokens for streaming (APIs don't return usage during stream)

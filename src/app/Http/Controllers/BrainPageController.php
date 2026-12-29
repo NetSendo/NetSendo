@@ -67,6 +67,8 @@ class BrainPageController extends Controller
         $integrations = AiIntegration::with('models')
             ->active()
             ->configured()
+            // A plan that waits for its limit or a sign-in stays in the list, a switched-off one does not
+            ->when(!AiIntegration::chatGptPlanEnabled(), fn ($query) => $query->where('provider', '!=', AiIntegration::CHATGPT_PLAN))
             ->get()
             ->map(function ($integration) {
                 return [

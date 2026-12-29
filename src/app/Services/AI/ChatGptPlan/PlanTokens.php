@@ -13,6 +13,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -139,6 +140,31 @@ final class PlanTokens
 
         if ($problem !== null) {
             Log::warning('ChatGPT plan: the sign-in could not be revoked.', ['problem' => $problem]);
+        }
+    }
+
+    /**
+     * Revokes the sign-in and deletes the plan, together with what Brain's settings say about it.
+     * Under the renewal lock, so that a renewal under way cannot leave a new sign-in alive at
+     * OpenAI. When the lock is not to be had, the plan is disconnected all the same.
+     */
+    public function disconnect(AiIntegration $plan): void
+    {
+        $disconnect = function () use ($plan): void {
+            $this->revoke($plan);
+
+            DB::transaction(function () use ($plan): void {
+                // The foreign key would clear the integration but leave the model
+                AiBrainSettings::where('preferred_integration_id', $plan->id)
+                    ->update(['preferred_integration_id' => null, 'preferred_model' => null]);
+                $plan->delete();
+            });
+        };
+
+        try {
+            $this->locked($this->renewalLock($plan), $disconnect);
+        } catch (PlanRefused) {
+            $disconnect();
         }
     }
 
