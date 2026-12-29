@@ -129,6 +129,31 @@ class AttachmentCleanupTest extends TestCase
         Log::shouldHaveReceived('warning')->once()->with(Mockery::any(), ['folder' => $stuck]);
     }
 
+    public function test_a_user_folder_that_cannot_be_listed_does_not_stop_the_sweep(): void
+    {
+        $this->orphan('0/locked', hoursAgo: 25);
+        $next = $this->orphan($this->user->id.'/old', hoursAgo: 25);
+        $locked = Storage::disk('local')->path(BrainAttachment::ROOT.'/0');
+        chmod($locked, 0000);
+        Log::spy();
+
+        try {
+            if (is_readable($locked)) {
+                $this->markTestSkipped('this user can read every folder');
+            }
+
+            $this->assertSame(1, app(AttachmentStore::class)->removeOrphans());
+        } finally {
+            chmod($locked, 0755);
+        }
+
+        Storage::disk('local')->assertMissing($next);
+        Log::shouldHaveReceived('warning')->once()->with(
+            Mockery::any(),
+            Mockery::on(fn (array $context) => $context['folder'] === BrainAttachment::ROOT.'/0'),
+        );
+    }
+
     public function test_the_daily_maintenance_calls_both(): void
     {
         $unsent = $this->attachment(hoursAgo: 25);

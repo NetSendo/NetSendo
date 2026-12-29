@@ -321,6 +321,20 @@ class AttachmentStoreTest extends TestCase
         $this->assertSame([], Storage::disk('local')->directories("brain-attachments/{$this->user->id}"));
     }
 
+    public function test_a_pdf_with_more_text_than_is_kept_is_still_stored(): void
+    {
+        config([
+            'netsendo.brain_attachments.poppler_path' => $this->fixture('fake-poppler'),
+            'netsendo.brain_attachments.pdf_text_max_bytes' => 5,
+        ]);
+
+        $attachment = $this->store('three-pages.pdf');
+
+        $this->assertSame([3, 2, 3], [$attachment->pages, $attachment->pages_read, $attachment->pages_rendered]);
+        $this->assertSame(['one', 'tw', ''], array_map($attachment->pageText(...), [1, 2, 3]));
+        Storage::disk('local')->assertMissing($attachment->directory.'/text-003.txt');
+    }
+
     public function test_without_poppler_a_pdf_is_refused_and_a_photo_still_works(): void
     {
         config(['netsendo.brain_attachments.poppler_path' => $this->fixture('no-such-folder')]);

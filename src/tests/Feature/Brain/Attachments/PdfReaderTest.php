@@ -117,6 +117,45 @@ class PdfReaderTest extends TestCase
         $this->assertRejected('corrupt', $this->fixture('three-pages.pdf'));
     }
 
+    public function test_text_beyond_the_cap_is_cut_and_the_program_is_stopped(): void
+    {
+        // The program stays running after its flood of text: only stopping it lets the read succeed
+        $this->usePoppler($this->floodingPoppler());
+        config([
+            'netsendo.brain_attachments.pdf_text_max_bytes' => 1000,
+            'netsendo.brain_attachments.process_timeout' => 10,
+        ]);
+        memory_reset_peak_usage();
+        $before = memory_get_peak_usage();
+
+        $result = $this->read('three-pages.pdf');
+
+        // Far less than the text the program had to give
+        $this->assertLessThan(5 * 1024 * 1024, memory_get_peak_usage() - $before);
+
+        $this->assertSame(['pages' => 3, 'pages_read' => 2, 'pages_rendered' => 3], $result);
+        $this->assertSame('short', $this->text(1));
+        $this->assertTrue(mb_check_encoding($this->text(2), 'UTF-8'));
+        $this->assertStringStartsWith('zażółć', $this->text(2));
+        // At most one character short of the cap
+        $this->assertLessThanOrEqual(1000, strlen($this->text(1).$this->text(2)));
+        $this->assertGreaterThan(996, strlen($this->text(1).$this->text(2)));
+        $this->assertFileDoesNotExist($this->target.'/text-003.txt');
+    }
+
+    public function test_a_cap_used_up_at_the_end_of_a_page_leaves_no_empty_text(): void
+    {
+        $this->usePoppler($this->fixture('fake-poppler'));
+        // 'one' and 'two' fill it exactly
+        config(['netsendo.brain_attachments.pdf_text_max_bytes' => 6]);
+
+        $result = $this->read('three-pages.pdf');
+
+        $this->assertSame(2, $result['pages_read']);
+        $this->assertSame('two', $this->text(2));
+        $this->assertFileDoesNotExist($this->target.'/text-003.txt');
+    }
+
     public function test_a_missing_binary_means_pdf_reading_is_unavailable(): void
     {
         $this->usePoppler($this->folder);
@@ -142,7 +181,8 @@ class PdfReaderTest extends TestCase
 
     public function test_binaries_run_without_a_shell(): void
     {
-        $this->useRealPoppler();
+        // The fake programs are enough to show it, so this also runs without poppler
+        $this->usePoppler($this->fixture('fake-poppler'));
         $name = $this->folder.'/a; touch x.pdf';
         copy($this->fixture('three-pages.pdf'), $name);
         $before = getcwd();
@@ -171,6 +211,25 @@ class PdfReaderTest extends TestCase
     private function usePoppler(string $path): void
     {
         config(['netsendo.brain_attachments.poppler_path' => $path]);
+    }
+
+    private function floodingPoppler(): string
+    {
+        foreach (['pdfinfo', 'pdftoppm'] as $binary) {
+            copy($this->fixture('fake-poppler/'.$binary), $this->folder.'/'.$binary);
+            chmod($this->folder.'/'.$binary, 0755);
+        }
+        // 20 MB, not endless: a reader that keeps everything must not fill the disk
+        file_put_contents($this->folder.'/pdftotext', <<<'SH'
+            #!/bin/sh
+            [ "$1" = "-v" ] && exit 0
+            printf 'short\f'
+            yes 'zażółć gęślą jaźń' | head -c 20000000
+            exec sleep 20
+            SH);
+        chmod($this->folder.'/pdftotext', 0755);
+
+        return $this->folder;
     }
 
     private function slowPoppler(): string

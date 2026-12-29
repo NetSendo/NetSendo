@@ -174,6 +174,7 @@ return [
         'pdf_pages_read' => 100,
         'pdf_pages_rendered' => 20,
         'pdf_page_long_edge' => 1600,
+        'pdf_text_max_bytes' => 2 * 1024 * 1024, // of all page texts of one PDF
 
         // What goes into one request to a model
         'request_images' => 30,

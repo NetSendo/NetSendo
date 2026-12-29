@@ -155,7 +155,15 @@ class AttachmentStore
         $removed = 0;
 
         foreach ($disk->directories(BrainAttachment::ROOT) as $userFolder) {
-            foreach ($disk->directories($userFolder) as $folder) {
+            try {
+                $folders = $disk->directories($userFolder);
+            } catch (Throwable $e) {
+                Log::warning('A folder of the Brain chat could not be listed', ['folder' => $userFolder, 'exception' => $e::class]);
+
+                continue;
+            }
+
+            foreach ($folders as $folder) {
                 if (! $known->has($folder) && $this->isOlder($folder, $oldest) && $this->deleteFolder($folder)) {
                     $removed++;
                 }
