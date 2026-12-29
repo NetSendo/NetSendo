@@ -153,6 +153,7 @@ class OllamaProvider extends BaseProvider implements CallsTools, EmbeddingProvid
             'text' => $response['data']['response'] ?? '',
             'tokens_input' => (int) ($response['data']['prompt_eval_count'] ?? 0),
             'tokens_output' => (int) ($response['data']['eval_count'] ?? 0),
+            'cut' => ($response['data']['done_reason'] ?? null) === 'length',
         ];
     }
 

@@ -79,6 +79,8 @@ class FileDescriberTest extends TestCase
     /** Output tokens of every answer */
     private int $tokensWritten = 5;
 
+    private string $stopReason = 'end_turn';
+
     private string $goal = '{"is_goal": true, "title": "Win back", "description": "Win her back", "confidence": 0.9}';
 
     private string $agentAnswer = 'Brain answer';
@@ -200,13 +202,15 @@ class FileDescriberTest extends TestCase
         $this->assertArrayNotHasKey('files_description', $next->fresh()->metadata ?? []);
     }
 
-    public function test_a_description_that_met_the_output_limit_says_so(): void
+    public function test_a_description_the_model_says_was_cut_says_so(): void
     {
-        $this->tokensWritten = 7999;
+        // A count says nothing: the limit of a request differs between providers and thinking counts too
+        $this->tokensWritten = 9000;
         $this->assertStringEndsWith(self::FRAMED, $this->withFiles('Add them', $this->say('Add them', $this->attachment('photo.jpg'))));
         $this->assertSame([], $this->describer->notices());
 
-        $this->tokensWritten = 8000;
+        $this->tokensWritten = 5;
+        $this->stopReason = 'max_tokens';
         $list = $this->say('Add them', $this->attachment('photo.jpg'));
         $cut = self::DESCRIPTION."\n[This description is incomplete: the files hold more than could be written down here.]";
 
@@ -219,6 +223,25 @@ class FileDescriberTest extends TestCase
         // Used again as it is, with its line
         $this->assertStringEndsWith("{$cut}\n[End of file content]", $this->withFiles('And a deal', $this->say('And a deal')));
         $this->assertCount(2, $this->reads);
+    }
+
+    public function test_what_a_plan_wrote_is_never_marked_as_cut(): void
+    {
+        $plan = $this->plan();
+        AiBrainSettings::getForUser($this->user->id)->update([
+            'model_routing' => ['conversation' => ['integration_id' => $plan->id, 'model' => 'gpt-5.5']],
+        ]);
+        Http::fake(['https://chatgpt.com/*' => Http::response($this->sse(
+            ['type' => 'response.output_item.done', 'item' => ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => self::DESCRIPTION]]]],
+            ['type' => 'response.completed', 'response' => ['model' => 'gpt-5.5', 'usage' => ['input_tokens' => 10, 'output_tokens' => 9000]]],
+        ))]);
+        $list = $this->say('Add them', $this->attachment('photo.jpg'));
+
+        $this->assertStringEndsWith(self::FRAMED, $this->withFiles('Add them', $list));
+
+        $this->assertSame(9000, AiExecutionLog::sole()->tokens_output);
+        $this->assertSame([], $this->describer->notices());
+        $this->assertSame(self::DESCRIPTION, $list->fresh()->metadata['files_description']);
     }
 
     public function test_the_read_counts_towards_the_task_limit(): void
@@ -709,7 +732,7 @@ class FileDescriberTest extends TestCase
         }
 
         return Http::response($provider === 'anthropic'
-            ? ['content' => [['type' => 'text', 'text' => $answer]], 'usage' => ['input_tokens' => 10, 'output_tokens' => $this->tokensWritten]]
+            ? ['content' => [['type' => 'text', 'text' => $answer]], 'stop_reason' => $this->stopReason, 'usage' => ['input_tokens' => 10, 'output_tokens' => $this->tokensWritten]]
             : ['choices' => [['message' => ['content' => $answer]]], 'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 5]]);
     }
 

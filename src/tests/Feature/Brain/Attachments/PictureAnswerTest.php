@@ -172,8 +172,11 @@ class PictureAnswerTest extends TestCase
 
     public function test_another_error_of_the_chosen_model_gets_one_try_without_the_pictures(): void
     {
-        foreach ([404, 408, 500, null] as $status) {
+        // Only a "not found" that went away without the pictures was about them. The others may be
+        // gone in a minute, and remembering them would send a day of pictures to another provider.
+        foreach ([[404, true], [408, false], [500, false], [503, false], [null, false]] as [$status, $remembered]) {
             cache()->flush();
+            $lines = $this->warnings();
             $chosen = $this->integration('openai');
             $this->integration('anthropic');
             $answer = $this->start($chosen, 'gpt-x', $this->pictures(answerable: true));
@@ -189,7 +192,15 @@ class PictureAnswerTest extends TestCase
             $this->assertFalse($answer->retryAfter(new ProviderError('Broken', $status)), 'One more try, not two');
 
             $answer->answered();
-            $this->assertTrue($this->route->refuses($chosen, 'gpt-x'));
+            $this->assertSame($remembered, $this->route->refuses($chosen, 'gpt-x'));
+            $this->assertSame([[$status, $remembered, true]], array_map(
+                fn (array $line) => [$line['context']['status'], $line['context']['remembered'], $line['context']['second_try']],
+                $lines->getArrayCopy(),
+            ));
+
+            $next = $this->start($chosen, 'gpt-x', $this->pictures(answerable: true));
+            $this->assertSame([self::PICTURE], $next->images());
+            $this->assertSame($remembered, $next->model() !== 'gpt-x');
             AiIntegration::query()->delete();
         }
     }

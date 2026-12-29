@@ -165,8 +165,9 @@ class PictureAnswer
         if ($this->images() !== []) {
             $this->route->forget(...$this->current);
         } elseif ($this->firstError) {
-            // Only the pictures were missing from the request that worked
-            $this->turnedDown($this->firstError, remember: true);
+            // Only the pictures were missing from the request that worked. A time-out or an outage may
+            // have passed by itself, so the next request asks this pair with pictures again.
+            $this->turnedDown($this->firstError, remember: ImagesRefused::lasts($this->firstError));
         }
     }
 

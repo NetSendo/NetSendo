@@ -16,8 +16,8 @@ final class ImagesRefused
     /** Errors that come back whatever is sent, so the same request without the pictures is no use */
     private const HOPELESS = [401, 402, 403, 429];
 
-    /** The request was too large. Another one with pictures may fit, so nothing is known about the model. */
-    private const TOO_LARGE = 413;
+    /** Too slow or too large. Another request with pictures may pass, so nothing is known about the model. */
+    private const ONLY_THIS_REQUEST = [408, 413];
 
     public static function matches(\Throwable $e): bool
     {
@@ -26,10 +26,12 @@ final class ImagesRefused
         return ! self::rests($e) && $status >= 400 && $status < 500 && ! in_array($status, self::UNRELATED, true);
     }
 
-    /** Whether a refusal says something about the model, and not only about this one request */
+    /** Whether an error says something about the model, and not only about this one request or this moment */
     public static function lasts(\Throwable $e): bool
     {
-        return self::status($e) !== self::TOO_LARGE;
+        $status = self::status($e);
+
+        return $status >= 400 && $status < 500 && ! in_array($status, self::ONLY_THIS_REQUEST, true);
     }
 
     /** Whether an error that is no refusal may still have been about the pictures: some servers answer 404 or 500 to them */

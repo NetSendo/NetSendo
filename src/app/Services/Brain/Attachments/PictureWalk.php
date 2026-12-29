@@ -26,7 +26,7 @@ final class PictureWalk
      *
      * @param  Closure(): string  $prompt  read for each model, because the pictures may be dropped on the way
      * @param  array<string, mixed>  $options  without the pictures
-     * @return array{text: string, tokens_input: int, tokens_output: int, model: string}|null
+     * @return array{text: string, tokens_input: int, tokens_output: int, cut: bool, model: string}|null
      *
      * @throws Exception the error of the last model asked, or the first one of a model asked twice
      */
@@ -61,6 +61,7 @@ final class PictureWalk
                 'text' => $result['text'],
                 'tokens_input' => $result['tokens_input'] ?? 0,
                 'tokens_output' => $result['tokens_output'] ?? 0,
+                'cut' => $result['cut'] ?? false,
                 // A provider may have used another model, or name it differently in usage records
                 'model' => $result['model']
                     ?? $integration->usageModel($model ?: ($integration->default_model ?: null))

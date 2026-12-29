@@ -237,6 +237,7 @@ class AnthropicProvider extends BaseProvider implements CallsTools
             'text' => $text,
             'tokens_input' => (int) ($usage['input_tokens'] ?? 0),
             'tokens_output' => (int) ($usage['output_tokens'] ?? 0),
+            'cut' => ($response['data']['stop_reason'] ?? null) === 'max_tokens',
         ];
     }
 

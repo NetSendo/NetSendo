@@ -208,6 +208,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 'tokens_input' => (int) ($usage['promptTokenCount'] ?? 0),
                 // Thinking tokens are billed as output too
                 'tokens_output' => (int) ($usage['candidatesTokenCount'] ?? 0) + (int) ($usage['thoughtsTokenCount'] ?? 0),
+                'cut' => ($candidates[0]['finishReason'] ?? null) === 'MAX_TOKENS',
             ];
         } catch (\Exception $e) {
             throw new ProviderError('Gemini Error: ' . self::withoutKey($e->getMessage()), $e instanceof ProviderError ? $e->status : null);
