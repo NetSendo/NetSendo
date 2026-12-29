@@ -4260,13 +4260,18 @@
             "delete_webhook": "Delete a webhook",
             "test_webhook": "Send a test delivery",
             "regenerate_webhook_secret": "Regenerate the signing secret",
-            "list_brain_conversations": "List conversations with Brain (filter by channel or title)",
+            "list_brain_conversations": "List conversations with Brain (filter by channel, title or project)",
             "get_brain_conversation": "Read a Brain conversation with its messages and plans awaiting a decision",
-            "create_brain_conversation": "Start a new Brain conversation, optionally with a title and first message",
+            "create_brain_conversation": "Start a new Brain conversation, optionally with a title, project and first message",
             "send_brain_message": "Send a message to Brain and get its reply",
-            "update_brain_conversation": "Rename a Brain conversation",
+            "update_brain_conversation": "Rename a Brain conversation or choose its project",
             "delete_brain_conversation": "Delete a Brain conversation with its messages",
-            "decide_brain_plan": "Approve or reject a plan Brain proposed (only with the user's decision)"
+            "decide_brain_plan": "Approve or reject a plan Brain proposed (only with the user's decision)",
+            "list_brain_projects": "List Brain projects",
+            "get_brain_project": "Read one Brain project",
+            "create_brain_project": "Create a Brain project for one of your businesses",
+            "update_brain_project": "Change, archive or restore a Brain project",
+            "delete_brain_project": "Delete a Brain project for good (only with the user's decision)"
         },
         "examples_title": "Example commands",
         "examples": {

@@ -10294,13 +10294,18 @@
             "delete_webhook": "Eliminar webhook",
             "test_webhook": "Enviar entrega de prueba",
             "regenerate_webhook_secret": "Regenerar el secreto de firma",
-            "list_brain_conversations": "Listar conversaciones con Brain (filtro por canal o título)",
+            "list_brain_conversations": "Listar conversaciones con Brain (filtro por canal, título o proyecto)",
             "get_brain_conversation": "Leer una conversación de Brain con sus mensajes y planes pendientes",
-            "create_brain_conversation": "Iniciar una conversación con Brain, opcionalmente con título y primer mensaje",
+            "create_brain_conversation": "Iniciar una conversación con Brain, opcionalmente con título, proyecto y primer mensaje",
             "send_brain_message": "Enviar un mensaje a Brain y recibir su respuesta",
-            "update_brain_conversation": "Renombrar una conversación de Brain",
+            "update_brain_conversation": "Renombrar una conversación de Brain o elegir su proyecto",
             "delete_brain_conversation": "Eliminar una conversación de Brain con sus mensajes",
-            "decide_brain_plan": "Aprobar o rechazar un plan propuesto por Brain (solo con la decisión del usuario)"
+            "decide_brain_plan": "Aprobar o rechazar un plan propuesto por Brain (solo con la decisión del usuario)",
+            "list_brain_projects": "Listar los proyectos de Brain",
+            "get_brain_project": "Leer un proyecto de Brain",
+            "create_brain_project": "Crear un proyecto de Brain para uno de sus negocios",
+            "update_brain_project": "Cambiar, archivar o restaurar un proyecto de Brain",
+            "delete_brain_project": "Eliminar un proyecto de Brain para siempre (solo con la decisión del usuario)"
         },
         "tools_count": "{count} herramientas disponibles a través de IA",
         "tools_title": "Herramientas disponibles"

@@ -367,6 +367,11 @@ const toolCategories = [
             { name: "update_brain_conversation", description: "mcp.tools.update_brain_conversation" },
             { name: "delete_brain_conversation", description: "mcp.tools.delete_brain_conversation" },
             { name: "decide_brain_plan", description: "mcp.tools.decide_brain_plan" },
+            { name: "list_brain_projects", description: "mcp.tools.list_brain_projects" },
+            { name: "get_brain_project", description: "mcp.tools.get_brain_project" },
+            { name: "create_brain_project", description: "mcp.tools.create_brain_project" },
+            { name: "update_brain_project", description: "mcp.tools.update_brain_project" },
+            { name: "delete_brain_project", description: "mcp.tools.delete_brain_project" },
         ]
     },
     {

@@ -3561,13 +3561,18 @@
             "delete_webhook": "Usuń webhook",
             "test_webhook": "Wyślij testowe zdarzenie",
             "regenerate_webhook_secret": "Wygeneruj nowy sekret",
-            "list_brain_conversations": "Lista rozmów z Brain (filtr po kanale lub tytule)",
+            "list_brain_conversations": "Lista rozmów z Brain (filtr po kanale, tytule lub projekcie)",
             "get_brain_conversation": "Odczyt rozmowy z Brain z wiadomościami i planami czekającymi na decyzję",
-            "create_brain_conversation": "Nowa rozmowa z Brain, opcjonalnie z tytułem i pierwszą wiadomością",
+            "create_brain_conversation": "Nowa rozmowa z Brain, opcjonalnie z tytułem, projektem i pierwszą wiadomością",
             "send_brain_message": "Wysłanie wiadomości do Brain i odbiór odpowiedzi",
-            "update_brain_conversation": "Zmiana nazwy rozmowy z Brain",
+            "update_brain_conversation": "Zmiana nazwy rozmowy z Brain lub wybór jej projektu",
             "delete_brain_conversation": "Usunięcie rozmowy z Brain razem z wiadomościami",
-            "decide_brain_plan": "Akceptacja lub odrzucenie planu zaproponowanego przez Brain (tylko z decyzją użytkownika)"
+            "decide_brain_plan": "Akceptacja lub odrzucenie planu zaproponowanego przez Brain (tylko z decyzją użytkownika)",
+            "list_brain_projects": "Lista projektów w Brain",
+            "get_brain_project": "Odczyt jednego projektu w Brain",
+            "create_brain_project": "Nowy projekt w Brain dla jednej z Twoich firm",
+            "update_brain_project": "Zmiana, archiwizacja lub przywrócenie projektu w Brain",
+            "delete_brain_project": "Usunięcie projektu w Brain na stałe (tylko z decyzją użytkownika)"
         },
         "examples_title": "Przykładowe komendy",
         "examples": {

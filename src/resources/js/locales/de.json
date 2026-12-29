@@ -10294,13 +10294,18 @@
             "delete_webhook": "Webhook löschen",
             "test_webhook": "Testzustellung senden",
             "regenerate_webhook_secret": "Signaturschlüssel neu erzeugen",
-            "list_brain_conversations": "Konversationen mit Brain auflisten (Filter nach Kanal oder Titel)",
+            "list_brain_conversations": "Konversationen mit Brain auflisten (Filter nach Kanal, Titel oder Projekt)",
             "get_brain_conversation": "Eine Brain-Konversation mit Nachrichten und offenen Plänen lesen",
-            "create_brain_conversation": "Neue Brain-Konversation starten, optional mit Titel und erster Nachricht",
+            "create_brain_conversation": "Neue Brain-Konversation starten, optional mit Titel, Projekt und erster Nachricht",
             "send_brain_message": "Nachricht an Brain senden und Antwort erhalten",
-            "update_brain_conversation": "Brain-Konversation umbenennen",
+            "update_brain_conversation": "Brain-Konversation umbenennen oder ihr Projekt wählen",
             "delete_brain_conversation": "Brain-Konversation mit ihren Nachrichten löschen",
-            "decide_brain_plan": "Von Brain vorgeschlagenen Plan genehmigen oder ablehnen (nur mit Entscheidung des Nutzers)"
+            "decide_brain_plan": "Von Brain vorgeschlagenen Plan genehmigen oder ablehnen (nur mit Entscheidung des Nutzers)",
+            "list_brain_projects": "Brain-Projekte auflisten",
+            "get_brain_project": "Ein Brain-Projekt lesen",
+            "create_brain_project": "Brain-Projekt für eines Ihrer Unternehmen anlegen",
+            "update_brain_project": "Brain-Projekt ändern, archivieren oder wiederherstellen",
+            "delete_brain_project": "Brain-Projekt endgültig löschen (nur mit Entscheidung des Nutzers)"
         },
         "tools_count": "{count} Tools über KI verfügbar",
         "tools_title": "Verfügbare Tools"

@@ -233,13 +233,23 @@ Requires brain:write.`, {
             return fail(error);
         }
     });
-    server.tool('update_brain_project', `Change a Brain project. Only the fields you pass change; null clears a description, rules, mailbox or brand. Requires brain:write.`, {
+    server.tool('update_brain_project', `Change, archive or restore a Brain project. Only the fields you pass change; null clears a description, rules, mailbox or brand. archived true archives the project: it and its knowledge are kept and Brain stops working in it; prefer this to delete_brain_project unless the user asked to delete. archived false restores it. Requires brain:write.`, {
         project_id: z.number().int().describe('Project ID'),
         name: z.string().min(1).max(80).optional().describe('New name'),
         ...projectFields,
-    }, async ({ project_id, ...changes }) => {
+        archived: z.boolean().optional().describe('true = archive the project, false = restore it'),
+    }, async ({ project_id, archived, ...changes }) => {
         try {
-            const res = await api.request('put', `/brain/projects/${project_id}`, { data: compact(changes) });
+            const data = compact(changes);
+            const path = `/brain/projects/${project_id}`;
+            let res;
+            // The API archives through a route of its own; the fields are saved first
+            if (Object.keys(data).length > 0 || archived === undefined) {
+                res = await api.request('put', path, { data });
+            }
+            if (archived !== undefined) {
+                res = await api.request('post', `${path}/archive`, { data: { archived } });
+            }
             return ok({ success: true, ...res });
         }
         catch (error) {
