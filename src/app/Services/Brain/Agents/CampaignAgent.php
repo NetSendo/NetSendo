@@ -654,7 +654,7 @@ PROMPT;
         // Lists without a mailbox of their own send from their project's mailbox
         // The relation query still reads the lists the message has now: they are replaced on save
         [$message->mailbox_id, $written] = app(ProjectSender::class)->readdress(
-            $user, $message, fn () => $message->contactLists()->pluck('contact_lists.id')->all(), $listIds,
+            $user, $message, fn () => $message->contactLists()->withTrashed()->pluck('contact_lists.id')->all(), $listIds,
         );
         $sender = $written ? ['sender' => Mailbox::find($message->mailbox_id)->from_email] : [];
 

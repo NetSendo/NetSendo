@@ -301,6 +301,53 @@ class ProjectSenderTest extends TestCase
         $this->assertArrayNotHasKey('sender', $step->result);
     }
 
+    /** @return array<string, array{0: string}> */
+    public static function changesSinceTheFirstSend(): array
+    {
+        return [
+            'its daily limit is reached' => ['limit'],
+            'it was switched off' => ['off'],
+            'the list got a mailbox of its own' => ['own'],
+        ];
+    }
+
+    #[DataProvider('changesSinceTheFirstSend')]
+    public function test_an_automatic_mailbox_is_decided_again_whatever_happened_to_it_since(string $change): void
+    {
+        [, $boxA, $inA] = $this->business('A', 'a@a.example');
+        [, $boxB, $inB] = $this->business('B', 'b@b.example');
+        $message = $this->draft();
+        $this->address($message, [$inA]);
+        $this->assertSame($boxA->id, $message->fresh()->mailbox_id);
+
+        match ($change) {
+            'limit' => $boxA->update(['daily_limit' => 1, 'sent_today' => 1, 'sent_today_date' => today()]),
+            'off' => $boxA->update(['is_active' => false]),
+            'own' => $inA->update(['default_mailbox_id' => $this->mailbox('own@a.example')->id]),
+        };
+
+        $step = $this->address($message, [$inB]);
+
+        $this->assertSame('completed', $step->status);
+        $this->assertSame($boxB->id, $message->fresh()->mailbox_id);
+        $this->assertSame('b@b.example', $step->result['sender']);
+    }
+
+    public function test_a_mailbox_stays_when_a_list_the_message_had_is_deleted(): void
+    {
+        [$a, $boxA, $inA] = $this->business('A', 'a@a.example');
+        [, , $inB] = $this->business('B', 'b@b.example');
+        $gone = $this->listIn($a, 'Gone', 0);
+        $message = $this->draft($boxA);
+        $message->contactLists()->sync([$inA->id, $gone->id]);
+        $gone->delete();
+
+        $step = $this->address($message, [$inB]);
+
+        $this->assertSame($boxA->id, $message->fresh()->mailbox_id);
+        $this->assertArrayNotHasKey('sender', $step->result);
+    }
+
     public function test_a_mailbox_the_owner_chose_stays_when_the_message_is_addressed_again(): void
     {
         [, , $inA] = $this->business('A', 'a@a.example');
