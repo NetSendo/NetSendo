@@ -6,7 +6,7 @@
 
 **AI sales bots for email & SMS. Self-hosted, no per-contact fees.**
 
-[![Version](https://img.shields.io/badge/version-2.15.0-blue.svg)](https://github.com/NetSendo/NetSendo/releases)
+[![Version](https://img.shields.io/badge/version-2.16.0-blue.svg)](https://github.com/NetSendo/NetSendo/releases)
 [![PHP](https://img.shields.io/badge/PHP-8.5-purple.svg)](https://php.net)
 [![Laravel](https://img.shields.io/badge/Laravel-13-red.svg)](https://laravel.com)
 [![Vue.js](https://img.shields.io/badge/Vue.js-3.5-green.svg)](https://vuejs.org)
@@ -33,8 +33,9 @@ NetSendo is a self-hosted team of AI sales bots for your contact list. A multi-a
 - 🧠 **NetSendo Brain (multi-agent)** - A coordinator reads your request and hands it to one of ten specialist agents: campaign, copy, list, segmentation, CRM, funnel, deliverability, analytics, revenue and research
   - **Three work modes:** advises, asks for approval, or acts on its own
   - **Plans:** the chat in advise mode is in SILVER; the two automatic modes, goals, schedule, weekly digest, Telegram, voice and web research are GOLD
-  - **AI Suite:** Campaign Auditor (GOLD), Advisor and content generation work next to Brain, with your own OpenAI, Anthropic Claude, Google Gemini or xAI Grok keys (OpenRouter and local Ollama models on GOLD)
+  - **AI Suite:** Campaign Auditor (GOLD), Advisor and content generation work next to Brain, with your own OpenAI, Anthropic Claude, Google Gemini or xAI Grok keys (OpenRouter and local Ollama models on GOLD), or on your ChatGPT plan
 - 🔌 **MCP Server** - 147 tools for AI assistants over the Model Context Protocol (Claude, Cursor, VS Code)
+- 🔑 **[ChatGPT plan](docs/CHATGPT_PLAN.md)** (experimental) - Sign in with a code and Brain and the AI assistants work on your ChatGPT plan instead of an API key
 - 🤝 **[AI connector](docs/MCP_CONNECTOR.md)** - Every installation is a remote MCP server with sign-in: connect Claude, Hermes, ChatGPT and other AI apps by pasting the instance address, no API key needed
 - 🧰 **[Brain tool connections](docs/BRAIN_TOOL_CONNECTIONS.md)** (GOLD) - Connect the tool servers of other programs and decide what each tool may do. The Marketplace has pages for Aderlo Cloud (hosting, mail, domains) and for the phone assistants Telofia and Voxiora (calls, outbound calls, SMS). You can try the reading ones by hand, or ask Brain to use them
 - 🦾 **[Brain uses connected tools](docs/BRAIN_TOOL_CONNECTIONS.md#brain-uses-the-tools)** (GOLD) - Ask in the panel chat and Brain calls the tools you switched on. It asks before it sends or changes anything unless you switch on full automatic, keeps within limits you set, can be stopped with one click and keeps a journal of its calls
@@ -95,7 +96,7 @@ _Modern, intuitive dashboard with real-time analytics and campaign management_
 > - `APP_URL` — the address users open, e.g. `https://mail.example.com`.
 > - `DB_PASSWORD` — change it from the default.
 >
-> AI keys do not go into `.env`: add OpenAI, Anthropic, Gemini or Grok keys in the panel under **Settings → AI Integrations**.
+> AI keys do not go into `.env`: add OpenAI, Anthropic, Gemini or Grok keys, or connect a [ChatGPT plan](docs/CHATGPT_PLAN.md), in the panel under **Settings → AI Integrations**.
 
 ---
 
@@ -110,7 +111,7 @@ curl -fsSL https://raw.githubusercontent.com/NetSendo/NetSendo/main/install.sh |
 The script creates a `netsendo/` folder with the compose file, its config files and a `.env` with a new `APP_KEY` and a random database password, then starts the stack on http://localhost:5029 (`HTTP_PORT=8080` in front of `bash` picks another port). It also gives Reverb its own random `REVERB_APP_KEY` and `REVERB_APP_SECRET`. To install a specific version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/NetSendo/NetSendo/main/install.sh | VERSION=2.15.0 bash
+curl -fsSL https://raw.githubusercontent.com/NetSendo/NetSendo/main/install.sh | VERSION=2.16.0 bash
 ```
 
 **Option 2: Manual Production Deployment**
@@ -129,7 +130,7 @@ sed -i.bak "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" .env && rm
 docker compose up -d
 
 # Or specify a version
-NETSENDO_VERSION=2.15.0 docker compose up -d
+NETSENDO_VERSION=2.16.0 docker compose up -d
 ```
 
 | Service      | Address               | Description                                  |
@@ -185,7 +186,7 @@ Every installation runs on a licence: SILVER is free, GOLD is a subscription. Wi
 
 | Plan       | Price                 | Features |
 | ---------- | --------------------- | -------- |
-| **SILVER** | Free                  | Email and SMS marketing with unlimited lists and contacts, automations and funnels, complete CRM (incl. lead scoring and CardIntel), live webinars, AI assistants with your own OpenAI, Anthropic, Gemini or Grok keys, NetSendo Brain chat (manual mode), up to 3 AI campaigns, all integrations, public API and MCP server, affiliate program, owner + 1 team member, community support |
+| **SILVER** | Free                  | Email and SMS marketing with unlimited lists and contacts, automations and funnels, complete CRM (incl. lead scoring and CardIntel), live webinars, AI assistants with your own OpenAI, Anthropic, Gemini or Grok keys or your ChatGPT plan (experimental), NetSendo Brain chat (manual mode), up to 3 AI campaigns, all integrations, public API and MCP server, affiliate program, owner + 1 team member, community support |
 | **GOLD**   | $97/mo or $970/yr     | Everything in SILVER, plus: unlimited AI campaigns, OpenRouter and local Ollama models, autonomous NetSendo Brain (automatic modes, cron, goals, digest, Telegram, research, voice), semantic Brain knowledge base (vector search), AI Campaign Auditor, A/B tests (campaigns and funnel split steps), auto-webinars with the scenario builder, hybrid webinars, segmentation dashboard, Deliverability Shield, NetSendo Mail Infrastructure, unlimited team members, priority support |
 
 The list the application enforces is `src/config/netsendo.php` (`plans`) and `App\Licensing\Feature`.
@@ -307,7 +308,7 @@ MAIL_PORT=1025
 
 ### AI Integrations
 
-AI providers are not configured in `.env`. Add your keys in the panel under **Settings → AI Integrations**: OpenAI, Anthropic, Google Gemini and xAI Grok on every plan, OpenRouter and local Ollama models on GOLD.
+AI providers are not configured in `.env`. Add your keys in the panel under **Settings → AI Integrations**: OpenAI, Anthropic, Google Gemini and xAI Grok on every plan, OpenRouter and local Ollama models on GOLD. An administrator can also connect a [ChatGPT plan](docs/CHATGPT_PLAN.md) there by signing in with a code (every plan, experimental).
 
 ### WebSocket Configuration (Reverb)
 
@@ -431,7 +432,7 @@ Check for available updates:
 2. **Update the configuration files.** `docker-compose.yml` mounts your own copies of `docker/php/docker-entrypoint.sh`, `docker/php/uploads.ini` and `docker/nginx/default.conf` over the ones in the image, so `docker compose pull` alone does not bring their changes. In a git checkout run `git pull`. In a folder made by `install.sh`, or with downloaded copies:
 
    ```bash
-   V=v2.15.0   # the release you update to, or main for the newest
+   V=v2.16.0   # the release you update to, or main for the newest
    for f in docker-compose.yml docker/php/docker-entrypoint.sh docker/php/uploads.ini docker/nginx/default.conf; do
      cp "$f" "$f.bak" 2>/dev/null
      curl -fsSL "https://raw.githubusercontent.com/NetSendo/NetSendo/$V/$f" -o "$f"
@@ -458,7 +459,7 @@ No frontend rebuild or cache clearing is needed: the image brings the built asse
 **Update to specific version:**
 
 ```bash
-NETSENDO_VERSION=2.15.0 docker compose up -d
+NETSENDO_VERSION=2.16.0 docker compose up -d
 ```
 
 Use the `docker-compose.yml` of the version you pin: versions before 2.11.0 have no `mta-` image, so the compose file of 2.11.0 or newer cannot start them.
