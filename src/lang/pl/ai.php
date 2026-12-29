@@ -1,0 +1,32 @@
+<?php
+
+return [
+    'chatgpt_plan' => [
+        'errors' => [
+            'sign_in_again' => 'Plan ChatGPT wymaga ponownego zalogowania. Administrator może to zrobić w Ustawienia → AI.',
+            'limit' => 'Limit użycia planu ChatGPT został wyczerpany. Spróbuj ponownie później.',
+            'limit_until' => 'Limit użycia planu ChatGPT został wyczerpany. Plan zadziała ponownie po :time.',
+            'not_included' => 'Ten plan ChatGPT nie obejmuje takiego dostępu.',
+            'blocked' => 'OpenAI nie przyjmuje połączeń z tego serwera, więc nie można tu używać planu ChatGPT.',
+            'temporary' => 'Plan ChatGPT chwilowo nie odpowiada. Spróbuj ponownie za chwilę.',
+            'incomplete' => 'Odpowiedź z planu ChatGPT została przerwana. Spróbuj ponownie.',
+            'refused' => 'OpenAI odrzuciło zapytanie.',
+            'throttled' => 'Zbyt wiele prób logowania. Odczekaj kilka minut i spróbuj ponownie.',
+        ],
+        'notifications' => [
+            'limited_title' => 'Plan ChatGPT: limit wyczerpany',
+            'limited_message' => 'Limit użycia planu ChatGPT został wyczerpany. Brain wkrótce spróbuje użyć go ponownie.',
+            'limited_until_message' => 'Limit użycia planu ChatGPT został wyczerpany. Brain wróci do planu po :time.',
+            'sign_in_title' => 'Plan ChatGPT: zaloguj się ponownie',
+            'sign_in_message' => 'Logowanie do planu ChatGPT wygasło. Zaloguj się ponownie, aby dalej z niego korzystać.',
+            'working_title' => 'Plan ChatGPT znowu działa',
+            'working_message' => 'Limit użycia minął i Brain może znowu korzystać z planu ChatGPT.',
+            'taken_over_by' => 'Do tego czasu Brain korzysta z: :name.',
+            'nobody_takes_over' => 'Nie ma innego podłączonego dostawcy AI, więc do tego czasu Brain nie będzie odpowiadać.',
+        ],
+        'test' => [
+            'ok' => 'Plan ChatGPT jest podłączony i działa.',
+            'failed' => 'Nie udało się sprawdzić planu ChatGPT. Spróbuj ponownie za chwilę.',
+        ],
+    ],
+];

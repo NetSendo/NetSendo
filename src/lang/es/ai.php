@@ -1,0 +1,32 @@
+<?php
+
+return [
+    'chatgpt_plan' => [
+        'errors' => [
+            'sign_in_again' => 'El plan de ChatGPT necesita un nuevo inicio de sesión. Un administrador puede hacerlo en Configuración → IA.',
+            'limit' => 'Se ha alcanzado el límite de uso del plan de ChatGPT. Inténtalo más tarde.',
+            'limit_until' => 'Se ha alcanzado el límite de uso del plan de ChatGPT. Volverá a funcionar después de :time.',
+            'not_included' => 'Este plan de ChatGPT no incluye este acceso.',
+            'blocked' => 'OpenAI no acepta conexiones desde este servidor, por lo que el plan de ChatGPT no se puede usar aquí.',
+            'temporary' => 'El plan de ChatGPT no responde en este momento. Inténtalo de nuevo en unos instantes.',
+            'incomplete' => 'La respuesta del plan de ChatGPT se ha cortado. Inténtalo de nuevo.',
+            'refused' => 'OpenAI ha rechazado la solicitud.',
+            'throttled' => 'Demasiados intentos de inicio de sesión. Espera unos minutos e inténtalo de nuevo.',
+        ],
+        'notifications' => [
+            'limited_title' => 'Plan de ChatGPT: límite alcanzado',
+            'limited_message' => 'Se ha alcanzado el límite de uso del plan de ChatGPT. Brain volverá a probar el plan pronto.',
+            'limited_until_message' => 'Se ha alcanzado el límite de uso del plan de ChatGPT. Brain volverá al plan después de :time.',
+            'sign_in_title' => 'Plan de ChatGPT: inicia sesión de nuevo',
+            'sign_in_message' => 'La sesión del plan de ChatGPT ha caducado. Inicia sesión de nuevo para seguir usándolo.',
+            'working_title' => 'El plan de ChatGPT vuelve a funcionar',
+            'working_message' => 'El límite de uso ha terminado y Brain puede volver a usar el plan de ChatGPT.',
+            'taken_over_by' => 'Hasta entonces, Brain usa: :name.',
+            'nobody_takes_over' => 'No hay otro proveedor de IA conectado, así que Brain no responderá hasta entonces.',
+        ],
+        'test' => [
+            'ok' => 'El plan de ChatGPT está conectado y funciona.',
+            'failed' => 'No se ha podido comprobar el plan de ChatGPT. Inténtalo de nuevo en unos instantes.',
+        ],
+    ],
+];
