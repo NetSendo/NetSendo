@@ -139,13 +139,13 @@ trait WorksWithProjects
         return BrainProject::create(['user_id' => User::factory()->create()->id, 'name' => 'Foreign']);
     }
 
-    /** The request caches appear with the classes of later tasks. */
+    /** This request cache appears with the class of a later task. The directory clears itself. */
     private function forgetProjectCaches(): void
     {
-        foreach (['App\\Services\\Brain\\Projects\\ProjectDirectory', 'App\\Services\\Brain\\Projects\\ProjectResources'] as $class) {
-            if (class_exists($class)) {
-                app()->forgetInstance($class);
-            }
+        $class = 'App\\Services\\Brain\\Projects\\ProjectResources';
+
+        if (class_exists($class)) {
+            app()->forgetInstance($class);
         }
     }
 }

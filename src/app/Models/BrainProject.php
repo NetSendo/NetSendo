@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Brain\Projects\ProjectDirectory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -40,6 +41,15 @@ class BrainProject extends Model
         'sort_order' => 'integer',
         'archived_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // The directory keeps what it read; a change has to be seen in the same request
+        $forget = fn (self $project) => app(ProjectDirectory::class)->forget($project->user_id);
+
+        static::saved($forget);
+        static::deleted($forget);
+    }
 
     public function resources(): HasMany
     {

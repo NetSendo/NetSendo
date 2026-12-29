@@ -22,6 +22,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Brain operator: the model that calls the tools
         $this->app->bind(\App\Services\Brain\Operator\Contracts\ToolModel::class, \App\Services\Brain\Operator\RoutedToolModel::class);
+
+        // Brain projects: read once per request or job, never carried into the next one
+        $this->app->scoped(\App\Services\Brain\Projects\ProjectDirectory::class);
     }
 
     /**
