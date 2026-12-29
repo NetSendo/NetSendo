@@ -901,6 +901,7 @@ const currentProviderModels = computed(() => {
             :page="chatgptPlan.page"
             @close="showPlanLogin = false"
             @connected="reloadPlan"
+            @left="reloadPlan"
         />
 
         <ConfirmModal

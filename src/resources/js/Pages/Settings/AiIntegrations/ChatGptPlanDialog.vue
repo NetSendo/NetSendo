@@ -18,7 +18,9 @@ const props = defineProps({
     page: { type: String, default: "" },
 });
 
-const emit = defineEmits(["close", "connected"]);
+// left: closed while waiting, and the server has finished with the code. The sign-in may have
+// succeeded in that very moment, so the plan has to be read again
+const emit = defineEmits(["close", "connected", "left"]);
 
 const { t } = useI18n();
 
@@ -40,6 +42,7 @@ let deadline = 0;
 let interval = MIN_INTERVAL;
 let pollTimer = null;
 let clock = null;
+// { controller, request } of the question on its way
 let polling = null;
 
 // Getting a code and giving it up reach the server one after another: in another order it
@@ -55,7 +58,7 @@ const stopTimers = () => {
 const endAttempt = () => {
     attempt++;
     stopTimers();
-    polling?.abort();
+    polling?.controller.abort();
     polling = null;
 };
 
@@ -105,13 +108,17 @@ const pollLater = () => {
 
 const poll = async () => {
     const mine = attempt;
-    polling = new AbortController();
+    const controller = new AbortController();
+    const request = window.axios.get(LOGIN, { signal: controller.signal });
+    polling = { controller, request };
 
     let status;
     try {
-        status = (await window.axios.get(LOGIN, { signal: polling.signal })).data.status;
+        status = (await request).data.status;
+        if (mine === attempt) polling = null;
     } catch (error) {
         if (mine !== attempt) return;
+        polling = null;
 
         // Asking again would not help
         if ([401, 403, 404].includes(error.response?.status)) {
@@ -135,9 +142,18 @@ const poll = async () => {
 
 /** Forgets the code, here and on the server, unless it has already served its purpose. */
 const leave = () => {
-    const pending = ["starting", "waiting"].includes(state.value);
+    const asked = polling?.request;
+    const waited = state.value === "waiting" || !!asked;
+    const pending = waited || state.value === "starting";
+
+    // The question on its way is not aborted: the server may be connecting the plan because of
+    // it. Its answer is not used, only its end is waited for.
+    polling = null;
     endAttempt();
-    if (pending) inTurn(() => window.axios.delete(LOGIN)).catch(() => {});
+    if (!pending) return;
+
+    const given = inTurn(() => window.axios.delete(LOGIN));
+    Promise.allSettled([given, asked]).then(() => waited && emit("left"));
 };
 
 watch(
