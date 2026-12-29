@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Jobs\IndexKnowledgeEntry;
 use App\Licensing\Feature;
 use App\Models\Concerns\BelongsToBrainProject;
+use App\Services\Brain\Knowledge\KnowledgeScope;
 use App\Services\LicenseService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -159,6 +160,22 @@ class KnowledgeEntry extends Model
     public function scopeForCategory($query, string $category)
     {
         return $query->where('category', $category);
+    }
+
+    /** The entries a task may read. */
+    public function scopeWithin($query, KnowledgeScope $scope)
+    {
+        if ($scope->everything) {
+            return $query;
+        }
+
+        $project = $this->qualifyColumn('brain_project_id');
+
+        return $query->where(fn ($query) => $query
+            ->whereIn($project, [$scope->projectId, ...$scope->alsoProjectIds])
+            ->orWhere(fn ($query) => $query
+                ->whereNull($project)
+                ->whereNotIn($this->qualifyColumn('category'), $scope->replacedCategories)));
     }
 
     public function scopeVerified($query)
