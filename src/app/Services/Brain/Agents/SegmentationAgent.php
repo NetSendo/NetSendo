@@ -138,7 +138,7 @@ PROMPT;
 
     public function advise(array $intent, User $user, string $knowledgeContext = ''): array
     {
-        $tagCount = Tag::count();
+        $tagCount = Tag::where('user_id', $user->id)->count();
         $contactCount = CrmContact::forUser($user->id)->count();
         $rulesCount = AutomationRule::forUser($user->id)->count();
 
@@ -166,7 +166,7 @@ PROMPT;
     {
         $limit = $step->config['limit'] ?? 15;
 
-        $tags = Tag::withCount(['subscribers' => function ($q) use ($user) {
+        $tags = Tag::where('user_id', $user->id)->withCount(['subscribers' => function ($q) use ($user) {
             $q->where('subscribers.user_id', $user->id);
         }])->orderByDesc('subscribers_count')->take($limit)->get();
 
@@ -263,7 +263,8 @@ PROMPT;
     {
         $totalSubs = Subscriber::where('user_id', $user->id)->count();
         $activeSubs = Subscriber::where('user_id', $user->id)->active()->count();
-        $tagCount = Tag::withCount(['subscribers' => fn($q) => $q->where('subscribers.user_id', $user->id)])->get();
+        $tagCount = Tag::where('user_id', $user->id)
+            ->withCount(['subscribers' => fn($q) => $q->where('subscribers.user_id', $user->id)])->get();
         $crmCount = CrmContact::forUser($user->id)->count();
         $hotLeads = CrmContact::forUser($user->id)->hotLeads()->count();
 
