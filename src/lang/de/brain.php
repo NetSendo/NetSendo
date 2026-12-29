@@ -683,7 +683,7 @@ return [
         'notice_files_unread' => 'Die Dateien konnten nicht gelesen werden, daher wurde dies ohne sie erledigt.',
         'notice_description_cut' => 'Die Dateien enthalten mehr, als Brain für diese Aufgabe aufschreiben konnte, daher wurde ihr Ende nicht berücksichtigt. Fragen Sie jeweils nach einem Teil.',
         'no_model_reads_pictures' => 'Keines der verbundenen Modelle hat die Bilder angenommen. Verbinden oder wählen Sie unter Einstellungen → KI-Integrationen ein Modell, das Bilder liest, und senden Sie die Dateien dann erneut.',
-        'not_over_api' => 'Dateien können nur im Panel gesendet werden. Senden Sie über die API nur Text.',
+        'not_over_api' => 'Dateien können im Panel und über den Telegram-Bot gesendet werden, nicht über die API. Senden Sie über die API nur Text.',
         'telegram_unsupported' => 'Ich lese Fotos und PDF-Dateien. Diese Art von Nachricht kann ich nicht lesen.',
         'telegram_too_large' => 'Diese Datei ist größer als 20 MB. Mehr lässt Telegram einen Bot nicht herunterladen.',
         'telegram_download_failed' => 'Ich konnte die Datei nicht von Telegram herunterladen. Bitte senden Sie sie noch einmal.',

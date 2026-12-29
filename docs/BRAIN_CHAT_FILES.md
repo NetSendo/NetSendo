@@ -56,11 +56,13 @@ Brain says under an answer what happened to the files of your message:
 |---|---|
 | *Model … did not accept the pictures. Model … (…) answered.* | The answer comes from another model, named with its provider. |
 | *None of the connected models accepted the pictures, so this answer comes from the text alone.* | The pictures were not looked at; only your text and the text of the PDF were used. |
+| *Model … did not accept the pictures, so this answer comes from the text alone.* | The model you chose failed with the pictures and answered without them. |
 | *From … I read … of … pages.* | The PDF is longer than what is read. |
 | *Pages of … with no text I could read that were not shown as pictures: …* | These pages, typically scans after page 20, were not seen at all. |
 | *The text of … was too long and was cut.* | The end of the text did not fit into the request. |
 | *Pictures that did not fit into the request: …* | Some pictures of this message were not sent. |
 | *… is no longer available.* | The stored file is missing. |
+| *The files hold more than Brain could write down for this task, …* | The description made for an agent, tool task or goal reached its size limit. |
 | *The files could not be read, so this was done without them.* | An agent, tool task or goal went on without the content of the files. |
 
 The notices speak about the files of the message being answered. Older files that no longer fit are left out without a notice.
@@ -72,20 +74,28 @@ When no connected model reads pictures and there is no text to answer from, the 
 When a model turns a request with pictures down, Brain tries its stand-in model and then the default model of each other connected provider, and says under the answer which one answered.
 
 - **This can be a paid API key,** also when you chose your ChatGPT plan. It happens again with each question as long as the picture is among the last 20 messages.
+- **Your files can then go to another company** than the one you chose: the provider of the model that answers gets the pictures, the text of the PDFs and the conversation. To prevent this, keep only providers connected that may see your files.
 - Brain remembers for 24 hours that a model turned pictures down and sends pictures straight to the next model. It drops that memory as soon as the model accepts pictures.
+- When no other model is left, Brain asks the model you chose again with the pictures after an hour. A photo without any text to answer from is sent to it at once. So after you change something at the provider, send the photo again without text, or wait an hour.
 - When no connected model accepts pictures, a PDF with text is answered from the text alone and the answer says so. Photos alone get the sentence that no connected model reads pictures.
-- A limit, a wrong key or a network error is not taken as a refusal of pictures.
+- A limit, a wrong key or a network error is usually not taken as a refusal of pictures. Some providers answer a wrong key or an empty balance the same way as a refusal, and then Brain moves to the next model.
+- When the model you chose fails with the pictures for another reason, such as a server error, Brain asks the same model once more without them, if there is text to answer from. If that works, the answer says that it comes from the text alone, and the model is remembered as one that turns pictures down. If it fails too, you see an error. A wrong key, an empty balance or a limit gets no second try.
 - **A model that accepts pictures and silently ignores them cannot be detected.** Choose a model that reads them.
 
 ## What it costs in tokens
 
-Count about 1,000–1,500 tokens per picture. A PDF of 20 pages costs about 30,000–50,000 tokens **per question**, for as long as it is among the last 20 messages. To stop paying for a long file, start a new conversation.
+Count about 1,000–1,500 tokens per picture. A PDF of 20 pages costs about 30,000–50,000 tokens **per question**, for as long as it is among the last 20 messages.
+
+A longer PDF costs well above that: the text of up to 100 pages goes with the 20 pictures, at most 200,000 characters per request for all PDFs together. That much text alone is about 50,000 tokens, in some languages more.
+
+To stop paying for a long file, start a new conversation.
 
 ## Agents, tool tasks and goals
 
 They do not get the files themselves. Brain reads the files once, with one more model call that is counted in the tokens, writes down what they contain and passes that text on.
 
 - It reads the files of the newest message that has any, among the last 6 messages: at most 20 pictures and 80,000 characters of PDF text.
+- The description has a size limit of about 8,000 tokens. When the files hold more, the answer says so. Ask about one part of a long file at a time.
 - The description is kept with the message and used again for later requests. A description made without the pictures is not kept.
 - A copy stays in the plan, goal or tool task also after the conversation is deleted.
 
@@ -93,10 +103,12 @@ They do not get the files themselves. Brain reads the files once, with one more 
 
 The bot takes photos, PDF files and pictures sent "as a file". The chat must be linked to a user, and the licence must be GOLD, as before.
 
-- An album is answered as one message, a few seconds after its first part. At most 5 files of it are used.
+- An album is answered as one message, a few seconds after its first part. At most 5 files of it are used. When one part is refused, the text you wrote under the album is kept and the other files are answered.
 - On an installation whose queue runs jobs at once (`QUEUE_CONNECTION=sync`) the photos of an album are answered one by one.
 - Telegram lets a bot download files up to 20 MB. A photo sent "as a file" is also held to the 10 MB limit for photos.
-- Videos, stickers, contacts, locations and polls get an answer saying that Brain reads photos and PDF files.
+- Videos, video messages, GIF animations, stickers, contacts, locations and polls get an answer saying that Brain reads photos and PDF files. Telegram delivers a GIF as an animation, so the bot does not read it.
+- The notices described above come under every answer, also to a message without a file of its own.
+- A long answer comes in several messages, with the buttons under the last one.
 
 ## Where files are kept
 
@@ -110,7 +122,7 @@ The bot takes photos, PDF files and pictures sent "as a file". The chat must be 
 
 The Docker image of this version brings what is needed: `poppler-utils`, and GD with JPEG and WebP. The new database table is added by the usual migrations.
 
-Without Docker you need PHP's GD (JPEG, PNG, WebP, GIF), `exif` to turn phone photos upright, and poppler for PDF files. Without poppler photos work and PDF files are refused with a clear sentence.
+Without Docker you need PHP's GD (JPEG, PNG, WebP, GIF), `exif` to turn phone photos upright, and poppler for PDF files. Without poppler, or when PHP may not use `proc_open`, photos work and PDF files are refused with a sentence that says why. Without GD that can write JPEG, adding files is off.
 
 Two optional settings in `.env`:
 
