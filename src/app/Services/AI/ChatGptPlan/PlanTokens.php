@@ -189,6 +189,10 @@ final class PlanTokens
      */
     private function renewed(AiIntegration $plan, Closure $stored): string
     {
+        if (! AiIntegration::chatGptPlanEnabled()) {
+            throw new PlanRefused('switched_off');
+        }
+
         return $this->locked($this->renewalLock($plan), function () use ($plan, $stored): string {
             try {
                 $plan->refresh();
@@ -250,6 +254,7 @@ final class PlanTokens
     {
         $plan = AiIntegration::chatGptPlan()
             ?? (new AiIntegration)->forceFill(['provider' => AiIntegration::CHATGPT_PLAN, 'name' => 'ChatGPT']);
+        $account = $plan->oauth_account_id;
 
         $plan->forceFill([
             // A new sign-in may be of another account: nothing of the old one stays
@@ -263,6 +268,12 @@ final class PlanTokens
             'plan_limited_until' => null,
             'default_model' => $plan->default_model ?: config('netsendo.ai.chatgpt_plan.models.0.model_id'),
         ])->save();
+
+        // Another account may offer other models; its own list is read after the sign-in
+        if ($account !== null && $account !== $plan->oauth_account_id) {
+            $plan->models()->where('is_custom', false)->delete();
+            $plan->unsetRelation('models');
+        }
 
         return $plan;
     }

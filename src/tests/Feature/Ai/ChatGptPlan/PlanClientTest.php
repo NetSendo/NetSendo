@@ -11,6 +11,7 @@ use App\Services\AI\ChatGptPlan\PlanLimitReached;
 use App\Services\AI\ChatGptPlan\PlanModels;
 use App\Services\AI\ChatGptPlan\PlanRefused;
 use App\Services\AI\ChatGptPlan\PlanSignInRequired;
+use App\Services\AI\ChatGptPlan\PlanTokens;
 use GuzzleHttp\Psr7\PumpStream;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
@@ -611,19 +612,52 @@ class PlanClientTest extends TestCase
         return ['failed' => ['', 500], 'empty' => [['models' => []], 200]];
     }
 
-    public function test_without_any_list_the_configured_one_is_used(): void
+    public function test_without_any_list_nothing_is_stored(): void
     {
         $plan = $this->planWithModels('old');
         $plan->models()->where('is_custom', false)->delete();
         Http::fake([self::MODELS => Http::response('', 500)]);
 
-        app(PlanModels::class)->sync($plan);
+        $this->assertFalse(app(PlanModels::class)->sync($plan));
 
-        $this->assertSame(
-            array_column(config('netsendo.ai.chatgpt_plan.models'), 'model_id'),
-            $plan->models()->where('is_custom', false)->orderBy('id')->pluck('model_id')->all(),
-        );
-        $this->assertSame(['mine', 'b'], $plan->models()->where('is_custom', true)->orderBy('id')->pluck('model_id')->all());
-        $this->assertSame(config('netsendo.ai.chatgpt_plan.models.0.model_id'), $plan->fresh()->default_model);
+        $this->assertSame(['mine', 'b'], $plan->models()->orderBy('id')->pluck('model_id')->all());
+        $this->assertSame('old', $plan->fresh()->default_model);
+    }
+
+    public function test_names_the_database_would_refuse_do_not_stop_the_list(): void
+    {
+        $plan = $this->planWithModels('GPT-X');
+        Http::fake([self::MODELS => Http::response(['models' => [
+            ['slug' => str_repeat('x', 256), 'display_name' => 'Too long', 'visibility' => 'list', 'priority' => 0],
+            ['slug' => 'B ', 'display_name' => 'The same as my own', 'visibility' => 'list', 'priority' => 1],
+            ['slug' => 'gpt-x', 'display_name' => str_repeat('ż', 300), 'visibility' => 'list', 'priority' => 2],
+            ['slug' => 'GPT-X', 'display_name' => 'Again', 'visibility' => 'list', 'priority' => 3],
+        ]])]);
+
+        $this->assertTrue(app(PlanModels::class)->sync($plan));
+
+        $this->assertSame(['mine' => 'Mine', 'b' => 'My B', 'gpt-x' => str_repeat('ż', 255)], $this->names($plan));
+        $this->assertSame('GPT-X', $plan->fresh()->default_model);
+    }
+
+    public function test_with_the_switch_off_nothing_is_sent(): void
+    {
+        $plan = $this->plan(['connected_by' => $this->admin->id]);
+        config(['netsendo.ai.chatgpt_plan.enabled' => false]);
+
+        $e = $this->assertRefused('switched_off', 0, $plan);
+        $this->assertSame(__('ai.chatgpt_plan.errors.switched_off'), $e->getMessage());
+        $this->assertSame([], $this->client()->models($plan));
+
+        // Nor is a sign-in that has run out renewed
+        $plan->forceFill(['oauth_expires_at' => now()->subHour()])->save();
+        try {
+            app(PlanTokens::class)->fresh($plan);
+            $this->fail('The sign-in was renewed.');
+        } catch (PlanRefused $e) {
+            $this->assertSame('switched_off', $e->reason);
+        }
+
+        Http::assertNothingSent();
     }
 }

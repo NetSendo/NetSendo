@@ -276,6 +276,23 @@ class PlanTokensTest extends TestCase
         $this->assertSame(now()->addHour()->getTimestamp(), $plan->oauth_expires_at->getTimestamp());
     }
 
+    public function test_the_models_of_another_account_are_forgotten(): void
+    {
+        $plan = $this->plan();
+        $plan->models()->create(['model_id' => 'gpt-9', 'display_name' => 'GPT-9', 'is_custom' => false]);
+        $plan->models()->create(['model_id' => 'mine', 'display_name' => 'Mine', 'is_custom' => true]);
+        $signIn = function (string $account) use ($plan): array {
+            $this->tokens()->accept([
+                'access_token' => $this->jwt(['chatgpt_account_id' => $account]), 'refresh_token' => 'refresh-new',
+            ], $this->admin);
+
+            return $plan->models()->orderBy('id')->pluck('model_id')->all();
+        };
+
+        $this->assertSame(['gpt-9', 'mine'], $signIn('acc-test'));
+        $this->assertSame(['mine'], $signIn('acc-other'));
+    }
+
     public function test_revoke_tells_openai(): void
     {
         $plan = $this->plan();

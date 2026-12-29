@@ -12,6 +12,7 @@ return [
             'incomplete' => 'La respuesta del plan de ChatGPT se ha cortado. Inténtalo de nuevo.',
             'refused' => 'OpenAI ha rechazado la solicitud.',
             'throttled' => 'Demasiados intentos de inicio de sesión. Espera unos minutos e inténtalo de nuevo.',
+            'switched_off' => 'El plan de ChatGPT está desactivado en este NetSendo.',
         ],
         'notifications' => [
             'limited_title' => 'Plan de ChatGPT: límite alcanzado',
@@ -26,6 +27,7 @@ return [
         ],
         'test' => [
             'ok' => 'El plan de ChatGPT está conectado y funciona.',
+            'model_replaced' => 'El plan de ChatGPT está conectado y funciona. El modelo predeterminado anterior ya no está disponible, así que ahora es :model.',
             'failed' => 'No se ha podido comprobar el plan de ChatGPT. Inténtalo de nuevo en unos instantes.',
         ],
     ],

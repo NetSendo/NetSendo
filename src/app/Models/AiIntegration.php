@@ -285,7 +285,9 @@ class AiIntegration extends Model
      */
     public function availableModels(): array
     {
-        $models = collect(self::getDefaultModels($this->provider))
+        // What the account of a ChatGPT plan offers replaces the catalog, which may name others
+        $reported = $this->isChatGptPlan() && $this->models->contains('is_custom', false);
+        $models = collect($reported ? [] : self::getDefaultModels($this->provider))
             ->keyBy('model_id')
             ->map(fn (array $m) => [
                 'model_id' => $m['model_id'],

@@ -439,7 +439,10 @@ const currentProviderModels = computed(() => {
     if (!form.provider) return [];
 
     const integration = getIntegration(form.provider);
-    const defaults = props.providers[form.provider]?.default_models || [];
+    const catalog = props.providers[form.provider]?.default_models || [];
+    // What the account of a ChatGPT plan offers replaces the catalog (AiIntegration::availableModels)
+    const reported = isPlan(form.provider) && integration?.models?.some((m) => !m.is_custom);
+    const defaults = reported ? [] : catalog;
 
     // Always start with the curated catalog
     const modelMap = new Map();
@@ -641,11 +644,11 @@ const currentProviderModels = computed(() => {
                                             </template>
                                         </button>
                                         <ActionMenu
-                                            v-if="isConfigured(key)"
+                                            v-if="isConfigured(key) && canChange(key)"
                                             :label="$t('ai.actions_for', { name: provider.name })"
                                         >
                                             <!-- On a phone the button beside the menu has no room: it is the first entry here -->
-                                            <ActionMenuItem v-if="canChange(key)" class="sm:hidden" @click="openModal(key)">
+                                            <ActionMenuItem class="sm:hidden" @click="openModal(key)">
                                                 {{ $t("ai.actions.edit") }}
                                             </ActionMenuItem>
                                             <ActionMenuItem
@@ -658,7 +661,7 @@ const currentProviderModels = computed(() => {
                                                         : $t("ai.actions.test_connection")
                                                 }}
                                             </ActionMenuItem>
-                                            <template v-if="isPlan(key) && canChange(key)">
+                                            <template v-if="isPlan(key)">
                                                 <ActionMenuItem @click="openPlanLogin">
                                                     {{ $t("ai.plan.sign_in_again") }}
                                                 </ActionMenuItem>
@@ -666,7 +669,7 @@ const currentProviderModels = computed(() => {
                                                     {{ $t("ai.plan.disconnect.button") }}
                                                 </ActionMenuItem>
                                             </template>
-                                            <ActionMenuItem v-else-if="!isPlan(key)" danger @click="confirmDelete(getIntegration(key))">
+                                            <ActionMenuItem v-else danger @click="confirmDelete(getIntegration(key))">
                                                 {{ $t("ai.actions.delete") }}
                                             </ActionMenuItem>
                                         </ActionMenu>

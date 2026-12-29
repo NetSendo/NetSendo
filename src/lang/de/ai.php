@@ -12,6 +12,7 @@ return [
             'incomplete' => 'Die Antwort des ChatGPT-Plans wurde abgebrochen. Versuche es erneut.',
             'refused' => 'OpenAI hat die Anfrage abgelehnt.',
             'throttled' => 'Zu viele Anmeldeversuche. Warte ein paar Minuten und versuche es erneut.',
+            'switched_off' => 'Das ChatGPT-Abo ist in diesem NetSendo ausgeschaltet.',
         ],
         'notifications' => [
             'limited_title' => 'ChatGPT-Plan: Limit erreicht',
@@ -26,6 +27,7 @@ return [
         ],
         'test' => [
             'ok' => 'Der ChatGPT-Plan ist verbunden und funktioniert.',
+            'model_replaced' => 'Das ChatGPT-Abo ist verbunden und funktioniert. Das bisherige Standardmodell ist nicht mehr verfügbar, daher gilt jetzt :model.',
             'failed' => 'Der ChatGPT-Plan konnte nicht geprüft werden. Versuche es gleich noch einmal.',
         ],
     ],

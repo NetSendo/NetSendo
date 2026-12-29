@@ -12,6 +12,7 @@ return [
             'incomplete' => 'The answer from the ChatGPT plan was cut off. Try again.',
             'refused' => 'OpenAI refused the request.',
             'throttled' => 'Too many sign-in attempts. Wait a few minutes and try again.',
+            'switched_off' => 'The ChatGPT plan is switched off in this NetSendo.',
         ],
         'notifications' => [
             'limited_title' => 'ChatGPT plan: usage limit reached',
@@ -26,6 +27,7 @@ return [
         ],
         'test' => [
             'ok' => 'The ChatGPT plan is connected and working.',
+            'model_replaced' => 'The ChatGPT plan is connected and working. The default model is no longer available, so it is now :model.',
             'failed' => 'The ChatGPT plan could not be checked. Try again in a moment.',
         ],
     ],

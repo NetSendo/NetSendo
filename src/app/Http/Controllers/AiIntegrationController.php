@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AiIntegration;
 use App\Models\AiModel;
 use App\Services\AI\AiService;
+use App\Services\AI\ChatGptPlan\PlanModels;
 use App\Services\AI\ChatGptPlan\PlanTokens;
 use App\Services\LicenseService;
 use Illuminate\Http\Request;
@@ -175,8 +176,10 @@ class AiIntegrationController extends Controller
     /**
      * Test the connection for an integration.
      */
-    public function testConnection(AiIntegration $integration)
+    public function testConnection(Request $request, AiIntegration $integration)
     {
+        $this->authorizePlan($request, $integration);
+
         \Illuminate\Support\Facades\Log::info("Controller: Testing connection for integration ID: " . $integration->id . " provider: " . $integration->provider);
         $result = $this->aiService->testConnection($integration);
 
@@ -186,8 +189,18 @@ class AiIntegrationController extends Controller
     /**
      * Fetch available models from the provider API.
      */
-    public function fetchModels(AiIntegration $integration)
+    public function fetchModels(Request $request, AiIntegration $integration, PlanModels $planModels)
     {
+        $this->authorizePlan($request, $integration);
+
+        // The configured list the service falls back on must not replace what the account offers
+        if ($integration->isChatGptPlan()) {
+            return response()->json([
+                'success' => $planModels->sync($integration),
+                'models' => $integration->availableModels(),
+            ]);
+        }
+
         $models = $this->aiService->fetchModels($integration);
 
         // Update stored models if we got new ones from API
@@ -220,6 +233,8 @@ class AiIntegrationController extends Controller
      */
     public function addModel(Request $request, AiIntegration $integration)
     {
+        $this->authorizePlan($request, $integration);
+
         $validated = $request->validate([
             'model_id' => ['required', 'string', 'max:255'],
             'display_name' => ['required', 'string', 'max:255'],
@@ -240,8 +255,10 @@ class AiIntegrationController extends Controller
     /**
      * Remove a custom model from an integration.
      */
-    public function removeModel(AiIntegration $integration, AiModel $model)
+    public function removeModel(Request $request, AiIntegration $integration, AiModel $model)
     {
+        $this->authorizePlan($request, $integration);
+
         if ($model->ai_integration_id !== $integration->id) {
             abort(403);
         }
@@ -251,9 +268,15 @@ class AiIntegrationController extends Controller
         return response()->json(['success' => true]);
     }
 
-    /** The ChatGPT plan is the installation's, so only an administrator changes it. */
+    /**
+     * The ChatGPT plan is the installation's, so only an administrator does anything with it, and
+     * with the switch off nobody does.
+     */
     private function authorizePlan(Request $request, AiIntegration $integration): void
     {
-        abort_if($integration->isChatGptPlan() && !$request->user()->isAdmin(), 403);
+        if ($integration->isChatGptPlan()) {
+            abort_unless(AiIntegration::chatGptPlanEnabled(), 404);
+            abort_unless($request->user()->isAdmin(), 403);
+        }
     }
 }

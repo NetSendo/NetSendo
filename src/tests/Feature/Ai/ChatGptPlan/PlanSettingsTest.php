@@ -151,7 +151,9 @@ class PlanSettingsTest extends TestCase
 
     public function test_a_finished_sign_in_connects_the_plan_with_its_models(): void
     {
-        $this->fakeOpenAi();
+        $this->fakeOpenAi(['https://chatgpt.com/backend-api/codex/models*' => Http::response(['models' => [
+            ['slug' => 'gpt-9', 'display_name' => 'GPT-9', 'visibility' => 'list', 'priority' => 1],
+        ]])]);
         $this->postJson(self::LOGIN)->assertOk();
         $this->getJson(self::LOGIN)->assertOk()->assertExactJson(['status' => 'pending']);
         $this->assertNull(AiIntegration::chatGptPlan());
@@ -159,10 +161,7 @@ class PlanSettingsTest extends TestCase
         $this->travel(6)->seconds();
 
         $this->getJson(self::LOGIN)->assertOk()->assertExactJson(['status' => 'connected']);
-        $this->assertEqualsCanonicalizing(
-            array_column(config('netsendo.ai.chatgpt_plan.models'), 'model_id'),
-            AiIntegration::chatGptPlan()->models()->pluck('model_id')->all(),
-        );
+        $this->assertSame(['gpt-9'], AiIntegration::chatGptPlan()->models()->pluck('model_id')->all());
     }
 
     public function test_a_cancelled_sign_in_is_over(): void
@@ -262,18 +261,56 @@ class PlanSettingsTest extends TestCase
         $this->deleteJson(self::PLAN)->assertOk()->assertExactJson(['ok' => true]);
     }
 
-    public function test_the_general_routes_change_the_plan_only_for_an_administrator(): void
+    /** Every general route that touches a row, as method, the end of its path and what it takes */
+    public static function generalRoutes(): array
+    {
+        return [
+            'update' => ['PUT', '', ['name' => 'Mine']],
+            'destroy' => ['DELETE', '', []],
+            'test' => ['POST', '/test', []],
+            'models' => ['GET', '/models', []],
+            'add a model' => ['POST', '/models', ['model_id' => 'gpt-mine', 'display_name' => 'Mine']],
+            'remove a model' => ['DELETE', '/models/{model}', []],
+        ];
+    }
+
+    #[DataProvider('generalRoutes')]
+    public function test_the_general_routes_leave_the_plan_to_an_administrator_and_the_switch(string $method, string $end, array $data): void
     {
         $plan = $this->plan();
-        $path = "/settings/ai-integrations/{$plan->id}";
+        $model = $plan->models()->create(['model_id' => 'gpt-own', 'display_name' => 'Own', 'is_custom' => true]);
+        $before = $plan->refresh()->getRawOriginal();
+        $path = "/settings/ai-integrations/{$plan->id}".str_replace('{model}', (string) $model->id, $end);
 
-        $this->actingAs($this->member);
-        $this->delete($path)->assertForbidden();
-        $this->put($path, ['name' => 'Mine'])->assertForbidden();
-        $this->assertSame('ChatGPT', $plan->refresh()->name);
+        $this->actingAs($this->member)->json($method, $path, $data)->assertForbidden();
+        config(['netsendo.ai.chatgpt_plan.enabled' => false]);
+        $this->actingAs($this->admin)->json($method, $path, $data)->assertNotFound();
+
+        $this->assertSame($before, $plan->refresh()->getRawOriginal());
+        $this->assertSame(['gpt-own'], $plan->models()->pluck('model_id')->all());
         Http::assertNothingSent();
+    }
 
-        // The other providers stay as they were
+    public function test_an_administrator_reads_the_models_of_the_account_again(): void
+    {
+        $plan = $this->plan();
+        $plan->models()->create(['model_id' => 'gpt-5.5', 'display_name' => 'GPT-5.5', 'is_custom' => false]);
+        Http::fake(['https://chatgpt.com/backend-api/codex/models*' => Http::sequence()
+            ->push('', 500)
+            ->push(['models' => [['slug' => 'gpt-9', 'display_name' => 'GPT-9', 'visibility' => 'list']]])]);
+        $fetch = fn () => $this->getJson("/settings/ai-integrations/{$plan->id}/models")->assertOk();
+
+        // The configured list does not take the place of what the account offered
+        $fetch()->assertExactJson(['success' => false, 'models' => [['model_id' => 'gpt-5.5', 'display_name' => 'GPT-5.5', 'is_custom' => false]]]);
+        $this->assertSame(['gpt-5.5'], $plan->models()->pluck('model_id')->all());
+
+        $fetch()->assertExactJson(['success' => true, 'models' => [['model_id' => 'gpt-9', 'display_name' => 'GPT-9', 'is_custom' => false]]]);
+        $this->assertSame('gpt-9', $plan->fresh()->default_model);
+    }
+
+    public function test_a_member_changes_the_other_providers_as_before(): void
+    {
+        $this->actingAs($this->member);
         $other = $this->openAi();
         $this->put("/settings/ai-integrations/{$other->id}", ['name' => 'Ours', 'base_url' => 'https://ai.example.com'])->assertRedirect();
         $this->assertSame(['Ours', 'https://ai.example.com'], [$other->refresh()->name, $other->base_url]);

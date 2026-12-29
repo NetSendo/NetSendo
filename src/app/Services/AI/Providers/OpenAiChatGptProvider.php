@@ -5,6 +5,7 @@ namespace App\Services\AI\Providers;
 use App\Services\AI\BaseProvider;
 use App\Services\AI\ChatGptPlan\PlanClient;
 use App\Services\AI\ChatGptPlan\PlanException;
+use App\Services\AI\ChatGptPlan\PlanModels;
 use App\Services\AI\ChatGptPlan\PlanRefused;
 use App\Services\AI\Contracts\CallsTools;
 use App\Services\AI\Tools\ResponsesToolFormat;
@@ -33,11 +34,7 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
     protected function getModel(?string $model): string
     {
         $default = $this->integration->default_model ?: $this->getDefaultModel();
-        $known = [
-            $default,
-            ...array_column(config('netsendo.ai.chatgpt_plan.models'), 'model_id'),
-            ...$this->integration->models()->pluck('model_id'),
-        ];
+        $known = [$default, ...array_column($this->integration->availableModels(), 'model_id')];
 
         return in_array($model, $known, true) ? $model : $default;
     }
@@ -47,14 +44,19 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
         return true;
     }
 
-    /** Reads the model list, which uses nothing of the plan's limit. */
+    /** Reads the account's model list again and keeps it; that uses nothing of the plan's limit. */
     public function testConnection(): array
     {
-        $works = $this->fetchAvailableModels() !== [];
+        $default = $this->integration->default_model;
+        $works = app(PlanModels::class)->sync($this->integration);
 
         return [
             'success' => $works,
-            'message' => $works ? __('ai.chatgpt_plan.test.ok') : __('ai.chatgpt_plan.test.failed'),
+            'message' => match (true) {
+                ! $works => __('ai.chatgpt_plan.test.failed'),
+                blank($default) || $default === $this->integration->default_model => __('ai.chatgpt_plan.test.ok'),
+                default => __('ai.chatgpt_plan.test.model_replaced', ['model' => $this->integration->default_model]),
+            },
         ];
     }
 

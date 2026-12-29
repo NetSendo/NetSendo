@@ -244,6 +244,24 @@ class PlanProviderTest extends TestCase
         );
     }
 
+    public function test_the_accounts_models_replace_the_configured_ones(): void
+    {
+        $configured = config('netsendo.ai.chatgpt_plan.models');
+        $plan = $this->plan();
+        $plan->models()->create(['model_id' => 'gpt-mine', 'display_name' => 'Mine', 'is_custom' => true]);
+        $offered = fn () => array_column($plan->fresh()->availableModels(), 'model_id');
+
+        $this->assertSame([...array_column($configured, 'model_id'), 'gpt-mine'], $offered());
+
+        $plan->models()->create(['model_id' => 'gpt-9', 'display_name' => 'GPT-9', 'is_custom' => false]);
+        $this->assertSame(['gpt-9', 'gpt-mine'], $offered());
+
+        // A configured model the account does not offer is not asked for
+        $this->hello();
+        $this->ai()->generateContent('Hi', $plan->fresh(), ['model' => $configured[1]['model_id']]);
+        $this->assertSame('gpt-5.5', $this->body()->model);
+    }
+
     public function test_the_stream_gives_the_deltas_as_they_come(): void
     {
         $this->hello();
@@ -589,14 +607,20 @@ class PlanProviderTest extends TestCase
     public function test_the_connection_test_reads_the_model_list_only(): void
     {
         $list = ['models' => [['slug' => 'gpt-9', 'display_name' => 'GPT-9', 'visibility' => 'list', 'priority' => 1]]];
-        Http::fake([self::MODELS => Http::sequence()->push($list)->push('down', 500)->push($list)]);
+        Http::fake([self::MODELS => Http::sequence()->push($list)->push($list)->push('down', 500)->push($list)]);
         $plan = $this->plan();
+        $says = fn (bool $success, string $message) => $this->assertSame(['success' => $success, 'message' => $message], $this->ai()->testConnection($plan));
 
-        $this->assertSame(['success' => true, 'message' => __('ai.chatgpt_plan.test.ok')], $this->ai()->testConnection($plan));
-        $this->assertSame(['success' => false, 'message' => __('ai.chatgpt_plan.test.failed')], $this->ai()->testConnection($plan));
+        // The account no longer offers the model that was in use
+        $says(true, __('ai.chatgpt_plan.test.model_replaced', ['model' => 'gpt-9']));
+        $this->assertSame(['gpt-9', ['gpt-9']], [$plan->fresh()->default_model, $plan->models()->pluck('model_id')->all()]);
+
+        $says(true, __('ai.chatgpt_plan.test.ok'));
+        $says(false, __('ai.chatgpt_plan.test.failed'));
+        $this->assertSame(['gpt-9'], $plan->models()->pluck('model_id')->all());
         $this->assertSame([['model_id' => 'gpt-9', 'display_name' => 'GPT-9']], $this->ai()->fetchModels($plan));
 
-        Http::assertSentCount(3);
+        Http::assertSentCount(4);
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), '/responses'));
     }
 

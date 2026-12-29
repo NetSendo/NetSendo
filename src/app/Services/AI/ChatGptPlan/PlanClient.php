@@ -31,6 +31,9 @@ final class PlanClient
     /** Characters of OpenAI's own sentence that reach the user */
     private const MAX_DETAIL = 300;
 
+    /** Characters that fit the columns of a model */
+    private const MAX_NAME = 255;
+
     /** The last moment a TIMESTAMP column can hold. */
     private const MAX_TIMESTAMP = 2147483647;
 
@@ -209,6 +212,10 @@ final class PlanClient
      */
     private function call(AiIntegration $plan, int $timeout, Closure $send): Response
     {
+        if (! AiIntegration::chatGptPlanEnabled()) {
+            throw new PlanRefused('switched_off');
+        }
+
         if (blank($plan->oauth_account_id)) {
             throw $this->signInAgain($plan);
         }
@@ -353,13 +360,14 @@ final class PlanClient
             ->filter(fn ($model) => is_array($model)
                 && ($model['visibility'] ?? null) === 'list'
                 && is_string($model['slug'] ?? null)
-                && $model['slug'] !== '')
+                // A name too long for its column is left out: cut, it would be another model
+                && $model['slug'] !== '' && mb_strlen($model['slug']) <= self::MAX_NAME)
             ->sortBy(fn (array $model) => $model['priority'] ?? PHP_INT_MAX)
             ->unique('slug')
             ->map(fn (array $model) => [
                 'model_id' => $model['slug'],
                 'display_name' => is_string($model['display_name'] ?? null) && $model['display_name'] !== ''
-                    ? $model['display_name']
+                    ? mb_substr($model['display_name'], 0, self::MAX_NAME)
                     : $model['slug'],
             ])
             ->values()

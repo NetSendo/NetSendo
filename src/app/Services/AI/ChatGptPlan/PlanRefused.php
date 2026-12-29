@@ -9,7 +9,7 @@ final class PlanRefused extends PlanException
     private const RESTING = ['not_included', 'blocked'];
 
     /**
-     * @param  'throttled'|'temporary'|'not_included'|'blocked'|'incomplete'|'refused'  $reason
+     * @param  'throttled'|'temporary'|'not_included'|'blocked'|'incomplete'|'refused'|'switched_off'  $reason
      * @param  int  $status  the HTTP status, 0 when there was no answer
      * @param  ?string  $detail  OpenAI's own sentence, already cleaned of anything secret
      */
