@@ -23,6 +23,9 @@ class WeeklyDigestTelegramTest extends TestCase
     /** Payloads of the sendMessage calls made to the fake Telegram API, in order. */
     private array $sent = [];
 
+    /** What the fake Telegram API answers with: 200 takes the message, anything else refuses it. */
+    private int $telegramStatus = 200;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -36,6 +39,10 @@ class WeeklyDigestTelegramTest extends TestCase
 
         Http::fake([
             'api.telegram.org/*' => function (Request $request) {
+                if ($this->telegramStatus !== 200) {
+                    return Http::response(['ok' => false, 'description' => 'Bad Gateway'], $this->telegramStatus);
+                }
+
                 $this->sent[] = $request->data();
 
                 return Http::response(['ok' => true, 'result' => ['message_id' => count($this->sent)]]);
@@ -82,6 +89,46 @@ class WeeklyDigestTelegramTest extends TestCase
             $this->assertArrayNotHasKey('reply_markup', $part);
         }
         $this->assertStringContainsString('Campaign 40 ', implode('', array_column($this->sent, 'text')));
+    }
+
+    public function test_a_long_digest_with_two_byte_letters_arrives_whole(): void
+    {
+        // Counted in bytes, a cut lands inside a letter for at least one of the two paddings,
+        // and a part with half a letter in it cannot be sent at all
+        foreach (['', 'x'] as $padding) {
+            $this->sent = [];
+
+            $digest = $this->service()->generateDigest($this->user);
+            $digest['ai_report'] = '';
+            $digest['top_campaigns'] = array_map(fn (int $i) => [
+                'title' => 'Kampania ' . $i . ($i === 1 ? $padding : '') . ' ' . str_repeat('ż', 150),
+                'open_rate' => 40.0,
+                'click_rate' => 5.0,
+                'above_average' => true,
+            ], range(1, 40));
+
+            $this->assertTrue($this->service()->sendViaTelegram($this->user, $digest), "padding '{$padding}'");
+
+            $this->assertGreaterThan(1, count($this->sent));
+            foreach ($this->sent as $part) {
+                $this->assertTrue(mb_check_encoding($part['text'], 'UTF-8'));
+                $this->assertLessThanOrEqual(4096, mb_strlen($part['text']));
+            }
+            $this->assertSame(
+                40 * 150,
+                mb_substr_count(implode("\n", array_column($this->sent, 'text')), 'ż'),
+                "padding '{$padding}'"
+            );
+        }
+    }
+
+    public function test_a_digest_telegram_refuses_is_reported_as_not_delivered(): void
+    {
+        $this->telegramStatus = 502;
+        $digest = $this->service()->generateDigest($this->user);
+
+        $this->assertFalse($this->service()->sendViaTelegram($this->user, $digest));
+        $this->assertSame([], $this->sent);
     }
 
     public function test_a_send_that_breaks_is_reported_as_not_delivered(): void
