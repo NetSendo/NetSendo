@@ -542,17 +542,9 @@ PROMPT;
 
             $message = implode("\n", $lines);
 
-            // Telegram 4096 char limit — split if needed
-            if (strlen($message) > 4000) {
-                $parts = str_split($message, 3900);
-                foreach ($parts as $part) {
-                    $telegram->sendMessage($settings->telegram_chat_id, $part);
-                }
-            } else {
-                $telegram->sendMessage($settings->telegram_chat_id, $message);
-            }
-
-            return true;
+            // sendMessage() sends a long text in parts and cuts between characters, at a line
+            // break where it can. Null means that Telegram did not take one of the parts.
+            return $telegram->sendMessage($settings->telegram_chat_id, $message) !== null;
         } catch (\Throwable $e) {
             // An Error as well: a digest that cannot be sent must not end the caller's run
             Log::warning('Weekly digest Telegram delivery failed', [
