@@ -8,8 +8,10 @@ use App\Models\User;
 use Illuminate\Support\Collection;
 
 /**
- * The contact lists as a prompt shows them: the current project's first, with their notes, and
- * the others under the name of their project. It changes what is shown, never what is picked.
+ * The contact lists as Brain shows them: the current project's first, with their notes, and the
+ * others under the name of their project. It changes what is shown, never what is picked.
+ *
+ * suffix() and moreLine() are for text only a model reads; the owner gets the translated forms.
  *
  * Bound as scoped. What follows a list's line is kept here and not on the model, where a later
  * save() would try to write it as a column.
@@ -21,8 +23,8 @@ final class ProjectLists
 
     private const NOTE_LENGTH = 200;
 
-    /** @var array<int, string> list id => what follows its line */
-    private array $suffixes = [];
+    /** @var array<int, array{label: string, note: string}> by list id; a list without a project has none */
+    private array $labels = [];
 
     private int $leftOut = 0;
 
@@ -46,7 +48,10 @@ final class ProjectLists
         $current = $this->currentProject($user);
         $own = $current ? $this->listsOf($current, $user) : collect();
         $first = $own->take(self::MAX_OF_PROJECT);
-        $arranged = $first->concat($lists->whereNotIn('id', $first->pluck('id')->all()))->values();
+        $arranged = $first
+            ->concat($lists->whereNotIn('id', $first->pluck('id')->all()))
+            ->concat($this->makingUp($lists, $own, $user))
+            ->values();
 
         // A site that reads every list shows those beyond the limit too
         $this->leftOut = $own->whereNotIn('id', $arranged->pluck('id')->all())->count();
@@ -58,9 +63,14 @@ final class ProjectLists
             $mine = $ofCurrent->has($list->id);
             $project = $mine ? $current : ($holders[$list->id] ?? null);
 
-            $this->suffixes[$list->id] = $project
-                ? ' [project: '.ProjectContext::printedName($project).']'.($mine ? $this->note($list) : '')
-                : '';
+            if ($project) {
+                $this->labels[$list->id] = [
+                    'label' => ProjectContext::printedName($project),
+                    'note' => $mine ? $this->note($list) : '',
+                ];
+            } else {
+                unset($this->labels[$list->id]);
+            }
         }
 
         return $arranged;
@@ -69,7 +79,17 @@ final class ProjectLists
     /** Empty for a list that did not go through arrange(). */
     public function suffix(ContactList $list): string
     {
-        return $this->suffixes[$list->id] ?? '';
+        $shown = $this->labels[$list->id] ?? null;
+
+        return $shown ? " [project: {$shown['label']}]{$shown['note']}" : '';
+    }
+
+    /** Without the note: the owner wrote it and knows it. */
+    public function ownerSuffix(ContactList $list): string
+    {
+        $shown = $this->labels[$list->id] ?? null;
+
+        return $shown ? __('brain.projects.lists.suffix', ['project' => $shown['label']]) : '';
     }
 
     /** How many lists of the current project the last arrange() could not show. */
@@ -81,6 +101,11 @@ final class ProjectLists
     public function moreLine(): string
     {
         return $this->leftOut > 0 ? "(+ {$this->leftOut} more lists of this project not shown)" : '';
+    }
+
+    public function ownerMoreLine(): string
+    {
+        return $this->leftOut > 0 ? trans_choice('brain.projects.lists.more', $this->leftOut) : '';
     }
 
     /**
@@ -102,6 +127,31 @@ final class ProjectLists
             ->withCount('subscribers')
             ->orderByDesc('subscribers_count')
             ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * The project's own lists take places among those the site read, and the rest of the account
+     * keeps its number: as many of the next largest are added.
+     *
+     * @param  Collection<int, ContactList>  $lists  as the site read them
+     * @param  Collection<int, ContactList>  $own
+     * @return Collection<int, ContactList>
+     */
+    private function makingUp(Collection $lists, Collection $own, User $user): Collection
+    {
+        $taken = $lists->whereIn('id', $own->pluck('id')->all())->count();
+
+        if ($taken === 0) {
+            return collect();
+        }
+
+        return ContactList::where('user_id', $user->id)
+            ->whereNotIn('id', $lists->pluck('id')->concat($own->pluck('id'))->all())
+            ->withCount('subscribers')
+            ->orderByDesc('subscribers_count')
+            ->orderBy('id')
+            ->limit($taken)
             ->get();
     }
 

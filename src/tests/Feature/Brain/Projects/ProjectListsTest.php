@@ -5,6 +5,7 @@ namespace Tests\Feature\Brain\Projects;
 use App\Models\BrainProject;
 use App\Models\BrainProjectResource;
 use App\Models\ContactList;
+use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Agents\CampaignAgent;
@@ -86,6 +87,58 @@ class ProjectListsTest extends TestCase
             'Old licence [project: NetSendo]',
             'Loose',
         ], $lines);
+    }
+
+    /** @return array{0: BrainProject} two of the three largest lists are GAPLI's */
+    private function sixLists(): array
+    {
+        [$gapli, $netsendo] = [$this->project('GAPLI'), $this->project('NetSendo')];
+        $this->listIn($gapli, 'Own large', 9);
+        $this->listIn(null, 'Second', 8);
+        $this->listIn($gapli, 'Own third', 7);
+        $this->listIn($netsendo, 'Fourth', 6);
+        $this->listIn(null, 'Deleted', 5)->delete();
+        $this->listIn(null, 'Fifth', 4);
+        $this->listIn($gapli, 'Own small', 1);
+        $this->listIn(null, 'Sixth', 2);
+        ContactList::create(['user_id' => User::factory()->create()->id, 'name' => 'Theirs', 'type' => 'email'])
+            ->subscribers()->attach(Subscriber::factory()->count(6)->create()->pluck('id'), ['status' => 'active']);
+
+        return [$gapli];
+    }
+
+    public function test_the_rest_of_the_account_keeps_the_sites_number(): void
+    {
+        [$gapli] = $this->sixLists();
+
+        $arranged = CurrentProject::run($gapli, fn () => $this->lists()->arrange($this->today(limit: 3), $this->user));
+
+        // The site read Own large, Second and Own third
+        $this->assertSame(['Own large', 'Own third', 'Own small', 'Second', 'Fourth', 'Fifth'], $arranged->pluck('name')->all());
+        $this->assertSame([9, 7, 1, 8, 6, 4], $arranged->pluck('subscribers_count')->map(fn ($count) => (int) $count)->all());
+        $this->assertSame(' [project: NetSendo]', $this->lists()->suffix($arranged[4]));
+        $this->assertSame('', $this->lists()->suffix($arranged[5]));
+    }
+
+    public function test_without_a_current_project_the_sites_number_is_not_made_up(): void
+    {
+        $this->sixLists();
+
+        $lines = $this->linesOf($this->lists()->arrange($this->today(limit: 3), $this->user));
+
+        $this->assertSame(['Own large [project: GAPLI]', 'Second', 'Own third [project: GAPLI]'], $lines);
+    }
+
+    public function test_a_site_that_read_every_list_gets_none_twice(): void
+    {
+        [$gapli] = $this->sixLists();
+
+        $arranged = CurrentProject::run($gapli, fn () => $this->lists()->arrange($this->today(limit: 100), $this->user));
+
+        $this->assertSame(
+            ['Own large', 'Own third', 'Own small', 'Second', 'Fourth', 'Fifth', 'Sixth'],
+            $arranged->pluck('name')->all(),
+        );
     }
 
     public function test_without_a_current_project_the_order_stays_and_only_labels_are_added(): void
@@ -374,8 +427,52 @@ class ProjectListsTest extends TestCase
 
         $question = CurrentProject::run($big, fn () => app(CampaignAgent::class)->getInfoQuestions(['intent' => 'campaign'], $this->user));
 
-        $this->assertStringContainsString("📋 **Your lists:**\n• L62 (62) [project: Big]\n• L61 (61) [project: Big]\n", $question);
-        $this->assertStringContainsString("• L3 (3) [project: Big]\n(+ 2 more lists of this project not shown)\n\n5.", $question);
+        $this->assertStringContainsString("📋 **Your lists:**\n• L62 (62) (project: Big)\n• L61 (61) (project: Big)\n", $question);
+        $this->assertStringContainsString("• L3 (3) (project: Big)\n(+ 2 more lists of this project not shown)\n\n5.", $question);
+    }
+
+    public function test_the_campaign_question_speaks_the_owners_language_and_shows_no_note(): void
+    {
+        [$gapli] = $this->promptLists();
+        app()->setLocale('pl');
+
+        $question = CurrentProject::run($gapli, fn () => app(CampaignAgent::class)->getInfoQuestions(['intent' => 'campaign'], $this->user));
+
+        $this->assertStringContainsString("• GAPLI VIP (1) (projekt: GAPLI)\n• Old licence (3) (projekt: NetSendo)\n• Loose (2)\n", $question);
+        $this->assertStringNotContainsString('note:', $question);
+        $this->assertStringNotContainsString('Do not mix', $question);
+    }
+
+    /** @return array<string, array{string, int, string}> */
+    public static function moreLinesForTheOwner(): array
+    {
+        return [
+            'en one' => ['en', 1, '(+ 1 more list of this project not shown)'],
+            'en several' => ['en', 5, '(+ 5 more lists of this project not shown)'],
+            'pl one' => ['pl', 1, '(+ 1 listy tego projektu nie pokazano)'],
+            'pl few' => ['pl', 2, '(+ 2 list tego projektu nie pokazano)'],
+            'pl many' => ['pl', 5, '(+ 5 list tego projektu nie pokazano)'],
+            'de one' => ['de', 1, '(+ 1 weitere Liste dieses Projekts nicht angezeigt)'],
+            'de several' => ['de', 2, '(+ 2 weitere Listen dieses Projekts nicht angezeigt)'],
+            'es one' => ['es', 1, '(+ 1 lista más de este proyecto sin mostrar)'],
+            'es several' => ['es', 2, '(+ 2 listas más de este proyecto sin mostrar)'],
+        ];
+    }
+
+    #[DataProvider('moreLinesForTheOwner')]
+    public function test_the_owner_is_told_what_is_left_out_in_their_language(string $locale, int $leftOut, string $line): void
+    {
+        $big = $this->project('Big');
+        foreach (range(1, 60 + $leftOut) as $i) {
+            $this->listIn($big, "L{$i}");
+        }
+        app()->setLocale($locale);
+
+        CurrentProject::run($big, fn () => $this->lists()->arrange(collect(), $this->user));
+
+        $this->assertSame($line, $this->lists()->ownerMoreLine());
+        // The model's line stays as it is in every language
+        $this->assertSame("(+ {$leftOut} more lists of this project not shown)", $this->lists()->moreLine());
     }
 
     public function test_every_agent_prompt_says_how_many_lists_are_left_out(): void

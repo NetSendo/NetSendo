@@ -737,5 +737,9 @@ return [
             'ids' => 'El campo :attribute debe ser una lista de identificadores.',
             'people' => 'Personas: :count',
         ],
+        'lists' => [
+            'suffix' => ' (proyecto: :project)',
+            'more' => '(+ :count lista más de este proyecto sin mostrar)|(+ :count listas más de este proyecto sin mostrar)',
+        ],
     ],
 ];

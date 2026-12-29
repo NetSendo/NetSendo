@@ -737,5 +737,9 @@ return [
             'ids' => 'Das Feld :attribute muss eine Liste von IDs sein.',
             'people' => 'Personen: :count',
         ],
+        'lists' => [
+            'suffix' => ' (Projekt: :project)',
+            'more' => '(+ :count weitere Liste dieses Projekts nicht angezeigt)|(+ :count weitere Listen dieses Projekts nicht angezeigt)',
+        ],
     ],
 ];

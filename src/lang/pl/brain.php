@@ -742,5 +742,9 @@ return [
             'ids' => 'Pole :attribute musi być listą identyfikatorów.',
             'people' => 'Osoby: :count',
         ],
+        'lists' => [
+            'suffix' => ' (projekt: :project)',
+            'more' => '(+ :count listy tego projektu nie pokazano)|(+ :count list tego projektu nie pokazano)|(+ :count list tego projektu nie pokazano)',
+        ],
     ],
 ];

@@ -111,8 +111,8 @@ class CampaignAgent extends BaseAgent
                 ->orderByDesc('subscribers_count')->limit(15)->get();
             $projectLists = app(ProjectLists::class);
             $listsInfo = $projectLists->arrange($lists, $user)
-                ->map(fn($l) => "• {$l->name} ({$l->subscribers_count})" . $projectLists->suffix($l))
-                ->push($projectLists->moreLine())
+                ->map(fn($l) => "• {$l->name} ({$l->subscribers_count})" . $projectLists->ownerSuffix($l))
+                ->push($projectLists->ownerMoreLine())
                 ->filter()
                 ->join("\n");
         }
