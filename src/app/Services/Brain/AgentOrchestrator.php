@@ -1652,7 +1652,8 @@ PROMPT;
             return true;
         }
 
-        if ($stoodIn || !$e instanceof PlanException || !$next = $this->aiService->standIn($e, $settings)) {
+        // A plan only the pictures led to gets no stand-in: that could be the model that refused them
+        if ($stoodIn || !$answer->isUsersChoice() || !$e instanceof PlanException || !$next = $this->aiService->standIn($e, $settings)) {
             return false;
         }
 
@@ -1796,6 +1797,8 @@ PROMPT;
             // The answer is what the ChatGPT plan says about itself
             $planExplained = false;
             $stoodIn = false;
+            // No model has said anything, so the text is only about the failure
+            $unanswered = false;
             $notices = [];
             $sent = $messages;
 
@@ -1848,6 +1851,7 @@ PROMPT;
                 ]);
                 if (trim($fullText) === '') {
                     $notices = [];
+                    $unanswered = true;
                     $planExplained = $e instanceof PlanException;
                     $fullText = $planExplained ? $e->speakTo($user)->getMessage() : __('brain.processing_error');
 
@@ -1858,11 +1862,12 @@ PROMPT;
                 }
             } finally {
                 // Estimate tokens for streaming (APIs don't return usage during stream)
-                // A picture is counted by itself, its base64 says nothing about its tokens. A request every
-                // model turned down has used none
+                // A picture is counted by itself, its base64 says nothing about its tokens, and only
+                // when somebody answered. A request every model turned down has used none
                 $refused = $answer->nothingReadsPictures();
+                $pictures = $unanswered || $fullText === '' ? 0 : count($answer->images());
                 $estimatedInputTokens = $refused ? 0 : (int) (strlen(json_encode($sent)) / 4)
-                    + count($answer->images()) * (int) config('netsendo.brain_attachments.tokens_per_image');
+                    + $pictures * (int) config('netsendo.brain_attachments.tokens_per_image');
                 $estimatedOutputTokens = $refused ? 0 : (int) (strlen($fullText) / 4);
 
                 // Always persist — even on disconnect, save what we have

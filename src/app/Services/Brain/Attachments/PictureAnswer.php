@@ -145,6 +145,12 @@ class PictureAnswer
         }
     }
 
+    /** Whether the pair asked now is the chosen one or the stand-in of its plan, not one only the pictures led to */
+    public function isUsersChoice(): bool
+    {
+        return $this->same($this->current, $this->standIn ?? $this->chosen);
+    }
+
     /** @return list<string> sentences in the user's language */
     public function notices(): array
     {
@@ -175,12 +181,6 @@ class PictureAnswer
         }
 
         return false;
-    }
-
-    /** The pair that would answer without any pictures: the chosen one, or the stand-in of its plan */
-    private function isUsersChoice(): bool
-    {
-        return $this->same($this->current, $this->standIn ?? $this->chosen);
     }
 
     private function dropPictures(): void

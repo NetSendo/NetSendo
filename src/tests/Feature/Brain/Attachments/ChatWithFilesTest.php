@@ -12,6 +12,7 @@ use App\Models\BrainAttachment;
 use App\Models\User;
 use App\Services\AI\AiProviderInterface;
 use App\Services\AI\AiService;
+use App\Services\AI\ChatGptPlan\PlanLimitReached;
 use App\Services\AI\ProviderError;
 use App\Services\AI\Providers\AnthropicProvider;
 use App\Services\AI\Providers\OpenAiProvider;
@@ -412,6 +413,58 @@ class ChatWithFilesTest extends TestCase
         $this->assertSame([self::SWITCHED], $this->said('assistant')[0]->metadata['file_notices']);
         $this->assertSame(AiIntegration::PLAN_LIMITED, $plan->fresh()->plan_status);
         $this->assertFalse(app(PictureRoute::class)->refuses($plan, null));
+    }
+
+    #[DataProvider('paths')]
+    public function test_a_resting_plan_as_the_last_candidate_says_so_itself(string $path): void
+    {
+        $plan = $this->plan();
+        $this->refusing = ['anthropic'];
+        $limits = 0;
+        Http::fake(['https://chatgpt.com/*' => function () use (&$limits) {
+            $limits++;
+
+            return Http::response(['error' => ['type' => 'usage_limit_reached']], 429);
+        }]);
+
+        $result = $this->{$path}('', [$this->attachment('photo.jpg')]);
+
+        $this->assertSame([['anthropic', 1]], $this->walk(), 'The model that refused is not asked again');
+        $this->assertSame(1, $limits);
+        $said = (new PlanLimitReached)->getMessage();
+        $this->assertSame($said, $path === 'chat' ? $result->json('message') : $this->textOf($result));
+        $this->assertSame([$said], array_column($this->said('assistant'), 'content'));
+
+        // With the refusal remembered the walk begins at the plan and does not go back either
+        $plan->fresh()->forceFill(['plan_status' => AiIntegration::PLAN_CONNECTED, 'plan_limited_until' => null])->save();
+        $this->asked = [];
+        $this->{$path}('', [$this->attachment('photo.jpg')]);
+
+        $this->assertSame([[], 2], [$this->walk(), $limits]);
+        $this->assertSame([$said, $said], array_column($this->said('assistant'), 'content'));
+    }
+
+    public function test_a_failed_stream_is_not_charged_for_its_pictures(): void
+    {
+        config(['netsendo.brain_attachments.tokens_per_image' => 1_000_000]);
+        $this->broken = ['claude-sonnet-4-5' => 500];
+
+        $this->streamed('What is this?', [$this->attachment('photo.jpg')]);
+
+        $this->assertSame(__('brain.processing_error'), $this->said('assistant')[0]->content);
+        $this->assertLessThan(1_000_000, $this->said('assistant')[0]->tokens_input);
+        $this->assertLessThan(1_000_000, $this->tokensUsed());
+        $this->assertLessThan(1_000_000, AiExecutionLog::where('action', 'stream_message_partial')->sole()->tokens_input);
+
+        // One that broke off in the middle was read, pictures and all
+        $this->broken = [];
+        $this->streamed = function () {
+            yield 'It is';
+            throw new ProviderError('Broken', 500);
+        };
+        $this->streamed('What is this?', [$this->attachment('photo.jpg')]);
+
+        $this->assertGreaterThan(1_000_000, $this->said('assistant')[1]->tokens_input);
     }
 
     #[DataProvider('paths')]
