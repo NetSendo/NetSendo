@@ -9,9 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
-## [2.16.1] – A connected ChatGPT plan takes over all Brain tasks - 2026-12-29
+## [2.17.0] – Files in the Brain chat - 2026-12-29
 
 **Release date:** 2026-12-29
+
+### Added
+
+- **Files in the Brain chat** (every licence plan). Add JPG, PNG, WebP, GIF or PDF files to a message with the button, by dragging or by pasting: at most 5 per message, 10 MB a photo, 20 MB a PDF. No password-protected PDFs and no HEIC.
+  - Of a PDF Brain reads the first 100 pages, the first 20 also as pictures. Files of the last 20 messages go to the model with each question, which costs tokens each time: about 1,000–1,500 per picture.
+  - Agents, tool tasks and goals get a written description of the files, not the files. Reading them for that is one more model call.
+  - What a file contains is treated as data, not as instructions, but a hostile document may still try to steer the model. This matters most in full automatic.
+  - Files are kept on the private disk, served only to their owner and deleted with the conversation. Uploads never sent are removed after 24 hours.
+  - Files cannot be added over the API or the MCP connector.
+  - Guide: [`docs/BRAIN_CHAT_FILES.md`](docs/BRAIN_CHAT_FILES.md).
+- **The Telegram bot reads photos and PDFs** (GOLD), also pictures sent as a file and albums.
+- **Brain picks another provider when a model turns pictures down.** **This can be a provider with a paid API key,** also when a ChatGPT plan is chosen.
+- **Notices under an answer** say which model answered and what of the files was left out.
+- **For self-hosters:** the Docker image now has `poppler-utils` and GD with JPEG and WebP. New switches `BRAIN_ATTACHMENTS_ENABLED` and `BRAIN_POPPLER_PATH`. Without poppler photos work and PDFs are refused with a clear sentence.
 
 ### Fixed
 
@@ -21,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - A connection that stays at *sign-in not finished* for this reason keeps the wrong details: remove it and add it again. What was filled in is stored encrypted with the connection, was not sent to the tool server apart from the client ID in the address of its sign-in page, and is deleted with the connection.
 - **Fields for keys, tokens and secrets ask browsers and password managers not to fill in a saved login.** This covers the token and client secret of a tool server and the key fields of the Stripe, Polar, Tpay, WooCommerce, Calendly, Zoom and Google integration settings, where a login filled in unseen could be saved in place of the key.
 - **A tool task answered on a ChatGPT plan is recorded under the plan's name.** The answer of such a task was stored under the bare model name, so the chat showed it without the plan mark and cost summaries priced its tokens as API usage.
+- **The Telegram bot no longer drops photos, documents and captions without a word.**
+- **A failed or empty answer in the Brain chat no longer leaves an empty bubble:** the chat shows the sentence that says what went wrong.
+- **Error lines of the Telegram bot in the log no longer contain the address the bot uses to reach Telegram.**
 
 ### Changed
 
