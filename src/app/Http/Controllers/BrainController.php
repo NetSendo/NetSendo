@@ -596,20 +596,17 @@ class BrainController extends Controller
     }
 
     /**
-     * Prepares conversations for an answer: without the flags Brain keeps in the context, and with
-     * their project. They are not saved afterwards.
+     * What an answer shows of conversations. They are not saved afterwards.
      *
      * @param  iterable<AiConversation>  $conversations
      */
     private function presentConversations(Request $request, ProjectDirectory $projects, iterable $conversations): void
     {
-        foreach ($conversations as $conversation) {
-            $conversation->context = ProjectRecognition::withoutFlags($conversation->context);
-        }
-
-        if ($this->showsProjects($request, $projects)) {
-            app(ProjectLabels::class)->addToConversations($request->user()->id, $conversations);
-        }
+        app(ProjectLabels::class)->presentConversations(
+            $request->user()->id,
+            $conversations,
+            $this->showsProjects($request, $projects),
+        );
     }
 
     /**

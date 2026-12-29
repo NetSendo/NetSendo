@@ -16,6 +16,12 @@ import { hasEnded, useOperatorTasks } from "@/Components/Brain/Operator/useOpera
 import ComposerFiles from "@/Components/Brain/Attachments/ComposerFiles.vue";
 import MessageFiles from "@/Components/Brain/Attachments/MessageFiles.vue";
 import { useAttachments } from "@/Components/Brain/Attachments/useAttachments";
+import ProjectFilter from "@/Components/Brain/Projects/ProjectFilter.vue";
+import ProjectNotice from "@/Components/Brain/Projects/ProjectNotice.vue";
+import ProjectSwitch from "@/Components/Brain/Projects/ProjectSwitch.vue";
+import { useChatProject } from "@/Components/Brain/Projects/useChatProject";
+import Toast from "@/Components/Ui/Toast.vue";
+import { useToast } from "@/Composables/useToast";
 
 // Replies can echo untrusted content (emails, web research, subscriber data)
 const renderMarkdown = createSafeMarkdown({ breaks: true, images: false });
@@ -27,6 +33,8 @@ const { can: licenceAllows, requireGold } = useLicense();
 const props = defineProps({
     conversations: Array,
     settings: Object,
+    // The active projects: [{ id, name }]. With none the page shows nothing about them
+    projects: { type: Array, default: () => [] },
     // What may be added to a message: AttachmentStore::limits()
     attachments: { type: Object, default: () => ({ enabled: false }) },
 });
@@ -46,6 +54,52 @@ const isLoading = ref(false);
 const isLoadingConversation = ref(false);
 const chatContainer = ref(null);
 const showMobileConversations = ref(false);
+
+// --- The project of a conversation ---
+const { toast, showToast, dismiss: dismissToast } = useToast();
+const {
+    filter: projectFilter,
+    filterBy: filterByProject,
+    listParams,
+    switchValue,
+    recognised: recognisedProject,
+    switching: switchingProject,
+    choose: chooseProject,
+    startsNew,
+    projectToSend,
+    showProjectOf,
+    startNew: startNewProject,
+    answered: projectAnswered,
+} = useChatProject(
+    {
+        projects: () => props.projects,
+        conversations: conversationList,
+        activeId: activeConversationId,
+        isNew: isNewConversation,
+        reloadList: () => refreshConversations(),
+        onRefused: (message) => showToast(message, false),
+    },
+    t,
+);
+const projectSwitch = ref(null);
+
+// An answer on its way brings its own decision, so nothing is changed until it is there
+const projectLocked = computed(
+    () =>
+        switchingProject.value ||
+        isLoading.value ||
+        isLoadingConversation.value ||
+        messages.value.some((msg) => msg.isStreaming),
+);
+
+const openProjectSwitch = (msg) => {
+    projectSwitch.value.open();
+    msg.project.used = true;
+};
+
+const chooseOtherProject = async (msg, id) => {
+    if (await chooseProject(id)) msg.project.used = true;
+};
 
 // --- Editable titles ---
 const editingTitleId = ref(null);
@@ -386,8 +440,11 @@ const sendVoiceMessage = async (blob) => {
         if (activeConversationId.value) {
             formData.append("conversation_id", activeConversationId.value);
         }
-        if (isNewConversation.value) {
+        if (startsNew.value) {
             formData.append("force_new", "1");
+        }
+        for (const [name, value] of Object.entries(projectToSend())) {
+            formData.append(name, value);
         }
 
         const response = await axios.post("/brain/api/chat/voice", formData, {
@@ -410,6 +467,7 @@ const sendVoiceMessage = async (blob) => {
             activeConversationId.value = data.conversation_id;
             isNewConversation.value = false;
             await refreshConversations();
+            projectAnswered(data.conversation_id, data.project);
         }
 
         // Add assistant response
@@ -419,6 +477,7 @@ const sendVoiceMessage = async (blob) => {
             content: data.message || data.response || "",
             model_used: data.model || null,
             plan: data.plan || null,
+            project: data.project ?? null,
             created_at: new Date().toISOString(),
         };
         attachTask(reply, data.operator_task);
@@ -437,7 +496,8 @@ const sendVoiceMessage = async (blob) => {
                 );
         }
 
-        const errorMsg = error.response?.data?.error || error.message;
+        const refused = error.response?.data;
+        const errorMsg = refused?.error || refused?.errors?.project?.[0] || error.message;
         messages.value.push({
             id: Date.now() + 1,
             role: "system",
@@ -590,7 +650,8 @@ const sendMessage = async () => {
                 message: text,
                 attachments: fileIds,
                 conversation_id: activeConversationId.value,
-                force_new: isNewConversation.value,
+                force_new: startsNew.value,
+                ...projectToSend(),
             }),
         });
 
@@ -604,6 +665,8 @@ const sendMessage = async () => {
 
             throw new Error(`HTTP ${response.status}`);
         }
+        // A refused field answers this kind of request with a redirect; the other way of sending says why
+        if (response.redirected) throw new Error("Refused");
 
         // Push the empty assistant message — typing dots disappear, streaming text appears
         messages.value.push(assistantMsg);
@@ -648,6 +711,7 @@ const sendMessage = async () => {
                             activeConversationId.value = json.conversation_id;
                             isNewConversation.value = false;
                             await refreshConversations();
+                            projectAnswered(json.conversation_id, json.project);
                         }
 
                         if (json.title) {
@@ -668,6 +732,7 @@ const sendMessage = async () => {
                             msg.model_used = json.model || null;
                             msg.plan = json.plan || null;
                             msg.notices = json.notices ?? [];
+                            msg.project = json.project ?? null;
                             msg.isStreaming = false;
                             attachTask(msg, json.operator_task);
                         }
@@ -699,7 +764,8 @@ const sendMessage = async () => {
                 message: text,
                 attachments: fileIds,
                 conversation_id: activeConversationId.value,
-                force_new: isNewConversation.value,
+                force_new: startsNew.value,
+                ...projectToSend(),
             });
 
             const data = fallbackResponse.data;
@@ -708,6 +774,7 @@ const sendMessage = async () => {
                 activeConversationId.value = data.conversation_id;
                 isNewConversation.value = false;
                 await refreshConversations();
+                projectAnswered(data.conversation_id, data.project);
             }
 
             if (data.title) {
@@ -728,6 +795,7 @@ const sendMessage = async () => {
                 existingMsg.model_used = data.model || null;
                 existingMsg.plan = data.plan || null;
                 existingMsg.notices = data.notices ?? [];
+                existingMsg.project = data.project ?? null;
                 existingMsg.isStreaming = false;
                 attachTask(existingMsg, data.operator_task);
             } else {
@@ -738,6 +806,7 @@ const sendMessage = async () => {
                     model_used: data.model || null,
                     plan: data.plan || null,
                     notices: data.notices ?? [],
+                    project: data.project ?? null,
                     created_at: new Date().toISOString(),
                 };
                 attachTask(reply, data.operator_task);
@@ -754,6 +823,7 @@ const sendMessage = async () => {
             showSystemMessage(
                 refused?.error ||
                     (refused?.reason && refused.message) ||
+                    refused?.errors?.project?.[0] ||
                     t(
                         "brain.error_generic",
                         "Wystąpił błąd. Spróbuj ponownie.",
@@ -767,11 +837,16 @@ const sendMessage = async () => {
 };
 
 const loadConversation = async (conversationId) => {
-    if (conversationId === activeConversationId.value) return;
+    if (conversationId === activeConversationId.value) {
+        // On a phone the list covers the chat, and this is the way back after using the filter
+        showMobileConversations.value = false;
+        return;
+    }
 
     activeConversationId.value = conversationId;
     isLoadingConversation.value = true;
     showMobileConversations.value = false;
+    showProjectOf(conversationList.value.find((c) => c.id === conversationId));
     readOperatorState();
 
     try {
@@ -779,6 +854,7 @@ const loadConversation = async (conversationId) => {
             `/brain/api/conversations/${conversationId}`,
         );
         messages.value = response.data.messages || [];
+        showProjectOf(response.data);
     } catch (error) {
         messages.value = [];
     } finally {
@@ -791,14 +867,19 @@ const startNewConversation = () => {
     isNewConversation.value = true;
     messages.value = [];
     showMobileConversations.value = false;
+    startNewProject();
 };
 
 const refreshConversations = async () => {
+    const filter = projectFilter.value;
     try {
-        const response = await axios.get("/brain/api/conversations");
+        const response = await axios.get("/brain/api/conversations", { params: listParams() });
+        // Another project may have been chosen in the filter meanwhile
+        if (filter !== projectFilter.value) return;
         conversationList.value = response.data.data || response.data || [];
     } catch (error) {
-        // Silent fail
+        // Silent for everyone but the filter, which goes back to what the list shows
+        return error;
     }
 };
 
@@ -902,7 +983,8 @@ const getLastMessage = (conversation) => {
     <Head :title="t('brain.title', 'NetSendo Brain')" />
     <AuthenticatedLayout>
         <template #header>
-            <div class="flex items-center justify-between">
+            <!-- The switch needs room for the name of a project, so it may go under the title -->
+            <div class="flex items-center justify-between" :class="{ 'flex-wrap gap-x-4 gap-y-2': projects.length }">
                 <div class="flex items-center gap-3">
                     <div
                         class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 shadow-lg shadow-cyan-500/25"
@@ -975,6 +1057,15 @@ const getLastMessage = (conversation) => {
                                     : t("brain.mode.manual", "Doradczy")
                         }}
                     </span>
+                    <ProjectSwitch
+                        v-if="projects.length"
+                        ref="projectSwitch"
+                        :projects="projects"
+                        :model-value="switchValue"
+                        :recognised="recognisedProject"
+                        :disabled="projectLocked"
+                        @update:model-value="chooseProject"
+                    />
                     <!-- Mobile toggle -->
                     <button
                         class="rounded-lg bg-white/10 p-2 text-slate-400 hover:text-white lg:hidden"
@@ -1015,6 +1106,14 @@ const getLastMessage = (conversation) => {
                     <div
                         class="border-b border-slate-200 p-3 dark:border-slate-700"
                     >
+                        <ProjectFilter
+                            class="mb-2 w-full"
+                            :projects="projects"
+                            :model-value="projectFilter"
+                            :all-label="t('brain.projects.knowledge.all')"
+                            :none-label="t('brain.projects.chat.none')"
+                            @update:model-value="filterByProject"
+                        />
                         <button
                             @click="startNewConversation"
                             class="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-cyan-500/25 transition-all hover:shadow-xl hover:shadow-cyan-500/30"
@@ -1148,6 +1247,12 @@ const getLastMessage = (conversation) => {
                                 class="mt-0.5 truncate text-xs text-slate-400 dark:text-slate-500"
                             >
                                 {{ getLastMessage(conv) }}
+                            </p>
+                            <p
+                                v-if="projects.length"
+                                class="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400"
+                            >
+                                {{ conv.project?.name ?? t("brain.projects.chat.no_project") }}
                             </p>
                         </div>
                         <p
@@ -1317,6 +1422,14 @@ const getLastMessage = (conversation) => {
                                         : 'max-w-[70%]'
                                 "
                             >
+                                <ProjectNotice
+                                    v-if="projects.length && msg.project?.notice"
+                                    class="mb-2"
+                                    :project="msg.project"
+                                    :disabled="projectLocked"
+                                    @change="openProjectSwitch(msg)"
+                                    @choose="chooseOtherProject(msg, $event)"
+                                />
                                 <div
                                     class="rounded-2xl rounded-bl-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-700/50 dark:text-slate-200"
                                 >
@@ -1686,6 +1799,7 @@ const getLastMessage = (conversation) => {
         >
             {{ conversationToDelete?.title || t("brain.untitled", "Bez tytułu") }}
         </ConfirmModal>
+        <Toast v-if="projects.length" :toast="toast" @close="dismissToast" />
     </AuthenticatedLayout>
 </template>
 

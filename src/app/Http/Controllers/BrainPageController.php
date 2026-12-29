@@ -40,9 +40,12 @@ class BrainPageController extends Controller
             }])
             ->limit(30)
             ->get();
+        app(ProjectLabels::class)->presentConversations($user->id, $conversations);
 
         return Inertia::render('Brain/Index', [
             'conversations' => $conversations,
+            // Where a conversation can work; none means the chat shows nothing about projects
+            'projects' => app(ProjectDirectory::class)->active($user->id)->map->only(['id', 'name'])->values(),
             'settings' => [
                 'work_mode' => $settings->work_mode ?? 'semi_auto',
                 // What the agents really do: per-agent modes win over the global one

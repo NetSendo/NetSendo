@@ -9676,6 +9676,16 @@
                 "moved": "Verschobene Einträge: {count}",
                 "retry": "Erneut versuchen",
                 "gone": "Diesen Eintrag gibt es nicht mehr. Laden Sie die Seite neu."
+            },
+            "chat": {
+                "automatic": "Automatisch",
+                "automatic_in": "Automatisch · {name}",
+                "none": "Ohne Projekt",
+                "no_project": "ohne Projekt",
+                "change": "Ändern",
+                "go_back": "Zurück",
+                "switch": "Wechseln",
+                "conversation_gone": "Diese Unterhaltung gibt es nicht mehr. Laden Sie die Seite neu."
             }
         }
     },

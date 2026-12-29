@@ -5,6 +5,7 @@ namespace Tests\Feature\Brain\Projects;
 use App\Models\BrainProject;
 use App\Models\KnowledgeEntry;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectRecognition;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Feature\Brain\Projects\Concerns\WorksWithProjects;
 use Tests\TestCase;
@@ -43,6 +44,57 @@ class ProjectPagesTest extends TestCase
     {
         $foreign = BrainProject::create(['user_id' => User::factory()->create()->id, 'name' => 'X']);
         $this->actingAs($this->user)->get(route('brain.projects.show', $foreign->id))->assertNotFound();
+    }
+
+    public function test_the_chat_page_gets_the_projects(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $this->project('Archived', ['archived_at' => now()]);
+        $this->foreignProject();
+
+        $this->actingAs($this->user)->get(route('brain.index'))->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Brain/Index')
+                ->where('projects', [['id' => $gapli->id, 'name' => 'GAPLI']]));
+
+        $this->actingAs(User::factory()->create())->get(route('brain.index'))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('projects', []));
+    }
+
+    public function test_the_conversations_of_the_chat_page_are_those_of_the_list(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $archived = $this->project('Archived', ['archived_at' => now()]);
+        $flags = [
+            ProjectRecognition::GONE => 'Old',
+            ProjectRecognition::INHERITED => true,
+            ProjectRecognition::UNRECOGNISED_TOLD => true,
+        ];
+        $chosen = $this->conversation(['brain_project_id' => $gapli->id, 'project_choice' => 'manual', 'context' => ['pending_agent' => 'campaign', ...$flags]]);
+        $ended = $this->conversation(['brain_project_id' => $archived->id]);
+        $general = $this->conversation(['context' => $flags]);
+        foreach ([$chosen, $ended, $general] as $conversation) {
+            $conversation->addMessage('user', 'Hello');
+        }
+
+        $this->actingAs($this->user);
+        $shown = $this->get(route('brain.index'))->assertOk()->inertiaProps('conversations');
+        $byId = collect($shown)->keyBy('id');
+
+        $this->assertSame(['id' => $gapli->id, 'name' => 'GAPLI'], $byId[$chosen->id]['project']);
+        $this->assertSame('manual', $byId[$chosen->id]['project_choice']);
+        $this->assertSame(['pending_agent' => 'campaign'], $byId[$chosen->id]['context']);
+        $this->assertSame(['id' => $archived->id, 'name' => 'Archived'], $byId[$ended->id]['project']);
+        $this->assertSame('auto', $byId[$ended->id]['project_choice']);
+        $this->assertArrayHasKey('project', $byId[$general->id]);
+        $this->assertNull($byId[$general->id]['project']);
+        $this->assertSame([], $byId[$general->id]['context']);
+        $this->assertArrayNotHasKey('brain_project_id', $byId[$chosen->id]);
+
+        $listed = $this->getJson(route('brain.api.conversations'))->assertOk()->json('data');
+        $this->assertSame(collect($listed)->keyBy('id')->sortKeys()->all(), $byId->sortKeys()->all());
+
+        // Only the answer goes without the flags; Brain still needs them
+        $this->assertSame('Old', $chosen->fresh()->context[ProjectRecognition::GONE]);
     }
 
     public function test_the_settings_page_gets_the_projects_for_the_knowledge_base(): void

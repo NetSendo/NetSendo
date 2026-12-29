@@ -10027,6 +10027,16 @@
                 "moved": "Entradas movidas: {count}",
                 "retry": "Reintentar",
                 "gone": "Esta entrada ya no existe. Recarga la página."
+            },
+            "chat": {
+                "automatic": "Automático",
+                "automatic_in": "Automático · {name}",
+                "none": "Sin proyecto",
+                "no_project": "sin proyecto",
+                "change": "Cambiar",
+                "go_back": "Volver",
+                "switch": "Cambiar de proyecto",
+                "conversation_gone": "Esta conversación ya no existe. Recarga la página."
             }
         }
     },

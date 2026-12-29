@@ -10442,6 +10442,16 @@
                 "moved": "Moved entries: {count}",
                 "retry": "Try again",
                 "gone": "This entry no longer exists. Reload the page."
+            },
+            "chat": {
+                "automatic": "Automatic",
+                "automatic_in": "Automatic · {name}",
+                "none": "No project",
+                "no_project": "no project",
+                "change": "Change",
+                "go_back": "Go back",
+                "switch": "Switch",
+                "conversation_gone": "This conversation no longer exists. Reload the page."
             }
         }
     },

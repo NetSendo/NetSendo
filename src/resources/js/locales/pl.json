@@ -10437,6 +10437,16 @@
                 "moved": "Przeniesione wpisy: {count}",
                 "retry": "Spróbuj ponownie",
                 "gone": "Tego wpisu już nie ma. Odśwież stronę."
+            },
+            "chat": {
+                "automatic": "Automatycznie",
+                "automatic_in": "Automatycznie · {name}",
+                "none": "Bez projektu",
+                "no_project": "bez projektu",
+                "change": "Zmień",
+                "go_back": "Wróć",
+                "switch": "Przełącz",
+                "conversation_gone": "Tej rozmowy już nie ma. Odśwież stronę."
             }
         }
     },

@@ -23,11 +23,28 @@ final class ProjectLabels
     }
 
     /**
-     * Conversations show their project as one value, next to how it was chosen.
+     * Prepares conversations for an answer or a page: without the flags Brain keeps in the context,
+     * and with their project unless the reader must not see any.
      *
      * @param  iterable<AiConversation>  $conversations  conversations of this user, not saved afterwards
      */
-    public function addToConversations(int $userId, iterable $conversations): void
+    public function presentConversations(int $userId, iterable $conversations, bool $withProjects = true): void
+    {
+        foreach ($conversations as $conversation) {
+            $conversation->context = ProjectRecognition::withoutFlags($conversation->context);
+        }
+
+        if ($withProjects) {
+            $this->addToConversations($userId, $conversations);
+        }
+    }
+
+    /**
+     * Conversations show their project as one value, next to how it was chosen.
+     *
+     * @param  iterable<AiConversation>  $conversations
+     */
+    private function addToConversations(int $userId, iterable $conversations): void
     {
         $conversations = Collection::make($conversations);
         $names = $this->names($userId, $conversations);

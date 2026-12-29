@@ -72,8 +72,11 @@ class PanelTranslationsTest extends TestCase
         'js/Components/Brain/Projects/ProjectFilter.vue',
         'js/Components/Brain/Projects/ProjectForm.vue',
         'js/Components/Brain/Projects/ProjectKnowledge.vue',
+        'js/Components/Brain/Projects/ProjectNotice.vue',
         'js/Components/Brain/Projects/ProjectProfile.vue',
+        'js/Components/Brain/Projects/ProjectSwitch.vue',
         'js/Components/Brain/Projects/requests.js',
+        'js/Components/Brain/Projects/useChatProject.js',
         'js/Components/Brain/Projects/useProjectForm.js',
         // The knowledge base, in the settings of Brain and on the page of a project
         'js/Components/Brain/Knowledge/AddEntryForm.vue',
