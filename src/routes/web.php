@@ -279,6 +279,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::put('/api/knowledge/{id}', [\App\Http\Controllers\BrainController::class, 'updateKnowledge'])->name('api.knowledge.update');
         Route::delete('/api/knowledge/{id}', [\App\Http\Controllers\BrainController::class, 'deleteKnowledge'])->name('api.knowledge.destroy');
         Route::post('/api/knowledge/bulk-delete', [\App\Http\Controllers\BrainController::class, 'bulkDeleteKnowledge'])->name('api.knowledge.bulk-delete');
+        Route::post('/api/knowledge/bulk-move', [\App\Http\Controllers\BrainController::class, 'bulkMoveKnowledge'])->name('api.knowledge.bulk-move');
 
         // Chat API (session-authenticated, used by Index.vue)
         Route::post('/api/chat', [\App\Http\Controllers\BrainController::class, 'chat'])->name('api.chat');

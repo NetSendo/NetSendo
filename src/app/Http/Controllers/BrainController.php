@@ -11,6 +11,7 @@ use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
 use App\Models\AiPendingApproval;
 use App\Models\AiPerformanceSnapshot;
+use App\Models\BrainProject;
 use App\Models\KnowledgeEntry;
 use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Attachments\AttachmentRejected;
@@ -30,6 +31,7 @@ use App\Services\LicenseService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -397,23 +399,28 @@ class BrainController extends Controller
 
     /**
      * Get knowledge base entries.
-     * GET /api/brain/knowledge
+     * GET /api/brain/knowledge?project=<id>|none
      */
-    public function knowledge(Request $request): JsonResponse
+    public function knowledge(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $user = $request->user();
         $category = $request->query('category');
         $search = $request->query('search');
+        $projectId = $this->knowledgeFilter($request);
 
         if ($search) {
-            $entries = $this->knowledgeBase->search($user, $search, $category);
+            $entries = $this->knowledgeBase->search($user, $search, $category, projectId: $projectId);
+            $this->showProjects($request, $projects, $entries);
+
             return response()->json($entries);
         }
 
-        $grouped = $this->knowledgeBase->getAllGrouped($user);
+        $grouped = $this->knowledgeBase->getAllGrouped($user, $projectId);
+        $this->showProjects($request, $projects, $grouped->flatten(1));
+
         return response()->json([
             'entries' => $grouped,
-            'summary' => $this->knowledgeBase->getSummary($user),
+            'summary' => $this->knowledgeBase->getSummary($user, $projectId),
             'categories' => KnowledgeEntry::CATEGORIES,
         ]);
     }
@@ -422,7 +429,7 @@ class BrainController extends Controller
      * Store a knowledge entry.
      * POST /api/brain/knowledge
      */
-    public function storeKnowledge(Request $request): JsonResponse
+    public function storeKnowledge(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $request->validate([
             'category' => 'required|string|in:' . implode(',', array_keys(KnowledgeEntry::CATEGORIES)),
@@ -430,6 +437,7 @@ class BrainController extends Controller
             // Longer entries come with the semantic knowledge base (GOLD), which sends only matching chunks
             'content' => 'required|string|max:' . KnowledgeEntry::contentLimit(),
             'tags' => 'nullable|array',
+            'project_id' => ['nullable', $this->activeProject($request, $projects)],
         ]);
 
         $entry = $this->knowledgeBase->addEntry(
@@ -439,8 +447,10 @@ class BrainController extends Controller
             $request->input('content'),
             'user',
             null,
-            $request->input('tags', [])
+            $request->input('tags', []),
+            $request->filled('project_id') ? (int) $request->input('project_id') : null,
         );
+        $this->showProjects($request, $projects, [$entry]);
 
         return response()->json($entry, 201);
     }
@@ -449,7 +459,7 @@ class BrainController extends Controller
      * Update a knowledge entry.
      * PUT /api/brain/knowledge/{id}
      */
-    public function updateKnowledge(Request $request, int $id): JsonResponse
+    public function updateKnowledge(Request $request, ProjectDirectory $projects, int $id): JsonResponse
     {
         $entry = KnowledgeEntry::where('user_id', $request->user()->id)->findOrFail($id);
 
@@ -459,11 +469,102 @@ class BrainController extends Controller
             'content' => 'nullable|string|max:' . KnowledgeEntry::contentLimit(),
             'is_active' => 'nullable|boolean',
             'is_verified' => 'nullable|boolean',
+            'project_id' => ['nullable', $this->activeProject($request, $projects, $entry->brain_project_id)],
         ]);
 
-        $entry->update($request->only(['category', 'title', 'content', 'is_active', 'is_verified']));
+        $changes = $request->only(['category', 'title', 'content', 'is_active', 'is_verified']);
+
+        // Not sent: the project stays. Sent as null: the entry becomes shared
+        if ($request->has('project_id')) {
+            $changes['brain_project_id'] = $request->input('project_id');
+        }
+
+        $entry->update($changes);
+        $this->showProjects($request, $projects, [$entry]);
 
         return response()->json($entry);
+    }
+
+    /**
+     * Move knowledge entries to a project, or make them shared.
+     * POST /brain/api/knowledge/bulk-move
+     */
+    public function bulkMoveKnowledge(Request $request, ProjectDirectory $projects): JsonResponse
+    {
+        $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer',
+            'project_id' => ['present', 'nullable', $this->activeProject($request, $projects)],
+        ]);
+
+        $own = KnowledgeEntry::where('user_id', $request->user()->id)->whereIn('id', $request->input('ids'));
+
+        // Counted first: MySQL reports only the rows an update changed
+        $moved = (clone $own)->count();
+        $own->update(['brain_project_id' => $request->input('project_id')]);
+
+        return response()->json(['moved' => $moved]);
+    }
+
+    /**
+     * Only an active project of the user can receive an entry. $current is the one an entry is
+     * in already: a form may send it back, also after that project was archived.
+     */
+    private function activeProject(Request $request, ProjectDirectory $projects, ?int $current = null): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($request, $projects, $current) {
+            if ($current !== null && ($value === $current || $value === (string) $current)) {
+                return;
+            }
+
+            if ($projects->find($request->user()->id, $value) === null) {
+                $fail('validation.exists')->translate();
+            }
+        };
+    }
+
+    /** The `project` parameter of the list: an archived project's entries must stay reachable. */
+    private function knowledgeFilter(Request $request): ?int
+    {
+        $request->validate(['project' => ['nullable', function (string $attribute, mixed $value, Closure $fail) use ($request) {
+            $isOwnId = is_string($value) && preg_match('/^\d+$/D', $value)
+                && BrainProject::forUser($request->user()->id)->whereKey((int) $value)->exists();
+
+            if ($value !== 'none' && ! $isOwnId) {
+                $fail('validation.exists')->translate();
+            }
+        }]]);
+
+        return match ($project = $request->query('project')) {
+            null => null,
+            'none' => KnowledgeBaseService::NO_PROJECT,
+            default => (int) $project,
+        };
+    }
+
+    /**
+     * Adds each entry's project by id and name. The public API of an account without projects
+     * stays as it was.
+     *
+     * @param  iterable<KnowledgeEntry>  $entries
+     */
+    private function showProjects(Request $request, ProjectDirectory $projects, iterable $entries): void
+    {
+        $userId = $request->user()->id;
+
+        if ($request->routeIs('api.v1.*') && ! $projects->hasAny($userId)) {
+            return;
+        }
+
+        $entries = Collection::make($entries);
+        $ids = $entries->pluck('brain_project_id')->filter()->unique();
+        // One query for the names, also of archived projects
+        $names = $ids->isEmpty() ? collect() : BrainProject::forUser($userId)->whereIn('id', $ids)->pluck('name', 'id');
+
+        foreach ($entries as $entry) {
+            $entry->setAttribute('project_id', $entry->brain_project_id);
+            $entry->setAttribute('project_name', $names->get($entry->brain_project_id));
+        }
     }
 
     /**

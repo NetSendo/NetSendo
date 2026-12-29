@@ -52,6 +52,7 @@ class SemanticKnowledgeSearch
      *
      * @param  list<string>  $categories  categories of the task at hand (a small bonus)
      * @param  KnowledgeScope|null  $scope  null reads everything
+     * @param  int|null  $projectId  a filter: only this project's entries, 0 only those without one
      * @return Collection<int, array{entry: KnowledgeEntry, chunk_index: int, chunks_total: int, content: string, score: float}>|null
      */
     public function search(
@@ -63,6 +64,7 @@ class SemanticKnowledgeSearch
         ?string $category = null,
         ?KnowledgeScope $scope = null,
         bool $namedOnTop = false,
+        ?int $projectId = null,
     ): ?Collection {
         $scope ??= new KnowledgeScope;
         $query = trim(mb_substr($query, 0, 2000));
@@ -86,7 +88,7 @@ class SemanticKnowledgeSearch
             return null;
         }
 
-        [$scores, $namedScores] = $this->similarities($userId, $target, $queryVector, $category, $scope);
+        [$scores, $namedScores] = $this->similarities($userId, $target, $queryVector, $category, $scope, $projectId);
         if ($scores === []) {
             return collect();
         }
@@ -212,7 +214,7 @@ class SemanticKnowledgeSearch
      * @return array{array<int, float>, array<int, array<int, float>>} chunk id => similarity, for
      *                                                                 all and for each other project named
      */
-    private function similarities(int $userId, EmbeddingTarget $target, array $queryVector, ?string $category, KnowledgeScope $scope): array
+    private function similarities(int $userId, EmbeddingTarget $target, array $queryVector, ?string $category, KnowledgeScope $scope, ?int $filter): array
     {
         $dimensions = count($queryVector);
         $scores = [];
@@ -225,6 +227,8 @@ class SemanticKnowledgeSearch
             ->where('knowledge_chunks.dimensions', $dimensions)
             ->where('knowledge_entries.is_active', true)
             ->when($category, fn ($query) => $query->where('knowledge_entries.category', $category))
+            // Chunks hold no project of their own, so a moved entry is found where it now is
+            ->when($filter !== null, fn ($query) => $query->where('knowledge_entries.brain_project_id', $filter ?: null))
             ->when(!$scope->everything, fn ($query) => $query->whereIn(
                 'knowledge_entries.id',
                 KnowledgeEntry::forUser($userId)->within($scope)->select('id'),

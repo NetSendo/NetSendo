@@ -26,6 +26,9 @@ class KnowledgeBaseService
         'general' => ['company', 'products', 'brand_voice', 'goals'],
     ];
 
+    /** As a project filter: only the entries with no project (null means no filter; ids start at 1). */
+    public const NO_PROJECT = 0;
+
     /** Who the company is and how it speaks: kept in every semantic context of a task that uses them. */
     private const CORE_CATEGORIES = ['brand_voice', 'company', 'style_preference'];
 
@@ -52,6 +55,7 @@ class KnowledgeBaseService
         string $source = 'user',
         ?string $sourceReference = null,
         array $tags = [],
+        ?int $projectId = null,
     ): KnowledgeEntry {
         // An unknown category (e.g. one web research made up) would hide the entry from Brain,
         // which reads the knowledge base by category: keep it as a tag instead
@@ -60,7 +64,9 @@ class KnowledgeBaseService
             $tags[] = $category;
         }
 
+        // Without a given project the key stays out, so that the entry gets the project of the running task
         return KnowledgeEntry::create([
+            ...($projectId === null ? [] : ['brain_project_id' => $projectId]),
             'user_id' => $user->id,
             'category' => $known,
             'title' => $title,
@@ -78,18 +84,19 @@ class KnowledgeBaseService
      *
      * With the semantic knowledge base (GOLD) entries come by meaning, best first; otherwise,
      * or when it cannot run, by MySQL full-text search and then LIKE. Without a scope the one of
-     * the running task is searched.
+     * the running task is searched. $projectId narrows the result to one project (NO_PROJECT: to
+     * the entries without one).
      */
-    public function search(User $user, string $query, ?string $category = null, int $limit = 10, ?KnowledgeScope $scope = null): Collection
+    public function search(User $user, string $query, ?string $category = null, int $limit = 10, ?KnowledgeScope $scope = null, ?int $projectId = null): Collection
     {
         $scope ??= KnowledgeScope::current($user, $query);
 
-        $hits = $this->semanticSearch->search($user->id, $query, $limit, [], 1, $category, $scope);
+        $hits = $this->semanticSearch->search($user->id, $query, $limit, [], 1, $category, $scope, projectId: $projectId);
         if ($hits !== null && $hits->isNotEmpty()) {
             return $hits->pluck('entry')->values();
         }
 
-        return $this->searchByWords($user, $query, $category, $limit, $scope);
+        return $this->searchByWords($user, $query, $category, $limit, $scope, $projectId);
     }
 
     /**
@@ -130,9 +137,9 @@ class KnowledgeBaseService
         return ($start > 0 ? '…' : '') . $this->cut(mb_substr($text, $start), KnowledgeChunker::MAX);
     }
 
-    private function searchByWords(User $user, string $query, ?string $category, int $limit, KnowledgeScope $scope): Collection
+    private function searchByWords(User $user, string $query, ?string $category, int $limit, KnowledgeScope $scope, ?int $projectId = null): Collection
     {
-        $entries = fn () => KnowledgeEntry::forUser($user->id)
+        $entries = fn () => $this->ofProject(KnowledgeEntry::forUser($user->id), $projectId)
             ->active()
             ->within($scope)
             ->when($category, fn ($q) => $q->forCategory($category));
@@ -592,9 +599,10 @@ PROMPT;
             return;
         }
 
-        // Avoid duplicate extractions
+        // Avoid duplicate extractions. Only where the new entry would go: another project's is its own
         $existing = KnowledgeEntry::forUser($user->id)
             ->active()
+            ->inProject(CurrentProject::liveId())
             ->forCategory('performance_pattern')
             ->where('source_reference', 'snapshot:' . $snapshot->id)
             ->exists();
@@ -637,11 +645,11 @@ PROMPT;
     }
 
     /**
-     * Get summary of knowledge base for a user (dashboard widget).
+     * Get summary of knowledge base for a user (dashboard widget), of all projects or of one.
      */
-    public function getSummary(User $user): array
+    public function getSummary(User $user, ?int $projectId = null): array
     {
-        $entries = KnowledgeEntry::forUser($user->id)->active();
+        $entries = $this->ofProject(KnowledgeEntry::forUser($user->id), $projectId)->active();
 
         return [
             'total_entries' => (clone $entries)->count(),
@@ -664,15 +672,21 @@ PROMPT;
     }
 
     /**
-     * Get all entries for a user grouped by category.
+     * Get all entries for a user grouped by category, of all projects or of one.
      */
-    public function getAllGrouped(User $user): Collection
+    public function getAllGrouped(User $user, ?int $projectId = null): Collection
     {
-        return KnowledgeEntry::forUser($user->id)
+        return $this->ofProject(KnowledgeEntry::forUser($user->id), $projectId)
             ->active()
             ->byRelevance()
             ->get()
             ->groupBy('category');
+    }
+
+    /** The filter the owner sets on the list: none, one project, or NO_PROJECT. */
+    private function ofProject(Builder $query, ?int $projectId): Builder
+    {
+        return $projectId === null ? $query : $query->inProject($projectId === self::NO_PROJECT ? null : $projectId);
     }
 
     /**
