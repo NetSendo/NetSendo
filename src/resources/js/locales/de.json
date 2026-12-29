@@ -3294,6 +3294,7 @@
                 "limits": "Die Arbeit von Brain zählt zu denselben Limits wie Ihre eigenen Unterhaltungen in ChatGPT.",
                 "connected_title": "Verbunden",
                 "connected_text": "Das ChatGPT-Abo ist verbunden.",
+                "connected_moved": "Brain nutzt das Abo jetzt für jede Art von Aufgabe. Einen anderen Anbieter für eine Aufgabe weisen Sie in den Brain-Einstellungen zu.",
                 "expired_title": "Der Code ist abgelaufen",
                 "expired_text": "Fordern Sie einen neuen Code an und geben Sie ihn auf der OpenAI-Seite ein.",
                 "failed_title": "Anmeldung nicht möglich",

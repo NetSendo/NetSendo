@@ -3294,6 +3294,7 @@
                 "limits": "El trabajo de Brain cuenta para los mismos límites que sus propias conversaciones en ChatGPT.",
                 "connected_title": "Conectado",
                 "connected_text": "El plan de ChatGPT está conectado.",
+                "connected_moved": "Brain usa ahora el plan para todo tipo de tareas. Para dar otro proveedor a una tarea, asígnelo en los ajustes de Brain.",
                 "expired_title": "El código ha caducado",
                 "expired_text": "Pida un código nuevo y escríbalo en la página de OpenAI.",
                 "failed_title": "No se pudo iniciar sesión",

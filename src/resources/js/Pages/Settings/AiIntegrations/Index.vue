@@ -367,6 +367,8 @@ const deleteIntegration = () => {
 
 // Signing in to the ChatGPT plan, and disconnecting it
 const showPlanLogin = ref(false);
+// Whether the sign-in that is open connects a plan for the first time
+const planLoginIsFirst = ref(false);
 const askingToDisconnect = ref(false);
 const disconnecting = ref(false);
 let mounted = true;
@@ -376,6 +378,7 @@ const reloadPlan = () => router.reload({ only: ["integrations", "integrationsMap
 
 const openPlanLogin = () => {
     dismiss();
+    planLoginIsFirst.value = !Object.keys(props.providers).some((key) => isPlan(key) && getIntegration(key));
     showPlanLogin.value = true;
 };
 
@@ -907,6 +910,7 @@ const currentProviderModels = computed(() => {
         <ChatGptPlanDialog
             :open="showPlanLogin"
             :page="chatgptPlan.page"
+            :first="planLoginIsFirst"
             @close="showPlanLogin = false"
             @changed="reloadPlan"
         />

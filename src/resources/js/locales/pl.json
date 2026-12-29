@@ -3832,6 +3832,7 @@
                 "limits": "Praca Braina zużywa te same limity co Twoje własne rozmowy w ChatGPT.",
                 "connected_title": "Połączono",
                 "connected_text": "Plan ChatGPT jest połączony.",
+                "connected_moved": "Brain używa teraz planu do każdego rodzaju zadań. Innego dostawcę dla wybranego zadania przypiszesz w ustawieniach Braina.",
                 "expired_title": "Kod stracił ważność",
                 "expired_text": "Wydaj nowy kod i wpisz go na stronie OpenAI.",
                 "failed_title": "Nie udało się zalogować",
