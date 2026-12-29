@@ -8,6 +8,7 @@ use App\Models\ContactList;
 use App\Models\Subscriber;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectLists;
 use Illuminate\Support\Facades\Log;
 
 class ListAgent extends BaseAgent
@@ -295,12 +296,15 @@ PROMPT;
             ->limit(10)
             ->get();
 
+        $projectLists = app(ProjectLists::class);
+        $lists = $projectLists->arrange($lists, $user);
+
         if ($lists->isEmpty()) {
             return __('brain.list.no_lists');
         }
 
-        return $lists->map(function ($list) {
-            return "- [{$list->id}] {$list->name}: {$list->subscribers_count} subscribers";
-        })->join("\n");
+        return $lists->map(function ($list) use ($projectLists) {
+            return "- [{$list->id}] {$list->name}: {$list->subscribers_count} subscribers" . $projectLists->suffix($list);
+        })->push($projectLists->moreLine())->filter()->join("\n");
     }
 }

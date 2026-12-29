@@ -40,6 +40,7 @@ use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectDecision;
 use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Brain\Projects\ProjectRecognition;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Skills\ResearchSkill;
@@ -2452,7 +2453,7 @@ PROMPT;
             if (!empty($autoContext['lists'])) {
                 $autoContextStr .= "Available lists:\n";
                 foreach ($autoContext['lists'] as $list) {
-                    $autoContextStr .= "  - {$list['name']} (ID: {$list['id']}, {$list['subscribers_count']} subscribers)\n";
+                    $autoContextStr .= "  - {$list['name']} (ID: {$list['id']}, {$list['subscribers_count']} subscribers)" . ($list['suffix'] ?? '') . "\n";
                 }
             }
             if (!empty($autoContext['recent_topics'])) {
@@ -2548,10 +2549,16 @@ PROMPT;
                 ->orderByDesc('subscribers_count')
                 ->get();
 
+            // Every list is read here, so none of a project's is ever left out
+            $projectLists = app(ProjectLists::class);
+            $lists = $projectLists->arrange($lists, $user);
+
             $context['lists'] = $lists->map(fn($l) => [
                 'id' => $l->id,
                 'name' => $l->name,
                 'subscribers_count' => $l->subscribers_count,
+                // No key at all without projects: agents print these arrays into prompts as JSON
+                ...array_filter(['suffix' => $projectLists->suffix($l)]),
             ])->toArray();
 
             $context['total_subscribers'] = $lists->sum('subscribers_count');

@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\KnowledgeBaseService;
 use App\Services\Brain\PlaybookService;
+use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Funnels\FunnelService;
 use Illuminate\Support\Facades\Log;
 
@@ -367,13 +368,19 @@ PROMPT;
                 ->limit(15)
                 ->get();
 
+            $projectLists = app(ProjectLists::class);
+            $lists = $projectLists->arrange($lists, $user);
+
             if ($lists->isEmpty()) {
                 return 'AVAILABLE MAILING LISTS: none';
             }
 
             $block = "AVAILABLE MAILING LISTS:\n";
             foreach ($lists as $list) {
-                $block .= "  - ID: {$list->id} | \"{$list->name}\" | {$list->subscribers_count} subscribers\n";
+                $block .= "  - ID: {$list->id} | \"{$list->name}\" | {$list->subscribers_count} subscribers" . $projectLists->suffix($list) . "\n";
+            }
+            if ($more = $projectLists->moreLine()) {
+                $block .= "{$more}\n";
             }
 
             return $block;

@@ -15,6 +15,7 @@ use App\Services\AbTestService;
 use App\Services\AI\AiService;
 use App\Services\LicenseService;
 use App\Services\Brain\KnowledgeBaseService;
+use App\Services\Brain\Projects\ProjectLists;
 use Illuminate\Support\Facades\Log;
 
 class CampaignAgent extends BaseAgent
@@ -108,7 +109,12 @@ class CampaignAgent extends BaseAgent
         if (!$listGiven) {
             $lists = ContactList::where('user_id', $user->id)->withCount('subscribers')
                 ->orderByDesc('subscribers_count')->limit(15)->get();
-            $listsInfo = $lists->map(fn($l) => "• {$l->name} ({$l->subscribers_count})")->join("\n");
+            $projectLists = app(ProjectLists::class);
+            $listsInfo = $projectLists->arrange($lists, $user)
+                ->map(fn($l) => "• {$l->name} ({$l->subscribers_count})" . $projectLists->suffix($l))
+                ->push($projectLists->moreLine())
+                ->filter()
+                ->join("\n");
         }
 
         $response = __('brain.campaign.info_header') . "\n\n"
@@ -263,13 +269,19 @@ PROMPT;
                 ->limit(20)
                 ->get();
 
+            $projectLists = app(ProjectLists::class);
+            $lists = $projectLists->arrange($lists, $user);
+
             if ($lists->isEmpty()) {
                 return "AVAILABLE MAILING LISTS: none";
             }
 
             $block = "AVAILABLE MAILING LISTS:\n";
             foreach ($lists as $list) {
-                $block .= "  - ID: {$list->id} | \"{$list->name}\" | {$list->subscribers_count} subscribers\n";
+                $block .= "  - ID: {$list->id} | \"{$list->name}\" | {$list->subscribers_count} subscribers" . $projectLists->suffix($list) . "\n";
+            }
+            if ($more = $projectLists->moreLine()) {
+                $block .= "{$more}\n";
             }
             return $block;
         } catch (\Exception $e) {
