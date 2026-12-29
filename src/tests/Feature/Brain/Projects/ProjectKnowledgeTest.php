@@ -636,6 +636,83 @@ class ProjectKnowledgeTest extends TestCase
         $this->assertCount(9, $titles);
     }
 
+    /** @return array<string, array{int}> */
+    public static function searchLimits(): array
+    {
+        return ['limit 4' => [4], 'limit 5' => [5]];
+    }
+
+    #[DataProvider('searchLimits')]
+    public function test_better_matches_of_named_projects_take_at_most_half_of_a_search(int $limit): void
+    {
+        $this->withSemanticSearch();
+        $gapli = $this->project('GAPLI');
+        // The entries of the project match by 0.7, those of the named ones exactly
+        foreach (range(1, 6) as $number) {
+            $this->entry("Gapli price and delivery {$number}", $gapli, 'products');
+        }
+        foreach (['NetSendo', 'Telofia'] as $name) {
+            $project = $this->project($name);
+            foreach (range(1, 3) as $number) {
+                $this->entry("{$name} price {$number}", $project, 'products');
+            }
+        }
+
+        foreach (['search', 'passages'] as $way) {
+            $this->assertSame(
+                ['Gapli' => $limit - 2, 'NetSendo' => 1, 'Telofia' => 1],
+                $this->brandsFound($way, $gapli, 'price in NetSendo and Telofia', $limit),
+            );
+        }
+    }
+
+    public function test_long_entries_of_one_named_project_take_at_most_half_of_the_passages(): void
+    {
+        $this->withSemanticSearch();
+        [$gapli, $netsendo] = [$this->project('GAPLI'), $this->project('NetSendo')];
+        foreach (range(1, 6) as $number) {
+            $this->entry("Gapli price and delivery {$number}", $gapli, 'products');
+        }
+        $this->longEntry('NetSendo price', $netsendo);
+        $this->longEntry('NetSendo second price', $netsendo);
+
+        $this->assertSame(['Gapli' => 3, 'NetSendo' => 2], $this->brandsFound('passages', $gapli, 'price in NetSendo', 5));
+    }
+
+    public function test_named_projects_get_the_places_nothing_else_can_fill(): void
+    {
+        $this->withSemanticSearch();
+        [$gapli, $netsendo, $telofia] = [$this->project('GAPLI'), $this->project('NetSendo'), $this->project('Telofia')];
+        $this->entry('Gapli price and delivery', $gapli, 'products');
+        // Far below the floor
+        $this->entry('Gapli hours', $gapli, 'products');
+        $this->longEntry('NetSendo price', $netsendo);
+        $this->longEntry('NetSendo second price', $netsendo);
+
+        $this->assertSame(['Gapli' => 1, 'NetSendo' => 4], $this->brandsFound('passages', $gapli, 'price in NetSendo', 5));
+
+        $this->entry('Telofia price', $telofia, 'products');
+        $this->entry('Telofia second price', $telofia, 'products');
+        $this->assertSame(['Gapli' => 1, 'NetSendo' => 2, 'Telofia' => 2], $this->brandsFound('search', $gapli, 'price in NetSendo and Telofia', 5));
+    }
+
+    public function test_a_large_named_project_does_not_hide_the_matches_of_the_current_one(): void
+    {
+        $this->withSemanticSearch();
+        [$gapli, $netsendo] = [$this->project('GAPLI'), $this->project('NetSendo')];
+        foreach (range(1, 3) as $number) {
+            $this->entry("Gapli price and delivery {$number}", $gapli, 'products');
+        }
+        // More than the fifty best chunks that are looked at
+        foreach (range(1, 55) as $number) {
+            $this->entry("NetSendo price {$number}", $netsendo, 'products');
+        }
+
+        foreach (['search', 'passages'] as $way) {
+            $this->assertSame(['Gapli' => 3, 'NetSendo' => 2], $this->brandsFound($way, $gapli, 'price in NetSendo', 5));
+        }
+    }
+
     public function test_the_semantic_context_without_a_project_reads_and_labels_everything(): void
     {
         $this->withSemanticSearch();
@@ -726,6 +803,23 @@ class ProjectKnowledgeTest extends TestCase
                 0.05,
             ]], array_keys($request['input']), $request['input']),
         ])]);
+    }
+
+    /** An entry of two chunks, which match alike because the title goes with both. */
+    private function longEntry(string $title, BrainProject $project): void
+    {
+        $this->entry($title, $project, 'products')->update(['content' => str_repeat('a', 1000)."\n\n".str_repeat('b', 1000)]);
+    }
+
+    /** @return array<string, int> first word of the title => how many results have it */
+    private function brandsFound(string $way, BrainProject $project, string $query, int $limit): array
+    {
+        return CurrentProject::run($project, fn () => $way === 'search'
+            ? $this->knowledge->search($this->user, $query, null, $limit)
+            : $this->knowledge->passages($this->user, $query, $limit))
+            ->countBy(fn ($item) => strtok($item['title'], ' '))
+            ->sortKeys()
+            ->all();
     }
 
     /** @return list<string> the titles of the entries of a context, in order */

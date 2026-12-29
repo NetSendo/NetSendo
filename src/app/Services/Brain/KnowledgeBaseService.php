@@ -86,7 +86,7 @@ class KnowledgeBaseService
 
         $hits = $this->semanticSearch->search($user->id, $query, $limit, [], 1, $category, $scope);
         if ($hits !== null && $hits->isNotEmpty()) {
-            return $this->withinLimit($hits, $scope, $limit)->pluck('entry')->values();
+            return $hits->pluck('entry')->values();
         }
 
         return $this->searchByWords($user, $query, $category, $limit, $scope);
@@ -105,7 +105,7 @@ class KnowledgeBaseService
 
         $hits = $this->semanticSearch->search($user->id, $query, $limit, scope: $scope);
         if ($hits !== null && $hits->isNotEmpty()) {
-            return $this->withinLimit($hits, $scope, $limit)->map(fn (array $hit) => ['title' => $hit['entry']->title, 'text' => $hit['content']]);
+            return $hits->map(fn (array $hit) => ['title' => $hit['entry']->title, 'text' => $hit['content']]);
         }
 
         return $this->searchByWords($user, $query, null, $limit, $scope)
@@ -167,7 +167,7 @@ class KnowledgeBaseService
         $of = fn (?int $projectId) => $query->clone()->inProject($projectId)->byRelevance()->limit($limit)->get();
 
         // A scope of only the shared entries has no project: both parts are the same then
-        return $this->shareLimit(
+        return KnowledgeScope::shareLimit(
             $of($scope->projectId)->concat($of(null))->unique('id'),
             $this->ofNamedProjects($query, $scope),
             $limit,
@@ -186,39 +186,6 @@ class KnowledgeBaseService
             ->byRelevance()
             ->limit(KnowledgeScope::ENTRIES_PER_NAMED_PROJECT)
             ->get());
-    }
-
-    /**
-     * Semantic search adds the chunks of named projects on top of its limit; an explicit search
-     * promises its caller a number of results.
-     */
-    private function withinLimit(Collection $hits, KnowledgeScope $scope, int $limit): Collection
-    {
-        if ($hits->count() <= $limit) {
-            return $hits;
-        }
-
-        [$named, $others] = $hits->partition(fn (array $hit) => $scope->names($hit['entry']->brain_project_id));
-
-        return $this->shareLimit($others, $named->groupBy(fn (array $hit) => $hit['entry']->brain_project_id), $limit)
-            ->sortByDesc('score')
-            ->values();
-    }
-
-    /**
-     * The named projects take turns and get at most half of the places, or what the others leave.
-     *
-     * @param  Collection<int, Collection>  $named  the results of each named project, best first
-     */
-    private function shareLimit(Collection $others, Collection $named, int $limit): Collection
-    {
-        $inTurn = $named
-            ->flatMap(fn (Collection $results) => $results->values()->toBase()->map(fn ($result, int $turn) => ['turn' => $turn, 'result' => $result]))
-            ->sortBy('turn')
-            ->map(fn (array $item) => $item['result'])
-            ->take(max(intdiv($limit, 2), $limit - $others->count()));
-
-        return $others->take($limit - $inTurn->count())->concat($inTurn)->values();
     }
 
     /**
@@ -366,7 +333,7 @@ class KnowledgeBaseService
      */
     protected function semanticContext(User $user, array $categories, string $query, KnowledgeScope $scope): ?string
     {
-        $hits = $this->semanticSearch->search($user->id, $query, self::SEMANTIC_CHUNKS, $categories, scope: $scope);
+        $hits = $this->semanticSearch->search($user->id, $query, self::SEMANTIC_CHUNKS, $categories, scope: $scope, namedOnTop: true);
         if ($hits === null || $hits->isEmpty()) {
             return null;
         }

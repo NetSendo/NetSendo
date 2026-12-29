@@ -45,8 +45,10 @@ class SemanticKnowledgeSearch
      * Null when semantic search cannot run (no GOLD, no embedding provider, nothing embedded
      * yet, the provider failed): the caller then reads the knowledge base the SILVER way.
      *
-     * The best chunks of each other project named in the scope, up to two that match well enough,
-     * are always among the results: those that found no place in the limit come on top of it.
+     * Projects named in the scope give chunks of at most two entries each. Together they get at
+     * most half of the limit, or what the others leave free. With $namedOnTop they compete for all
+     * places instead, and the best two chunks of each that match well enough are always among the
+     * results: those that found no place in the limit come on top of it.
      *
      * @param  list<string>  $categories  categories of the task at hand (a small bonus)
      * @param  KnowledgeScope|null  $scope  null reads everything
@@ -60,6 +62,7 @@ class SemanticKnowledgeSearch
         int $perEntry = 2,
         ?string $category = null,
         ?KnowledgeScope $scope = null,
+        bool $namedOnTop = false,
     ): ?Collection {
         $scope ??= new KnowledgeScope;
         $query = trim(mb_substr($query, 0, 2000));
@@ -90,10 +93,15 @@ class SemanticKnowledgeSearch
 
         // Bonuses only reorder close results: look at the best few dozen chunks
         arsort($scores);
-        $candidates = array_slice($scores, 0, max(50, $limit * 6), true);
+        $most = max(50, $limit * 6);
+        $candidates = array_slice($scores, 0, $most, true);
+        // Neither the named projects nor the others may hide each other here
         foreach ($namedScores as $ofProject) {
             arsort($ofProject);
             $candidates += array_slice($ofProject, 0, self::NAMED_PROJECT_CANDIDATES, true);
+        }
+        if ($namedScores !== []) {
+            $candidates += array_slice(array_diff_key($scores, ...array_values($namedScores)), 0, $most, true);
         }
         $chunkRows = KnowledgeChunk::whereIn('id', array_keys($candidates))
             ->get(['id', 'knowledge_entry_id', 'chunk_index'])
@@ -120,59 +128,80 @@ class SemanticKnowledgeSearch
         }
         usort($ranked, fn ($a, $b) => $b['score'] <=> $a['score']);
 
-        // Far weaker matches than the best one are noise, not context
-        $floor = ($ranked[0]['score'] ?? 0) * self::RELATIVE_FLOOR;
+        $picked = $this->pick($this->matches($ranked, $perEntry, $scope), $limit, $scope, $namedOnTop);
 
-        $picked = [];
-        $perEntryCount = [];
-        $namedPicked = [];
-        $onTop = 0;
-        foreach ($ranked as $hit) {
-            if ($picked !== [] && $hit['score'] < $floor) {
-                break;
-            }
-            $entryId = $hit['entry']->id;
-            $projectId = $hit['entry']->brain_project_id;
-            $isNamed = $scope->names($projectId);
-            $isFull = count($picked) - $onTop >= $limit;
-
-            if ($isFull && $scope->alsoProjectIds === []) {
-                break;
-            }
-            // Only the guaranteed chunks of a named project go in after the last place is taken
-            if ($isFull && (!$isNamed || array_sum($namedPicked[$projectId] ?? []) >= KnowledgeScope::ENTRIES_PER_NAMED_PROJECT)) {
-                continue;
-            }
-            if (($perEntryCount[$entryId] ?? 0) >= $perEntry) {
-                continue;
-            }
-            if ($isNamed) {
-                $entriesPicked = $namedPicked[$projectId] ?? [];
-                if (!isset($entriesPicked[$entryId]) && count($entriesPicked) >= KnowledgeScope::ENTRIES_PER_NAMED_PROJECT) {
-                    continue;
-                }
-                $namedPicked[$projectId][$entryId] = ($entriesPicked[$entryId] ?? 0) + 1;
-            }
-
-            $perEntryCount[$entryId] = ($perEntryCount[$entryId] ?? 0) + 1;
-            $picked[] = $hit;
-            $onTop += $isFull ? 1 : 0;
-        }
-
-        $contents = KnowledgeChunk::whereIn('id', array_column($picked, 'chunk_id'))->pluck('content', 'id');
-        $totals = KnowledgeChunk::whereIn('knowledge_entry_id', array_keys($perEntryCount))
+        $contents = KnowledgeChunk::whereIn('id', $picked->pluck('chunk_id'))->pluck('content', 'id');
+        $totals = KnowledgeChunk::whereIn('knowledge_entry_id', $picked->map(fn ($hit) => $hit['entry']->id)->unique())
             ->where('embedding_model', $target->key())
             ->selectRaw('knowledge_entry_id, COUNT(*) as total')
             ->groupBy('knowledge_entry_id')
             ->pluck('total', 'knowledge_entry_id');
 
-        return collect($picked)->map(fn ($hit) => [
+        return $picked->map(fn ($hit) => [
             'entry' => $hit['entry'],
             'chunk_index' => (int) $hit['chunk_index'],
             'chunks_total' => (int) ($totals[$hit['entry']->id] ?? 1),
             'content' => (string) ($contents[$hit['chunk_id']] ?? ''),
             'score' => round($hit['score'], 4),
         ]);
+    }
+
+    /**
+     * The ranked chunks that match well enough, without those one entry or one named project
+     * has too many of.
+     *
+     * @param  list<array{chunk_id: int, entry: KnowledgeEntry, chunk_index: int, score: float}>  $ranked
+     */
+    private function matches(array $ranked, int $perEntry, KnowledgeScope $scope): Collection
+    {
+        // Far weaker matches than the best one are noise, not context
+        $floor = ($ranked[0]['score'] ?? 0) * self::RELATIVE_FLOOR;
+
+        $matches = [];
+        $perEntryCount = [];
+        $namedEntries = [];
+        foreach ($ranked as $hit) {
+            if ($matches !== [] && $hit['score'] < $floor) {
+                break;
+            }
+            $entryId = $hit['entry']->id;
+            if (($perEntryCount[$entryId] ?? 0) >= $perEntry) {
+                continue;
+            }
+            $projectId = $hit['entry']->brain_project_id;
+            if ($scope->names($projectId)) {
+                $taken = $namedEntries[$projectId] ?? [];
+                if (!isset($taken[$entryId]) && count($taken) >= KnowledgeScope::ENTRIES_PER_NAMED_PROJECT) {
+                    continue;
+                }
+                $namedEntries[$projectId][$entryId] = true;
+            }
+            $perEntryCount[$entryId] = ($perEntryCount[$entryId] ?? 0) + 1;
+            $matches[] = $hit;
+        }
+
+        return collect($matches);
+    }
+
+    /** The matches that are used, best first; search() says which places named projects get. */
+    private function pick(Collection $matches, int $limit, KnowledgeScope $scope, bool $namedOnTop): Collection
+    {
+        $projectOf = fn (array $hit) => $hit['entry']->brain_project_id;
+        $isNamed = fn (array $hit) => $scope->names($projectOf($hit));
+
+        if ($namedOnTop) {
+            $inside = $matches->take($limit);
+            $insideOf = $inside->filter($isNamed)->countBy($projectOf);
+            $onTop = $matches->slice($limit)->filter($isNamed)->groupBy($projectOf)->flatMap(
+                fn (Collection $hits, int $projectId) => $hits->take(max(0, KnowledgeScope::ENTRIES_PER_NAMED_PROJECT - $insideOf->get($projectId, 0)))
+            );
+            $picked = $inside->concat($onTop);
+        } else {
+            [$named, $others] = $matches->partition($isNamed);
+            $picked = KnowledgeScope::shareLimit($others, $named->groupBy($projectOf), $limit);
+        }
+
+        return $picked->sortByDesc('score')->values();
     }
 
     /**

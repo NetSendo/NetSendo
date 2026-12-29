@@ -5,6 +5,7 @@ namespace App\Services\Brain\Knowledge;
 use App\Models\User;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectDirectory;
+use Illuminate\Support\Collection;
 
 /**
  * Which knowledge the running task reads: everything, or in a project its own entries, the
@@ -60,5 +61,23 @@ final readonly class KnowledgeScope
     public function replacingShared(array $categories): self
     {
         return new self($this->projectId, $this->alsoProjectIds, $this->everything, $this->labelled, $categories);
+    }
+
+    /**
+     * The results of an explicit search. The named projects take turns and together get at most
+     * half of the places, or what the others leave free.
+     *
+     * @param  Collection<int, mixed>  $others  results of the current project and shared ones, best first
+     * @param  Collection<int, Collection<int, mixed>>  $named  the results of each named project, best first
+     */
+    public static function shareLimit(Collection $others, Collection $named, int $limit): Collection
+    {
+        $inTurn = $named
+            ->flatMap(fn (Collection $results) => $results->values()->toBase()->map(fn ($result, int $turn) => ['turn' => $turn, 'result' => $result]))
+            ->sortBy('turn')
+            ->map(fn (array $item) => $item['result'])
+            ->take(max(intdiv($limit, 2), $limit - $others->count()));
+
+        return $others->take($limit - $inTurn->count())->concat($inTurn)->values();
     }
 }
