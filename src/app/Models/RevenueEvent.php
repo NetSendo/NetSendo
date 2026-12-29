@@ -18,6 +18,9 @@ class RevenueEvent extends Model
 {
     use BelongsToBrainProject;
 
+    // A sale's project follows what was sold, not the task that happens to record it
+    protected bool $projectFromTask = false;
+
     public const SOURCE_STRIPE = 'stripe';
     public const SOURCE_POLAR = 'polar';
     public const SOURCE_TPAY = 'tpay';

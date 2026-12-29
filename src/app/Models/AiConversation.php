@@ -11,6 +11,9 @@ class AiConversation extends Model
 {
     use BelongsToBrainProject;
 
+    // A conversation's project is chosen by the user or recognised from what they write
+    protected bool $projectFromTask = false;
+
     protected $fillable = [
         'user_id',
         'channel',
