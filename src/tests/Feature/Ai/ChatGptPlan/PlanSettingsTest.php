@@ -25,6 +25,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Feature\Ai\ChatGptPlan\Concerns\FakesChatGptPlan;
 use Tests\TestCase;
+use Throwable;
 
 /** The ChatGPT plan in the panel: its routes, the general AI routes, the pages and the chat. */
 class PlanSettingsTest extends TestCase
@@ -450,19 +451,90 @@ class PlanSettingsTest extends TestCase
             ->where('model_used', 'not like', '%'.AiIntegration::PLAN_MODEL_MARK)->pluck('action')->all());
     }
 
-    /** Another provider in place of the plan's: $stream answers a stream, "Hello" everything else. */
+    public function test_an_answer_in_one_piece_shows_what_the_plan_says_when_it_refuses(): void
+    {
+        $this->plan();
+        $refusal = new PlanLimitReached(now()->addHour());
+        $this->answerWith(fn () => yield 'Hello', failure: $refusal);
+
+        $this->postJson('/brain/api/chat', ['message' => 'Hello there'])
+            ->assertOk()
+            ->assertJsonPath('type', 'error')
+            ->assertJsonPath('message', $refusal->getMessage());
+
+        $this->assertSame($refusal->getMessage(), $this->answer()->content);
+    }
+
+    public function test_any_other_failure_of_an_answer_in_one_piece_stays_the_general_message(): void
+    {
+        $this->plan();
+        $this->answerWith(fn () => yield 'Hello', failure: new RuntimeException('internal detail'));
+
+        $this->postJson('/brain/api/chat', ['message' => 'Hello there'])
+            ->assertOk()
+            ->assertJsonPath('message', __('brain.processing_error'));
+
+        $this->assertSame(__('brain.processing_error'), $this->answer()->content);
+    }
+
+    public function test_a_model_of_the_plan_does_not_go_to_the_provider_that_stands_in(): void
+    {
+        $other = $this->openAi();
+        $plan = $this->plan();
+        $settings = AiBrainSettings::getForUser($this->admin->id);
+        $settings->update(['model_routing' => ['campaign' => ['integration_id' => $plan->id, 'model' => 'gpt-6-luna']]]);
+        $chosen = function () use ($settings): array {
+            [$integration, $model] = $settings->refresh()->aiFor('campaign');
+
+            return [$integration?->id, $model];
+        };
+
+        $this->assertSame([$plan->id, 'gpt-6-luna'], $chosen());
+
+        $plan->forceFill(['plan_status' => AiIntegration::PLAN_LIMITED, 'plan_limited_until' => now()->addHour()])->save();
+        $this->assertSame([$other->id, null], $chosen());
+
+        // The Brain integration comes with the model chosen for it
+        $settings->update(['preferred_integration_id' => $other->id, 'preferred_model' => 'gpt-5-mini']);
+        $this->assertSame([$other->id, 'gpt-5-mini'], $chosen());
+
+        $plan->delete();
+        $this->assertSame([$other->id, 'gpt-5-mini'], $chosen());
+    }
+
+    public function test_a_model_without_an_integration_is_used_on_the_brain_integration(): void
+    {
+        $other = $this->openAi();
+        $settings = AiBrainSettings::getForUser($this->admin->id);
+        $settings->update([
+            'preferred_integration_id' => $other->id,
+            'preferred_model' => 'gpt-5-mini',
+            'model_routing' => ['campaign' => ['integration_id' => null, 'model' => 'o3-mini']],
+        ]);
+
+        [$integration, $model] = $settings->aiFor('campaign');
+
+        $this->assertSame([$other->id, 'o3-mini'], [$integration->id, $model]);
+    }
+
+    /** Another provider in place of the plan's: $stream answers a stream, "Hello" (or $failure) everything else. */
     private function answerWith(
         Closure $stream,
         string $classification = '{"requires_agent": false, "agent": null, "intent": "conversation", "task_type": "general"}',
+        ?Throwable $failure = null,
     ): void {
-        $provider = new class($stream, $classification) extends OpenAiProvider
+        $provider = new class($stream, $classification, $failure) extends OpenAiProvider
         {
-            public function __construct(private readonly Closure $stream, private readonly string $classification)
+            public function __construct(private readonly Closure $stream, private readonly string $classification, private readonly ?Throwable $failure)
             {
             }
 
             public function generateTextWithUsage(string $prompt, ?string $model = null, array $options = []): array
             {
+                if ($this->failure !== null) {
+                    throw $this->failure;
+                }
+
                 return [
                     'text' => str_contains($prompt, "Classify the user's intent") ? $this->classification : 'Hello',
                     'tokens_input' => 10,

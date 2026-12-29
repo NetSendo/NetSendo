@@ -393,10 +393,13 @@ class AgentOrchestrator
                 ['message' => mb_substr($message, 0, 200)]
             );
 
-            // A message stopped by its token limit explains the limit (not "skipped")
-            $errorMsg = $e instanceof TaskTokenLimitExceeded
-                ? (TaskTokenBudget::exceededMessage() ?? $e->getMessage())
-                : __('brain.processing_error');
+            // A message stopped by its token limit explains the limit (not "skipped"), and a
+            // refusal of the ChatGPT plan says what is wrong with the plan
+            $errorMsg = match (true) {
+                $e instanceof TaskTokenLimitExceeded => TaskTokenBudget::exceededMessage() ?? $e->getMessage(),
+                $e instanceof PlanException => $e->getMessage(),
+                default => __('brain.processing_error'),
+            };
             $this->conversationManager->addAssistantMessage($conversation, $errorMsg);
 
             return [
