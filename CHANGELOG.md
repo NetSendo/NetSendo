@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Connecting a tool server no longer sends client details nobody typed** (GOLD, since 2.14.0). The closed section *I have my own client details* of *Add connection* kept its two fields in the page, where a browser's password manager could fill them with a saved login, and their values were sent on *Connect*. NetSendo then took them for an application registered by hand and did not register itself, so the server's sign-in page answered that the application is not registered. The fields are now in the page only while the section is open, closing the section empties them, and they are sent only while it is open.
   - A connection that stays at *sign-in not finished* for this reason keeps the wrong details: remove it and add it again. What was filled in is stored encrypted with the connection, was not sent to the tool server apart from the client ID in the address of its sign-in page, and is deleted with the connection.
 - **Fields for keys, tokens and secrets ask browsers and password managers not to fill in a saved login.** This covers the token and client secret of a tool server and the key fields of the Stripe, Polar, Tpay, WooCommerce, Calendly, Zoom and Google integration settings, where a login filled in unseen could be saved in place of the key.
+- **A tool task answered on a ChatGPT plan is recorded under the plan's name.** The answer of such a task was stored under the bare model name, so the chat showed it without the plan mark and cost summaries priced its tokens as API usage.
+
+### Changed
+
+- **Permissions of a tool server are chosen on the server's own page** (GOLD). *Add connection* no longer opens with a list of permissions to tick: you press *Connect* and choose on the server's sign-in page. The list is still there under *Ask for fewer permissions*, closed until you open it, for a server whose page gives no choice; closing it clears the ticks.
 
 ## [2.16.0] – Brain works on your ChatGPT plan - 2026-12-29
 
