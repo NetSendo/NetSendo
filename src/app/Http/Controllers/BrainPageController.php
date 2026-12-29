@@ -8,6 +8,8 @@ use App\Models\AiIntegration;
 use App\Models\KnowledgeEntry;
 use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\ModeController;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLabels;
 use App\Services\Brain\Telegram\TelegramAuthService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -63,6 +65,7 @@ class BrainPageController extends Controller
         $knowledgeEntries = KnowledgeEntry::where('user_id', $user->id)
             ->orderByDesc('created_at')
             ->get();
+        app(ProjectLabels::class)->add($user->id, $knowledgeEntries);
 
         // Get available AI integrations with their models. availableModels()
         // merges the current default catalog with any models fetched from the
@@ -112,6 +115,8 @@ class BrainPageController extends Controller
             'telegramConnected' => $settings->isTelegramConnected(),
             'knowledgeEntries' => $knowledgeEntries,
             'knowledgeCategories' => KnowledgeEntry::CATEGORIES,
+            // Where an entry can go; none means the knowledge base shows nothing about projects
+            'projects' => app(ProjectDirectory::class)->active($user->id)->map->only(['id', 'name'])->values(),
             'aiIntegrations' => $integrations,
             'modelRoutingTasks' => collect(AiBrainSettings::MODEL_ROUTING_TASKS)
                 ->when(! config('netsendo.brain_tools.enabled'), fn ($tasks) => $tasks->except('tools'))

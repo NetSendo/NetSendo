@@ -9964,7 +9964,6 @@
                 "results": "Trabajo y resultados"
             },
             "soon": {
-                "knowledge": "Aquí estará lo que Brain sabe solo de este proyecto.",
                 "resources": "Aquí estarán las listas de contactos y los buzones de este proyecto.",
                 "offer": "Aquí estarán los productos que vende este proyecto.",
                 "tools": "Aquí estarán las herramientas conectadas que Brain usa en este proyecto.",
@@ -10010,6 +10009,26 @@
             },
             "failures": {
                 "gone": "Este proyecto ya no existe. Recarga la página."
+            },
+            "project": "Proyecto",
+            "knowledge": {
+                "all": "Todos los proyectos",
+                "shared": "Compartido",
+                "shared_hint": "Brain usa el conocimiento compartido en todos los proyectos.",
+                "archived": "archivado",
+                "add_archived": "No puedes añadir entradas a un proyecto archivado. Recupéralo para añadir nuevas.",
+                "empty_project": "Este proyecto aún no tiene conocimiento propio.",
+                "empty_shared": "No hay entradas compartidas.",
+                "move": "Mover a un proyecto",
+                "move_target": "Adónde moverlas",
+                "move_choose": "Elige…",
+                "move_submit": "Mover",
+                "moving": "Moviendo...",
+                "moved": "Entradas movidas: {count}",
+                "switched_off": "Las entradas desactivadas de este proyecto no están en esta lista ({count}).",
+                "open_settings": "Verlas en los ajustes de Brain",
+                "retry": "Reintentar",
+                "gone": "Esta entrada ya no existe. Recarga la página."
             }
         }
     },

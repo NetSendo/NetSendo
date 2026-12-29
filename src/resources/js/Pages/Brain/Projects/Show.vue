@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { Head, Link, router } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
+import ProjectKnowledge from "@/Components/Brain/Projects/ProjectKnowledge.vue";
 import ProjectProfile from "@/Components/Brain/Projects/ProjectProfile.vue";
 import { askProjects, reloadProps } from "@/Components/Brain/Projects/requests";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
@@ -31,7 +32,7 @@ const logo = computed(() => props.brands.find(({ id }) => id === props.project.b
 // `text` says what will be on a tab that has no component of its own yet
 const tabs = computed(() => [
     { value: "profile", label: t("brain.projects.tabs.profile") },
-    { value: "knowledge", label: t("brain.projects.tabs.knowledge"), text: t("brain.projects.soon.knowledge") },
+    { value: "knowledge", label: t("brain.projects.tabs.knowledge") },
     { value: "resources", label: t("brain.projects.tabs.resources"), text: t("brain.projects.soon.resources") },
     { value: "offer", label: t("brain.projects.tabs.offer"), text: t("brain.projects.soon.offer") },
     { value: "tools", label: t("brain.projects.tabs.tools"), text: t("brain.projects.soon.tools") },
@@ -52,6 +53,17 @@ const openTab = (tab) => {
         preserveScroll: true,
     });
 };
+
+// Its entries are asked for when the tab is first opened, and stay on the way back
+const knowledgeOpened = ref(false);
+
+watch(
+    () => props.tab,
+    (tab) => {
+        if (tab === "knowledge") knowledgeOpened.value = true;
+    },
+    { immediate: true },
+);
 
 const tabRow = ref(null);
 
@@ -132,6 +144,14 @@ const archive = async (archived) => {
                 @changed="sync"
                 @notify="showToast"
                 @archive="archive"
+            />
+
+            <ProjectKnowledge
+                v-if="knowledgeOpened"
+                v-show="tab === 'knowledge'"
+                :project="project"
+                @changed="sync"
+                @notify="showToast"
             />
 
             <!-- The component of a finished tab goes before this one, with its own v-if -->

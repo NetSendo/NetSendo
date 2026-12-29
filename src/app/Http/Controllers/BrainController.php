@@ -20,6 +20,7 @@ use App\Services\Brain\KnowledgeBaseService;
 use App\Services\Brain\ModeController;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLabels;
 use App\Services\Brain\VoiceTranscriptionService;
 use App\Services\Brain\WebResearchService;
 use App\Services\Brain\Telegram\TelegramAuthService;
@@ -31,7 +32,6 @@ use App\Services\LicenseService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -556,15 +556,7 @@ class BrainController extends Controller
             return;
         }
 
-        $entries = Collection::make($entries);
-        $ids = $entries->pluck('brain_project_id')->filter()->unique();
-        // One query for the names, also of archived projects
-        $names = $ids->isEmpty() ? collect() : BrainProject::forUser($userId)->whereIn('id', $ids)->pluck('name', 'id');
-
-        foreach ($entries as $entry) {
-            $entry->setAttribute('project_id', $entry->brain_project_id);
-            $entry->setAttribute('project_name', $names->get($entry->brain_project_id));
-        }
+        app(ProjectLabels::class)->add($userId, $entries);
     }
 
     /**

@@ -10379,7 +10379,6 @@
                 "results": "Work and results"
             },
             "soon": {
-                "knowledge": "What Brain knows about this project only will be here.",
                 "resources": "The contact lists and mailboxes of this project will be here.",
                 "offer": "The products this project sells will be here.",
                 "tools": "The connected tools Brain uses for this project will be here.",
@@ -10425,6 +10424,26 @@
             },
             "failures": {
                 "gone": "This project no longer exists. Reload the page."
+            },
+            "project": "Project",
+            "knowledge": {
+                "all": "All projects",
+                "shared": "Shared",
+                "shared_hint": "Brain uses shared knowledge in every project.",
+                "archived": "archived",
+                "add_archived": "You cannot add entries to an archived project. Bring it back to add new ones.",
+                "empty_project": "This project has no knowledge of its own yet.",
+                "empty_shared": "There are no shared entries.",
+                "move": "Move to project",
+                "move_target": "Where to move them",
+                "move_choose": "Choose…",
+                "move_submit": "Move",
+                "moving": "Moving...",
+                "moved": "Moved entries: {count}",
+                "switched_off": "Switched-off entries of this project are not on this list ({count}).",
+                "open_settings": "Show them in Brain's settings",
+                "retry": "Try again",
+                "gone": "This entry no longer exists. Reload the page."
             }
         }
     },

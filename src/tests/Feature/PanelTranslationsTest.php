@@ -69,10 +69,25 @@ class PanelTranslationsTest extends TestCase
         'js/Pages/Brain/Projects/Index.vue',
         'js/Pages/Brain/Projects/Show.vue',
         'js/Components/Brain/Projects/ProjectAutonomy.vue',
+        'js/Components/Brain/Projects/ProjectFilter.vue',
         'js/Components/Brain/Projects/ProjectForm.vue',
+        'js/Components/Brain/Projects/ProjectKnowledge.vue',
         'js/Components/Brain/Projects/ProjectProfile.vue',
         'js/Components/Brain/Projects/requests.js',
         'js/Components/Brain/Projects/useProjectForm.js',
+        // The knowledge base, in the settings of Brain and on the page of a project
+        'js/Components/Brain/Knowledge/AddEntryForm.vue',
+        'js/Components/Brain/Knowledge/BulkBar.vue',
+        'js/Components/Brain/Knowledge/DeleteEntriesModal.vue',
+        'js/Components/Brain/Knowledge/EditEntryModal.vue',
+        'js/Components/Brain/Knowledge/EntriesTable.vue',
+        'js/Components/Brain/Knowledge/EntryProject.vue',
+        'js/Components/Brain/Knowledge/EntryProjectField.vue',
+        'js/Components/Brain/Knowledge/KnowledgeBase.vue',
+        'js/Components/Brain/Knowledge/MoveEntriesDialog.vue',
+        'js/Components/Brain/Knowledge/ViewEntryModal.vue',
+        'js/Components/Brain/Knowledge/requests.js',
+        'js/Components/Brain/Knowledge/useKnowledge.js',
     ];
 
     public function test_the_listed_php_files_have_no_polish_texts_in_string_literals(): void
