@@ -4,6 +4,7 @@ namespace Tests\Feature\Ai\ChatGptPlan;
 
 use App\Models\AiBrainSettings;
 use App\Models\AiIntegration;
+use App\Models\BrainOperatorTask;
 use App\Services\AI\AiService;
 use App\Services\AI\ChatGptPlan\PlanLimitReached;
 use App\Services\AI\ChatGptPlan\PlanRefused;
@@ -677,23 +678,66 @@ class PlanProviderTest extends TestCase
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), '/responses'));
     }
 
-    public function test_an_operator_task_ends_when_the_plan_reaches_its_limit(): void
+    /** The operator with the plan as its model, for an owner who reads Polish and lives in Warsaw. */
+    private function operatorOnThePlan(): AiIntegration
     {
         Queue::fake();
         $this->setUpOperator();
         $this->app->instance(ToolModel::class, $this->app->make(RoutedToolModel::class));
+        $this->owner->update(['locale' => 'pl', 'timezone' => 'Europe/Warsaw']);
         $plan = $this->plan();
-        AiBrainSettings::getForUser($this->owner->id)->update(['preferred_integration_id' => $plan->id]);
+        AiBrainSettings::getForUser($this->owner->id)->update(['preferred_integration_id' => $plan->id, 'preferred_language' => 'pl']);
+
+        return $plan;
+    }
+
+    private function assertTold(BrainOperatorTask $task, string $sentence): void
+    {
+        $this->assertSame([TaskStatus::Failed, 'model_error', $sentence], [$task->status, $task->stop_reason, $task->summary]);
+        $this->assertSame($sentence, $task->conversation->messages()->where('role', 'assistant')->latest('id')->first()->content);
+    }
+
+    public function test_a_task_whose_plan_is_gone_or_silent_says_what_the_plan_says(): void
+    {
+        $plan = $this->operatorOnThePlan();
+        Http::fake([self::RESPONSES => Http::failedConnection()]);
+
+        $this->assertTold($this->advance($this->start()), __('ai.chatgpt_plan.errors.temporary', [], 'pl'));
+
+        $task = $this->start();
+        $plan->forceFill(['plan_status' => AiIntegration::PLAN_SIGN_IN])->save();
+        $this->assertTold($this->advance($task), __('ai.chatgpt_plan.errors.sign_in_again', [], 'pl'));
+
+        // Another provider keeps the general text
+        $openai = AiIntegration::create(['provider' => 'openai', 'name' => 'OpenAI', 'api_key' => 'sk-test', 'default_model' => 'gpt-4o', 'is_active' => true]);
+        AiBrainSettings::getForUser($this->owner->id)->update(['preferred_integration_id' => $openai->id]);
+        $task = $this->start();
+        $openai->update(['is_active' => false]);
+        $task = $this->advance($task);
+        $this->assertNull($task->summary);
+        $this->assertSame(
+            __('brain.operator.ended.model_error', [], 'pl'),
+            $task->conversation->messages()->where('role', 'assistant')->latest('id')->first()->content,
+        );
+    }
+
+    public function test_an_operator_task_ends_when_the_plan_reaches_its_limit(): void
+    {
+        $plan = $this->operatorOnThePlan();
+        $until = now()->addHours(2)->startOfSecond();
         Http::fake([self::RESPONSES => Http::sequence()
             ->push($this->sse(
                 $this->done(['name' => "c{$this->connection->id}_list", 'arguments' => '{}'] + self::CALL),
                 $this->completed(),
             ))
-            ->push(['error' => ['type' => 'usage_limit_reached']], 429)]);
+            ->push(['error' => ['type' => 'usage_limit_reached', 'resets_at' => $until->getTimestamp()]], 429)]);
 
         $task = $this->advance($this->start());
 
-        $this->assertSame([$plan->id, TaskStatus::Failed, 'model_error'], [$task->ai_integration_id, $task->status, $task->stop_reason]);
+        $this->assertSame($plan->id, $task->ai_integration_id);
+        $this->assertTold($task, __('ai.chatgpt_plan.errors.limit_until', [
+            'time' => $until->copy()->setTimezone('Europe/Warsaw')->format('Y-m-d H:i T'),
+        ], 'pl'));
         $this->assertSame(['list'], $this->made());
         $this->assertSame(AiIntegration::PLAN_LIMITED, $plan->fresh()->plan_status);
 
