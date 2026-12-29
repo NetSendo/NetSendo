@@ -49,6 +49,7 @@ return [
     'telegram_new_conversation_btn' => 'Nueva conversación',
     'telegram_new_conversation_confirm' => 'El próximo mensaje iniciará una nueva conversación.',
     'telegram_new_conversation_started' => '¡Nueva conversación iniciada!',
+    'telegram_test_failed' => 'No se pudo conectar con Telegram. Inténtalo de nuevo en un momento.',
 
     // === CRM Agent ===
     'crm' => [

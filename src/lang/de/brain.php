@@ -49,6 +49,7 @@ return [
     'telegram_new_conversation_btn' => 'Neue Unterhaltung',
     'telegram_new_conversation_confirm' => 'Die nächste Nachricht startet eine neue Unterhaltung.',
     'telegram_new_conversation_started' => 'Neue Unterhaltung gestartet!',
+    'telegram_test_failed' => 'Die Verbindung zu Telegram ist fehlgeschlagen. Versuchen Sie es gleich noch einmal.',
 
     // === CRM Agent ===
     'crm' => [

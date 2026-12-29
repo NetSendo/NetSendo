@@ -1037,9 +1037,12 @@ class BrainController extends Controller
                 'error' => $response->json('description') ?? 'Invalid bot token',
             ], 401);
         } catch (\Exception $e) {
+            // The message holds the address, and the address holds the token
+            Log::warning('Telegram bot test failed', ['exception' => $e::class]);
+
             return response()->json([
                 'success' => false,
-                'error' => 'Connection to Telegram API failed: ' . $e->getMessage(),
+                'error' => __('brain.telegram_test_failed'),
             ], 500);
         }
     }

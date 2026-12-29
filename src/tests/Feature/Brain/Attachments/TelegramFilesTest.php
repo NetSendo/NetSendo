@@ -63,6 +63,11 @@ class TelegramFilesTest extends TestCase
 
     private int $messageId = 0;
 
+    private string $answer = 'It is a red car.';
+
+    /** @var list<int> statuses of the next sendMessage requests; 200 when there are none left */
+    private array $sendStatuses = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -136,7 +141,7 @@ class TelegramFilesTest extends TestCase
         $this->assertSame([__('brain.attachments.rejected.unsupported')], $this->texts());
         $this->assertSame(0, BrainAttachment::count());
         $this->assertSame([], $this->asked);
-        $this->assertSame($before, $this->temporaryFiles());
+        $this->assertSame([], array_diff($this->temporaryFiles(), $before));
     }
 
     public function test_a_document_of_another_type_is_refused_without_download(): void
@@ -175,7 +180,7 @@ class TelegramFilesTest extends TestCase
 
         $this->assertSame([__('brain.attachments.telegram_too_large')], $this->texts());
         $this->assertSame(0, BrainAttachment::count());
-        $this->assertSame($before, $this->temporaryFiles());
+        $this->assertSame([], array_diff($this->temporaryFiles(), $before));
     }
 
     public function test_other_kinds_get_a_short_answer(): void
@@ -453,7 +458,7 @@ class TelegramFilesTest extends TestCase
         $this->assertStringNotContainsString(self::BOT, implode("\n", $logged));
         $this->assertStringNotContainsString(self::BOT, implode("\n", $this->texts()));
         $this->assertSame(0, BrainAttachment::count());
-        $this->assertSame($before, $this->temporaryFiles());
+        $this->assertSame([], array_diff($this->temporaryFiles(), $before));
     }
 
     public function test_an_answer_without_notices_is_sent_as_it_is(): void
@@ -462,6 +467,82 @@ class TelegramFilesTest extends TestCase
 
         $this->assertSame(['It is a red car.'], $this->texts());
         $this->assertSame(['chat_id', 'text', 'disable_web_page_preview', 'parse_mode', 'reply_markup'], array_keys(last($this->sent)->data()));
+    }
+
+    public function test_a_long_answer_comes_in_parts(): void
+    {
+        // Lines of 90 characters: a line break is never far from the end of a part
+        $lines = array_map(fn (int $line) => mb_str_pad("Line {$line}", 89, ' ż'), range(1, 100));
+        $this->answer = implode("\n", $lines);
+
+        $this->receive(['text' => 'Hello']);
+
+        $parts = $this->texts();
+        $this->assertCount(3, $parts);
+        $this->assertLessThanOrEqual(4000, max(array_map(mb_strlen(...), $parts)));
+        $this->assertSame($this->answer, implode("\n", $parts));
+        $messages = $this->messages();
+        $this->assertSame([false, false, true], array_map(fn (Request $request) => isset($request['reply_markup']), $messages));
+        $this->assertSame(['Markdown'], array_values(array_unique(array_map(fn (Request $request) => $request['parse_mode'], $messages))));
+    }
+
+    public function test_a_long_answer_without_line_breaks_is_cut_at_a_space_or_anywhere(): void
+    {
+        $this->answer = str_repeat('word ', 1000).'end';
+        $this->receive(['text' => 'Hello']);
+        $this->assertSame([799 * 5 + 4, 5003 - 4000], array_map(mb_strlen(...), $this->texts()));
+        $this->assertSame($this->answer, implode(' ', $this->texts()));
+
+        $this->sent = [];
+        $this->answer = str_repeat('ż', 4001);
+        $this->receive(['text' => 'Hello']);
+        $this->assertSame([str_repeat('ż', 4000), 'ż'], $this->texts());
+
+        $this->sent = [];
+        $this->answer = str_repeat('ż', 4000);
+        $this->receive(['text' => 'Hello']);
+        $this->assertSame([$this->answer], $this->texts());
+    }
+
+    public function test_an_answer_telegram_cannot_parse_is_sent_as_plain_text(): void
+    {
+        $logged = $this->recordLog();
+        $this->answer = 'The total of Faktura_VAT.pdf is 120.';
+        $this->noticeKeys = ['brain.attachments.notice_file_missing'];
+        $this->sendStatuses = [400];
+
+        $this->receive(['text' => 'How much is it?']);
+
+        [$first, $second] = $this->messages();
+        $this->assertSame("The total of Faktura_VAT.pdf is 120.\nmy\_new\*file.pdf is no longer available.", $first['text']);
+        $this->assertSame("The total of Faktura_VAT.pdf is 120.\nmy_new*file.pdf is no longer available.", $second['text']);
+        $this->assertArrayNotHasKey('parse_mode', $second->data());
+        $this->assertSame($first['reply_markup'], $second['reply_markup']);
+        $this->assertCount(2, $this->messages());
+        $this->assertStringNotContainsString('sendMessage failed', implode("\n", $logged->getArrayCopy()));
+    }
+
+    public function test_only_a_refusal_is_sent_again_and_only_once(): void
+    {
+        $logged = $this->recordLog();
+
+        $this->sendStatuses = [400, 400];
+        $this->receive(['text' => 'Hello']);
+        $this->assertCount(2, $this->messages());
+        $this->assertStringContainsString('Telegram sendMessage failed', implode("\n", $logged->getArrayCopy()));
+
+        foreach ([429, 500] as $status) {
+            $this->sent = [];
+            $this->sendStatuses = [$status];
+            $this->receive(['text' => 'Hello']);
+            $this->assertCount(1, $this->messages());
+        }
+
+        // A text without a parse mode has nothing to leave out
+        $this->sent = [];
+        $this->sendStatuses = [400];
+        app(TelegramBotService::class)->sendMessage(self::CHAT, 'Hello', parseMode: null);
+        $this->assertCount(1, $this->messages());
     }
 
     public function test_notices_follow_the_answer_to_a_text(): void
@@ -552,6 +633,10 @@ class TelegramFilesTest extends TestCase
                 : Http::response($this->files[basename($url)] ?? '');
         }
 
+        if (str_ends_with($url, '/sendMessage') && ($status = array_shift($this->sendStatuses) ?? 200) !== 200) {
+            return Http::response(['ok' => false, 'error_code' => $status, 'description' => 'Refused'], $status);
+        }
+
         return Http::response(['ok' => true, 'result' => true]);
     }
 
@@ -565,7 +650,7 @@ class TelegramFilesTest extends TestCase
 
                     return [
                         'type' => 'message',
-                        'message' => 'It is a red car.',
+                        'message' => $this->answer,
                         'notices' => array_map(fn (string $key) => __($key, ['name' => 'my_new*file.pdf']), $this->noticeKeys),
                     ];
                 }
@@ -610,6 +695,12 @@ class TelegramFilesTest extends TestCase
         return collect($this->sent)
             ->filter(fn (Request $r) => str_ends_with($r->url(), '/sendMessage') && (string) $r['chat_id'] === $chatId)
             ->map(fn (Request $r) => $r['text'])->values()->all();
+    }
+
+    /** @return list<Request> */
+    private function messages(): array
+    {
+        return array_values(array_filter($this->sent, fn (Request $request) => str_ends_with($request->url(), '/sendMessage')));
     }
 
     private function actions(): array

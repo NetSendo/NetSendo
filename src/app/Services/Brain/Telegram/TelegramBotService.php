@@ -31,6 +31,9 @@ class TelegramBotService
     /** The largest file Telegram lets a bot download */
     protected const DOWNLOAD_LIMIT = 20 * 1024 * 1024;
 
+    /** Characters of one message: Telegram takes 4,096 */
+    protected const MESSAGE_LIMIT = 4000;
+
     /** Kinds of messages with something in them that Brain cannot read */
     protected const UNREADABLE_KINDS = ['video', 'animation', 'sticker', 'video_note', 'contact', 'location', 'poll'];
 
@@ -1080,7 +1083,9 @@ class TelegramBotService
     }
 
     /**
-     * Send a text message to a Telegram chat.
+     * Send a text message to a Telegram chat, a long one in parts with the buttons under the last.
+     *
+     * @return ?array what Telegram said about the last part, null when one of them was not sent
      */
     public function sendMessage(string $chatId, string $text, ?array $replyMarkup = null, ?string $parseMode = 'Markdown'): ?array
     {
@@ -1097,6 +1102,42 @@ class TelegramBotService
             return null;
         }
 
+        $parts = $this->messageParts($text);
+        $answers = [];
+
+        foreach ($parts as $index => $part) {
+            $keyboard = $index === array_key_last($parts) ? $replyMarkup : null;
+            $answers[] = $this->sendPart($botToken, $chatId, $part, $keyboard, $parseMode);
+        }
+
+        return in_array(null, $answers, true) ? null : last($answers);
+    }
+
+    /**
+     * Cuts at a line break, else at a space, else anywhere.
+     *
+     * @return non-empty-list<string>
+     */
+    private function messageParts(string $text): array
+    {
+        $parts = [];
+
+        while (mb_strlen($text) > self::MESSAGE_LIMIT) {
+            // The character after the limit counts too: it is left out when the text is cut there
+            $start = mb_substr($text, 0, self::MESSAGE_LIMIT + 1);
+            $at = mb_strrpos($start, "\n") ?: mb_strrpos($start, ' ') ?: self::MESSAGE_LIMIT;
+            $parts[] = mb_substr($text, 0, $at);
+            $text = preg_replace('/^(?:\n+| +)/', '', mb_substr($text, $at));
+        }
+
+        // Telegram refuses an empty message
+        $parts = array_values(array_filter([...$parts, $text], fn (string $part) => trim($part) !== ''));
+
+        return $parts ?: [$text];
+    }
+
+    private function sendPart(string $botToken, string $chatId, string $text, ?array $replyMarkup, ?string $parseMode): ?array
+    {
         $payload = [
             'chat_id' => $chatId,
             'text' => $text,
@@ -1114,6 +1155,13 @@ class TelegramBotService
 
         try {
             $response = Http::post("{$this->apiBase}{$botToken}/sendMessage", $payload);
+
+            // Most often Markdown that does not close, like one underscore in a file name
+            if ($response->status() === 400 && $parseMode !== null) {
+                unset($payload['parse_mode']);
+                $payload['text'] = preg_replace('/\\\\([_*`\[])/', '$1', $text);
+                $response = Http::post("{$this->apiBase}{$botToken}/sendMessage", $payload);
+            }
 
             if ($response->successful()) {
                 return $response->json();
