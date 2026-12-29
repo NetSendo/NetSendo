@@ -2,8 +2,11 @@
 
 namespace Tests\Feature\Brain\Projects;
 
+use App\Jobs\ContinueBrainGoalJob;
+use App\Jobs\ExecuteBrainPlanJob;
 use App\Models\AiActionPlan;
 use App\Models\AiActionPlanStep;
+use App\Models\AiBrainActivityLog;
 use App\Models\AiBrainSettings;
 use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
@@ -278,6 +281,59 @@ class EntryPointsTest extends TestCase
         }
 
         $this->assertSame([null, null, null], AiGoal::pluck('brain_project_id')->all());
+    }
+
+    // --- Queued jobs ----------------------------------------------------------------------
+
+    /** @return array<string, ?int> the project of every activity row, by event */
+    private function activityProjects(): array
+    {
+        $projects = AiBrainActivityLog::orderBy('id')->pluck('brain_project_id', 'event_type')->all();
+        // A second row of the same event would hide the first
+        $this->assertCount(AiBrainActivityLog::count(), $projects);
+
+        return $projects;
+    }
+
+    public function test_the_plan_job_writes_everything_in_the_project_of_the_plan(): void
+    {
+        [$a, $b] = [$this->project('A'), $this->project('B')];
+        $plan = $this->analyticsPlan(['brain_project_id' => $a->id]);
+
+        $this->holding($b, fn () => $this->app->call([new ExecuteBrainPlanJob($plan->id, $this->user->id), 'handle']));
+
+        $this->assertSame('completed', $plan->fresh()->status);
+        $this->assertSame([
+            'plan_execution_started' => $a->id, 'agent_dispatch' => $a->id,
+            'agent_complete' => $a->id, 'plan_execution_finished' => $a->id,
+        ], $this->activityProjects());
+    }
+
+    public function test_the_plan_job_writes_no_project_for_a_plan_without_one(): void
+    {
+        $plan = $this->analyticsPlan();
+
+        $this->holding($this->project('B'), fn () => $this->app->call([new ExecuteBrainPlanJob($plan->id, $this->user->id), 'handle']));
+
+        $this->assertSame([
+            'plan_execution_started' => null, 'agent_dispatch' => null,
+            'agent_complete' => null, 'plan_execution_finished' => null,
+        ], $this->activityProjects());
+    }
+
+    public function test_the_goal_job_writes_everything_in_the_project_of_the_goal(): void
+    {
+        [$a, $b] = [$this->project('A'), $this->project('B')];
+        $goal = AiGoal::create([
+            ...$this->goalFields(), 'status' => 'active', 'brain_project_id' => $a->id,
+            'context' => ['decomposition' => [['order' => 1, 'agent' => 'analytics', 'title' => 'Stats']]],
+        ]);
+
+        $this->holding($b, fn () => $this->app->call([new ContinueBrainGoalJob($goal->id, $this->user->id), 'handle']));
+
+        $this->assertSame([$a->id], AiActionPlan::where('ai_goal_id', $goal->id)->pluck('brain_project_id')->all());
+        $this->assertSame($a->id, $this->activityProjects()['goal_step_started'] ?? null);
+        $this->assertSame([$a->id], array_values(array_unique($this->activityProjects())));
     }
 
     // --- Tasks with tools -----------------------------------------------------------------
