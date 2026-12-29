@@ -96,7 +96,7 @@ To stop paying for a long file, start a new conversation.
 They do not get the files themselves. Brain reads the files once, with one more model call that is counted in the tokens, writes down what they contain and passes that text on.
 
 - It reads the files of the newest message that has any, among the last 6 messages: at most 20 pictures and 80,000 characters of PDF text.
-- A model can stop at its output limit before it has written everything down. When the provider reports that, the answer to that request says that the description is incomplete. Later requests use the same description again, with a line in it that says so, but the notice is shown once. When the provider does not report it, nothing is said. Ask about one part of a long file at a time.
+- A model can stop at its output limit before it has written everything down. When the provider reports that, the answer to that request says that the description is incomplete. Later requests use the same description again, with a line in it that says so, but the notice is shown once. When the provider does not report it, nothing is said. A ChatGPT plan reports a cut answer as an error instead: Brain then asks once more without the pictures, and the answer says that it comes from the text alone or, when that fails too, that the files could not be read. Ask about one part of a long file at a time.
 - The description is kept with the message and used again for later requests. A description made without the pictures is not kept.
 - A copy stays in the plan, goal or tool task also after the conversation is deleted.
 
