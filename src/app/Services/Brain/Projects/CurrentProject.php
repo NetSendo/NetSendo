@@ -77,6 +77,19 @@ final class CurrentProject
         return self::$project?->id;
     }
 
+    /**
+     * The id for a new row. A project can be deleted while its task runs, and the foreign key
+     * refuses the id of a deleted one: then the rest of the task runs without a project.
+     */
+    public static function liveId(): ?int
+    {
+        if (self::$project !== null && ! BrainProject::whereKey(self::$project->id)->exists()) {
+            self::$project = null;
+        }
+
+        return self::id();
+    }
+
     public static function inBackground(): bool
     {
         return self::$background;

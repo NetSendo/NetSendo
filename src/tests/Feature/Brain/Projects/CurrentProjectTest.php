@@ -4,10 +4,13 @@ namespace Tests\Feature\Brain\Projects;
 
 use App\Models\AiConversation;
 use App\Models\AiGoal;
+use App\Models\BrainProject;
 use App\Models\RevenueEvent;
 use App\Models\User;
 use App\Services\Brain\Projects\CurrentProject;
+use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Tests\Feature\Brain\Projects\Concerns\WorksWithProjects;
 use Tests\TestCase;
@@ -120,6 +123,76 @@ class CurrentProjectTest extends TestCase
 
             $this->assertNull($conversation->fresh()->brain_project_id);
             $this->assertNull($sale->fresh()->brain_project_id);
+        });
+    }
+
+    /** How often the work looks a project up by exists(). */
+    private function lookups(Closure $work): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $work();
+        DB::disableQueryLog();
+
+        return collect(DB::getQueryLog())
+            ->filter(fn (array $query) => str_contains($query['query'], 'select exists') && str_contains($query['query'], 'brain_projects'))
+            ->count();
+    }
+
+    public function test_the_live_id_is_the_id_of_a_project_that_exists_also_an_archived_one(): void
+    {
+        foreach ([$this->project('A'), $this->project('B', ['archived_at' => now()])] as $project) {
+            CurrentProject::run($project, fn () => $this->assertSame($project->id, CurrentProject::liveId()));
+        }
+    }
+
+    public function test_a_project_deleted_during_the_task_is_dropped_for_the_rest_of_it(): void
+    {
+        [$a, $b] = [$this->project('A'), $this->project('B')];
+
+        CurrentProject::run($b, function () use ($a, $b) {
+            CurrentProject::run($a, function () use ($a) {
+                BrainProject::whereKey($a->id)->delete();
+
+                $this->assertNull(CurrentProject::liveId());
+                $this->assertNull(CurrentProject::id());
+                $this->assertNull(CurrentProject::get());
+            });
+
+            $this->assertSame($b->id, CurrentProject::id());
+            $this->assertSame($b->id, CurrentProject::liveId());
+        });
+    }
+
+    public function test_without_a_project_the_live_id_asks_the_database_nothing(): void
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->assertNull(CurrentProject::liveId());
+        DB::disableQueryLog();
+
+        $this->assertSame([], DB::getQueryLog());
+    }
+
+    public function test_every_stamped_row_costs_one_lookup_until_the_project_is_gone(): void
+    {
+        $a = $this->project('A');
+        $threeGoals = fn () => collect(range(1, 3))->each(fn () => AiGoal::create($this->goalFields()));
+
+        CurrentProject::run($a, function () use ($a, $threeGoals) {
+            $this->assertSame(3, $this->lookups($threeGoals));
+            $this->assertSame([$a->id, $a->id, $a->id], AiGoal::pluck('brain_project_id')->all());
+
+            // A given project is not looked up
+            $this->assertSame(0, $this->lookups(function () use ($a) {
+                AiGoal::create([...$this->goalFields(), 'brain_project_id' => $a->id]);
+                AiGoal::create([...$this->goalFields(), 'brain_project_id' => null]);
+            }));
+
+            BrainProject::whereKey($a->id)->delete();
+            $this->assertSame(1, $this->lookups(fn () => AiGoal::create($this->goalFields())));
+            $this->assertSame(0, $this->lookups($threeGoals));
+            $this->assertSame([null], AiGoal::pluck('brain_project_id')->unique()->all());
         });
     }
 }

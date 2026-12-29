@@ -25,6 +25,8 @@ use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Telegram\TelegramBotService;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -111,6 +113,12 @@ class EntryPointsTest extends TestCase
                 $this->assertSame($held->id, CurrentProject::id());
             }
         });
+    }
+
+    /** The owner deletes the project while the model answers. */
+    private function deleteDuringTheAnswer(BrainProject $project): void
+    {
+        Event::listen(ResponseReceived::class, fn () => BrainProject::whereKey($project->id)->delete());
     }
 
     private function assertBreaks(BrainProject $held, Closure $entry): void
@@ -336,6 +344,29 @@ class EntryPointsTest extends TestCase
         $this->assertSame([$a->id], array_values(array_unique($this->activityProjects())));
     }
 
+    public function test_a_project_deleted_during_a_plan_does_not_break_the_run(): void
+    {
+        $a = $this->project('A');
+        $plan = $this->analyticsPlan(['brain_project_id' => $a->id]);
+        // A step that asks the model, so that there is a moment in the middle of it
+        $plan->steps()->update(['action_type' => 'generate_report']);
+        $this->deleteDuringTheAnswer($a);
+
+        $this->app->call([new ExecuteBrainPlanJob($plan->id, $this->user->id), 'handle']);
+
+        $this->assertFalse(BrainProject::whereKey($a->id)->exists());
+        $this->assertSame(['completed', null], [$plan->fresh()->status, $plan->fresh()->brain_project_id]);
+        $this->assertCount(1, $this->prompts);
+        $step = AiExecutionLog::where('action', 'execute_step:generate_report')->sole();
+        $this->assertSame(['success', 1, null], [$step->status, $step->output_data['attempts'], $step->brain_project_id]);
+        // The rows from before lost the project with it, the later ones never had it
+        $this->assertSame([
+            'plan_execution_started' => null, 'agent_dispatch' => null,
+            'agent_complete' => null, 'plan_execution_finished' => null,
+        ], $this->activityProjects());
+        $this->assertSame('completed', AiBrainActivityLog::where('event_type', 'plan_execution_finished')->sole()->status);
+    }
+
     // --- Tasks with tools -----------------------------------------------------------------
 
     /** @return array<string, array{bool}> */
@@ -358,6 +389,23 @@ class EntryPointsTest extends TestCase
 
         $this->assertSame(TaskStatus::Completed, $done->status);
         $this->assertSame([$a->id], AiExecutionLog::where('action', 'operator_turn')->pluck('brain_project_id')->all());
+    }
+
+    public function test_a_project_deleted_during_an_operator_run_does_not_break_it(): void
+    {
+        $this->useOperator();
+        $this->app->forgetInstance(ToolModel::class);
+        $a = $this->project('A');
+        $task = CurrentProject::run($a, fn () => $this->start());
+        $this->deleteDuringTheAnswer($a);
+
+        $done = $this->advance($task);
+
+        $this->assertFalse(BrainProject::whereKey($a->id)->exists());
+        $this->assertSame([TaskStatus::Completed, null], [$done->status, $done->brain_project_id]);
+        $this->assertCount(1, $this->prompts);
+        // The usage of the answer is counted, without the project
+        $this->assertSame([null], AiExecutionLog::where('action', 'operator_turn')->pluck('brain_project_id')->all());
     }
 
     public function test_an_operator_run_that_throws_gives_the_process_its_project_back(): void

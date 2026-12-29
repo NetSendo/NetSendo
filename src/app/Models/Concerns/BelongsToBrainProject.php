@@ -24,7 +24,7 @@ trait BelongsToBrainProject
 
             // A given value wins, also null: the writer says the row has no project
             if (! array_key_exists('brain_project_id', $model->getAttributes())) {
-                $model->setAttribute('brain_project_id', CurrentProject::id());
+                $model->setAttribute('brain_project_id', CurrentProject::liveId());
             }
         });
     }
