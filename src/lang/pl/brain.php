@@ -702,5 +702,18 @@ return [
             'gone' => 'Projekt :other nie jest już dostępny, pracuję ogólnie.',
             'inherited' => 'Kontynuuję w projekcie :name.',
         ],
+        'telegram' => [
+            'list' => 'Twoje projekty:',
+            'none_yet' => 'Projekty zakłada się w panelu NetSendo.',
+            'state_auto' => 'Projekt: automatycznie. Żadnego jeszcze nie rozpoznałem.',
+            'state_auto_in' => 'Projekt: :name (automatycznie).',
+            'state_manual' => 'Projekt: :name (wybrany ręcznie).',
+            'state_none' => 'Ta rozmowa działa bez projektu.',
+            'unavailable' => 'Ten projekt nie jest już dostępny.',
+            'button_auto' => 'Automatycznie',
+            'button_none' => 'Bez projektu',
+            'help_list' => 'Twoje projekty',
+            'help_choose' => 'Pokaż lub zmień projekt tej rozmowy',
+        ],
     ],
 ];

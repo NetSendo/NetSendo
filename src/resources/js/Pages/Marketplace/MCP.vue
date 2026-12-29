@@ -698,7 +698,7 @@ const exampleQueries = [
                                 🛠️ {{ $t('mcp.tools_title') }}
                             </h2>
                             <p class="text-sm text-gray-600 dark:text-slate-400 mb-6">
-                                {{ $t('mcp.tools_count', { count: 147 }) }}
+                                {{ $t('mcp.tools_count', { count: 152 }) }}
                             </p>
                             <div class="space-y-6">
                                 <div

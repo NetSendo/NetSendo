@@ -227,13 +227,15 @@ PROMPT;
     }
 
     /**
-     * Get upcoming campaigns as structured array (for API/Telegram).
+     * Get upcoming campaigns as structured array (for API/Telegram). With a project, only its
+     * entries.
      */
-    public function getUpcomingCampaigns(User $user, int $limit = 7): Collection
+    public function getUpcomingCampaigns(User $user, int $limit = 7, ?int $projectId = null): Collection
     {
         try {
             return AiCampaignCalendar::forUser($user->id)
                 ->upcoming()
+                ->when($projectId, fn ($query) => $query->inProject($projectId))
                 ->orderBy('planned_date')
                 ->limit($limit)
                 ->get();

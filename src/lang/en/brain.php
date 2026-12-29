@@ -697,5 +697,18 @@ return [
             'gone' => 'Project :other is no longer available, working on the whole account.',
             'inherited' => 'Continuing in project :name.',
         ],
+        'telegram' => [
+            'list' => 'Your projects:',
+            'none_yet' => 'Projects are set up in the NetSendo panel.',
+            'state_auto' => 'Project: automatic. None recognised yet.',
+            'state_auto_in' => 'Project: :name (automatic).',
+            'state_manual' => 'Project: :name (chosen by hand).',
+            'state_none' => 'This conversation works without a project.',
+            'unavailable' => 'That project is no longer available.',
+            'button_auto' => 'Automatic',
+            'button_none' => 'No project',
+            'help_list' => 'Your projects',
+            'help_choose' => 'Show or change the project of this conversation',
+        ],
     ],
 ];

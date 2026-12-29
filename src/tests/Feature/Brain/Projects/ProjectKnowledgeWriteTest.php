@@ -338,13 +338,15 @@ class ProjectKnowledgeWriteTest extends TestCase
             ]),
         ]);
         $a = $this->project('A');
+        // A Telegram command takes its project from the chat's conversation
+        $this->conversation([
+            'channel' => 'telegram', 'brain_project_id' => $a->id, 'project_choice' => 'manual', 'last_activity_at' => now(),
+        ]);
 
-        CurrentProject::run($a, function () {
-            app(TelegramBotService::class)->processUpdate([
-                'message' => ['chat' => ['id' => 555], 'from' => ['username' => 'owner'], 'text' => '/knowledge Books ship by courier'],
-            ]);
-            $this->knowledge()->autoEnrich($this->user, 'user: the course costs 297 EUR');
-        });
+        app(TelegramBotService::class)->processUpdate([
+            'message' => ['chat' => ['id' => 555], 'from' => ['username' => 'owner'], 'text' => '/knowledge Books ship by courier'],
+        ]);
+        CurrentProject::run($a, fn () => $this->knowledge()->autoEnrich($this->user, 'user: the course costs 297 EUR'));
 
         $this->assertSame($a->id, KnowledgeEntry::where('source', 'telegram')->value('brain_project_id'));
         $this->assertSame($a->id, KnowledgeEntry::where('title', 'Learned')->value('brain_project_id'));

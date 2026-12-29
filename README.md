@@ -28,13 +28,13 @@
 
 ## 🚀 About NetSendo
 
-NetSendo is a self-hosted team of AI sales bots for your contact list. A multi-agent Brain (a coordinator and ten specialist agents) plans and runs email and SMS campaigns, a sales ledger records every Stripe, Polar and Tpay payment, and an MCP server with 147 tools lets your own agents drive it. Email, SMS, a CRM, funnels and webinars are built in, and pricing has no per-contact fees. Source-available under the NetSendo EULA, not open source.
+NetSendo is a self-hosted team of AI sales bots for your contact list. A multi-agent Brain (a coordinator and ten specialist agents) plans and runs email and SMS campaigns, a sales ledger records every Stripe, Polar and Tpay payment, and an MCP server with 152 tools lets your own agents drive it. Email, SMS, a CRM, funnels and webinars are built in, and pricing has no per-contact fees. Source-available under the NetSendo EULA, not open source.
 
 - 🧠 **NetSendo Brain (multi-agent)** - A coordinator reads your request and hands it to one of ten specialist agents: campaign, copy, list, segmentation, CRM, funnel, deliverability, analytics, revenue and research
   - **Three work modes:** advises, asks for approval, or acts on its own
   - **Plans:** the chat in advise mode is in SILVER; the two automatic modes, goals, schedule, weekly digest, Telegram, voice and web research are GOLD
   - **AI Suite:** Campaign Auditor (GOLD), Advisor and content generation work next to Brain, with your own OpenAI, Anthropic Claude, Google Gemini or xAI Grok keys (OpenRouter and local Ollama models on GOLD), or on your ChatGPT plan
-- 🔌 **MCP Server** - 147 tools for AI assistants over the Model Context Protocol (Claude, Cursor, VS Code)
+- 🔌 **MCP Server** - 152 tools for AI assistants over the Model Context Protocol (Claude, Cursor, VS Code)
 - 📎 **[Files in the Brain chat](docs/BRAIN_CHAT_FILES.md)** - Add photos and PDFs to a message in the panel chat, or in Telegram (GOLD), and ask Brain about them
 - 🔑 **[ChatGPT plan](docs/CHATGPT_PLAN.md)** (experimental) - Sign in with a code and Brain and the AI assistants work on your ChatGPT plan instead of an API key
 - 🤝 **[AI connector](docs/MCP_CONNECTOR.md)** - Every installation is a remote MCP server with sign-in: connect Claude, Hermes, ChatGPT and other AI apps by pasting the instance address, no API key needed

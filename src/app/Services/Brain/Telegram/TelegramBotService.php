@@ -10,12 +10,15 @@ use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Attachments\AttachmentRejected;
 use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\VoiceTranscriptionService;
+use Closure;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class TelegramBotService
 {
@@ -274,13 +277,15 @@ class TelegramBotService
     protected function sendAnswer(string $chatId, array $result, array $notes = []): void
     {
         // Notices name files, and an underscore in a name would make Telegram refuse the message
-        $lines = array_map(
-            fn (string $notice) => preg_replace('/[_*`\[]/', '\\\\$0', $notice),
-            [...$result['notices'] ?? [], ...$notes],
-        );
+        $lines = array_map(self::escapeMarkdown(...), [...$result['notices'] ?? [], ...$notes]);
 
         if ($lines) {
             $result['message'] = implode("\n", [$result['message'] ?? 'Processed.', ...$lines]);
+        }
+
+        // Which project the answer is about comes before the answer; its name is the user's text
+        if ($about = $result['project']['notice_text'] ?? null) {
+            $result['message'] = self::escapeMarkdown(Str::squish($about))."\n".($result['message'] ?? 'Processed.');
         }
 
         if ($result['type'] === 'approval_request') {
@@ -288,6 +293,12 @@ class TelegramBotService
         } else {
             $this->sendMessage($chatId, $result['message'] ?? 'Processed.', $this->getNewConversationKeyboard());
         }
+    }
+
+    /** For a text of the user inside a Markdown message. */
+    public static function escapeMarkdown(string $text): string
+    {
+        return preg_replace('/[_*`\[]/', '\\\\$0', $text);
     }
 
     protected function sendNotLinked(string $chatId): void
@@ -505,7 +516,7 @@ class TelegramBotService
         return "brain:tg-album:{$chatId}:{$mediaGroupId}";
     }
 
-    private function withAlbumLock(string $chatId, string $mediaGroupId, \Closure $work): mixed
+    private function withAlbumLock(string $chatId, string $mediaGroupId, Closure $work): mixed
     {
         $key = $this->albumKey($chatId, $mediaGroupId);
 
@@ -638,14 +649,53 @@ class TelegramBotService
             '/mode' => $this->handleMode($chatId, $parts[1] ?? null),
             '/status' => $this->handleStatus($chatId),
             '/new' => $this->handleNewConversation($chatId),
-            '/help' => $this->sendMessage($chatId, $this->getHelpMessage()),
-            '/knowledge' => $this->handleKnowledge($chatId, array_slice($parts, 1)),
-            '/goals' => $this->handleGoals($chatId),
-            '/report' => $this->handleReport($chatId),
-            '/kpi' => $this->handleKpi($chatId),
-            '/calendar' => $this->handleCalendar($chatId),
+            '/help' => $this->handleHelp($chatId),
+            '/projects' => $this->handleProjects($chatId, fn (TelegramProjects $projects, User $user) => $projects->list($user)),
+            '/project' => $this->handleProjects($chatId, fn (TelegramProjects $projects, User $user) => $projects->command($user, trim(implode(' ', array_slice($parts, 1))))),
+            '/knowledge' => $this->inChatProject($chatId, fn () => $this->handleKnowledge($chatId, array_slice($parts, 1))),
+            '/goals' => $this->inChatProject($chatId, fn () => $this->handleGoals($chatId)),
+            '/report' => $this->inChatProject($chatId, fn () => $this->handleReport($chatId)),
+            '/kpi' => $this->inChatProject($chatId, fn () => $this->handleKpi($chatId)),
+            '/calendar' => $this->inChatProject($chatId, fn () => $this->handleCalendar($chatId)),
             default => $this->sendMessage($chatId, "Unknown command. Use /help to see available commands."),
         };
+    }
+
+    protected function handleHelp(string $chatId): void
+    {
+        $user = $this->authService->findUserByChatId($chatId);
+
+        if ($user) {
+            $this->setUserLocale($user);
+        }
+
+        $this->sendMessage($chatId, $this->getHelpMessage($user));
+    }
+
+    /**
+     * /projects, /project and the buttons of /project.
+     *
+     * @param  Closure(TelegramProjects, User): array{string, ?array}  $answer
+     */
+    protected function handleProjects(string $chatId, Closure $answer): void
+    {
+        $user = $this->authService->findUserByChatId($chatId);
+        if (!$user) {
+            $this->sendMessage($chatId, "⚠️ Not connected.");
+            return;
+        }
+
+        $this->setUserLocale($user);
+        [$text, $keyboard] = $answer(app(TelegramProjects::class), $user);
+        $this->sendMessage($chatId, $text, $keyboard);
+    }
+
+    /** A command outside the chat works in the project of the chat's conversation. */
+    protected function inChatProject(string $chatId, Closure $command): void
+    {
+        $user = $this->authService->findUserByChatId($chatId);
+
+        CurrentProject::run($user ? app(TelegramProjects::class)->current($user) : null, $command);
     }
 
     /**
@@ -781,6 +831,7 @@ class TelegramBotService
         try {
             $goals = \App\Models\AiGoal::forUser($user->id)
                 ->active()
+                ->when(CurrentProject::id(), fn ($query, $projectId) => $query->inProject($projectId))
                 ->orderByDesc('created_at')
                 ->limit(5)
                 ->get();
@@ -918,7 +969,7 @@ class TelegramBotService
 
         try {
             $calendarService = app(\App\Services\Brain\CampaignCalendarService::class);
-            $upcoming = $calendarService->getUpcomingCampaigns($user, 7);
+            $upcoming = $calendarService->getUpcomingCampaigns($user, 7, CurrentProject::id());
 
             if ($upcoming->isEmpty()) {
                 $this->sendMessage($chatId, "📅 No planned campaigns. The Brain will generate a calendar during the next CRON cycle.");
@@ -963,6 +1014,13 @@ class TelegramBotService
         // Handle "new conversation" button
         if ($data === 'new_conversation') {
             $this->handleNewConversation($chatId);
+            return;
+        }
+
+        // A project button under /project
+        if (str_starts_with($data, 'project:')) {
+            $value = substr($data, strlen('project:'));
+            $this->handleProjects($chatId, fn (TelegramProjects $projects, User $user) => $projects->button($user, $value));
             return;
         }
 
@@ -1376,8 +1434,14 @@ You can find the code in the NetSendo panel → Settings → AI Brain → Telegr
 MSG;
     }
 
-    protected function getHelpMessage(): string
+    protected function getHelpMessage(?User $user = null): string
     {
+        // Named only where there is something to choose
+        $projects = $user && app(ProjectDirectory::class)->hasAny($user->id)
+            ? '📁 `/projects` — ' . __('brain.projects.telegram.help_list') . "\n"
+                . '📂 `/project [name]` — ' . __('brain.projects.telegram.help_choose') . "\n"
+            : '';
+
         return <<<MSG
 📖 **NetSendo Brain Commands:**
 
@@ -1391,7 +1455,7 @@ MSG;
 📈 `/kpi` — Quick KPI snapshot
 📊 `/report` — Weekly performance report
 📅 `/calendar` — Upcoming planned campaigns
-❓ `/help` — This help
+{$projects}❓ `/help` — This help
 
 **Work modes:**
 🤖 `autonomous` — AI does everything automatically

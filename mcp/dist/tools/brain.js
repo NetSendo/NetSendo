@@ -1,9 +1,10 @@
 /**
- * NetSendo MCP Server - Brain conversation tools
+ * NetSendo MCP Server - Brain tools
  *
  * Let an agent hold conversations with NetSendo Brain (the account's AI
  * marketing assistant): list, read, start, rename and delete conversations,
- * send messages, and decide the plans Brain proposes in them.
+ * send messages, decide the plans Brain proposes in them, and manage Brain's
+ * projects (the owner's separate businesses).
  *
  * Reading needs the brain:read permission, everything else brain:write.
  */
@@ -12,6 +13,23 @@ import { compact, fail, ok } from './helpers.js';
 /** A Brain reply waits for an AI model, sometimes with several agent steps. */
 const CHAT_TIMEOUT_MS = 115_000;
 const PREVIEW_LENGTH = 200;
+const projectChoice = z
+    .union([z.enum(['auto', 'none']), z.number().int()])
+    .optional()
+    .describe('The project of the conversation: "auto" (Brain recognises it from each message), "none" (work on the whole account) or a project id from list_brain_projects. A project given by id stays until changed. Omit to keep what the conversation has.');
+const projectFields = {
+    aliases: z.array(z.string().min(2).max(80)).max(10).optional().describe('Other names of the project that may stand in a message (replaces the list)'),
+    description: z.string().max(2000).nullable().optional().describe('What this business is; Brain reads it'),
+    rules: z.string().max(3000).nullable().optional().describe('Rules Brain follows when working for this project'),
+    default_mailbox_id: z.number().int().nullable().optional().describe('Mailbox this project sends from (see list_mailboxes)'),
+    brand_id: z.number().int().nullable().optional().describe('Brand of the project'),
+    autonomous: z.boolean().optional().describe('Brain works on this project by itself in the background (GOLD)'),
+};
+function projectStamp(conversation) {
+    return conversation.project_choice === undefined
+        ? {}
+        : { project: conversation.project ?? null, project_choice: conversation.project_choice };
+}
 function summary(conversation) {
     const last = conversation.messages?.[0];
     return {
@@ -22,6 +40,7 @@ function summary(conversation) {
         message_count: conversation.message_count,
         last_activity_at: conversation.last_activity_at,
         created_at: conversation.created_at,
+        ...projectStamp(conversation),
         last_message: last
             ? {
                 role: last.role,
@@ -55,9 +74,15 @@ export function registerBrainTools(server, api) {
         page: z.number().int().min(1).optional().describe('Page number (default 1)'),
         channel: z.enum(['web', 'api', 'telegram']).optional().describe('Only conversations from this channel'),
         search: z.string().max(120).optional().describe('Only conversations whose title contains this text'),
-    }, async (input) => {
+        project: z
+            .union([z.literal('none'), z.number().int()])
+            .optional()
+            .describe('Only conversations of this project id, or "none" for those without a project'),
+    }, async ({ project, ...input }) => {
         try {
-            const res = await api.request('get', '/brain/conversations', { params: compact(input) });
+            // The API reads the filter from the query string, where an id is text
+            const params = compact({ ...input, project: project === undefined ? undefined : String(project) });
+            const res = await api.request('get', '/brain/conversations', { params });
             return ok({
                 conversations: res.data.map(summary),
                 page: res.current_page,
@@ -89,6 +114,7 @@ export function registerBrainTools(server, api) {
                 status: res.status,
                 message_count: res.message_count,
                 last_activity_at: res.last_activity_at,
+                ...projectStamp(res),
                 messages: last ? messages.slice(-last) : messages,
             });
         }
@@ -103,9 +129,10 @@ ${CHAT_NOTES}
 Requires brain:write.`, {
         title: z.string().min(1).max(120).optional().describe('Conversation title shown in the Brain panel'),
         message: z.string().min(1).max(5000).optional().describe('First message to Brain'),
-    }, async ({ title, message }) => {
+        project: projectChoice,
+    }, async ({ title, message, project }) => {
         try {
-            const conversation = await api.request('post', '/brain/conversations', { data: compact({ title }) });
+            const conversation = await api.request('post', '/brain/conversations', { data: compact({ title, project }) });
             if (!message) {
                 return ok({ success: true, conversation: summary(conversation) });
             }
@@ -123,20 +150,24 @@ Requires brain:write.`, {
         message: z.string().min(1).max(5000).describe('What to tell or ask Brain'),
         conversation_id: z.number().int().optional().describe('Conversation to continue'),
         new_conversation: z.boolean().optional().describe('Start a new conversation (ignored when conversation_id is given)'),
-    }, async ({ message, conversation_id, new_conversation }) => {
+        project: projectChoice,
+    }, async ({ message, conversation_id, new_conversation, project }) => {
         try {
-            return ok(await chat(api, { message, conversation_id, force_new: new_conversation }));
+            return ok(await chat(api, { message, conversation_id, force_new: new_conversation, project }));
         }
         catch (error) {
             return fail(error);
         }
     });
-    server.tool('update_brain_conversation', `Rename a Brain conversation. Requires brain:write.`, {
+    server.tool('update_brain_conversation', `Rename a Brain conversation, choose its project, or both (give a title, a project or both). A new project applies to the next messages; plans and goals already made keep theirs. Requires brain:write.`, {
         conversation_id: z.number().int().describe('Conversation ID'),
-        title: z.string().min(1).max(120).describe('New title'),
-    }, async ({ conversation_id, title }) => {
+        title: z.string().min(1).max(120).optional().describe('New title'),
+        project: projectChoice,
+    }, async ({ conversation_id, title, project }) => {
         try {
-            const res = await api.request('put', `/brain/conversations/${conversation_id}`, { data: { title } });
+            const res = await api.request('put', `/brain/conversations/${conversation_id}`, {
+                data: compact({ title, project }),
+            });
             return ok({ success: true, conversation: summary(res) });
         }
         catch (error) {
@@ -164,6 +195,66 @@ Requires brain:write.`, {
                 data: compact({ approved, reason }),
             });
             return ok({ success: true, plan_id, ...res });
+        }
+        catch (error) {
+            return fail(error);
+        }
+    });
+    server.tool('list_brain_projects', `List Brain's projects: the separate businesses of the owner. A project gives Brain its own description, rules, knowledge and default mailbox; it steers Brain and does not forbid anything. Each project has id, name, aliases, description, rules, default_mailbox_id, brand_id, autonomous, archived and counts. Requires brain:read.`, {
+        active: z.boolean().optional().describe('Only projects that are not archived'),
+    }, async ({ active }) => {
+        try {
+            // Sent as 1: the API does not read the text "true" of a query string as a boolean
+            return ok(await api.request('get', '/brain/projects', { params: active ? { active: 1 } : {} }));
+        }
+        catch (error) {
+            return fail(error);
+        }
+    });
+    server.tool('get_brain_project', `Read one Brain project. Requires brain:read.`, {
+        project_id: z.number().int().describe('Project ID (from list_brain_projects)'),
+    }, async ({ project_id }) => {
+        try {
+            return ok(await api.request('get', `/brain/projects/${project_id}`));
+        }
+        catch (error) {
+            return fail(error);
+        }
+    });
+    server.tool('create_brain_project', `Create a Brain project for one of the owner's businesses. The name must be new in the account. Requires brain:write.`, {
+        name: z.string().min(1).max(80).describe('Project name'),
+        ...projectFields,
+    }, async (input) => {
+        try {
+            const res = await api.request('post', '/brain/projects', { data: compact(input) });
+            return ok({ success: true, ...res });
+        }
+        catch (error) {
+            return fail(error);
+        }
+    });
+    server.tool('update_brain_project', `Change a Brain project. Only the fields you pass change; null clears a description, rules, mailbox or brand. Requires brain:write.`, {
+        project_id: z.number().int().describe('Project ID'),
+        name: z.string().min(1).max(80).optional().describe('New name'),
+        ...projectFields,
+    }, async ({ project_id, ...changes }) => {
+        try {
+            const res = await api.request('put', `/brain/projects/${project_id}`, { data: compact(changes) });
+            return ok({ success: true, ...res });
+        }
+        catch (error) {
+            return fail(error);
+        }
+    });
+    server.tool('delete_brain_project', `Delete a Brain project. This is permanent and cannot be undone, so call this only with the user's explicit decision on that project and on what happens to its knowledge. By default the knowledge entries are kept and become shared by the whole account; knowledge "delete" removes them for good. Its conversations are kept and go back to recognising the project. Requires brain:write.`, {
+        project_id: z.number().int().describe('Project ID'),
+        knowledge: z.enum(['share', 'delete']).optional().describe('What happens to the knowledge of the project: "share" (default) or "delete"'),
+    }, async ({ project_id, knowledge }) => {
+        try {
+            const res = await api.request('delete', `/brain/projects/${project_id}`, {
+                params: compact({ knowledge }),
+            });
+            return ok({ success: true, project_id, ...res });
         }
         catch (error) {
             return fail(error);
