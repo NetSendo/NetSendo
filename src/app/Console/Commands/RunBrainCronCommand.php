@@ -433,7 +433,8 @@ class RunBrainCronCommand extends Command
                 $cronResults['weekly_digest'] = 'sent';
                 $this->info("[Brain CRON] User #{$user->id}: Weekly digest sent via Telegram.");
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // An Error as well: one account's digest must not end the run for the accounts after it
             Log::warning('Brain CRON weekly digest failed', [
                 'user_id' => $user->id,
                 'error' => $e->getMessage(),
