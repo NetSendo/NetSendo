@@ -6,6 +6,7 @@ use App\Models\CardIntelScan;
 use App\Models\CardIntelContext;
 use App\Models\CardIntelSettings;
 use App\Services\AI\AiService;
+use App\Services\AI\ChatGptPlan\PlanState;
 use Illuminate\Support\Facades\Log;
 
 class CardIntelDecisionEngineService
@@ -52,7 +53,7 @@ class CardIntelDecisionEngineService
         $integration = $this->aiService->getDefaultIntegration();
 
         if (!$integration) {
-            throw new \Exception('No AI integration configured');
+            throw PlanState::obstacle() ?? new \Exception('No AI integration configured');
         }
 
         try {

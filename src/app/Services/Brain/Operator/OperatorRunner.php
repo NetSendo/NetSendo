@@ -10,6 +10,8 @@ use App\Models\BrainOperatorSettings;
 use App\Models\BrainOperatorTask;
 use App\Models\BrainToolCall;
 use App\Models\User;
+use App\Services\AI\ChatGptPlan\PlanException;
+use App\Services\AI\ChatGptPlan\PlanState;
 use App\Services\AI\Tools\ToolCall;
 use App\Services\AI\Tools\ToolCallingUnsupported;
 use App\Services\AI\Tools\ToolRequestTimedOut;
@@ -117,7 +119,7 @@ final class OperatorRunner
         [$integration, $model] = $brain->aiFor('tools');
 
         if ($integration === null) {
-            throw new OperatorRefused('no_model');
+            throw new OperatorRefused('no_model', PlanState::obstacle());
         }
 
         $task = new BrainOperatorTask([
@@ -184,14 +186,16 @@ final class OperatorRunner
      *
      * @param  CallOutcome  $pending  what becomes of the calls that wait: Expired, or Rejected when
      *                                the owner stopped the task
+     * @param  ?string  $summary  what to say instead of the usual text of the reason, in the owner's language
      */
     public function end(
         BrainOperatorTask $task,
         TaskStatus $status,
         string $reason,
         CallOutcome $pending = CallOutcome::Expired,
+        ?string $summary = null,
     ): BrainOperatorTask {
-        $this->finish($task, $status, $reason, $pending);
+        $this->finish($task, $status, $reason, $pending, summary: $summary);
 
         return $task->fresh() ?? $task;
     }
@@ -208,8 +212,9 @@ final class OperatorRunner
         string $reason,
         CallOutcome $pending,
         ?CarbonInterface $staleSince = null,
+        ?string $summary = null,
     ): bool {
-        return DB::transaction(function () use ($task, $status, $reason, $pending, $staleSince) {
+        return DB::transaction(function () use ($task, $status, $reason, $pending, $staleSince, $summary) {
             $row = BrainOperatorTask::whereKey($task->id)->lockForUpdate()->first();
 
             if (! in_array($row?->status, [TaskStatus::Running, TaskStatus::Waiting], true)
@@ -217,7 +222,10 @@ final class OperatorRunner
                 return false;
             }
 
-            $row->update(['status' => $status, 'stop_reason' => $reason, 'finished_at' => now()]);
+            $row->update([
+                'status' => $status, 'stop_reason' => $reason, 'finished_at' => now(),
+                ...($summary !== null ? ['summary' => $summary] : []),
+            ]);
 
             // Locked, and asked for again in the update: an erasure ends tasks inside its own
             // transaction, whose snapshot can still show a call as pending that has been approved.
@@ -268,7 +276,7 @@ final class OperatorRunner
 
             $this->conversations->addAssistantMessage(
                 $conversation,
-                __(Lang::has($key, $language) ? $key : 'brain.operator.ended.other', [], $language),
+                $task->summary ?? __(Lang::has($key, $language) ? $key : 'brain.operator.ended.other', [], $language),
                 ['operator_task_id' => $task->id],
             )->update(['tool_calls' => $this->rows($task)]);
         } catch (Throwable $e) {
@@ -381,7 +389,12 @@ final class OperatorRunner
                 }
 
                 $this->logModelError($task, $e);
-                $this->end($task, TaskStatus::Failed, $e instanceof ToolCallingUnsupported ? 'model_without_tools' : 'model_error');
+                $this->end(
+                    $task,
+                    TaskStatus::Failed,
+                    $e instanceof ToolCallingUnsupported ? 'model_without_tools' : 'model_error',
+                    summary: $this->planSentence($task, $e),
+                );
 
                 return self::OVER;
             }
@@ -740,6 +753,16 @@ final class OperatorRunner
 
             return true;
         });
+    }
+
+    /** What the ChatGPT plan says about itself, for the owner of the task; null when another thing went wrong. */
+    private function planSentence(BrainOperatorTask $task, Throwable $e): ?string
+    {
+        $refusal = $e instanceof PlanException ? $e : $e->getPrevious();
+
+        return $refusal instanceof PlanException
+            ? $refusal->speakTo($task->user, AiBrainSettings::getForUser($task->user_id)->resolveLanguage($task->user))->getMessage()
+            : null;
     }
 
     private function logModelError(BrainOperatorTask $task, Throwable $e): void

@@ -8,6 +8,8 @@ use App\Models\AiBrainSettings;
 use App\Models\AiExecutionLog;
 use App\Models\User;
 use App\Services\AI\AiService;
+use App\Services\AI\ChatGptPlan\PlanException;
+use App\Services\AI\ChatGptPlan\PlanState;
 use App\Services\Brain\KnowledgeBaseService;
 use App\Services\Brain\WebResearchService;
 use Illuminate\Support\Facades\Log;
@@ -165,17 +167,26 @@ abstract class BaseAgent
     protected int $usageTokensInput = 0;
     protected int $usageTokensOutput = 0;
 
+    /** The model that answered the last of those calls, as usage records name it. */
+    protected ?string $usageModel = null;
+
     /**
-     * Tokens the agent used since the last call, which resets the count. The chat records them
-     * with the answer (advice and plans showed 0 tokens); they are already charged.
+     * Tokens the agent used since the last call, which resets the count, and the model that
+     * answered last. The chat records them with the answer (advice and plans showed 0 tokens);
+     * the tokens are already charged.
      *
-     * @return array{tokens_input: int, tokens_output: int}
+     * @return array{tokens_input: int, tokens_output: int, model: ?string}
      */
     public function takeUsage(): array
     {
-        $usage = ['tokens_input' => $this->usageTokensInput, 'tokens_output' => $this->usageTokensOutput];
+        $usage = [
+            'tokens_input' => $this->usageTokensInput,
+            'tokens_output' => $this->usageTokensOutput,
+            'model' => $this->usageModel,
+        ];
         $this->usageTokensInput = 0;
         $this->usageTokensOutput = 0;
+        $this->usageModel = null;
 
         return $usage;
     }
@@ -203,20 +214,23 @@ abstract class BaseAgent
         }
 
         if (!$integration) {
-            throw new \RuntimeException('No AI integration configured');
+            $obstacle = PlanState::obstacle();
+
+            throw ($user ? $obstacle?->speakTo($user) : $obstacle) ?? new \RuntimeException('No AI integration configured');
         }
 
         $startTime = microtime(true);
         $prompt = AiService::prependDateContext($prompt, $user?->timezone);
 
         try {
-            $result = $this->aiService->generateContentWithUsage($prompt, $integration, $options);
+            // With a user the fallback below chooses who answers instead of a ChatGPT plan that stops
+            $result = $this->aiService->generateContentWithUsage($prompt, $integration, $options, standIn: $user === null);
         } catch (\Exception $e) {
             // The model assigned to the task failed (a free Gemini key has no quota for 2.5 Pro,
             // a key was revoked...): retry once on the Brain model instead of failing the step
             $fallback = $user ? AiBrainSettings::getForUser($user->id)->fallbackAi($integration, $options['model'] ?? null) : null;
             if (!$fallback) {
-                throw $e;
+                throw $user && $e instanceof PlanException ? $e->speakTo($user) : $e;
             }
 
             Log::warning('Brain task model failed, retrying on the Brain model', [
@@ -243,6 +257,7 @@ abstract class BaseAgent
         $this->usageTokensInput += $tokensIn;
         $this->usageTokensOutput += $tokensOut;
         $this->stepModelUsed = $result['model'] ?? $this->stepModelUsed;
+        $this->usageModel = $result['model'] ?? $this->usageModel;
 
         if ($user && ($tokensIn + $tokensOut) > 0) {
             try {

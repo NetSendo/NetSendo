@@ -55,6 +55,10 @@ class PanelTranslationsTest extends TestCase
         // The ways to that page: the menu and the settings of Brain
         'js/Components/Sidebar/navigation.js',
         'js/Pages/Brain/Settings.vue',
+        // The ChatGPT plan among the AI providers
+        'js/Pages/Settings/AiIntegrations/Index.vue',
+        'js/Pages/Settings/AiIntegrations/ChatGptPlanDialog.vue',
+        'js/Pages/Settings/AiIntegrations/planFailure.js',
     ];
 
     public function test_the_listed_php_files_have_no_polish_texts_in_string_literals(): void

@@ -3264,6 +3264,59 @@
         }
     },
     "ai": {
+        "plan": {
+            "description": "Brain trabaja con su plan de ChatGPT, sin clave API.",
+            "experimental": "Experimental",
+            "connect": "Conectar",
+            "sign_in_again": "Iniciar sesión de nuevo",
+            "admin_connects": "El plan lo conecta un administrador.",
+            "in_use": "Brain usa ahora: {name}",
+            "no_key": "No hace falta clave: inicia sesión con su cuenta de ChatGPT.",
+            "status": {
+                "connected": "Conectado",
+                "sign_in": "Inicie sesión de nuevo",
+                "limited": "Límite del plan alcanzado",
+                "limited_until": "Límite del plan hasta {time}",
+                "not_included": "Esta cuenta no tiene acceso",
+                "blocked": "OpenAI no acepta este servidor"
+            },
+            "login": {
+                "title": "Conectar un plan de ChatGPT",
+                "starting": "Obteniendo un código…",
+                "step_page": "Abra la página de OpenAI e inicie sesión",
+                "open_page": "Abrir la página",
+                "step_code": "Escriba allí este código",
+                "waiting": "Esperando a que inicie sesión…",
+                "unanswered": "Ahora no podemos comprobar el inicio de sesión. Seguimos intentándolo…",
+                "valid_for": "El código es válido durante {time} más.",
+                "refused_hint": "¿La página no acepta el código? Active el inicio de sesión con código en los ajustes de seguridad de su cuenta de ChatGPT.",
+                "privacy": "Lo que envía Brain va a su cuenta de ChatGPT y sigue los ajustes de esa cuenta, incluido el que decide si las conversaciones pueden usarse para mejorar los modelos.",
+                "limits": "El trabajo de Brain cuenta para los mismos límites que sus propias conversaciones en ChatGPT.",
+                "connected_title": "Conectado",
+                "connected_text": "El plan de ChatGPT está conectado.",
+                "expired_title": "El código ha caducado",
+                "expired_text": "Pida un código nuevo y escríbalo en la página de OpenAI.",
+                "failed_title": "No se pudo iniciar sesión",
+                "failed_text": "OpenAI no ha confirmado el inicio de sesión. Pida un código nuevo e inténtelo otra vez.",
+                "new_code": "Pedir un código nuevo",
+                "done": "Listo"
+            },
+            "disconnect": {
+                "button": "Desconectar",
+                "title": "¿Desconectar el plan de ChatGPT?",
+                "text": "Borraremos el inicio de sesión guardado. Brain pasará a otro proveedor de IA conectado; si no hay ninguno, dejará de responder. Puede volver a conectar el plan más adelante.",
+                "wait": "Desconectando. Puede tardar hasta medio minuto…",
+                "done": "El plan de ChatGPT se ha desconectado"
+            },
+            "errors": {
+                "network": "No se pudo conectar con NetSendo. Compruebe su conexión a internet y vuelva a intentarlo.",
+                "session": "Su sesión ha caducado. Recargue la página e inicie sesión de nuevo.",
+                "admin_only": "Solo un administrador puede conectar o desconectar el plan de ChatGPT.",
+                "switched_off": "La conexión de un plan de ChatGPT está desactivada en este NetSendo.",
+                "too_many": "Demasiados intentos. Espere un minuto y vuelva a intentarlo.",
+                "general": "Algo ha salido mal. Inténtelo de nuevo en unos instantes."
+            }
+        },
         "title": "Integraciones de IA",
         "subtitle": "Configure integraciones de IA para usar las funciones de generación de contenido.",
         "status": {

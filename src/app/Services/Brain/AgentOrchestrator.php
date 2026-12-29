@@ -13,6 +13,8 @@ use App\Models\AiIntegration;
 use App\Models\BrainOperatorTask;
 use App\Models\User;
 use App\Services\AI\AiService;
+use App\Services\AI\ChatGptPlan\PlanException;
+use App\Services\AI\ChatGptPlan\PlanState;
 use App\Services\Brain\Agents\BaseAgent;
 use App\Services\Brain\Agents\AnalyticsAgent;
 use App\Services\Brain\Agents\CampaignAgent;
@@ -131,11 +133,9 @@ class AgentOrchestrator
 
         [$integration, $conversationModel] = $this->brainModel($settings, 'conversation');
 
-        $noModel = ['type' => 'error', 'message' => __('brain.no_ai_integration')];
-
         // Stopping a task asks no model, so it works without one
         if (!$integration && !$this->isStopForOpenConversation($message, $user, $channel, $conversationId, $forceNew)) {
-            return $noModel;
+            return ['type' => 'error', 'message' => $this->noModelText($user)];
         }
 
         // Resolve conversation: specific ID, force new, or auto-find
@@ -167,7 +167,7 @@ class AgentOrchestrator
                 $result = $stopped;
             } elseif (!$integration) {
                 // The task has ended by itself in the meantime
-                return $noModel;
+                return ['type' => 'error', 'message' => $this->noModelText($user)];
             } elseif ($pendingAgent && isset($this->agents[$pendingAgent])) {
                 // User is replying to an info request — route directly to the agent
                 $pendingIntent = $context['pending_intent'] ?? [];
@@ -291,11 +291,20 @@ class AgentOrchestrator
             // A task stopped by its token limit says so, whichever of its steps hit the limit
             $result = $this->withTaskLimitNotice($result);
 
+            // The plan may have stopped while the request was worked on: then another provider has
+            // answered, and it names the conversation too
+            if ($integration?->isChatGptPlan() && !$integration->fresh()?->isUsable()) {
+                [$next, $nextModel] = $this->brainModel($settings, 'conversation');
+                if ($next) {
+                    [$integration, $conversationModel] = [$next, $nextModel];
+                }
+            }
+
             // Step 4: Ensure model label is present for display
             $modelUsed = $result['model'] ?? null;
             if (!$modelUsed && ($result['type'] ?? '') !== 'info_request') {
-                // Agent responses use the preferred model or integration default
-                $modelUsed = $conversationModel ?: ($integration->default_model ?? null);
+                // Without a model of its own the answer has the preferred model or integration default
+                $modelUsed = $integration?->usageModel($conversationModel ?: ($integration->default_model ?: null));
             }
             if (!$modelUsed) {
                 $modelUsed = ($result['type'] ?? '') === 'info_request' ? 'Brain' : 'unknown';
@@ -392,10 +401,13 @@ class AgentOrchestrator
                 ['message' => mb_substr($message, 0, 200)]
             );
 
-            // A message stopped by its token limit explains the limit (not "skipped")
-            $errorMsg = $e instanceof TaskTokenLimitExceeded
-                ? (TaskTokenBudget::exceededMessage() ?? $e->getMessage())
-                : __('brain.processing_error');
+            // A message stopped by its token limit explains the limit (not "skipped"), and a
+            // refusal of the ChatGPT plan says what is wrong with the plan
+            $errorMsg = match (true) {
+                $e instanceof TaskTokenLimitExceeded => TaskTokenBudget::exceededMessage() ?? $e->getMessage(),
+                $e instanceof PlanException => $e->speakTo($user)->getMessage(),
+                default => __('brain.processing_error'),
+            };
             $this->conversationManager->addAssistantMessage($conversation, $errorMsg);
 
             return [
@@ -627,9 +639,13 @@ PROMPT;
         try {
             $task = $runner->start($user, $conversation, $message, $history);
         } catch (OperatorRefused $e) {
+            $plan = $e->getPrevious();
+
             return [
                 'type' => 'message',
-                'message' => $this->operatorText("refused.{$e->reason}", 'refused.other', $language),
+                'message' => $plan instanceof PlanException
+                    ? $plan->speakTo($user, $language)->getMessage()
+                    : $this->operatorText("refused.{$e->reason}", 'refused.other', $language),
                 'model' => 'Brain',
             ];
         }
@@ -793,6 +809,12 @@ PROMPT;
         return $settings->aiFor($task);
     }
 
+    /** Why there is nobody to answer: what is wrong with the connected ChatGPT plan, or that nothing is connected. */
+    protected function noModelText(User $user): string
+    {
+        return PlanState::obstacle()?->speakTo($user)->getMessage() ?? __('brain.no_ai_integration');
+    }
+
     /**
      * Give the agent the user's own words next to the classified intent, so a short or generic
      * intent never replaces what the user actually asked for.
@@ -910,6 +932,7 @@ PROMPT;
                     'agent' => $agent->getLabel(),
                     'intent' => mb_substr($intentDesc, 0, 100),
                 ]),
+                'model' => $agent->takeUsage()['model'],
                 'failed' => true,
             ];
         }
@@ -955,7 +978,9 @@ PROMPT;
         }
 
         // Autonomous mode: execute immediately
-        return $this->executePlan($plan, $user);
+        $result = $this->executePlan($plan, $user);
+
+        return $result + ['model' => $agent->takeUsage()['model']];
     }
 
     /**
@@ -1114,7 +1139,8 @@ PROMPT;
 
     /**
      * Attach the tokens the agent used to its answer. They are charged already
-     * (BaseAgent::callAi), so processMessage must not charge them again.
+     * (BaseAgent::callAi), so processMessage must not charge them again. The answer is recorded
+     * under the model the agent used; its questions stay under the name of Brain.
      */
     protected function withAgentUsage(array $result, BaseAgent $agent): array
     {
@@ -1125,7 +1151,7 @@ PROMPT;
             $result['tokens_charged'] = true;
         }
 
-        return $result;
+        return ($result['type'] ?? '') === 'info_request' ? $result : $result + ['model' => $usage['model']];
     }
 
     /** Words that ask for a web search or outside research (PL, EN, DE, ES stems). */
@@ -1430,7 +1456,7 @@ PROMPT;
         if (!$integration) {
             return [
                 'type' => 'message',
-                'message' => __('brain.no_ai_integration'),
+                'message' => $this->noModelText($user),
             ];
         }
 
@@ -1442,15 +1468,21 @@ PROMPT;
 
         TaskTokenBudget::ensureAvailable($user->id);
 
-        $provider = $this->aiService->getProvider($integration);
+        $ask = fn (AiIntegration $integration, ?string $model) => $this->aiService->getProvider($integration)
+            ->generateTextWithUsage(json_encode($messages), $model, ['max_tokens' => 8000, 'temperature' => 0.7, 'session' => "chat:{$conversation->id}"]);
         $modelToUse = $preferredModel ?: null;
-        $result = $provider->generateTextWithUsage(
-            json_encode($messages),
-            $modelToUse,
-            ['max_tokens' => 8000, 'temperature' => 0.7]
-        );
 
-        $actualModel = $modelToUse ?: ($integration->default_model ?: 'unknown');
+        try {
+            $result = $ask($integration, $modelToUse);
+        } catch (PlanException $e) {
+            [$integration, $modelToUse] = $this->aiService->standIn($e, AiBrainSettings::getForUser($user->id)) ?? throw $e;
+            $result = $ask($integration, $modelToUse);
+        }
+
+        // A provider may have used another model, or name it differently in usage records
+        $actualModel = $result['model']
+            ?? $integration->usageModel($modelToUse ?: ($integration->default_model ?: null))
+            ?? 'unknown';
 
         return [
             'type' => 'message',
@@ -1563,36 +1595,51 @@ PROMPT;
 
         $knowledgeContext = $this->knowledgeBase->getContext($user, $intent['task_type'] ?? 'general', query: $message);
         $messages = $this->conversationManager->buildAiPayload($conversation, $user, $knowledgeContext);
-        $provider = $this->aiService->getProvider($integration);
         $modelToUse = $conversationModel;
-        $actualModel = $modelToUse ?: ($integration->default_model ?: 'unknown');
 
         // Return a generator that yields chunks and persists on completion
         return (function () use (
-            $provider, $messages, $modelToUse, $actualModel,
+            $messages, $modelToUse,
             $conversation, $user, $message, $settings, $integration,
             $intent, $startTime, $onComplete
         ) {
             $fullText = '';
             $streamCompleted = false;
+            // The answer is what the ChatGPT plan says about itself
+            $planExplained = false;
 
             try {
-                foreach ($provider->generateTextStream(
-                    json_encode($messages),
-                    $modelToUse,
-                    ['max_tokens' => 8000, 'temperature' => 0.7]
-                ) as $chunk) {
-                    $fullText .= $chunk;
-                    yield $chunk;
+                while (!$streamCompleted) {
+                    $actualModel = $integration->usageModel($modelToUse ?: ($integration->default_model ?: null)) ?? 'unknown';
+
+                    try {
+                        foreach ($this->aiService->getProvider($integration)->generateTextStream(
+                            json_encode($messages),
+                            $modelToUse,
+                            ['max_tokens' => 8000, 'temperature' => 0.7, 'session' => "chat:{$conversation->id}"]
+                        ) as $chunk) {
+                            $fullText .= $chunk;
+                            yield $chunk;
+                        }
+                        $streamCompleted = true;
+                    } catch (PlanException $e) {
+                        // Another provider can begin the answer, but not go on with one half said
+                        [$integration, $modelToUse] = ($fullText === '' ? $this->aiService->standIn($e, $settings) : null) ?? throw $e;
+                    }
                 }
-                $streamCompleted = true;
             } catch (\Exception $e) {
                 Log::warning('Streaming interrupted or errored', [
                     'error' => $e->getMessage(),
                     'text_length' => strlen($fullText),
                 ]);
                 if (empty($fullText)) {
-                    $fullText = __('brain.processing_error');
+                    $planExplained = $e instanceof PlanException;
+                    $fullText = $planExplained ? $e->speakTo($user)->getMessage() : __('brain.processing_error');
+
+                    // What the plan says is for the person waiting, not only for the history
+                    if ($planExplained) {
+                        yield $fullText;
+                    }
                 }
             } finally {
                 // Estimate tokens for streaming (APIs don't return usage during stream)
@@ -1646,11 +1693,12 @@ PROMPT;
                     $estimatedInputTokens, $estimatedOutputTokens, $actualModel, $durationMs
                 );
 
-                // Notify caller with metadata (only if stream completed normally)
-                if ($streamCompleted && $onComplete) {
+                // Notify caller with metadata: after a whole answer, and after what the plan says about
+                // itself, so that the next message goes on in this conversation
+                if (($streamCompleted || $planExplained) && $onComplete) {
                     $onComplete([
                         'conversation_id' => $conversation->id,
-                        'model' => $actualModel,
+                        ...$streamCompleted ? ['model' => $actualModel] : [],
                         'title' => $conversation->fresh()->title,
                     ]);
                 }

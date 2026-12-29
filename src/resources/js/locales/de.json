@@ -3264,6 +3264,59 @@
         }
     },
     "ai": {
+        "plan": {
+            "description": "Brain arbeitet mit Ihrem ChatGPT-Abo, ohne API-Schlüssel.",
+            "experimental": "Experimentell",
+            "connect": "Verbinden",
+            "sign_in_again": "Neu anmelden",
+            "admin_connects": "Das Abo verbindet ein Administrator.",
+            "in_use": "Brain nutzt jetzt: {name}",
+            "no_key": "Kein Schlüssel nötig: Sie melden sich mit Ihrem ChatGPT-Konto an.",
+            "status": {
+                "connected": "Verbunden",
+                "sign_in": "Neu anmelden",
+                "limited": "Abo-Limit erreicht",
+                "limited_until": "Abo-Limit bis {time}",
+                "not_included": "Dieses Konto hat keinen Zugang",
+                "blocked": "OpenAI akzeptiert diesen Server nicht"
+            },
+            "login": {
+                "title": "ChatGPT-Abo verbinden",
+                "starting": "Code wird angefordert…",
+                "step_page": "Öffnen Sie die OpenAI-Seite und melden Sie sich an",
+                "open_page": "Seite öffnen",
+                "step_code": "Geben Sie dort diesen Code ein",
+                "waiting": "Warten auf Ihre Anmeldung…",
+                "unanswered": "Die Anmeldung lässt sich gerade nicht prüfen. Wir versuchen es weiter…",
+                "valid_for": "Der Code ist noch {time} gültig.",
+                "refused_hint": "Die Seite nimmt den Code nicht an? Schalten Sie die Anmeldung mit Code in den Sicherheitseinstellungen Ihres ChatGPT-Kontos ein.",
+                "privacy": "Was Brain sendet, geht an Ihr ChatGPT-Konto und unterliegt dessen Einstellungen, auch der Einstellung, ob Unterhaltungen zur Verbesserung der Modelle verwendet werden dürfen.",
+                "limits": "Die Arbeit von Brain zählt zu denselben Limits wie Ihre eigenen Unterhaltungen in ChatGPT.",
+                "connected_title": "Verbunden",
+                "connected_text": "Das ChatGPT-Abo ist verbunden.",
+                "expired_title": "Der Code ist abgelaufen",
+                "expired_text": "Fordern Sie einen neuen Code an und geben Sie ihn auf der OpenAI-Seite ein.",
+                "failed_title": "Anmeldung nicht möglich",
+                "failed_text": "OpenAI hat die Anmeldung nicht bestätigt. Fordern Sie einen neuen Code an und versuchen Sie es erneut.",
+                "new_code": "Neuen Code anfordern",
+                "done": "Fertig"
+            },
+            "disconnect": {
+                "button": "Trennen",
+                "title": "ChatGPT-Abo trennen?",
+                "text": "Wir löschen die gespeicherte Anmeldung. Brain wechselt zu einem anderen verbundenen KI-Anbieter; gibt es keinen, antwortet Brain nicht mehr. Sie können das Abo später wieder verbinden.",
+                "wait": "Die Verbindung wird getrennt. Das kann bis zu einer halben Minute dauern…",
+                "done": "Das ChatGPT-Abo wurde getrennt"
+            },
+            "errors": {
+                "network": "NetSendo ist nicht erreichbar. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+                "session": "Ihre Sitzung ist abgelaufen. Laden Sie die Seite neu und melden Sie sich erneut an.",
+                "admin_only": "Nur ein Administrator kann das ChatGPT-Abo verbinden oder trennen.",
+                "switched_off": "Das Verbinden eines ChatGPT-Abos ist in diesem NetSendo ausgeschaltet.",
+                "too_many": "Zu viele Versuche. Warten Sie eine Minute und versuchen Sie es erneut.",
+                "general": "Etwas ist schiefgelaufen. Versuchen Sie es gleich noch einmal."
+            }
+        },
         "title": "KI-Integrationen",
         "subtitle": "Konfigurieren Sie KI-Integrationen, um Funktionen zur Inhaltsgenerierung zu nutzen.",
         "status": {

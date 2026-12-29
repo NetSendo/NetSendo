@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AiIntegration;
 use App\Services\AI\AiService;
+use App\Services\AI\ChatGptPlan\PlanState;
 
 class TemplateAiService
 {
@@ -15,17 +16,35 @@ class TemplateAiService
     }
 
     /**
-     * Get an AI integration (specific or default)
+     * The integration a request asks for, or the default one when it cannot be used (any more).
+     * The model comes with the integration it was chosen for: another one uses its own default.
+     *
+     * @return array{?AiIntegration, ?string}
      */
-    protected function getIntegration(?int $integrationId = null): ?AiIntegration
+    protected function getIntegration(?int $integrationId = null, ?string $modelId = null): array
     {
-        if ($integrationId) {
-            return AiIntegration::usable()
-                ->where('id', $integrationId)
-                ->first();
+        if (!$integrationId) {
+            return [$this->aiService->getDefaultIntegration(), $modelId];
         }
 
-        return $this->aiService->getDefaultIntegration();
+        $asked = AiIntegration::usable()->find($integrationId);
+
+        return $asked ? [$asked, $modelId] : [$this->aiService->getDefaultIntegration(), null];
+    }
+
+    /**
+     * The same for work that cannot go on without an integration.
+     *
+     * @return array{AiIntegration, ?string}
+     *
+     * @throws \Exception with a sentence for the user
+     */
+    protected function requireIntegration(?int $integrationId = null, ?string $modelId = null): array
+    {
+        [$integration, $modelId] = $this->getIntegration($integrationId, $modelId);
+
+        return $integration ? [$integration, $modelId] : throw PlanState::obstacle()
+            ?? new \Exception('Brak skonfigurowanej integracji AI. Skonfiguruj ją w Ustawieniach.');
     }
 
     /**
@@ -33,7 +52,7 @@ class TemplateAiService
      */
     public function isAvailable(): bool
     {
-        return $this->getIntegration() !== null;
+        return $this->getIntegration()[0] !== null;
     }
 
     /**
@@ -46,11 +65,7 @@ class TemplateAiService
         ?int $integrationId = null,
         ?string $modelId = null
     ): string {
-        $integration = $this->getIntegration($integrationId);
-
-        if (!$integration) {
-            throw new \Exception('Brak skonfigurowanej integracji AI. Skonfiguruj ją w Ustawieniach.');
-        }
+        [$integration, $modelId] = $this->requireIntegration($integrationId, $modelId);
 
         $toneInstructions = match ($tone) {
             'formal' => 'Pisz w stylu formalnym, profesjonalnym, używając uprzejmych form.',
@@ -106,11 +121,7 @@ PROMPT;
         ?int $integrationId = null,
         ?string $modelId = null
     ): array {
-        $integration = $this->getIntegration($integrationId);
-
-        if (!$integration) {
-            throw new \Exception('Brak skonfigurowanej integracji AI.');
-        }
+        [$integration, $modelId] = $this->requireIntegration($integrationId, $modelId);
 
         $sectionTemplates = match ($sectionType) {
             'promotional' => 'sekcja promocyjna z nagłówkiem, tekstem opisującym ofertę i przyciskiem CTA',
@@ -162,11 +173,7 @@ PROMPT;
      */
     public function improveText(string $text, string $tone = 'casual', string $action = 'improve'): string
     {
-        $integration = $this->getIntegration();
-
-        if (!$integration) {
-            throw new \Exception('Brak skonfigurowanej integracji AI.');
-        }
+        [$integration] = $this->requireIntegration();
 
         $toneInstructions = match ($tone) {
             'formal' => 'formalny i profesjonalny',
@@ -270,11 +277,7 @@ PROMPT;
         ?string $modelId = null,
         array $placeholders = []
     ): string {
-        $integration = $this->getIntegration($integrationId);
-
-        if (!$integration) {
-            throw new \Exception('Brak skonfigurowanej integracji AI. Skonfiguruj ją w Ustawieniach.');
-        }
+        [$integration, $modelId] = $this->requireIntegration($integrationId, $modelId);
 
         $toneInstructions = match ($tone) {
             'formal' => 'Pisz w stylu formalnym, profesjonalnym, używając uprzejmych form.',
@@ -445,11 +448,7 @@ PROMPT;
         ?string $modelId = null,
         array $placeholders = []
     ): array {
-        $integration = $this->getIntegration($integrationId);
-
-        if (!$integration) {
-            throw new \Exception('Brak skonfigurowanej integracji AI. Skonfiguruj ją w Ustawieniach.');
-        }
+        [$integration, $modelId] = $this->requireIntegration($integrationId, $modelId);
 
         $toneInstructions = match ($tone) {
             'formal' => 'Pisz w stylu formalnym, profesjonalnym i uprzejmym.',
@@ -584,11 +583,7 @@ PROMPT;
         ?string $modelId = null
     ): array
     {
-        $integration = $this->getIntegration($integrationId);
-
-        if (!$integration) {
-            throw new \Exception('Brak skonfigurowanej integracji AI.');
-        }
+        [$integration, $modelId] = $this->requireIntegration($integrationId, $modelId);
 
         // Strip HTML tags for analysis
         $plainContent = strip_tags($emailContent);
@@ -690,11 +685,7 @@ PROMPT;
      */
     public function generateProductDescription(array $productData): array
     {
-        $integration = $this->getIntegration();
-
-        if (!$integration) {
-            throw new \Exception('Brak skonfigurowanej integracji AI.');
-        }
+        [$integration] = $this->requireIntegration();
 
         $productName = $productData['name'] ?? 'Produkt';
         $category = $productData['category'] ?? '';
@@ -740,7 +731,7 @@ PROMPT;
      */
     public function suggestDesignImprovements(array $templateStructure): array
     {
-        $integration = $this->getIntegration();
+        [$integration] = $this->getIntegration();
 
         if (!$integration) {
             return [];

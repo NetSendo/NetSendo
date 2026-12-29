@@ -79,7 +79,7 @@ You ask for something in the chat of NetSendo Brain. Brain picks the tools, fill
 
 - The GOLD plan and `BRAIN_TOOLS_ENABLED=true`.
 - A connection that is *connected* and not paused, with at least one tool that is not **Off**.
-- An AI model that can call tools. NetSendo can use tools with OpenAI, Anthropic, Google Gemini, Grok, OpenRouter and Ollama; not every model of these providers can. In the Brain settings you can choose a model for *Work with Tools*.
+- An AI model that can call tools. NetSendo can use tools with OpenAI, Anthropic, Google Gemini, Grok, OpenRouter, Ollama and a [ChatGPT plan](CHATGPT_PLAN.md); not every model of these providers can. In the Brain settings you can choose a model for *Work with Tools*.
 - A running queue worker and scheduler. The standard Docker set-up has both.
 
 Only the account owner can do this, and only in the chat in the panel (typed or spoken). Requests through an API key, the MCP connector or Telegram do not start it, and neither do team members.

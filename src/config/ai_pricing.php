@@ -13,6 +13,10 @@
 return [
 
     'models' => [
+        // Usage on a connected ChatGPT plan is not billed per token. Keep this entry first:
+        // the marked name also contains the model's own key.
+        '(chatgpt plan)' => [0.0, 0.0],
+
         // --- OpenAI (2026) ---
         'gpt-5.2' => [1.75, 14.00],
         'gpt-5-mini' => [0.25, 2.00],

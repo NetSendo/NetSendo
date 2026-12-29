@@ -7,6 +7,7 @@ use App\Models\AiExecutionLog;
 use App\Models\AiIntegration;
 use App\Models\BrainOperatorTask;
 use App\Services\AI\AiService;
+use App\Services\AI\ChatGptPlan\PlanState;
 use App\Services\AI\Tools\ToolTurn;
 use App\Services\Brain\Operator\Contracts\ToolModel;
 use Illuminate\Support\Facades\Log;
@@ -23,7 +24,9 @@ final class RoutedToolModel implements ToolModel
         $integration = AiIntegration::find($task->ai_integration_id);
 
         if (! $integration?->isUsable()) {
-            throw new RuntimeException('The AI integration of this task cannot be used.');
+            // The plan can say why
+            throw ($integration?->isChatGptPlan() ? PlanState::obstacle() : null)
+                ?? new RuntimeException('The AI integration of this task cannot be used.');
         }
 
         $started = hrtime(true);

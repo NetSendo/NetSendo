@@ -66,8 +66,9 @@ class BrainPageController extends Controller
         // provider API, so newly released models show up in the dropdown.
         $integrations = AiIntegration::with('models')
             ->active()
-            ->whereNotNull('api_key')
-            ->orWhere('provider', 'ollama')
+            ->configured()
+            // A plan that waits for its limit or a sign-in stays in the list, a switched-off one does not
+            ->when(!AiIntegration::chatGptPlanEnabled(), fn ($query) => $query->where('provider', '!=', AiIntegration::CHATGPT_PLAN))
             ->get()
             ->map(function ($integration) {
                 return [

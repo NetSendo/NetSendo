@@ -213,8 +213,9 @@ class AiBrainSettings extends Model
 
         $integration ??= app(\App\Services\AI\AiService::class)->getDefaultIntegration();
 
-        // A task with a model but no integration uses that model on the Brain integration
-        if ($integration && !empty($routed['model'])) {
+        // A task with a model but no integration uses that model on the Brain integration. A model
+        // set together with an integration stays with it: another provider does not know it
+        if ($integration && empty($routed['integration_id']) && !empty($routed['model'])) {
             $model = $routed['model'];
         }
 

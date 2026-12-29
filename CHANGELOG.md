@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+## [2.16.0] – Brain works on your ChatGPT plan - 2026-12-29
+
+**Release date:** 2026-12-29
+
+### Added
+
+- **ChatGPT plan** (experimental, every licence plan). *Settings → AI Integrations → ChatGPT* connects a ChatGPT plan by signing in with a code, without an API key. Only the installation's administrator can connect, test, change or disconnect it.
+  - While it works it is the first choice for AI text work: Brain's chat (written live), Brain's work with connected tools and the AI assistants that use the default provider. The first connection makes it Brain's model for the administrator who made it; users who had explicitly chosen another integration keep it. In the editors' AI assistants it is preselected.
+  - The models offered are those of your ChatGPT account; *Test connection* reads them again.
+  - Semantic search of the knowledge base (GOLD), voice transcription and reading images stay on an API-key provider (search also on a local Ollama, GOLD).
+  - Work done by Brain counts against the same usage limits as your own ChatGPT conversations. When the limit is reached or the sign-in expires, the next connected AI provider answers at once and works until the plan is back; with none, Brain says what is wrong with the plan. A running task with connected tools ends and says so. The administrator who connected the plan gets one notification. **A provider with an API key is paid by use: if you do not want it to take over, keep no API key connected.**
+  - The plan also rests, with its own notification, when the ChatGPT account does not include this access or OpenAI does not accept connections from the server.
+  - NetSendo shows a cost of 0 for work on the plan and records it under the model name with "(ChatGPT plan)".
+  - What is sent goes to your ChatGPT account and follows its settings; on personal plans conversations may be used to improve the provider's models until you switch that off under *Data controls*. The ChatGPT terms of use bind the account owner, and the provider may limit or switch off this access at any time.
+  - To switch the feature off, set `AI_CHATGPT_PLAN_ENABLED=false` in `.env`; a stored connection stays. New database columns are added by the usual migrations.
+  - Guide: [`docs/CHATGPT_PLAN.md`](docs/CHATGPT_PLAN.md).
+
+### Changed
+
+- **Brain's settings** no longer list an inactive Ollama integration in the model picker.
+- **A model assigned to a Brain task together with an AI integration** is no longer carried over to another integration when that integration cannot be used; the task then runs on Brain's own integration with that integration's model.
+- **An AI assistant in the editors** whose chosen AI integration was switched off while the page was open is now answered by the default integration, with that integration's model, instead of an error.
+- **Answers of Brain's agents in the chat** are now shown and counted in Brain's AI usage under the model the agent last used, not under the model set for the conversation.
+
 ## [2.15.0] – Brain uses connected tools - 2026-12-29
 
 **Release date:** 2026-12-29

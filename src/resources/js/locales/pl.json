@@ -3802,6 +3802,59 @@
         }
     },
     "ai": {
+        "plan": {
+            "description": "Brain pracuje na Twoim planie ChatGPT, bez klucza API.",
+            "experimental": "Eksperymentalne",
+            "connect": "Połącz",
+            "sign_in_again": "Zaloguj ponownie",
+            "admin_connects": "Plan podłącza administrator.",
+            "in_use": "Brain korzysta teraz z: {name}",
+            "no_key": "Klucz nie jest potrzebny: logujesz się kontem ChatGPT.",
+            "status": {
+                "connected": "Połączono",
+                "sign_in": "Zaloguj ponownie",
+                "limited": "Limit planu wyczerpany",
+                "limited_until": "Limit planu do {time}",
+                "not_included": "To konto nie ma dostępu",
+                "blocked": "OpenAI nie przyjmuje tego serwera"
+            },
+            "login": {
+                "title": "Połącz plan ChatGPT",
+                "starting": "Pobieramy kod…",
+                "step_page": "Otwórz stronę OpenAI i zaloguj się",
+                "open_page": "Otwórz stronę",
+                "step_code": "Wpisz tam ten kod",
+                "waiting": "Czekam na logowanie…",
+                "unanswered": "Nie możemy teraz sprawdzić logowania. Próbujemy dalej…",
+                "valid_for": "Kod jest ważny jeszcze {time}.",
+                "refused_hint": "Strona nie przyjmuje kodu? Włącz logowanie kodem w ustawieniach bezpieczeństwa swojego konta ChatGPT.",
+                "privacy": "To, co wysyła Brain, trafia na Twoje konto ChatGPT i podlega jego ustawieniom, także temu, które decyduje, czy rozmowy mogą służyć do ulepszania modeli.",
+                "limits": "Praca Braina zużywa te same limity co Twoje własne rozmowy w ChatGPT.",
+                "connected_title": "Połączono",
+                "connected_text": "Plan ChatGPT jest połączony.",
+                "expired_title": "Kod stracił ważność",
+                "expired_text": "Wydaj nowy kod i wpisz go na stronie OpenAI.",
+                "failed_title": "Nie udało się zalogować",
+                "failed_text": "OpenAI nie potwierdziło logowania. Wydaj nowy kod i spróbuj ponownie.",
+                "new_code": "Wydaj nowy kod",
+                "done": "Gotowe"
+            },
+            "disconnect": {
+                "button": "Rozłącz",
+                "title": "Rozłączyć plan ChatGPT?",
+                "text": "Usuniemy zapisane logowanie. Brain przejdzie na innego podłączonego dostawcę AI, a jeśli go nie ma, przestanie odpowiadać. Plan możesz później połączyć ponownie.",
+                "wait": "Rozłączamy. To może potrwać do pół minuty…",
+                "done": "Plan ChatGPT został rozłączony"
+            },
+            "errors": {
+                "network": "Nie udało się połączyć z NetSendo. Sprawdź internet i spróbuj ponownie.",
+                "session": "Sesja wygasła. Odśwież stronę i zaloguj się ponownie.",
+                "admin_only": "Tylko administrator może połączyć lub rozłączyć plan ChatGPT.",
+                "switched_off": "Łączenie planu ChatGPT jest wyłączone w tym NetSendo.",
+                "too_many": "Zbyt wiele prób. Odczekaj minutę i spróbuj ponownie.",
+                "general": "Coś poszło nie tak. Spróbuj ponownie za chwilę."
+            }
+        },
         "title": "Integracje AI",
         "subtitle": "Skonfiguruj integracje z dostawcami AI, aby korzystać z funkcji generowania treści.",
         "status": {
