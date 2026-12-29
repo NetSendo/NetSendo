@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class AiGoal extends Model
 {
+    use BelongsToBrainProject;
+
     /** Context key of the user's words and what Brain read in the files that came with them */
     public const REQUEST = 'request';
 
@@ -30,6 +33,7 @@ class AiGoal extends Model
         'progress_percent',
         'target_date',
         'completed_at',
+        'brain_project_id',
     ];
 
     protected $casts = [
@@ -43,6 +47,7 @@ class AiGoal extends Model
         'progress_percent' => 'integer',
         'target_date' => 'datetime',
         'completed_at' => 'datetime',
+        'brain_project_id' => 'integer',
     ];
 
     // ── Relations ──

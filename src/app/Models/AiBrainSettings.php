@@ -61,6 +61,7 @@ class AiBrainSettings extends Model
         'cron_max_tasks',
         'last_cron_run_at',
         'last_activity_at',
+        'general_work_enabled',
     ];
 
     /**
@@ -97,6 +98,7 @@ class AiBrainSettings extends Model
         'cron_max_tasks' => 'integer',
         'last_cron_run_at' => 'datetime',
         'last_activity_at' => 'datetime',
+        'general_work_enabled' => 'boolean',
     ];
 
     /**

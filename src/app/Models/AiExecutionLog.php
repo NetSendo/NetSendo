@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AiExecutionLog extends Model
 {
+    use BelongsToBrainProject;
+
     protected $fillable = [
         'user_id',
         'ai_action_plan_id',
@@ -21,6 +24,7 @@ class AiExecutionLog extends Model
         'tokens_output',
         'model_used',
         'duration_ms',
+        'brain_project_id',
     ];
 
     protected $casts = [
@@ -29,6 +33,7 @@ class AiExecutionLog extends Model
         'tokens_input' => 'integer',
         'tokens_output' => 'integer',
         'duration_ms' => 'integer',
+        'brain_project_id' => 'integer',
     ];
 
     public function user(): BelongsTo

@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AiConversation extends Model
 {
+    use BelongsToBrainProject;
+
     protected $fillable = [
         'user_id',
         'channel',
@@ -18,6 +21,8 @@ class AiConversation extends Model
         'message_count',
         'total_tokens',
         'last_activity_at',
+        'brain_project_id',
+        'project_choice',
     ];
 
     protected $casts = [
@@ -26,6 +31,7 @@ class AiConversation extends Model
         'last_activity_at' => 'datetime',
         'message_count' => 'integer',
         'total_tokens' => 'integer',
+        'brain_project_id' => 'integer',
     ];
 
     public function user(): BelongsTo

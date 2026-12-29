@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Jobs\IndexKnowledgeEntry;
 use App\Licensing\Feature;
+use App\Models\Concerns\BelongsToBrainProject;
 use App\Services\LicenseService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,6 +13,8 @@ use Illuminate\Support\Facades\Log;
 
 class KnowledgeEntry extends Model
 {
+    use BelongsToBrainProject;
+
     /** Longest content of an entry on SILVER, where Brain puts whole entries into prompts. */
     public const CONTENT_LIMIT = 10000;
 
@@ -74,6 +77,7 @@ class KnowledgeEntry extends Model
         'is_active',
         'usage_count',
         'last_used_at',
+        'brain_project_id',
     ];
 
     protected $casts = [
@@ -83,6 +87,7 @@ class KnowledgeEntry extends Model
         'is_active' => 'boolean',
         'usage_count' => 'integer',
         'last_used_at' => 'datetime',
+        'brain_project_id' => 'integer',
     ];
 
     /**

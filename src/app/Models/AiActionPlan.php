@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class AiActionPlan extends Model
 {
+    use BelongsToBrainProject;
+
     protected $fillable = [
         'user_id',
         'ai_conversation_id',
@@ -27,6 +30,7 @@ class AiActionPlan extends Model
         'approved_at',
         'started_at',
         'completed_at',
+        'brain_project_id',
     ];
 
     protected $casts = [
@@ -38,6 +42,7 @@ class AiActionPlan extends Model
         'approved_at' => 'datetime',
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
+        'brain_project_id' => 'integer',
     ];
 
     public function user(): BelongsTo

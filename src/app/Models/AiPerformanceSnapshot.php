@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AiPerformanceSnapshot extends Model
 {
+    use BelongsToBrainProject;
+
     protected $fillable = [
         'user_id',
         'ai_action_plan_id',
@@ -26,6 +29,7 @@ class AiPerformanceSnapshot extends Model
         'review_status',
         'campaign_sent_at',
         'captured_at',
+        'brain_project_id',
     ];
 
     protected $casts = [
@@ -40,6 +44,7 @@ class AiPerformanceSnapshot extends Model
         'bounce_rate' => 'decimal:2',
         'campaign_sent_at' => 'datetime',
         'captured_at' => 'datetime',
+        'brain_project_id' => 'integer',
     ];
 
     // ── Relations ──

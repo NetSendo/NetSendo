@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use App\Models\Concerns\HoldsOperatorContent;
 use App\Services\Brain\Operator\Enums\OperatorMode;
 use App\Services\Brain\Operator\Enums\TaskStatus;
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** One request of the owner that Brain works on with the connected tools. */
 class BrainOperatorTask extends Model
 {
+    use BelongsToBrainProject;
     use HoldsOperatorContent;
 
     /** Goes after content_days and when a person named in it is erased */
@@ -40,6 +42,7 @@ class BrainOperatorTask extends Model
         'content_pruned_at',
         'last_progress_at',
         'finished_at',
+        'brain_project_id',
     ];
 
     protected $attributes = [
@@ -69,6 +72,7 @@ class BrainOperatorTask extends Model
         'content_pruned_at' => 'datetime',
         'last_progress_at' => 'datetime',
         'finished_at' => 'datetime',
+        'brain_project_id' => 'integer',
     ];
 
     public function user(): BelongsTo
