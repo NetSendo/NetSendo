@@ -44,11 +44,15 @@ export function useAttachments(limits) {
     // One that stays on the server is removed there after a day
     const deleteOnServer = (id) => axios.delete(`/brain/api/attachments/${id}`).catch(() => {});
 
-    /** Large photos are made smaller first. What cannot be opened here is left to the server to judge. */
-    const prepared = async (file, kind) => {
-        if (kind === "pdf") return file;
+    /**
+     * Large JPEG photos are made smaller first. The other kinds can be transparent, which a JPEG
+     * made here would turn black; the server paints it white. What cannot be opened here is left
+     * to the server to judge.
+     */
+    const prepared = async (file) => {
+        if (file.type !== "image/jpeg") return file;
 
-        const limitKB = maxBytes(kind) / 1024;
+        const limitKB = limits.max_image_bytes / 1024;
         try {
             const result = await compressImage(file, { maxSizeKB: Math.min(1024, limitKB), targetSizeKB: limitKB });
             return result.file;
@@ -66,7 +70,7 @@ export function useAttachments(limits) {
     };
 
     const upload = async (item, original) => {
-        const file = await prepared(original, item.kind);
+        const file = await prepared(original);
         if (!isListed(item)) return;
         if (file.size > maxBytes(item.kind)) return fail(item, tooLarge(item.kind));
 

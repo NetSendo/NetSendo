@@ -59,6 +59,12 @@ class PanelTranslationsTest extends TestCase
         'js/Pages/Settings/AiIntegrations/Index.vue',
         'js/Pages/Settings/AiIntegrations/ChatGptPlanDialog.vue',
         'js/Pages/Settings/AiIntegrations/planFailure.js',
+        // Files in the Brain chat
+        'js/Pages/Brain/Index.vue',
+        'js/Components/Brain/Attachments/ComposerFiles.vue',
+        'js/Components/Brain/Attachments/ImageLightbox.vue',
+        'js/Components/Brain/Attachments/MessageFiles.vue',
+        'js/Components/Brain/Attachments/useAttachments.js',
     ];
 
     public function test_the_listed_php_files_have_no_polish_texts_in_string_literals(): void

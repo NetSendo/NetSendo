@@ -531,63 +531,13 @@ const showSystemMessage = (content) => {
     });
 };
 
-/**
- * What the server keeps as the answer to this message, or null. A failed answer does not say
- * which conversation it belongs to, and then it is the one used last.
- */
-const storedAnswer = async (text, fileIds, conversationId) => {
-    try {
-        let id = conversationId;
-        if (!id) {
-            const { data } = await axios.get("/brain/api/conversations", { params: { channel: "web" } });
-            id = data.data?.[0]?.id;
-        }
-        if (!id) return null;
-
-        const { data } = await axios.get(`/brain/api/conversations/${id}`);
-        const stored = data.messages || [];
-        const askedAt = stored.map((m) => m.role).lastIndexOf("user");
-        const asked = stored[askedAt];
-        const idsOf = (list) => [...list].sort((a, b) => a - b).join();
-        if (
-            !asked ||
-            (asked.content ?? "").trim() !== text ||
-            idsOf((asked.attachments ?? []).map((file) => file.id)) !== idsOf(fileIds)
-        ) {
-            return null;
-        }
-
-        const answer = stored.slice(askedAt + 1).reverse().find((m) => m.role === "assistant" && m.content?.trim());
-        return answer ? { answer, conversationId: id } : null;
-    } catch (error) {
-        return null;
-    }
-};
-
-/** Nobody should be left with an empty bubble: it gets the stored sentence, or gives way to an error. */
-const fillEmptyAnswer = async (msgId, text, fileIds, conversationId) => {
-    const isEmpty = (msg) => msg && !msg.content.trim() && !msg.plan && !taskOf(msg);
-    if (!isEmpty(messages.value.find((m) => m.id === msgId))) return;
-
-    const found = await storedAnswer(text, fileIds, conversationId);
-    // Another conversation may have been opened in the meantime
+/** Nobody should be left with an empty bubble: when no sentence came for it, an error takes its place. */
+const replaceEmptyAnswer = (msgId) => {
     const msg = messages.value.find((m) => m.id === msgId);
-    if (!msg) return;
+    if (!msg || msg.content.trim() || msg.plan || taskOf(msg)) return;
 
-    if (!found) {
-        messages.value = messages.value.filter((m) => m.id !== msgId);
-        showSystemMessage(t("brain.error_generic", "Wystąpił błąd. Spróbuj ponownie."));
-        return;
-    }
-
-    const { content, model_used, plan, metadata, tool_calls } = found.answer;
-    Object.assign(msg, { content, model_used, plan, metadata, tool_calls, notices: undefined });
-
-    if (!activeConversationId.value) {
-        activeConversationId.value = found.conversationId;
-        isNewConversation.value = false;
-        await refreshConversations();
-    }
+    messages.value = messages.value.filter((m) => m.id !== msgId);
+    showSystemMessage(t("brain.error_generic", "Wystąpił błąd. Spróbuj ponownie."));
 };
 
 const sendMessage = async () => {
@@ -596,7 +546,6 @@ const sendMessage = async () => {
     const text = newMessage.value.trim();
     // Kept for the second way of sending, because the row of files is emptied now
     const fileIds = readyIds.value;
-    const conversationId = activeConversationId.value;
 
     // Add user message to chat
     messages.value.push({
@@ -663,9 +612,10 @@ const sendMessage = async () => {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
-        let answeredIn = conversationId;
+        // The server has answered: a connection lost after that is no reason to ask again
+        let answered = false;
 
-        while (true) {
+        while (!answered) {
             const { done, value } = await reader.read();
             if (done) break;
 
@@ -683,9 +633,18 @@ const sendMessage = async () => {
                     const json = JSON.parse(payload);
 
                     if (json.done) {
+                        answered = true;
+
+                        // Nothing was said: this is the sentence stored as the answer
+                        const silent = messages.value.find(
+                            (m) => m.id === assistantMsgId,
+                        );
+                        if (json.message && silent && !silent.content.trim()) {
+                            silent.content = json.message;
+                        }
+
                         // Stream complete — update metadata
                         if (json.conversation_id) {
-                            answeredIn = json.conversation_id;
                             activeConversationId.value = json.conversation_id;
                             isNewConversation.value = false;
                             await refreshConversations();
@@ -709,8 +668,7 @@ const sendMessage = async () => {
                             msg.model_used = json.model || null;
                             msg.plan = json.plan || null;
                             msg.notices = json.notices ?? [];
-                            // Without a text it is still waiting for the stored one
-                            msg.isStreaming = !msg.content.trim();
+                            msg.isStreaming = false;
                             attachTask(msg, json.operator_task);
                         }
                     } else if (json.delta) {
@@ -729,7 +687,7 @@ const sendMessage = async () => {
             }
         }
 
-        await fillEmptyAnswer(assistantMsgId, text, fileIds, answeredIn);
+        replaceEmptyAnswer(assistantMsgId);
 
         // Ensure streaming flag is off
         const finalMsg = messages.value.find((m) => m.id === assistantMsgId);
@@ -785,7 +743,7 @@ const sendMessage = async () => {
                 attachTask(reply, data.operator_task);
                 messages.value.push(reply);
             }
-            await fillEmptyAnswer(assistantMsgId, text, fileIds, data.conversation_id ?? conversationId);
+            replaceEmptyAnswer(assistantMsgId);
         } catch (fallbackError) {
             const refused = fallbackError.response?.data;
             // An answer that broke off before its first word
