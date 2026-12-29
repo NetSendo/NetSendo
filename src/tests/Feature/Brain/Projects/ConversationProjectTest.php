@@ -247,6 +247,32 @@ class ConversationProjectTest extends TestCase
         $this->assertDecision($second, $conversation, $b, 'auto', 'adopted', null, null);
     }
 
+    public function test_a_conversation_loaded_before_its_project_was_deleted_is_read_again(): void
+    {
+        $a = $this->project('A');
+        $this->project('B');
+        $id = $this->conversation(['brain_project_id' => $a->id, 'project_choice' => 'manual', 'context' => ['kept' => 'yes']])->id;
+        $stale = AiConversation::find($id);
+        $a->delete();
+
+        $first = $this->recognition->settle($stale, $this->user, null, true, 'hello');
+        $this->assertDecision($first, $stale, null, 'auto', 'gone', null, 'A');
+        $this->assertSame(['kept' => 'yes'], $stale->fresh()->context);
+
+        $this->assertNotSame('gone', $this->recognition->settle($stale->fresh(), $this->user, null, true, 'again')->notice);
+    }
+
+    public function test_reading_again_keeps_other_unsaved_changes(): void
+    {
+        $a = $this->project('A');
+        $conversation = $this->conversation(['brain_project_id' => $a->id]);
+        $conversation->title = 'Unsaved';
+
+        $this->recognition->settle($conversation, $this->user, $a, true, 'hello');
+
+        $this->assertSame('Unsaved', $conversation->title);
+    }
+
     public function test_deleting_the_only_project_in_the_panel_is_still_told(): void
     {
         $a = $this->project('A');

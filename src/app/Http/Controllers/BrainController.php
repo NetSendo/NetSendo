@@ -13,6 +13,7 @@ use App\Models\AiPendingApproval;
 use App\Models\AiPerformanceSnapshot;
 use App\Models\BrainProject;
 use App\Models\KnowledgeEntry;
+use App\Rules\BrainProjectChoice;
 use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Attachments\AttachmentRejected;
 use App\Services\Brain\Attachments\AttachmentStore;
@@ -21,6 +22,7 @@ use App\Services\Brain\ModeController;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\Projects\ProjectLabels;
+use App\Services\Brain\Projects\ProjectRecognition;
 use App\Services\Brain\VoiceTranscriptionService;
 use App\Services\Brain\WebResearchService;
 use App\Services\Brain\Telegram\TelegramAuthService;
@@ -83,6 +85,7 @@ class BrainController extends Controller
                 $conversationId,
                 $request->boolean('force_new', false),
                 $attachmentIds,
+                $request->input('project'),
             );
         } catch (AttachmentRejected $e) {
             return $this->attachmentsRefused($e);
@@ -100,6 +103,7 @@ class BrainController extends Controller
             'attachments.*' => 'integer|distinct',
             'conversation_id' => 'nullable|integer',
             'force_new' => 'nullable|boolean',
+            'project' => ['nullable', new BrainProjectChoice],
         ];
     }
 
@@ -127,6 +131,7 @@ class BrainController extends Controller
             'audio' => 'required|file|max:25600|mimes:webm,ogg,mp3,mp4,m4a,wav,mpeg',
             'conversation_id' => 'nullable|integer',
             'force_new' => 'nullable|boolean',
+            'project' => ['nullable', new BrainProjectChoice],
         ]);
 
         $user = $request->user();
@@ -149,6 +154,7 @@ class BrainController extends Controller
                 'web',
                 $request->input('conversation_id'),
                 $request->boolean('force_new', false),
+                project: $request->input('project'),
             );
 
             // Append transcribed text for frontend display
@@ -182,6 +188,7 @@ class BrainController extends Controller
         $attachmentIds = $request->input('attachments') ?? [];
         $conversationId = $request->input('conversation_id');
         $forceNew = $request->boolean('force_new', false);
+        $project = $request->input('project');
 
         try {
             // While the answer can still be an error status
@@ -190,7 +197,7 @@ class BrainController extends Controller
             return $this->attachmentsRefused($e);
         }
 
-        return response()->stream(function () use ($user, $message, $conversationId, $forceNew, $attachmentIds) {
+        return response()->stream(function () use ($user, $message, $conversationId, $forceNew, $attachmentIds, $project) {
             // Disable output buffering for real-time streaming
             if (ob_get_level()) ob_end_clean();
 
@@ -208,6 +215,7 @@ class BrainController extends Controller
                         $metadata = $meta;
                     },
                     $attachmentIds,
+                    $project,
                 );
 
                 if ($stream === null) {
@@ -221,6 +229,7 @@ class BrainController extends Controller
                         $openedId ?? $conversationId,
                         $openedId ? false : $forceNew,
                         $attachmentIds,
+                        $project,
                     );
                 }
             } catch (AttachmentRejected $e) {
@@ -244,6 +253,7 @@ class BrainController extends Controller
                     'notices' => $result['notices'] ?? [],
                     // Only when Brain worked on it with the connected tools
                     ...isset($result['operator_task']) ? ['operator_task' => $result['operator_task']] : [],
+                    ...isset($result['project']) ? ['project' => $result['project']] : [],
                 ]) . "\n\n";
                 flush();
 
@@ -273,9 +283,9 @@ class BrainController extends Controller
 
     /**
      * Get conversation history.
-     * GET /api/brain/conversations
+     * GET /api/brain/conversations?project=<id>|none
      */
-    public function conversations(Request $request): JsonResponse
+    public function conversations(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $request->validate([
             'channel' => 'nullable|string|in:web,telegram,api',
@@ -283,17 +293,20 @@ class BrainController extends Controller
         ]);
 
         $user = $request->user();
+        $projectId = $this->showsProjects($request, $projects) ? $this->projectFilter($request) : null;
 
         // Conversations without a single message are not listed
         $conversations = AiConversation::forUser($user->id)
             ->whereHas('messages')
             ->when($request->query('channel'), fn ($q, $channel) => $q->forChannel($channel))
             ->when($request->query('search'), fn ($q, $search) => $q->where('title', 'like', '%' . addcslashes($search, '%_\\') . '%'))
+            ->when($projectId !== null, fn ($q) => $q->inProject($projectId === KnowledgeBaseService::NO_PROJECT ? null : $projectId))
             ->orderByDesc('last_activity_at')
             ->with(['messages' => function ($q) {
                 $q->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(1)->withCount('attachments');
             }])
             ->paginate(20);
+        $this->presentConversations($request, $projects, $conversations->items());
 
         return response()->json($conversations);
     }
@@ -302,7 +315,7 @@ class BrainController extends Controller
      * Get a specific conversation with messages.
      * GET /api/brain/conversations/{id}
      */
-    public function conversation(Request $request, int $id): JsonResponse
+    public function conversation(Request $request, ProjectDirectory $projects, int $id): JsonResponse
     {
         $conversation = AiConversation::forUser($request->user()->id)
             ->with('messages.attachments')
@@ -328,35 +341,47 @@ class BrainController extends Controller
             $files = $message->attachments->map->forPanel()->all();
             $message->unsetRelation('attachments')->setAttribute('attachments', $files);
         });
+        $this->presentConversations($request, $projects, [$conversation]);
 
         return response()->json($conversation);
     }
 
     /**
-     * Update a conversation (e.g. rename title).
+     * Rename a conversation, choose its project, or both.
      * PUT /api/brain/conversations/{id}
      */
-    public function updateConversation(Request $request, int $id): JsonResponse
+    public function updateConversation(Request $request, ProjectDirectory $projects, ProjectRecognition $recognition, int $id): JsonResponse
     {
         $request->validate([
-            'title' => 'required|string|max:120',
+            // Only a request that chooses a project may leave the title out
+            'title' => [...$request->filled('project') ? ['sometimes'] : [], 'required', 'string', 'max:120'],
+            'project' => ['nullable', new BrainProjectChoice],
         ]);
 
         $conversation = AiConversation::forUser($request->user()->id)->findOrFail($id);
-        $conversation->update(['title' => $request->input('title')]);
+
+        if ($request->has('title')) {
+            $conversation->update(['title' => $request->input('title')]);
+        }
+        if ($request->filled('project')) {
+            $recognition->choose($conversation, $request->user(), $request->input('project'));
+        }
+
+        $this->presentConversations($request, $projects, [$conversation]);
 
         return response()->json($conversation);
     }
 
     /**
-     * Start an empty conversation, optionally with a title. The first message goes
+     * Start an empty conversation, optionally with a title and a project. The first message goes
      * through the chat endpoint with the returned id.
      * POST /api/v1/brain/conversations
      */
-    public function storeConversation(Request $request): JsonResponse
+    public function storeConversation(Request $request, ProjectDirectory $projects, ProjectRecognition $recognition): JsonResponse
     {
         $request->validate([
             'title' => 'nullable|string|max:120',
+            'project' => ['nullable', new BrainProjectChoice],
         ]);
 
         $conversation = AiConversation::create([
@@ -367,7 +392,14 @@ class BrainController extends Controller
             'last_activity_at' => now(),
         ]);
 
-        return response()->json($conversation->fresh(), 201);
+        if ($request->filled('project')) {
+            $recognition->choose($conversation, $request->user(), $request->input('project'));
+        }
+
+        $conversation = $conversation->fresh();
+        $this->presentConversations($request, $projects, [$conversation]);
+
+        return response()->json($conversation, 201);
     }
 
     /**
@@ -408,7 +440,7 @@ class BrainController extends Controller
         $user = $request->user();
         $category = $request->query('category');
         $search = $request->query('search');
-        $projectId = $this->knowledgeFilter($request);
+        $projectId = $this->projectFilter($request);
 
         if ($search) {
             $entries = $this->knowledgeBase->search($user, $search, $category, projectId: $projectId);
@@ -526,8 +558,8 @@ class BrainController extends Controller
         };
     }
 
-    /** The `project` parameter of the list: an archived project's entries must stay reachable. */
-    private function knowledgeFilter(Request $request): ?int
+    /** The `project` parameter of a list: what belongs to an archived project must stay reachable. */
+    private function projectFilter(Request $request): ?int
     {
         $request->validate(['project' => ['nullable', function (string $attribute, mixed $value, Closure $fail) use ($request) {
             $isOwnId = is_string($value) && preg_match('/^\d+$/D', $value)
@@ -553,13 +585,31 @@ class BrainController extends Controller
      */
     private function showProjects(Request $request, ProjectDirectory $projects, iterable $entries): void
     {
-        $userId = $request->user()->id;
+        if ($this->showsProjects($request, $projects)) {
+            app(ProjectLabels::class)->add($request->user()->id, $entries);
+        }
+    }
 
-        if ($request->routeIs('api.v1.*') && ! $projects->hasAny($userId)) {
-            return;
+    private function showsProjects(Request $request, ProjectDirectory $projects): bool
+    {
+        return ! $request->routeIs('api.v1.*') || $projects->hasAny($request->user()->id);
+    }
+
+    /**
+     * Prepares conversations for an answer: without the flags Brain keeps in the context, and with
+     * their project. They are not saved afterwards.
+     *
+     * @param  iterable<AiConversation>  $conversations
+     */
+    private function presentConversations(Request $request, ProjectDirectory $projects, iterable $conversations): void
+    {
+        foreach ($conversations as $conversation) {
+            $conversation->context = ProjectRecognition::withoutFlags($conversation->context);
         }
 
-        app(ProjectLabels::class)->add($userId, $entries);
+        if ($this->showsProjects($request, $projects)) {
+            app(ProjectLabels::class)->addToConversations($request->user()->id, $conversations);
+        }
     }
 
     /**

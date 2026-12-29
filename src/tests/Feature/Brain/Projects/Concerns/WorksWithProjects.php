@@ -12,6 +12,11 @@ use App\Models\KnowledgeEntry;
 use App\Models\Mailbox;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\AI\AiProviderInterface;
+use App\Services\AI\AiService;
+use App\Services\AI\Providers\AnthropicProvider;
+use Closure;
+use Generator;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -23,6 +28,9 @@ trait WorksWithProjects
 {
     /** The text of every request sent to the fake model, in order. */
     protected array $prompts = [];
+
+    /** @var ?array{0: array<string, string|Closure>, 1: string} what the fake model answers now */
+    private ?array $modelReplies = null;
 
     protected function brainUser(): User
     {
@@ -71,20 +79,31 @@ trait WorksWithProjects
     }
 
     /**
-     * @param  array<string, string>  $replies  a needle in the prompt => the text the model answers
+     * A second call replaces the replies of the first.
+     *
+     * @param  array<string, string|Closure(): string>  $replies  a needle in the prompt => the text the model answers
      */
     protected function fakeModel(array $replies, string $default = 'Brain answer'): void
     {
+        $registered = $this->modelReplies !== null;
+        $this->modelReplies = [$replies, $default];
+
+        // Of two fakes for one address the first one answers, so there is only ever one
+        if ($registered) {
+            return;
+        }
+
         Http::preventStrayRequests();
         Http::fake([
-            'api.anthropic.com/*' => function (Request $request) use ($replies, $default) {
+            'api.anthropic.com/*' => function (Request $request) {
+                [$replies, $default] = $this->modelReplies;
                 $prompt = collect([$request['system'] ?? null, ...array_column($request['messages'] ?? [], 'content')])
                     ->flatMap(fn ($content) => is_array($content) ? array_column($content, 'text') : [$content])
                     ->filter()
                     ->implode("\n");
                 $this->prompts[] = $prompt;
 
-                $text = collect($replies)->first(fn ($reply, $needle) => str_contains($prompt, $needle), $default);
+                $text = value(collect($replies)->first(fn ($reply, $needle) => str_contains($prompt, $needle), $default));
 
                 return Http::response([
                     'content' => [['type' => 'text', 'text' => $text]],
@@ -92,6 +111,48 @@ trait WorksWithProjects
                 ]);
             },
         ]);
+    }
+
+    /** Streamed answers come from the fake model too: the real request would leave the process. */
+    protected function fakeStreams(): void
+    {
+        $this->app->instance(AiService::class, new class extends AiService
+        {
+            public function getProvider(AiIntegration $integration): AiProviderInterface
+            {
+                return (new class extends AnthropicProvider
+                {
+                    protected function makeStreamingRequest(string $url, array $data, array $headers = [], int $timeout = 120): Generator
+                    {
+                        foreach (str_split(Http::post($url, $data)->json('content.0.text'), 6) as $part) {
+                            yield 'data: '.json_encode(['type' => 'content_block_delta', 'delta' => ['text' => $part]]);
+                        }
+                    }
+                })->setIntegration($integration);
+            }
+        });
+    }
+
+    /**
+     * Send a message over the stream and read the answer to its end.
+     *
+     * @return list<array<string, mixed>> what the browser receives
+     */
+    protected function streamed(string $message, array $extra = []): array
+    {
+        // The route ends the innermost output buffer, which has to be ours
+        $sent = '';
+        ob_start(function (string $chunk) use (&$sent) {
+            $sent .= $chunk;
+
+            return '';
+        });
+        ob_start();
+        $this->actingAs($this->user)->postJson(route('brain.api.chat.stream'), ['message' => $message, ...$extra])
+            ->assertOk()->baseResponse->sendContent();
+        ob_end_clean();
+
+        return array_map(fn (string $line) => json_decode(substr($line, 6), true), array_values(array_filter(explode("\n\n", $sent))));
     }
 
     protected function promptWith(string $needle): ?string

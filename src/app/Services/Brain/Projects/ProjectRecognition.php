@@ -5,6 +5,7 @@ namespace App\Services\Brain\Projects;
 use App\Models\AiConversation;
 use App\Models\BrainProject;
 use App\Models\User;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -22,7 +23,46 @@ final class ProjectRecognition
 
     public const UNRECOGNISED_TOLD = 'project_unrecognised_told';
 
+    private const DESCRIPTION_IN_PROMPT = 160;
+
     public function __construct(private ProjectDirectory $directory) {}
+
+    /**
+     * What a prompt that is sent anyway asks about the project of the message. Empty when there is
+     * nothing to choose from, or when the owner chose to work without a project.
+     */
+    public function promptBlock(User $user, AiConversation $conversation): string
+    {
+        $projects = $this->directory->active($user->id);
+
+        if ($projects->isEmpty() || ($conversation->project_choice === 'manual' && $conversation->brain_project_id === null)) {
+            return '';
+        }
+
+        $lines = $projects->map(fn (BrainProject $project) => $this->promptLine($project))->implode("\n");
+        $current = $this->directory->find($user->id, $conversation->brain_project_id);
+        $currentLine = $current ? ProjectContext::printedName($current)." (id {$current->id})" : 'none';
+
+        return <<<TEXT
+        PROJECTS of this account (separate businesses of the owner):
+        {$lines}
+        Current project of this conversation: {$currentLine}
+        Add to your JSON: "project_id": the id of the project this message is for, or null.
+        Keep the current project unless the message is clearly for another one. Comparing with another project or mentioning it is not a move. A product named only as the tool to work in ("set up an autoresponder in NetSendo for the GAPLI list") is not the project.
+        TEXT;
+    }
+
+    /** The project a model named; a wrong id counts as none. */
+    public function fromAnswer(User $user, mixed $projectId): ?BrainProject
+    {
+        return $this->directory->find($user->id, $projectId);
+    }
+
+    /** The context of a conversation as others may see it: the flags are only for this class. */
+    public static function withoutFlags(?array $context): ?array
+    {
+        return $context === null ? null : array_diff_key($context, array_flip([self::GONE, self::INHERITED, self::UNRECOGNISED_TOLD]));
+    }
 
     /**
      * The owner's own choice: 'auto', 'none' or the id of an active project.
@@ -54,6 +94,8 @@ final class ProjectRecognition
      */
     public function settle(AiConversation $conversation, User $user, ?BrainProject $recognised, bool $asked, string $message): ?ProjectDecision
     {
+        $this->readAgain($conversation);
+
         if (! $this->directory->hasAny($user->id)
             && $conversation->brain_project_id === null
             && ! isset($conversation->context[self::GONE])) {
@@ -156,6 +198,34 @@ final class ProjectRecognition
         }
 
         return [null, null, null];
+    }
+
+    /**
+     * A model may have worked for a while since both were read, and the project can be archived or
+     * deleted meanwhile. Other changes of the conversation stay as they are.
+     */
+    private function readAgain(AiConversation $conversation): void
+    {
+        $this->directory->forget($conversation->user_id);
+
+        $stored = AiConversation::whereKey($conversation->getKey())->first(['brain_project_id', 'project_choice', 'context'])?->getAttributes();
+
+        if ($stored !== null) {
+            $conversation->setRawAttributes([...$conversation->getAttributes(), ...$stored]);
+            $conversation->syncOriginalAttributes(array_keys($stored));
+        }
+    }
+
+    private function promptLine(BrainProject $project): string
+    {
+        // A stored row may hold anything as aliases
+        $aliases = collect($project->aliases)->filter(fn ($alias) => is_string($alias) && filled($alias))
+            ->map(ProjectContext::printedName(...))->implode(', ');
+        $description = mb_substr(Str::squish((string) $project->description), 0, self::DESCRIPTION_IN_PROMPT);
+
+        return "- id {$project->id}: ".ProjectContext::printedName($project)
+            .($aliases === '' ? '' : " (also: {$aliases})")
+            .($description === '' ? '' : " — {$description}");
     }
 
     private function dropFlags(AiConversation $conversation, string ...$flags): void

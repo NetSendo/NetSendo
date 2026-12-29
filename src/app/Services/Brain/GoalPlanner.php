@@ -31,8 +31,10 @@ class GoalPlanner
      * Determine if a user message describes a high-level goal (vs. a simple action).
      * Uses AI to distinguish between "create a campaign" (action) and
      * "re-engage 500 inactive users over the next 2 weeks" (goal).
+     *
+     * @param  string  $projectBlock  asks for the project of the message in the same answer (ProjectRecognition::promptBlock())
      */
-    public function isGoalRequest(string $message, User $user): ?array
+    public function isGoalRequest(string $message, User $user, string $projectBlock = ''): ?array
     {
         // The model assigned to this task in the Brain settings, else the Brain model
         [$integration, $brainModel] = \App\Models\AiBrainSettings::getForUser($user->id)->aiFor('orchestration');
@@ -74,6 +76,10 @@ Respond in VALID JSON ONLY:
 IMPORTANT: Respond in {$langName}.
 PROMPT;
 
+        if ($projectBlock !== '') {
+            $prompt .= "\n\n" . $projectBlock;
+        }
+
         try {
             $response = BrainAi::generate($user, 'goal_detection', $prompt, $integration, [
                 'model' => $brainModel,
@@ -84,7 +90,7 @@ PROMPT;
             $data = $this->parseJson($response);
 
             if ($data && ($data['is_goal'] ?? false) && ($data['confidence'] ?? 0) >= 0.6) {
-                return $data;
+                return $data + ['project_id' => null];
             }
         } catch (\Exception $e) {
             Log::warning('GoalPlanner: goal detection failed', ['error' => $e->getMessage()]);
