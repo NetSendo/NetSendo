@@ -72,6 +72,7 @@ class PanelTranslationsTest extends TestCase
         'js/Components/Brain/Projects/ProjectForm.vue',
         'js/Components/Brain/Projects/ProjectProfile.vue',
         'js/Components/Brain/Projects/requests.js',
+        'js/Components/Brain/Projects/useProjectForm.js',
     ];
 
     public function test_the_listed_php_files_have_no_polish_texts_in_string_literals(): void

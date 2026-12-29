@@ -3,12 +3,12 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
 import { errorClass, fieldClass, hintClass, labelClass } from "@/Components/Ui/fieldClass";
-import { LIMITS, addAlias } from "./useProjectForm";
+import { LIMITS, addAlias, removeAlias } from "./useProjectForm";
 
 /**
  * The fields of a project, without a frame or buttons: the dialog of a new project and the first
  * tab of its page put them in a form of their own. The state comes from useProjectForm() and is
- * changed in place.
+ * changed in place, the messages of the other names included.
  */
 const props = defineProps({
     form: { type: Object, required: true },
@@ -46,7 +46,7 @@ const add = () => {
 };
 
 const remove = async (index) => {
-    props.form.aliases.splice(index, 1);
+    removeAlias(props.form, props.errors, index);
     // The button that was pressed is gone
     await nextTick();
     aliasInput.value?.focus();

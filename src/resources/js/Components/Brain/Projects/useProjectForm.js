@@ -24,6 +24,27 @@ export const addAlias = (form) => {
     form.aliasDraft = "";
 };
 
+/**
+ * Takes a name off the list. The server's messages point at places in the list, so the message of
+ * this name goes with it and those of the names after it move up by one.
+ *
+ * `errors` is changed in place: a new object would mean a new answer, and move the focus.
+ */
+export const removeAlias = (form, errors, index) => {
+    form.aliases.splice(index, 1);
+
+    const old = Object.entries(errors).filter(([field]) => field.split(".")[0] === "aliases");
+
+    old.forEach(([field]) => delete errors[field]);
+    old.forEach(([field, message]) => {
+        // NaN for a message about the whole list, which has just changed
+        const place = Number(field.split(".")[1]);
+
+        if (place < index) errors[field] = message;
+        if (place > index) errors[`aliases.${place - 1}`] = message;
+    });
+};
+
 /** The server calls one of the other names "aliases.0"; the reader knows the field by its label. */
 const readable = (fields, t) =>
     Object.fromEntries(

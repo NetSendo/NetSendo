@@ -155,7 +155,6 @@ const restore = async (project) => {
                             <span class="font-medium tabular-nums text-slate-900 dark:text-white">{{ project.counts[count.key] }}</span>
                         </li>
                     </ul>
-                    <p v-if="resultsOf(project)" class="text-sm tabular-nums text-slate-600 dark:text-slate-400">{{ resultsOf(project) }}</p>
 
                     <ProjectAutonomy
                         :project="project"
@@ -163,6 +162,7 @@ const restore = async (project) => {
                         @changed="sync"
                         @notify="showToast"
                     />
+                    <p v-if="resultsOf(project)" class="text-sm tabular-nums text-slate-600 dark:text-slate-400">{{ resultsOf(project) }}</p>
                 </li>
             </ul>
 
