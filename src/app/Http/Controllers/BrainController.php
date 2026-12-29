@@ -400,6 +400,8 @@ class BrainController extends Controller
     /**
      * Get knowledge base entries.
      * GET /api/brain/knowledge?project=<id>|none
+     *
+     * The list of the panel also takes include_inactive=1; the public API ignores it.
      */
     public function knowledge(Request $request, ProjectDirectory $projects): JsonResponse
     {
@@ -415,7 +417,8 @@ class BrainController extends Controller
             return response()->json($entries);
         }
 
-        $grouped = $this->knowledgeBase->getAllGrouped($user, $projectId);
+        $includeInactive = $request->routeIs('brain.api.knowledge.index') && $request->boolean('include_inactive');
+        $grouped = $this->knowledgeBase->getAllGrouped($user, $projectId, $includeInactive);
         $this->showProjects($request, $projects, $grouped->flatten(1));
 
         return response()->json([

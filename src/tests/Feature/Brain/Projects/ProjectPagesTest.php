@@ -95,6 +95,23 @@ class ProjectPagesTest extends TestCase
             ->assertJsonPath('categories', KnowledgeEntry::CATEGORIES);
     }
 
+    public function test_the_panel_lists_switched_off_entries_when_asked_to(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $on = $this->entry('On', $gapli);
+        $off = $this->entry('Off', $gapli);
+        $off->update(['is_active' => false]);
+        $this->entry('Off elsewhere', $this->project('NetSendo'))->update(['is_active' => false]);
+
+        $ids = fn (array $query) => $this->actingAs($this->user)
+            ->getJson(route('brain.api.knowledge.index', ['project' => $gapli->id, ...$query]))->assertOk()
+            ->collect('entries')->flatten(1)->pluck('id')->sort()->values()->all();
+
+        $this->assertSame([$on->id, $off->id], $ids(['include_inactive' => 1]));
+        $this->assertSame([$on->id], $ids([]));
+        $this->assertSame([$on->id], $ids(['include_inactive' => 0]));
+    }
+
     public function test_the_panel_refuses_the_entries_of_a_foreign_project(): void
     {
         $this->actingAs($this->user)

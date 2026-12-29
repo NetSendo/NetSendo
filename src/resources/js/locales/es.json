@@ -10025,8 +10025,6 @@
                 "move_submit": "Mover",
                 "moving": "Moviendo...",
                 "moved": "Entradas movidas: {count}",
-                "switched_off": "Las entradas desactivadas de este proyecto no están en esta lista ({count}).",
-                "open_settings": "Verlas en los ajustes de Brain",
                 "retry": "Reintentar",
                 "gone": "Esta entrada ya no existe. Recarga la página."
             }

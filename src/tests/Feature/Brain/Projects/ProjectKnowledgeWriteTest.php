@@ -250,6 +250,19 @@ class ProjectKnowledgeWriteTest extends TestCase
             ->assertStatus(422)->assertJsonValidationErrors('project_id');
     }
 
+    public function test_the_public_api_never_lists_switched_off_entries(): void
+    {
+        $this->withApiKey(['brain:write']);
+        $on = $this->entry('On', null);
+        $this->entry('Off', null)->update(['is_active' => false]);
+
+        $plain = $this->getJson('/api/v1/brain/knowledge')->assertOk()
+            ->assertJsonCount(1, 'entries.company')->assertJsonPath('entries.company.0.id', $on->id);
+        $asked = $this->getJson('/api/v1/brain/knowledge?include_inactive=1')->assertOk();
+
+        $this->assertSame($plain->json(), $asked->json());
+    }
+
     public function test_the_public_api_of_an_account_without_projects_gets_no_project_keys(): void
     {
         $this->withApiKey(['brain:write']);

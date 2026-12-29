@@ -10440,8 +10440,6 @@
                 "move_submit": "Move",
                 "moving": "Moving...",
                 "moved": "Moved entries: {count}",
-                "switched_off": "Switched-off entries of this project are not on this list ({count}).",
-                "open_settings": "Show them in Brain's settings",
                 "retry": "Try again",
                 "gone": "This entry no longer exists. Reload the page."
             }

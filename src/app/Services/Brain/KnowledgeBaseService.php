@@ -672,12 +672,13 @@ PROMPT;
     }
 
     /**
-     * Get all entries for a user grouped by category, of all projects or of one.
+     * Get all entries for a user grouped by category, of all projects or of one. Brain reads
+     * only the active ones; the switched-off ones are for the owner, who can switch them on again.
      */
-    public function getAllGrouped(User $user, ?int $projectId = null): Collection
+    public function getAllGrouped(User $user, ?int $projectId = null, bool $includeInactive = false): Collection
     {
         return $this->ofProject(KnowledgeEntry::forUser($user->id), $projectId)
-            ->active()
+            ->when(! $includeInactive, fn (Builder $query) => $query->active())
             ->byRelevance()
             ->get()
             ->groupBy('category');

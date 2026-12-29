@@ -10435,8 +10435,6 @@
                 "move_submit": "Przenieś",
                 "moving": "Przenoszenie...",
                 "moved": "Przeniesione wpisy: {count}",
-                "switched_off": "Na tej liście nie ma wyłączonych wpisów tego projektu ({count}).",
-                "open_settings": "Zobacz je w ustawieniach Braina",
                 "retry": "Spróbuj ponownie",
                 "gone": "Tego wpisu już nie ma. Odśwież stronę."
             }

@@ -9674,8 +9674,6 @@
                 "move_submit": "Verschieben",
                 "moving": "Verschieben...",
                 "moved": "Verschobene Einträge: {count}",
-                "switched_off": "Ausgeschaltete Einträge dieses Projekts stehen nicht in dieser Liste ({count}).",
-                "open_settings": "In den Brain-Einstellungen ansehen",
                 "retry": "Erneut versuchen",
                 "gone": "Diesen Eintrag gibt es nicht mehr. Laden Sie die Seite neu."
             }
