@@ -206,9 +206,12 @@ class AiService
      */
     public function getDefaultIntegration(): ?AiIntegration
     {
-        // Usable = active and covered by the licence (no OpenRouter/Ollama without GOLD)
+        // Usable = active, covered by the licence (no OpenRouter/Ollama without GOLD) and,
+        // for the ChatGPT plan, working. A working plan goes before the API keys.
         return AiIntegration::usable()
-            ->where(fn ($query) => $query->whereNotNull('api_key')->orWhere('provider', 'ollama'))
+            ->configured()
+            ->orderByRaw('CASE WHEN provider = ? THEN 0 ELSE 1 END', [AiIntegration::CHATGPT_PLAN])
+            ->orderBy('id')
             ->first();
     }
 }

@@ -16,6 +16,44 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | AI: ChatGPT plan
+    |--------------------------------------------------------------------------
+    |
+    | The "openai_chatgpt" AI provider: an administrator connects a ChatGPT plan
+    | by signing in with a one-time code, so no API key is needed. Switched off,
+    | the provider is not offered and a connected plan is not used.
+    |
+    */
+
+    'ai' => [
+        'chatgpt_plan' => [
+            'enabled' => env('AI_CHATGPT_PLAN_ENABLED', true),
+            'client_id' => 'app_EMoamEEZ73f0CkXaXp7hrann',
+            'auth_url' => 'https://auth.openai.com',
+            'device_page' => 'https://auth.openai.com/codex/device',
+            'api_url' => 'https://chatgpt.com/backend-api/codex',
+            'originator' => 'netsendo',
+            // Query value of the model list; a lower one may hide newer models
+            'client_version' => '99.0.0',
+            'reasoning_effort' => 'low',
+            'instructions' => 'You are NetSendo Brain, the assistant of a marketing and CRM application.',
+            // Seconds
+            'request_timeout' => 300,
+            'renew_before_seconds' => 300,
+            // Wait after a usage limit when no reset time is given
+            'limit_retry_minutes' => 15,
+            'models' => [
+                ['model_id' => 'gpt-6.3-astra', 'display_name' => 'GPT-6.3-Astra'],
+                ['model_id' => 'gpt-6.2-sol', 'display_name' => 'GPT-6.2-Sol'],
+                ['model_id' => 'gpt-6.1-terra', 'display_name' => 'GPT-6.1-Terra'],
+                ['model_id' => 'gpt-6-luna', 'display_name' => 'GPT-6-Luna'],
+                ['model_id' => 'gpt-5.6-luna', 'display_name' => 'GPT-5.6-Luna'],
+            ],
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | GitHub Repository
     |--------------------------------------------------------------------------
     |

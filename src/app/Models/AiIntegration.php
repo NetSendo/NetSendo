@@ -14,6 +14,22 @@ class AiIntegration extends Model
      */
     public const GOLD_PROVIDERS = ['openrouter', 'ollama'];
 
+    /**
+     * The ChatGPT plan provider: connected by signing in with a code instead of an API key.
+     * There is at most one such integration per installation.
+     */
+    public const CHATGPT_PLAN = 'openai_chatgpt';
+
+    /** Values of plan_status. */
+    public const PLAN_CONNECTED = 'connected';
+
+    public const PLAN_SIGN_IN = 'sign_in_required';
+
+    public const PLAN_LIMITED = 'limited';
+
+    /** Added to model names in usage records, so that usage on the plan is priced at zero. */
+    public const PLAN_MODEL_MARK = ' (ChatGPT plan)';
+
     protected $fillable = [
         'provider',
         'name',
@@ -32,10 +48,18 @@ class AiIntegration extends Model
         'api_key' => 'encrypted',
         'is_active' => 'boolean',
         'last_tested_at' => 'datetime',
+        'oauth_access_token' => 'encrypted',
+        'oauth_refresh_token' => 'encrypted',
+        'oauth_expires_at' => 'datetime',
+        'plan_limited_until' => 'datetime',
     ];
 
     protected $hidden = [
         'api_key',
+        'oauth_access_token',
+        'oauth_refresh_token',
+        'oauth_account_id',
+        'oauth_residency',
     ];
 
     protected $appends = [
@@ -58,6 +82,48 @@ class AiIntegration extends Model
         return $this->hasMany(AiModel::class);
     }
 
+    /** Whether the installation offers the ChatGPT plan at all. */
+    public static function chatGptPlanEnabled(): bool
+    {
+        return (bool) config('netsendo.ai.chatgpt_plan.enabled');
+    }
+
+    /** The installation's ChatGPT plan integration, in whatever state it is. */
+    public static function chatGptPlan(): ?self
+    {
+        return self::where('provider', self::CHATGPT_PLAN)->first();
+    }
+
+    public function isChatGptPlan(): bool
+    {
+        return $this->provider === self::CHATGPT_PLAN;
+    }
+
+    /**
+     * Whether the plan can answer a request now: offered, signed in and not waiting out a
+     * usage limit. scopeUsable() states the same condition in SQL.
+     */
+    public function planWorks(): bool
+    {
+        // The raw value: knowing that a token is there needs no decryption
+        if (!self::chatGptPlanEnabled() || empty($this->attributes['oauth_refresh_token'])) {
+            return false;
+        }
+
+        return $this->plan_status === self::PLAN_CONNECTED
+            || ($this->plan_status === self::PLAN_LIMITED && (bool) $this->plan_limited_until?->isPast());
+    }
+
+    /** The model name to record usage under. Never send it to the provider. */
+    public function usageModel(?string $model): ?string
+    {
+        if ($model === null || !$this->isChatGptPlan()) {
+            return $model;
+        }
+
+        return $model . self::PLAN_MODEL_MARK;
+    }
+
     /**
      * Get all available providers with their configurations.
      */
@@ -73,6 +139,17 @@ class AiIntegration extends Model
                 'logo' => 'openai',
                 'color' => '#10A37F',
             ],
+            ...(self::chatGptPlanEnabled() ? [self::CHATGPT_PLAN => [
+                'name' => 'ChatGPT',
+                'description' => 'Modele z Twojego planu ChatGPT, logowanie kodem, bez klucza API',
+                'requires_api_key' => false,
+                'supports_base_url' => false,
+                'default_base_url' => config('netsendo.ai.chatgpt_plan.api_url'),
+                'logo' => 'openai',
+                'color' => '#10A37F',
+                'auth' => 'device_code',
+                'experimental' => true,
+            ]] : []),
             'anthropic' => [
                 'name' => 'Anthropic',
                 'description' => 'Claude Opus 4.8, Sonnet 5, Haiku 4.5 i starsze modele',
@@ -134,6 +211,10 @@ class AiIntegration extends Model
      */
     public static function getDefaultModels(string $provider): array
     {
+        if ($provider === self::CHATGPT_PLAN) {
+            return config('netsendo.ai.chatgpt_plan.models', []);
+        }
+
         $models = [
             'openai' => [
                 ['model_id' => 'gpt-5.2', 'display_name' => 'GPT-5.2'],
@@ -258,7 +339,8 @@ class AiIntegration extends Model
 
     /**
      * Active integrations the licence in effect lets the app call: without GOLD this
-     * leaves out OpenRouter and Ollama. Use it wherever an integration is picked for a call.
+     * leaves out OpenRouter and Ollama. The ChatGPT plan is in only while it works (see
+     * planWorks()). Use it wherever an integration is picked for a call.
      */
     public function scopeUsable($query)
     {
@@ -268,7 +350,35 @@ class AiIntegration extends Model
             $query->whereNotIn('provider', self::GOLD_PROVIDERS);
         }
 
-        return $query;
+        return $query->where(function ($query) {
+            $query->where('provider', '!=', self::CHATGPT_PLAN);
+
+            if (!self::chatGptPlanEnabled()) {
+                return;
+            }
+
+            $query->orWhere(fn ($plan) => $plan
+                ->whereNotNull('oauth_refresh_token')
+                ->where(fn ($state) => $state
+                    ->where('plan_status', self::PLAN_CONNECTED)
+                    ->orWhere(fn ($limited) => $limited
+                        ->where('plan_status', self::PLAN_LIMITED)
+                        ->where('plan_limited_until', '<', now()))));
+        });
+    }
+
+    /**
+     * Integrations that have something to identify themselves with: an API key, a ChatGPT
+     * plan sign-in, or nothing needed (Ollama).
+     */
+    public function scopeConfigured($query)
+    {
+        return $query->where(fn ($query) => $query
+            ->whereNotNull('api_key')
+            ->orWhere('provider', 'ollama')
+            ->orWhere(fn ($plan) => $plan
+                ->where('provider', self::CHATGPT_PLAN)
+                ->whereNotNull('oauth_refresh_token')));
     }
 
     /**
@@ -280,12 +390,15 @@ class AiIntegration extends Model
     }
 
     /**
-     * Active and covered by the licence in effect (see scopeUsable()).
+     * Active, covered by the licence in effect and, for the ChatGPT plan, working
+     * (see scopeUsable()).
      */
     public function isUsable(): bool
     {
         $feature = self::featureForProvider($this->provider);
 
-        return $this->is_active && (!$feature || app(LicenseService::class)->allows($feature));
+        return $this->is_active
+            && (!$feature || app(LicenseService::class)->allows($feature))
+            && (!$this->isChatGptPlan() || $this->planWorks());
     }
 }

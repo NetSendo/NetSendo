@@ -65,7 +65,11 @@ class AiIntegrationController extends Controller
      */
     public function store(Request $request)
     {
-        $providers = array_keys(AiIntegration::getProviders());
+        // The ChatGPT plan is connected by signing in, never through this form
+        $providers = array_values(array_diff(
+            array_keys(AiIntegration::getProviders()),
+            [AiIntegration::CHATGPT_PLAN]
+        ));
 
         $validated = $request->validate([
             'provider' => ['required', 'string', Rule::in($providers)],

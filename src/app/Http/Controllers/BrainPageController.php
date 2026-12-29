@@ -66,8 +66,7 @@ class BrainPageController extends Controller
         // provider API, so newly released models show up in the dropdown.
         $integrations = AiIntegration::with('models')
             ->active()
-            ->whereNotNull('api_key')
-            ->orWhere('provider', 'ollama')
+            ->configured()
             ->get()
             ->map(function ($integration) {
                 return [

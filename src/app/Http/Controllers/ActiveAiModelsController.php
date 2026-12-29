@@ -15,10 +15,7 @@ class ActiveAiModelsController extends Controller
     {
         $integrations = AiIntegration::with('models')
             ->usable()
-            ->where(function ($query) {
-                $query->whereNotNull('api_key')
-                    ->orWhere('provider', 'ollama');
-            })
+            ->configured()
             ->get()
             ->map(function ($integration) {
                 // availableModels() merges the default catalog with stored/fetched
