@@ -17,6 +17,8 @@ use App\Services\Brain\Attachments\AttachmentRejected;
 use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\KnowledgeBaseService;
 use App\Services\Brain\ModeController;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\VoiceTranscriptionService;
 use App\Services\Brain\WebResearchService;
 use App\Services\Brain\Telegram\TelegramAuthService;
@@ -25,6 +27,7 @@ use App\Services\Brain\WeeklyDigestService;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Skills\ResearchSkill;
 use App\Services\LicenseService;
+use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -654,12 +657,12 @@ class BrainController extends Controller
                 app(LicenseService::class)->ensureAllows(Feature::BrainAutonomy);
 
                 $goalPlanner = app(\App\Services\Brain\GoalPlanner::class);
-                $goal = $goalPlanner->createGoal(
+                $goal = CurrentProject::runId($approval->brain_project_id, fn () => $goalPlanner->createGoal(
                     $user,
                     $goalData['title'],
                     $goalData['description'] ?? null,
                     $goalData['priority'] ?? 'medium',
-                );
+                ));
                 $approval->update(['status' => 'approved', 'decided_at' => now()]);
 
                 return response()->json([
@@ -724,8 +727,10 @@ class BrainController extends Controller
      * Create a new goal manually.
      * POST /brain/api/goals
      */
-    public function createGoal(Request $request): JsonResponse
+    public function createGoal(Request $request, ProjectDirectory $projects): JsonResponse
     {
+        $project = null;
+
         $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string|max:2000',
@@ -733,6 +738,13 @@ class BrainController extends Controller
             'success_criteria' => 'nullable|array',
             'target_metric' => 'nullable|string|in:open_rate,click_rate,subscribers,revenue_30d',
             'target_value' => 'nullable|numeric|min:0|required_with:target_metric',
+            'project_id' => ['nullable', function (string $attribute, mixed $value, Closure $fail) use ($request, $projects, &$project) {
+                $project = $projects->find($request->user()->id, $value);
+
+                if ($project === null) {
+                    $fail('validation.exists')->translate();
+                }
+            }],
         ]);
 
         try {
@@ -745,6 +757,7 @@ class BrainController extends Controller
                 'target_metric' => $request->input('target_metric'),
                 'target_value' => $request->input('target_value'),
                 'status' => 'active',
+                'brain_project_id' => $project?->id,
             ]);
 
             return response()->json($goal, 201);

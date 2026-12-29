@@ -20,6 +20,7 @@ use App\Services\Brain\ConversationManager;
 use App\Services\Brain\Operator\Contracts\ToolModel;
 use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
+use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Tools\Enums\ToolLevel;
 use Carbon\CarbonInterface;
 use Closure;
@@ -149,6 +150,12 @@ final class OperatorRunner
      * @param  ?int  $seconds  that a request can give; null in the queue
      */
     public function advance(BrainOperatorTask $task, ?int $seconds = null): BrainOperatorTask
+    {
+        return CurrentProject::runId($task->brain_project_id, fn () => $this->workOn($task, $seconds));
+    }
+
+    /** The work of advance(), in the project of the task. */
+    private function workOn(BrainOperatorTask $task, ?int $seconds): BrainOperatorTask
     {
         $deadline = hrtime(true) + min($seconds ?? self::RUN_SECONDS, self::RUN_SECONDS) * 1_000_000_000;
         $timeout = $seconds === null ? null : $seconds + 15;

@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Attachments\AttachmentRejected;
 use App\Services\Brain\Attachments\AttachmentStore;
+use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\VoiceTranscriptionService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\App;
@@ -1004,12 +1005,12 @@ class TelegramBotService
             if ($approved) {
                 // Create the goal
                 $goalPlanner = app(\App\Services\Brain\GoalPlanner::class);
-                $goal = $goalPlanner->createGoal(
+                $goal = CurrentProject::runId($approval->brain_project_id, fn () => $goalPlanner->createGoal(
                     $user,
                     $goalData['title'],
                     $goalData['description'] ?? null,
                     $goalData['priority'] ?? 'medium',
-                );
+                ));
 
                 $approval->update(['status' => 'approved']);
 

@@ -37,6 +37,7 @@ use App\Services\Brain\Operator\Enums\TaskStatus;
 use App\Services\Brain\Operator\OperatorAvailability;
 use App\Services\Brain\Operator\OperatorRefused;
 use App\Services\Brain\Operator\OperatorRunner;
+use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Skills\ResearchSkill;
 use Illuminate\Database\Eloquent\Builder;
@@ -1123,7 +1124,10 @@ PROMPT;
     public function executePlan(AiActionPlan $plan, User $user): array
     {
         // A plan run is one task with its own token limit (inside a chat message: part of it)
-        return TaskTokenBudget::run($user, fn () => $this->runPlan($plan, $user));
+        return CurrentProject::runId($plan->brain_project_id, fn () => TaskTokenBudget::run(
+            $user,
+            fn () => $this->runPlan($plan, $user),
+        ));
     }
 
     /**
@@ -1560,6 +1564,23 @@ PROMPT;
         ?AiConversation $conversation = null,
         string $channel = 'web',
     ): array {
+        // A goal step is one task with its own token limit
+        return CurrentProject::runId($goal->brain_project_id, fn () => TaskTokenBudget::run(
+            $user,
+            fn () => $this->runGoalStep($goal, $step, $user, $conversation, $channel),
+        ));
+    }
+
+    /**
+     * The work of startGoalStep(), run as one task.
+     */
+    protected function runGoalStep(
+        AiGoal $goal,
+        array $step,
+        User $user,
+        ?AiConversation $conversation,
+        string $channel,
+    ): array {
         $agentName = $step['agent'] ?? 'campaign';
         $intentText = $step['intent'] ?? $step['title'] ?? $goal->title;
         if (!empty($step['description']) && $step['description'] !== $intentText) {
@@ -1584,13 +1605,10 @@ PROMPT;
         $intent = $this->withGoalRequest($intent, $goal);
         $conversation ??= $goal->conversation ?? new AiConversation(['user_id' => $user->id]);
 
-        // A goal step is one task with its own token limit
-        return TaskTokenBudget::run($user, function () use ($intent, $user, $conversation, $channel, $agentName, $intentText) {
-            $knowledgeContext = $this->knowledgeBase->getContext($user, $agentName, query: $intentText);
-            return $this->withTaskLimitNotice(
-                $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext),
-            );
-        });
+        $knowledgeContext = $this->knowledgeBase->getContext($user, $agentName, query: $intentText);
+        return $this->withTaskLimitNotice(
+            $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext),
+        );
     }
 
     /**
