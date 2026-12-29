@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AiConversationMessage extends Model
 {
@@ -30,6 +31,11 @@ class AiConversationMessage extends Model
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(AiConversation::class, 'ai_conversation_id');
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(BrainAttachment::class, 'ai_conversation_message_id')->orderBy('id');
     }
 
     /**

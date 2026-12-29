@@ -664,4 +664,17 @@ return [
             'and_more' => 'i jeszcze :count',
         ],
     ],
+    'attachments' => [
+        'rejected' => [
+            'disabled' => 'Dodawanie plików jest na tej instalacji wyłączone.',
+            'too_large' => 'Ten plik jest za duży. Limit to :limit MB.',
+            'too_many_pixels' => 'To zdjęcie ma za dużo pikseli. Zmniejsz je i dodaj ponownie.',
+            'unsupported' => 'Takiego pliku nie można dodać. Możesz dodać JPG, PNG, WebP, GIF albo PDF.',
+            'corrupt' => 'Nie udało się otworzyć tego pliku. Może być uszkodzony.',
+            'pdf_password' => 'Ten PDF jest zabezpieczony hasłem. Zapisz kopię bez hasła i dodaj ją ponownie.',
+            'pdf_unavailable' => 'Ta instalacja nie potrafi czytać plików PDF. Możesz dodać zdjęcia.',
+            'too_many_files' => 'Do jednej wiadomości możesz dodać najwyżej tyle plików: :max.',
+            'not_found' => 'Tego pliku już nie ma. Dodaj go ponownie.',
+        ],
+    ],
 ];

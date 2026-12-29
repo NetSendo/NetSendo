@@ -659,4 +659,17 @@ return [
             'and_more' => 'and :count more',
         ],
     ],
+    'attachments' => [
+        'rejected' => [
+            'disabled' => 'Adding files is switched off on this installation.',
+            'too_large' => 'This file is too large. The limit is :limit MB.',
+            'too_many_pixels' => 'This picture has too many pixels. Make it smaller and add it again.',
+            'unsupported' => 'This kind of file cannot be added. You can add JPG, PNG, WebP, GIF or PDF.',
+            'corrupt' => 'This file could not be opened. It may be damaged.',
+            'pdf_password' => 'This PDF is protected with a password. Save a copy without the password and add it again.',
+            'pdf_unavailable' => 'This installation cannot read PDF files. You can add pictures.',
+            'too_many_files' => 'You can add at most :max files to one message.',
+            'not_found' => 'This file is no longer there. Add it again.',
+        ],
+    ],
 ];

@@ -659,4 +659,17 @@ return [
             'and_more' => 'und :count weitere',
         ],
     ],
+    'attachments' => [
+        'rejected' => [
+            'disabled' => 'Das Hinzufügen von Dateien ist auf dieser Installation ausgeschaltet.',
+            'too_large' => 'Diese Datei ist zu groß. Die Grenze liegt bei :limit MB.',
+            'too_many_pixels' => 'Dieses Bild hat zu viele Pixel. Verkleinern Sie es und fügen Sie es erneut hinzu.',
+            'unsupported' => 'Diese Art von Datei kann nicht hinzugefügt werden. Möglich sind JPG, PNG, WebP, GIF und PDF.',
+            'corrupt' => 'Diese Datei konnte nicht geöffnet werden. Vielleicht ist sie beschädigt.',
+            'pdf_password' => 'Dieses PDF ist mit einem Passwort geschützt. Speichern Sie eine Kopie ohne Passwort und fügen Sie sie erneut hinzu.',
+            'pdf_unavailable' => 'Diese Installation kann keine PDF-Dateien lesen. Sie können Bilder hinzufügen.',
+            'too_many_files' => 'Sie können höchstens :max Dateien zu einer Nachricht hinzufügen.',
+            'not_found' => 'Diese Datei ist nicht mehr vorhanden. Fügen Sie sie erneut hinzu.',
+        ],
+    ],
 ];

@@ -126,6 +126,7 @@ final class PersonalDataMap
         'ai_performance_snapshots' => 'What Brain learned from a campaign is its own text and is not searched.',
         'knowledge_entries' => 'The knowledge base, written by the owner and by Brain, is not searched.',
         'knowledge_chunks' => 'These are the pieces of the knowledge base, which is not searched.',
+        'brain_attachments' => 'Files added to conversations with Brain stay with the conversation and are not searched.',
         'jobs' => 'A job waits until its time, a text message even weeks ahead. A failed one is swept.',
         'sessions' => 'Visitors of public pages have sessions too. A session expires by itself.',
         'cache' => 'A cached value expires by itself: gender matching keeps addresses and first names for an hour.',
