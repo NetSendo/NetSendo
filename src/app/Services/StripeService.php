@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Http\Controllers\StripeSettingsController;
+use App\Models\StripeConnection;
 use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
 use App\Services\Sales\BuyerMatcher;
@@ -13,26 +13,20 @@ use Stripe\Checkout\Session;
 use Stripe\Exception\ApiConnectionException;
 use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\RateLimitException;
-use Stripe\InvoicePayment;
-use Stripe\Price;
-use Stripe\Product;
-use Stripe\Stripe;
+use Stripe\Exception\SignatureVerificationException;
+use Stripe\StripeClient;
 use Stripe\StripeObject;
 use Stripe\Webhook;
-use Stripe\WebhookSignature;
 
+/**
+ * What NetSendo does in one Stripe account. Built by StripeServices for a connection.
+ */
 class StripeService
 {
-    private array $settings;
-
-    public function __construct()
-    {
-        $this->settings = StripeSettingsController::getStripeSettings();
-
-        if (!empty($this->settings['secret_key'])) {
-            Stripe::setApiKey($this->settings['secret_key']);
-        }
-    }
+    public function __construct(
+        private StripeConnection $connection,
+        private StripeClient $client
+    ) {}
 
     /**
      * Create a product in Stripe and save it locally.
@@ -41,7 +35,7 @@ class StripeService
     {
         try {
             // Create product in Stripe
-            $stripeProduct = Product::create([
+            $stripeProduct = $this->client->products->create([
                 'name' => $data['name'],
                 'description' => $data['description'] ?? null,
                 'metadata' => [
@@ -62,11 +56,12 @@ class StripeService
                 ];
             }
 
-            $stripePrice = Price::create($priceData);
+            $stripePrice = $this->client->prices->create($priceData);
 
             // Create local product
             return StripeProduct::create([
                 'user_id' => $userId,
+                'stripe_connection_id' => $this->connection->id,
                 'stripe_product_id' => $stripeProduct->id,
                 'stripe_price_id' => $stripePrice->id,
                 'name' => $data['name'],
@@ -95,7 +90,7 @@ class StripeService
         try {
             // Update product in Stripe
             if ($product->stripe_product_id) {
-                Product::update($product->stripe_product_id, [
+                $this->client->products->update($product->stripe_product_id, [
                     'name' => $data['name'] ?? $product->name,
                     'description' => $data['description'] ?? $product->description,
                 ]);
@@ -103,7 +98,7 @@ class StripeService
 
             // If price changed, create a new price (Stripe prices are immutable)
             if (isset($data['price']) && $data['price'] !== $product->price) {
-                $newPrice = Price::create([
+                $newPrice = $this->client->prices->create([
                     'product' => $product->stripe_product_id,
                     'unit_amount' => $data['price'],
                     'currency' => strtolower($data['currency'] ?? $product->currency),
@@ -111,7 +106,7 @@ class StripeService
 
                 // Deactivate old price
                 if ($product->stripe_price_id) {
-                    Price::update($product->stripe_price_id, ['active' => false]);
+                    $this->client->prices->update($product->stripe_price_id, ['active' => false]);
                 }
 
                 $data['stripe_price_id'] = $newPrice->id;
@@ -147,7 +142,7 @@ class StripeService
         try {
             // Archive in Stripe
             if ($product->stripe_product_id) {
-                Product::update($product->stripe_product_id, ['active' => false]);
+                $this->client->products->update($product->stripe_product_id, ['active' => false]);
             }
 
             // Soft delete locally
@@ -170,6 +165,13 @@ class StripeService
      */
     public function createCheckoutSession(StripeProduct $product, array $options = []): Session
     {
+        $metadata = [
+            'netsendo_product_id' => $product->id,
+            'netsendo_user_id' => $product->user_id,
+            'netsendo_connection_id' => $this->connection->id,
+        ];
+        $mode = $product->type === 'subscription' ? 'subscription' : 'payment';
+
         try {
             $sessionData = [
                 'payment_method_types' => ['card'],
@@ -177,20 +179,19 @@ class StripeService
                     'price' => $product->stripe_price_id,
                     'quantity' => 1,
                 ]],
-                'mode' => $product->type === 'subscription' ? 'subscription' : 'payment',
+                'mode' => $mode,
                 'success_url' => $options['success_url'] ?? config('app.url') . '/checkout/success?session_id={CHECKOUT_SESSION_ID}',
                 'cancel_url' => $options['cancel_url'] ?? config('app.url') . '/checkout/cancel',
-                'metadata' => [
-                    'netsendo_product_id' => $product->id,
-                    'netsendo_user_id' => $product->user_id,
-                ],
+                'metadata' => $metadata,
+                // The charge or the invoices carry it too, so each names its product itself
+                $mode === 'subscription' ? 'subscription_data' : 'payment_intent_data' => ['metadata' => $metadata],
             ];
 
             if (isset($options['customer_email'])) {
                 $sessionData['customer_email'] = $options['customer_email'];
             }
 
-            return Session::create($sessionData);
+            return $this->client->checkout->sessions->create($sessionData);
 
         } catch (ApiErrorException $e) {
             Log::error('Stripe checkout session creation failed', [
@@ -202,15 +203,20 @@ class StripeService
     }
 
     /**
-     * Verify webhook signature.
+     * Verify webhook signature, by default with the secret of the connection.
+     *
+     * @throws SignatureVerificationException
      */
-    public function verifyWebhookSignature(string $payload, string $signature): \Stripe\Event
+    public function verifyWebhookSignature(string $payload, string $signature, ?string $secret = null): \Stripe\Event
     {
-        return Webhook::constructEvent(
-            $payload,
-            $signature,
-            $this->settings['webhook_secret'] ?? ''
-        );
+        $secret ??= $this->connection->webhook_secret;
+
+        // A signature made with an empty secret proves nothing
+        if (!$secret) {
+            throw SignatureVerificationException::factory('No webhook secret is saved.', $payload, $signature);
+        }
+
+        return Webhook::constructEvent($payload, $signature, $secret);
     }
 
     /**
@@ -255,6 +261,7 @@ class StripeService
         $customerEmail = $session->customer_details->email ?? $session->customer_email ?? null;
         $values = [
             'user_id' => $product->user_id,
+            'stripe_connection_id' => $this->connection->id,
             'stripe_product_id' => $product->id,
             'subscriber_id' => app(BuyerMatcher::class)->match($product->user_id, $customerEmail),
             'stripe_payment_intent_id' => $this->stripeId($session->payment_intent ?? null),
@@ -395,7 +402,7 @@ class StripeService
 
     protected function invoiceIdOfPaymentIntent(string $paymentIntentId): ?string
     {
-        $payments = InvoicePayment::all([
+        $payments = $this->client->invoicePayments->all([
             'payment' => ['type' => 'payment_intent', 'payment_intent' => $paymentIntentId],
             'limit' => 1,
         ]);
@@ -421,22 +428,6 @@ class StripeService
     }
 
     /**
-     * Check if Stripe is configured.
-     */
-    public function isConfigured(): bool
-    {
-        return !empty($this->settings['publishable_key']) && !empty($this->settings['secret_key']);
-    }
-
-    /**
-     * Get the publishable key for frontend use.
-     */
-    public function getPublishableKey(): ?string
-    {
-        return $this->settings['publishable_key'] ?? null;
-    }
-
-    /**
      * Sync products from Stripe to local database.
      */
     public function syncProducts(int $userId): array
@@ -447,11 +438,11 @@ class StripeService
 
         try {
             // Fetch all active products from Stripe
-            $products = Product::all(['active' => true, 'limit' => 100]);
+            $products = $this->client->products->all(['active' => true, 'limit' => 100]);
 
             foreach ($products->data as $stripeProduct) {
                 // Get the default/active price for this product
-                $prices = Price::all([
+                $prices = $this->client->prices->all([
                     'product' => $stripeProduct->id,
                     'active' => true,
                     'limit' => 1,
@@ -474,6 +465,7 @@ class StripeService
 
                 $productData = [
                     'user_id' => $userId,
+                    'stripe_connection_id' => $this->connection->id,
                     'stripe_product_id' => $stripeProduct->id,
                     'stripe_price_id' => $stripePrice->id,
                     'name' => $stripeProduct->name,

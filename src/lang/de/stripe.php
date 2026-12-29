@@ -2,6 +2,7 @@
 
 return [
     'api_key_missing' => 'API-Schlüssel fehlt. Speichern Sie zuerst die Einstellungen.',
+    'connection_missing' => 'Kein Stripe-Konto verwendbar. Verbinden Sie eines in den Stripe-Einstellungen oder wählen Sie aus, welches verwendet werden soll.',
     'connection_success' => 'Stripe-Verbindung funktioniert korrekt!',
     'invalid_api_key' => 'Ungültiger API-Schlüssel. Überprüfen Sie, ob die Schlüssel korrekt sind.',
     'not_configured' => 'Stripe ist nicht konfiguriert',

@@ -99,8 +99,7 @@ class StripeSettingsController extends Controller
         }
 
         try {
-            \Stripe\Stripe::setApiKey($settings['secret_key']);
-            \Stripe\Balance::retrieve();
+            (new \Stripe\StripeClient($settings['secret_key']))->balance->retrieve();
 
             return response()->json([
                 'success' => true,

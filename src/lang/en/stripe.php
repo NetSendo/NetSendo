@@ -2,6 +2,7 @@
 
 return [
     'api_key_missing' => 'API key missing. Save settings first.',
+    'connection_missing' => 'No Stripe account can be used. Connect one in the Stripe settings or choose which one to use.',
     'connection_success' => 'Stripe connection is working correctly!',
     'invalid_api_key' => 'Invalid API key. Check if keys are correct.',
     'not_configured' => 'Stripe is not configured',

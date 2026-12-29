@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\StripeTransaction;
 use App\Services\AffiliateConversionService;
 use App\Services\SalesFunnelService;
+use App\Services\Stripe\StripeConnections;
+use App\Services\Stripe\StripeConnectionUnusable;
+use App\Services\Stripe\StripeServices;
 use App\Services\StripeService;
 use App\Services\WebhookDispatcher;
 use Illuminate\Http\Request;
@@ -15,17 +18,32 @@ use Illuminate\Support\Facades\Log;
 class StripeController extends Controller
 {
     public function __construct(
-        private StripeService $stripeService,
         private WebhookDispatcher $webhookDispatcher,
         private SalesFunnelService $salesFunnelService,
         private AffiliateConversionService $affiliateConversionService
     ) {}
 
     /**
-     * Handle incoming Stripe webhook.
+     * Handle incoming Stripe webhook sent to the old address, which belongs to
+     * one connection.
      */
-    public function handle(Request $request): Response
+    public function handle(Request $request, StripeConnections $connections, StripeServices $services): Response
     {
+        $connection = $connections->legacy();
+        if (!$connection) {
+            return response('Not found', 404);
+        }
+
+        try {
+            $stripe = $services->for($connection);
+        } catch (StripeConnectionUnusable $e) {
+            Log::error('Stripe webhook: connection unusable', [
+                'connection_id' => $connection->id,
+                'error' => $e->getMessage(),
+            ]);
+            return response('Connection unusable', 500);
+        }
+
         $payload = $request->getContent();
         $sigHeader = $request->header('Stripe-Signature');
 
@@ -35,7 +53,11 @@ class StripeController extends Controller
         }
 
         try {
-            $event = $this->stripeService->verifyWebhookSignature($payload, $sigHeader);
+            $event = $stripe->verifyWebhookSignature(
+                $payload,
+                $sigHeader,
+                $connection->legacy_webhook_secret ?: $connection->webhook_secret
+            );
         } catch (\Stripe\Exception\SignatureVerificationException $e) {
             Log::warning('Stripe webhook: invalid signature', [
                 'error' => $e->getMessage(),
@@ -54,7 +76,7 @@ class StripeController extends Controller
         ]);
 
         try {
-            $this->processEvent($event);
+            $this->processEvent($stripe, $event);
         } catch (\Throwable $e) {
             Log::error('Stripe webhook: processing failed', [
                 'type' => $event->type,
@@ -72,18 +94,18 @@ class StripeController extends Controller
     /**
      * Process the Stripe event.
      */
-    private function processEvent(\Stripe\Event $event): void
+    private function processEvent(StripeService $stripe, \Stripe\Event $event): void
     {
         switch ($event->type) {
             case 'checkout.session.completed':
-                $transaction = $this->stripeService->handleCheckoutCompleted($event);
+                $transaction = $stripe->handleCheckoutCompleted($event);
                 if ($transaction?->wasRecentlyCreated) {
                     $this->afterPurchase($transaction, $event->data->object);
                 }
                 break;
 
             case 'charge.refunded':
-                $transaction = $this->stripeService->handleChargeRefunded($event);
+                $transaction = $stripe->handleChargeRefunded($event);
                 if ($transaction) {
                     $this->afterRefund($transaction);
                 }

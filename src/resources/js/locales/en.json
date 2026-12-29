@@ -6718,7 +6718,9 @@
         "sync_from_stripe": "Sync from Stripe",
         "syncing": "Syncing...",
         "sync_success": "Synced {synced} products ({created} new, {updated} updated).",
-        "sync_failed": "Sync failed"
+        "sync_failed": "Sync failed",
+        "account": "Stripe account",
+        "account_test_mode": "test mode"
     },
     "polar": {
         "title": "Polar",

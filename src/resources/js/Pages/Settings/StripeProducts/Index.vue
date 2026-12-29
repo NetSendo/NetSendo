@@ -6,6 +6,8 @@ import Modal from "@/Components/Modal.vue";
 import DangerButton from "@/Components/DangerButton.vue";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
 import SalesFunnelTab from "@/Components/SalesFunnelTab.vue";
+import Notice from "@/Components/Ui/Notice.vue";
+import SelectField from "@/Components/Ui/SelectField.vue";
 import { useI18n } from "vue-i18n";
 
 const { t, locale } = useI18n();
@@ -13,8 +15,21 @@ const page = usePage();
 
 const props = defineProps({
     products: Array,
-    isConfigured: Boolean,
+    connections: { type: Array, default: () => [] },
 });
+
+const isConfigured = computed(() => props.connections.length > 0);
+const hasChoice = computed(() => props.connections.length > 1);
+// The connection a new product is created on and a sync reads from
+const connectionId = ref(props.connections[0]?.id ?? null);
+const checkoutError = ref("");
+const errorMessage = computed(
+    () => page.props.errors?.error || page.props.errors?.stripe_connection_id || checkoutError.value
+);
+
+function connectionLabel(connection) {
+    return connection.livemode ? connection.name : `${connection.name} (${t("stripe.account_test_mode")})`;
+}
 
 // Modal states
 const showCreateModal = ref(false);
@@ -90,6 +105,7 @@ function createProduct() {
         price: priceInCents,
         currency: createForm.currency,
         type: createForm.type,
+        stripe_connection_id: connectionId.value,
     }, {
         preserveScroll: true,
         onSuccess: () => {
@@ -172,6 +188,7 @@ function closeTransactionsModal() {
 }
 
 async function getCheckoutUrl(product) {
+    checkoutError.value = "";
     try {
         const response = await fetch(route("settings.stripe-products.checkout-url", product.id), {
             method: "POST",
@@ -185,6 +202,8 @@ async function getCheckoutUrl(product) {
             await navigator.clipboard.writeText(data.url);
             copySuccess.value = true;
             setTimeout(() => copySuccess.value = false, 2000);
+        } else {
+            checkoutError.value = data.error || "";
         }
     } catch (e) {
         console.error("Failed to get checkout URL", e);
@@ -193,7 +212,7 @@ async function getCheckoutUrl(product) {
 
 function syncProducts() {
     syncing.value = true;
-    router.post(route("settings.stripe-products.sync"), {}, {
+    router.post(route("settings.stripe-products.sync"), { stripe_connection_id: connectionId.value }, {
         preserveScroll: true,
         onFinish: () => {
             syncing.value = false;
@@ -207,11 +226,20 @@ function syncProducts() {
 
     <AuthenticatedLayout>
         <template #header>
-            <div class="flex items-center justify-between">
+            <div class="flex flex-wrap items-center justify-between gap-3">
                 <h2 class="text-xl font-semibold text-gray-800 dark:text-gray-100">
                     💳 {{ t("stripe.products") }}
                 </h2>
-                <div class="flex items-center gap-3">
+                <div class="flex flex-wrap items-center gap-3">
+                    <SelectField
+                        v-if="hasChoice"
+                        v-model="connectionId"
+                        :label="t('stripe.account')"
+                    >
+                        <option v-for="connection in connections" :key="connection.id" :value="connection.id">
+                            {{ connectionLabel(connection) }}
+                        </option>
+                    </SelectField>
                     <button
                         v-if="isConfigured"
                         @click="syncProducts"
@@ -258,6 +286,8 @@ function syncProducts() {
                         </div>
                     </div>
                 </div>
+
+                <Notice v-if="errorMessage" tone="danger">{{ errorMessage }}</Notice>
 
                 <!-- Tabs Navigation -->
                 <div class="border-b border-gray-200 dark:border-gray-700">
@@ -368,6 +398,9 @@ function syncProducts() {
                                             {{ t("stripe.inactive") }}
                                         </span>
                                     </div>
+                                    <p v-if="product.connection_name" class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                        {{ t("stripe.account") }}: {{ product.connection_name }}
+                                    </p>
                                     <p v-if="product.description" class="text-sm text-gray-500 dark:text-gray-400 mt-1 truncate max-w-xs">
                                         {{ product.description }}
                                     </p>
@@ -471,7 +504,24 @@ function syncProducts() {
                     💳 {{ t("stripe.add_product") }}
                 </h3>
 
+                <Notice v-if="errorMessage" tone="danger" class="mb-4">{{ errorMessage }}</Notice>
+
                 <div class="space-y-4">
+                    <div v-if="hasChoice">
+                        <label for="stripe-connection" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                            {{ t("stripe.account") }}
+                        </label>
+                        <select
+                            id="stripe-connection"
+                            v-model="connectionId"
+                            class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-purple-500 focus:border-purple-500 dark:bg-gray-700 dark:text-white"
+                        >
+                            <option v-for="connection in connections" :key="connection.id" :value="connection.id">
+                                {{ connectionLabel(connection) }}
+                            </option>
+                        </select>
+                    </div>
+
                     <div>
                         <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                             {{ t("stripe.product_name") }} *
@@ -573,6 +623,8 @@ function syncProducts() {
                     ✏️ {{ t("stripe.edit_product") }}
                 </h3>
 
+                <Notice v-if="errorMessage" tone="danger" class="mb-4">{{ errorMessage }}</Notice>
+
                 <div class="space-y-4">
                     <div>
                         <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
@@ -662,6 +714,7 @@ function syncProducts() {
                 <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
                     {{ t("stripe.delete_confirm_text") }}
                 </p>
+                <Notice v-if="errorMessage" tone="danger" class="mt-4">{{ errorMessage }}</Notice>
                 <div class="mt-6 flex justify-end">
                     <SecondaryButton @click="closeDeleteModal">
                         {{ t("common.cancel") }}

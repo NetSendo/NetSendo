@@ -2,28 +2,28 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\StripeConnection;
 use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
+use App\Services\Stripe\StripeConnections;
+use App\Services\Stripe\StripeConnectionUnusable;
+use App\Services\Stripe\StripeServices;
 use App\Services\StripeService;
-use App\Services\WebhookDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class StripeProductController extends Controller
 {
-    public function __construct(
-        private StripeService $stripeService,
-        private WebhookDispatcher $webhookDispatcher
-    ) {}
-
     /**
      * Display a listing of Stripe products.
      */
-    public function index(): Response
+    public function index(StripeConnections $connections): Response
     {
         $products = StripeProduct::forUser(Auth::id())
+            ->with('stripeConnection:id,name')
             ->withCount('transactions')
             ->orderBy('created_at', 'desc')
             ->get()
@@ -40,6 +40,7 @@ class StripeProductController extends Controller
                     'stripe_product_id' => $product->stripe_product_id,
                     'stripe_price_id' => $product->stripe_price_id,
                     'sales_funnel_id' => $product->sales_funnel_id,
+                    'connection_name' => $product->stripeConnection?->name,
                     'transactions_count' => $product->transactions_count,
                     'total_revenue' => $product->total_revenue,
                     'sales_count' => $product->sales_count,
@@ -47,18 +48,18 @@ class StripeProductController extends Controller
                 ];
             });
 
-        $isConfigured = $this->stripeService->isConfigured();
-
         return Inertia::render('Settings/StripeProducts/Index', [
             'products' => $products,
-            'isConfigured' => $isConfigured,
+            'connections' => $connections->forAccount(Auth::user())
+                ->map->only(['id', 'name', 'livemode'])
+                ->values(),
         ]);
     }
 
     /**
      * Store a newly created Stripe product.
      */
-    public function store(Request $request)
+    public function store(Request $request, StripeConnections $connections, StripeServices $services)
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -67,29 +68,28 @@ class StripeProductController extends Controller
             'currency' => 'required|string|size:3',
             'type' => 'required|in:one_time,subscription',
         ]);
+        $connection = $this->chosenConnection($request, $connections);
 
         try {
-            $product = $this->stripeService->createProduct(Auth::id(), $validated);
+            $services->for($connection)->createProduct(Auth::id(), $validated);
 
             return redirect()->route('settings.stripe-products.index')
                 ->with('success', __('stripe.product_created'));
 
         } catch (\Exception $e) {
-            return back()->withErrors(['error' => $e->getMessage()]);
+            return back()->withErrors(['error' => $this->describe($e)]);
         }
     }
 
     /**
      * Sync products from Stripe.
      */
-    public function sync()
+    public function sync(Request $request, StripeConnections $connections, StripeServices $services)
     {
-        if (!$this->stripeService->isConfigured()) {
-            return back()->withErrors(['error' => __('stripe.not_configured')]);
-        }
+        $connection = $this->chosenConnection($request, $connections);
 
         try {
-            $result = $this->stripeService->syncProducts(Auth::id());
+            $result = $services->for($connection)->syncProducts(Auth::id());
 
             $message = __('stripe.sync_success', [
                 'synced' => $result['synced'],
@@ -101,14 +101,14 @@ class StripeProductController extends Controller
                 ->with('success', $message);
 
         } catch (\Exception $e) {
-            return back()->withErrors(['error' => __('stripe.sync_failed') . ': ' . $e->getMessage()]);
+            return back()->withErrors(['error' => __('stripe.sync_failed') . ': ' . $this->describe($e)]);
         }
     }
 
     /**
      * Update the specified Stripe product.
      */
-    public function update(Request $request, StripeProduct $product)
+    public function update(Request $request, StripeProduct $product, StripeServices $services)
     {
         $this->authorize('update', $product);
 
@@ -121,31 +121,31 @@ class StripeProductController extends Controller
         ]);
 
         try {
-            $this->stripeService->updateProduct($product, $validated);
+            $this->serviceOf($product, $services)->updateProduct($product, $validated);
 
             return redirect()->route('settings.stripe-products.index')
                 ->with('success', __('stripe.product_updated'));
 
         } catch (\Exception $e) {
-            return back()->withErrors(['error' => $e->getMessage()]);
+            return back()->withErrors(['error' => $this->describe($e)]);
         }
     }
 
     /**
      * Remove the specified Stripe product.
      */
-    public function destroy(StripeProduct $product)
+    public function destroy(StripeProduct $product, StripeServices $services)
     {
         $this->authorize('delete', $product);
 
         try {
-            $this->stripeService->archiveProduct($product);
+            $this->serviceOf($product, $services)->archiveProduct($product);
 
             return redirect()->route('settings.stripe-products.index')
                 ->with('success', __('stripe.product_deleted'));
 
         } catch (\Exception $e) {
-            return back()->withErrors(['error' => $e->getMessage()]);
+            return back()->withErrors(['error' => $this->describe($e)]);
         }
     }
 
@@ -174,7 +174,7 @@ class StripeProductController extends Controller
     /**
      * Get checkout URL for a product.
      */
-    public function checkoutUrl(StripeProduct $product, Request $request)
+    public function checkoutUrl(StripeProduct $product, Request $request, StripeServices $services)
     {
         $this->authorize('view', $product);
 
@@ -187,12 +187,14 @@ class StripeProductController extends Controller
                 $options['cancel_url'] = $request->input('cancel_url');
             }
 
-            $url = $this->stripeService->getCheckoutUrl($product, $options);
+            $url = $this->serviceOf($product, $services)->getCheckoutUrl($product, $options);
 
             return response()->json(['url' => $url]);
 
         } catch (\Exception $e) {
-            return response()->json(['error' => $e->getMessage()], 500);
+            $status = $e instanceof StripeConnectionUnusable ? 422 : 500;
+
+            return response()->json(['error' => $this->describe($e)], $status);
         }
     }
 
@@ -214,5 +216,37 @@ class StripeProductController extends Controller
                 'total' => $transactions->total(),
             ],
         ]);
+    }
+
+    /**
+     * The connection a new or synced product belongs to: the one named in the
+     * request, or without a name the only one of the account.
+     */
+    private function chosenConnection(Request $request, StripeConnections $connections): StripeConnection
+    {
+        $id = $request->validate(['stripe_connection_id' => 'nullable|integer'])['stripe_connection_id'] ?? null;
+
+        return $connections->usableBy(Auth::user(), $id === null ? null : (int) $id)
+            ?? throw ValidationException::withMessages([
+                'stripe_connection_id' => __('stripe.connection_missing'),
+            ]);
+    }
+
+    /**
+     * An existing product is handled on its own connection, whoever owns that.
+     *
+     * @throws StripeConnectionUnusable
+     */
+    private function serviceOf(StripeProduct $product, StripeServices $services): StripeService
+    {
+        $connection = $product->stripeConnection
+            ?? throw new StripeConnectionUnusable("Stripe product {$product->id} has no connection.");
+
+        return $services->for($connection);
+    }
+
+    private function describe(\Exception $e): string
+    {
+        return $e instanceof StripeConnectionUnusable ? __('stripe.connection_missing') : $e->getMessage();
     }
 }

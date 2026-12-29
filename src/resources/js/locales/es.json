@@ -6303,7 +6303,9 @@
         "sync_from_stripe": "Sincronizar desde Stripe",
         "syncing": "Sincronizando...",
         "sync_success": "Sincronizados {synced} productos ({created} nuevos, {updated} actualizados).",
-        "sync_failed": "La sincronización ha fallado"
+        "sync_failed": "La sincronización ha fallado",
+        "account": "Cuenta de Stripe",
+        "account_test_mode": "modo de prueba"
     },
     "polar": {
         "title": "Polar",
