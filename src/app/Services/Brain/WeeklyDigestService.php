@@ -546,14 +546,15 @@ PROMPT;
             if (strlen($message) > 4000) {
                 $parts = str_split($message, 3900);
                 foreach ($parts as $part) {
-                    $telegram->sendMessage($settings->telegram_chat_id, $part, $user);
+                    $telegram->sendMessage($settings->telegram_chat_id, $part);
                 }
             } else {
-                $telegram->sendMessage($settings->telegram_chat_id, $message, $user);
+                $telegram->sendMessage($settings->telegram_chat_id, $message);
             }
 
             return true;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // An Error as well: a digest that cannot be sent must not end the caller's run
             Log::warning('Weekly digest Telegram delivery failed', [
                 'user_id' => $user->id,
                 'error' => $e->getMessage(),
