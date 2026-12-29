@@ -135,6 +135,38 @@ class StripeConnectionMigrationTest extends TestCase
         $this->assertSame([null], DB::table('stripe_transactions')->pluck('stripe_connection_id')->all());
     }
 
+    public function test_webhook_secret_without_a_key_still_gives_a_connection(): void
+    {
+        $this->rollBack();
+        $owner = User::factory()->create();
+        $this->settings([
+            'stripe_webhook_secret' => 'whsec_1',
+            // A sign-in mode left over without a key says nothing
+            'stripe_connection_mode' => 'oauth',
+            'stripe_oauth_stripe_user_id' => 'acct_old',
+        ]);
+        $this->sale($owner);
+
+        $this->migrate();
+
+        $connection = StripeConnection::sole();
+        $this->assertSame($owner->id, $connection->user_id);
+        $this->assertSame('api_key', $connection->mode);
+        $this->assertNull($connection->secret_key);
+        $this->assertTrue($connection->livemode);
+        $this->assertNull($connection->stripe_account_id);
+        $this->assertSame('whsec_1', $connection->webhook_secret);
+        $this->assertSame('whsec_1', $connection->legacy_webhook_secret);
+        $this->assertTrue($connection->answers_legacy_url);
+        $this->assertSame([$connection->id], DB::table('stripe_products')->pluck('stripe_connection_id')->all());
+        $this->assertSame([$connection->id], DB::table('stripe_transactions')->pluck('stripe_connection_id')->all());
+        $this->assertSame(0, Setting::whereIn('key', self::OLD_KEYS)->count());
+
+        $this->rollBack();
+
+        $this->assertEquals(['stripe_webhook_secret' => 'whsec_1'], $this->readSettings());
+    }
+
     public function test_key_that_cannot_be_read_still_gives_a_connection(): void
     {
         $this->rollBack();

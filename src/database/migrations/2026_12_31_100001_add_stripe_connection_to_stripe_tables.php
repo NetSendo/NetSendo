@@ -108,7 +108,10 @@ return new class extends Migration
             ->whereIn('key', [...self::OLD_KEYS, 'stripe_client_id'])
             ->pluck('value', 'key');
 
-        if (empty($settings['stripe_secret_key'])) {
+        $hasSecretKey = !empty($settings['stripe_secret_key']);
+
+        // A webhook secret alone verifies events, so the old address has to keep working
+        if (!$hasSecretKey && empty($settings['stripe_webhook_secret'])) {
             return;
         }
 
@@ -121,7 +124,7 @@ return new class extends Migration
 
         $secretKey = $this->readable($settings, 'stripe_secret_key');
         $plainSecretKey = $secretKey === null ? null : Crypt::decryptString($secretKey);
-        $oauth = $this->signedIn($settings, $plainSecretKey);
+        $oauth = $hasSecretKey && $this->signedIn($settings, $plainSecretKey);
         $webhookSecret = $this->readable($settings, 'stripe_webhook_secret');
 
         // Still there when only this migration was rolled back
