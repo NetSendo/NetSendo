@@ -67,12 +67,10 @@ class StripeTransaction extends Model implements LedgerTransaction
 
     /**
      * The Stripe account the payment came from.
-     * Inside a model, read it with getRelationValue('connection'): the property
-     * `$connection` of Eloquent is the name of the database connection.
      */
-    public function connection(): BelongsTo
+    public function stripeConnection(): BelongsTo
     {
-        return $this->belongsTo(StripeConnection::class, 'stripe_connection_id');
+        return $this->belongsTo(StripeConnection::class);
     }
 
     /**

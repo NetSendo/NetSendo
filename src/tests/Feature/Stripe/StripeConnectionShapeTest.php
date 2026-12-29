@@ -187,8 +187,8 @@ class StripeConnectionShapeTest extends TestCase
             'stripe_connection_id' => $connection->id,
         ]);
 
-        $this->assertTrue($product->fresh()->connection->is($connection));
-        $this->assertTrue($transaction->fresh()->connection->is($connection));
+        $this->assertTrue($product->fresh()->stripeConnection->is($connection));
+        $this->assertTrue($transaction->fresh()->stripeConnection->is($connection));
         $this->assertSame([$product->id], $connection->products()->pluck('id')->all());
         $this->assertSame([$transaction->id], $connection->transactions()->pluck('id')->all());
         $this->assertSame('https://dashboard.stripe.com/test/payments/pi_1', $connection->dashboardUrl('payments/pi_1'));
