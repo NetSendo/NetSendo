@@ -66,10 +66,10 @@ class ProjectDefaultsTest extends TestCase
         return $person;
     }
 
-    private function contact(?Subscriber $person, string $status = 'lead', int $score = 10): CrmContact
+    private function contact(Subscriber $person, string $status = 'lead', int $score = 10): CrmContact
     {
         return CrmContact::create([
-            'user_id' => $this->user->id, 'subscriber_id' => $person?->id, 'status' => $status, 'score' => $score,
+            'user_id' => $this->user->id, 'subscriber_id' => $person->id, 'status' => $status, 'score' => $score,
         ]);
     }
 
@@ -436,8 +436,7 @@ class ProjectDefaultsTest extends TestCase
         $mine = $this->listIn($gapli, 'Mine');
         $this->draft('Older', $mine, 30);
         $expected = $this->draft('Newer', $mine, 20);
-        $this->draft('Loose', $this->listIn(null, 'Loose'), 10);
-        $newest = $this->draft('No list', null, 5);
+        $newest = $this->draft('Loose', $this->listIn(null, 'Loose'), 10);
 
         $this->assertSame($expected->id, $this->runStepIn($gapli, 'deliverability', 'spam_check_message')->result['data']['message_id']);
         $this->assertSame($newest->id, $this->runStepIn(null, 'deliverability', 'spam_check_message')->result['data']['message_id']);
@@ -445,6 +444,32 @@ class ProjectDefaultsTest extends TestCase
         // A message the request names is checked whatever its lists
         $named = $this->runStepIn($gapli, 'deliverability', 'spam_check_message', ['message_id' => $newest->id]);
         $this->assertSame($newest->id, $named->result['data']['message_id']);
+    }
+
+    public function test_a_draft_brain_has_just_written_in_a_project_is_the_one_checked(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $this->draft('Older', $this->listIn($gapli, 'Mine'), 30);
+
+        $this->runStepIn($gapli, 'campaign', 'create_message', ['subject' => 'Just written', 'content' => '<p>Text</p>']);
+        $written = Message::where('subject', 'Just written')->firstOrFail();
+        $this->assertSame(0, $written->contactLists()->count());
+
+        // Newer still, but addressed to other people
+        $this->draft('Theirs', $this->listIn($this->project('NetSendo'), 'Old licence'), -5);
+
+        $step = $this->runStepIn($gapli, 'deliverability', 'spam_check_message');
+        $this->assertSame($written->id, $step->result['data']['message_id']);
+    }
+
+    public function test_a_draft_addressed_to_a_deleted_list_is_not_one_without_lists(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $gone = $this->listIn($this->project('NetSendo'), 'Gone');
+        $this->draft('Theirs', $gone, 10);
+        $gone->delete();
+
+        $this->assertSame('failed', $this->runStepIn($gapli, 'deliverability', 'spam_check_message')->status);
     }
 
     public function test_a_project_without_a_draft_gets_none_of_another_project(): void
@@ -588,6 +613,61 @@ class ProjectDefaultsTest extends TestCase
         $this->assertSame([$loose->id], $this->audienceOfLastMessage());
     }
 
+    /** @return array{0: CrmContact, 1: CrmContact, 2: CrmContact, 3: CrmContact} hot leads; the first on an autonomous project's list */
+    private function hotLeads(): array
+    {
+        return [
+            $this->contact($this->person('own-run@example.com', $this->listIn($this->project('GAPLI', ['autonomous' => true]), 'GAPLI')), score: 80),
+            $this->contact($this->person('loose@example.com', $this->listIn(null, 'Loose')), score: 80),
+            $this->contact($this->person('by-hand@example.com', $this->listIn($this->project('NetSendo'), 'NetSendo')), score: 80),
+            $this->contact($this->person('nowhere@example.com', null), score: 80),
+        ];
+    }
+
+    public function test_a_crm_segment_in_general_background_work_leaves_people_of_autonomous_projects_out(): void
+    {
+        [$ownRun, $loose, $byHand, $nowhere] = $this->hotLeads();
+        // On a loose list too: the project's own run still writes to this person
+        $ownRun->subscriber->contactLists()->attach(ContactList::where('name', 'Loose')->value('id'), ['status' => 'active']);
+        $picked = fn (?bool $background) => CurrentProject::run(
+            null,
+            fn () => $this->runStepIn(null, 'campaign', 'select_audience', ['crm_segment' => 'hot_leads'])->result['crm_contact_ids'],
+            $background,
+        );
+
+        $this->assertEqualsCanonicalizing([$loose->id, $byHand->id, $nowhere->id], $picked(true));
+        $this->assertEqualsCanonicalizing([$ownRun->id, $loose->id, $byHand->id, $nowhere->id], $picked(null));
+    }
+
+    public function test_the_campaign_prompt_of_general_background_work_counts_the_same_people(): void
+    {
+        $this->hotLeads();
+        $prompt = function (?bool $background): string {
+            $this->prompts = [];
+            CurrentProject::run(null, fn () => app(CampaignAgent::class)->plan(['intent' => 'Write to our leads'], $this->user), $background);
+
+            return $this->promptWith('email marketing expert');
+        };
+
+        $this->assertStringContainsString(
+            "CRM CONTACT SEGMENTS outside the projects that work by themselves (can be targeted via crm_segment in select_audience):\n  - all: 3 total CRM contacts\n  - hot_leads: 3 contacts",
+            $prompt(true),
+        );
+        $this->assertStringContainsString(
+            "CRM CONTACT SEGMENTS (can be targeted via crm_segment in select_audience):\n  - all: 4 total CRM contacts\n  - hot_leads: 4 contacts",
+            $prompt(null),
+        );
+    }
+
+    public function test_crm_contacts_named_in_general_background_work_are_used_as_named(): void
+    {
+        [$ownRun] = $this->hotLeads();
+
+        $step = CurrentProject::run(null, fn () => $this->runStepIn(null, 'campaign', 'select_audience', ['crm_contact_ids' => [$ownRun->id]]), true);
+
+        $this->assertSame([$ownRun->id], $step->result['crm_contact_ids']);
+    }
+
     public function test_general_work_skips_only_active_projects_that_work_by_themselves(): void
     {
         $skipped = $this->listIn($this->project('GAPLI', ['autonomous' => true]), 'GAPLI — Newsletter');
@@ -611,6 +691,9 @@ class ProjectDefaultsTest extends TestCase
         $this->assertNull($this->lists()->defaults($this->user, 3));
         $this->assertNull(CurrentProject::run(null, fn () => $this->lists()->defaults($this->user, 3), true));
         $this->assertSame($people, $this->lists()->onProjectLists($people));
+        $this->assertSame($people, $this->lists()->onProjectListsOrNone($people));
+        $this->assertSame($people, CurrentProject::run(null, fn () => $this->lists()->withoutPeopleOfAutonomousProjects($people, $this->user), true));
+        $this->assertSame('', CurrentProject::run(null, fn () => $this->lists()->pickedFrom($this->user), true));
         $this->assertCount(1, DB::getQueryLog());
         DB::disableQueryLog();
 

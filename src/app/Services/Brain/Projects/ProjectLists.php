@@ -5,6 +5,7 @@ namespace App\Services\Brain\Projects;
 use App\Models\BrainProject;
 use App\Models\ContactList;
 use App\Models\User;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -124,11 +125,7 @@ final class ProjectLists
             return $this->listsOf($project, $user)->take($limit)->values();
         }
 
-        if (! CurrentProject::inBackground()) {
-            return null;
-        }
-
-        $skipped = $this->skippedByGeneralWork($user);
+        $skipped = $this->skippedNow($user);
 
         return $skipped === [] ? null : $this->bySize($user)->whereNotIn('id', $skipped)->limit($limit)->get();
     }
@@ -140,15 +137,46 @@ final class ProjectLists
      */
     public function onProjectLists(Builder $query, string $relation = 'contactLists'): Builder
     {
-        $project = CurrentProject::get();
+        $ids = $this->idsToPickFrom();
 
-        if (! $project || ! $this->directory->hasAny((int) $project->user_id)) {
-            return $query;
-        }
+        return $ids === null ? $query : $query->whereHas($relation, $this->among($ids));
+    }
 
-        $ids = $this->resources->ids($project, 'list');
+    /**
+     * For messages: also those addressed to no list yet. Brain gives its own drafts their lists
+     * only when it sends them.
+     */
+    public function onProjectListsOrNone(Builder $query): Builder
+    {
+        $ids = $this->idsToPickFrom();
 
-        return $query->whereHas($relation, fn ($lists) => $lists->whereIn('contact_lists.id', $ids));
+        return $ids === null ? $query : $query->where(fn (Builder $either) => $either
+            ->whereHas('contactLists', $this->among($ids))
+            // A deleted list was still an address, maybe of another project
+            ->orWhereDoesntHave('contactLists', fn ($lists) => $lists->withTrashed()));
+    }
+
+    /**
+     * In general background work, leaves out the people on the lists of skippedByGeneralWork().
+     * Someone who is on another list too is left out as well: the project's own run writes to them.
+     *
+     * @param  string  $relation  the path from the queried model to its contact lists
+     */
+    public function withoutPeopleOfAutonomousProjects(Builder $query, User $user, string $relation = 'contactLists'): Builder
+    {
+        $skipped = $this->skippedNow($user);
+
+        return $skipped === [] ? $query : $query->whereDoesntHave($relation, $this->among($skipped));
+    }
+
+    /** Whom a pick is made from, as a model reads it after a heading; empty for the whole account. */
+    public function pickedFrom(User $user): string
+    {
+        return match (true) {
+            $this->pickingFor($user) !== null => " on this project's lists",
+            $this->skippedNow($user) !== [] => ' outside the projects that work by themselves',
+            default => '',
+        };
     }
 
     /**
@@ -170,6 +198,26 @@ final class ProjectLists
     public function pickingFor(User $user): ?BrainProject
     {
         return $this->directory->hasAny($user->id) ? $this->currentProject($user) : null;
+    }
+
+    /** @return ?int[] null when nothing is to be narrowed */
+    private function idsToPickFrom(): ?array
+    {
+        $project = CurrentProject::get();
+
+        return $project && $this->directory->hasAny((int) $project->user_id) ? $this->resources->ids($project, 'list') : null;
+    }
+
+    /** @return int[] empty unless the running task is general background work */
+    private function skippedNow(User $user): array
+    {
+        return CurrentProject::inBackground() && ! $this->pickingFor($user) ? $this->skippedByGeneralWork($user) : [];
+    }
+
+    /** @param  int[]  $ids */
+    private function among(array $ids): Closure
+    {
+        return fn ($lists) => $lists->whereIn('contact_lists.id', $ids);
     }
 
     /**

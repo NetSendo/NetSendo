@@ -16,6 +16,7 @@ use App\Services\AI\AiService;
 use App\Services\LicenseService;
 use App\Services\Brain\KnowledgeBaseService;
 use App\Services\Brain\Projects\ProjectLists;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
 
 class CampaignAgent extends BaseAgent
@@ -295,10 +296,9 @@ PROMPT;
     protected function buildCrmSegmentsContext(User $user): string
     {
         try {
-            // In a project a segment takes only the people on its lists, so only they are counted
-            $projectLists = app(ProjectLists::class);
-            $contacts = fn () => $projectLists->onProjectLists(CrmContact::forUser($user->id), 'subscriber.contactLists');
-            $where = $projectLists->pickingFor($user) ? " on this project's lists" : '';
+            // Counts what a segment would take
+            $contacts = fn () => $this->crmContactsToPickFrom($user);
+            $where = app(ProjectLists::class)->pickedFrom($user);
 
             $totalContacts = $contacts()->count();
             if ($totalContacts === 0) {
@@ -318,6 +318,17 @@ PROMPT;
         } catch (\Exception $e) {
             return '';
         }
+    }
+
+    /**
+     * The contacts a CRM segment picks from. Contacts named by ID do not go through here.
+     */
+    protected function crmContactsToPickFrom(User $user): Builder
+    {
+        $projectLists = app(ProjectLists::class);
+        $contacts = $projectLists->onProjectLists(CrmContact::forUser($user->id), 'subscriber.contactLists');
+
+        return $projectLists->withoutPeopleOfAutonomousProjects($contacts, $user, 'subscriber.contactLists');
     }
 
     /**
@@ -430,7 +441,7 @@ PROMPT;
         // Select CRM contacts by segment. A segment names no people, only a rule for picking
         // them, so in a project it picks from the people on the project's lists
         if ($crmSegment && empty($crmContactIds)) {
-            $query = app(ProjectLists::class)->onProjectLists(CrmContact::forUser($user->id), 'subscriber.contactLists');
+            $query = $this->crmContactsToPickFrom($user);
             $segmentLabel = $crmSegment;
 
             switch ($crmSegment) {

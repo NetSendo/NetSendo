@@ -226,7 +226,7 @@ PROMPT;
         $message = $messageId
             ? Message::where('user_id', $user->id)->find($messageId)
             : app(ProjectLists::class)
-                ->onProjectLists(Message::where('user_id', $user->id)->where('status', 'draft'))
+                ->onProjectListsOrNone(Message::where('user_id', $user->id)->where('status', 'draft'))
                 ->latest()
                 ->first();
 
