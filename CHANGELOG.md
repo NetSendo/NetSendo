@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 **Release date:** 2026-12-29
 
+### Security
+
+- **Brain's segmentation agent works on the tags of its own account.** The tag count it gives the AI model, the tag distribution and the segment suggestions now read only the tags of the account Brain runs for. This matters on installations with more than one account.
+- **A deal or task created by Brain's CRM agent is linked only to the account's own records.** The contact, company and deal named in a plan step are looked up in the account first; one that is not found there is left out, and the deal or task is created without that link.
+
 ### Added
 
 - **Files in the Brain chat** (every licence plan). Add JPG, PNG, WebP, GIF or PDF files to a message with the button, by dragging or by pasting: at most 5 per message, 10 MB a photo, 20 MB a PDF. No password-protected PDFs and no HEIC.
@@ -39,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **A failed or empty answer in the Brain chat no longer leaves an empty bubble:** the chat shows the sentence that says what went wrong.
 - **The Telegram bot sends a long answer in parts and no longer loses an answer Telegram cannot parse:** that one is sent as plain text.
 - **Error lines in the log and error answers of the Telegram bot no longer contain the address the bot uses to reach Telegram.**
+- **Brain's weekly digest reaches Telegram.** Sending it failed every time, also through `POST /brain/api/digest/send`. In the scheduled run (`brain:run-cron`) the failure ended the run at the account whose digest was due, and the accounts after it waited for the next run. A digest that cannot be sent is now written to the log and the run goes on.
+- **The weekly digest is also sent after a scheduled run that found no tasks.** Such a run sent its cycle report and skipped the digest, so an account with a small list and no hot leads never got one.
+- **Brain's list steps *clean bounced* and *tag subscribers* work for one chosen list.** With a list named they failed with a database error (`Unknown column 'contact_list_id'`), and *tag subscribers* failed without a list as well. Both now work on the members of the list.
 
 ### Changed
 
