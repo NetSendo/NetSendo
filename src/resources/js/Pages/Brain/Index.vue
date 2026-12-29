@@ -265,6 +265,35 @@ const doneSending = () => {
     if (reloadWhenSent) reloadAfterTask();
 };
 
+// Goes up when the chat shows another thread: another conversation was opened, or a new one started
+let thread = 0;
+
+/** Called when a message is sent. Tells later whether its thread is still the one on the screen. */
+const threadOnScreen = () => {
+    const sentFrom = thread;
+    return () => thread === sentFrom;
+};
+
+/**
+ * An answer came: opens its conversation, refreshes the list, and says whether the answer may be
+ * shown. With another thread on the screen only the list changes.
+ */
+const receiveAnswer = async (id, project, sentProject, onScreen) => {
+    if (!id) return onScreen();
+    if (onScreen()) {
+        activeConversationId.value = id;
+        isNewConversation.value = false;
+    }
+    await refreshConversations();
+    if (onScreen()) {
+        projectAnswered(id, project, sentProject);
+        return true;
+    }
+    // Left and opened again meanwhile: it was loaded without this answer
+    if (id === activeConversationId.value) reloadWhenSent = true;
+    return false;
+};
+
 const { tasks, failures, overdue, refresh, update, markAnswered } = useOperatorTasks(
     followedTasks,
     (id) => {
@@ -414,6 +443,7 @@ const sendVoiceMessage = async (blob) => {
     if (!blob || blob.size === 0) return;
 
     const target = messageTarget();
+    const onScreen = threadOnScreen();
     isTranscribing.value = true;
     isLoading.value = true;
     sending++;
@@ -462,13 +492,7 @@ const sendVoiceMessage = async (blob) => {
             userMsg.content = "🎤 " + (data.transcribed_text || "...");
         }
 
-        // Track conversation
-        if (data.conversation_id) {
-            activeConversationId.value = data.conversation_id;
-            isNewConversation.value = false;
-            await refreshConversations();
-            projectAnswered(data.conversation_id, data.project, target.project);
-        }
+        if (!(await receiveAnswer(data.conversation_id, data.project, target.project, onScreen))) return;
 
         // Add assistant response
         const reply = {
@@ -484,6 +508,7 @@ const sendVoiceMessage = async (blob) => {
         messages.value.push(reply);
     } catch (error) {
         console.error("Voice message error:", error);
+        if (!onScreen()) return;
 
         // Update placeholder with error
         const userMsg = messages.value.find((m) => m.id === userMsgId);
@@ -608,6 +633,7 @@ const sendMessage = async () => {
     const fileIds = readyIds.value;
     // Also for both ways: what is open or picked can change while the first one waits
     const target = messageTarget();
+    const onScreen = threadOnScreen();
 
     // Add user message to chat
     messages.value.push({
@@ -659,7 +685,7 @@ const sendMessage = async () => {
             // Refused for its files: the other way of sending would only hear the same
             const refused = response.status === 422 ? await response.json().catch(() => null) : null;
             if (refused?.reason && refused.message) {
-                showSystemMessage(refused.message);
+                if (onScreen()) showSystemMessage(refused.message);
                 return;
             }
 
@@ -669,7 +695,8 @@ const sendMessage = async () => {
         if (response.redirected) throw new Error("Refused");
 
         // Push the empty assistant message — typing dots disappear, streaming text appears
-        messages.value.push(assistantMsg);
+        // Without it the text that streams in has nowhere to go, so it stays out of another thread
+        if (onScreen()) messages.value.push(assistantMsg);
         isLoading.value = false; // Hide typing dots, streaming message is now visible
 
         const reader = response.body.getReader();
@@ -707,12 +734,7 @@ const sendMessage = async () => {
                         }
 
                         // Stream complete — update metadata
-                        if (json.conversation_id) {
-                            activeConversationId.value = json.conversation_id;
-                            isNewConversation.value = false;
-                            await refreshConversations();
-                            projectAnswered(json.conversation_id, json.project, target.project);
-                        }
+                        if (!(await receiveAnswer(json.conversation_id, json.project, target.project, onScreen))) break;
 
                         if (json.title) {
                             const conv = conversationList.value.find(
@@ -743,8 +765,8 @@ const sendMessage = async () => {
                         );
                         if (msg) {
                             msg.content += json.delta;
+                            scrollToBottom();
                         }
-                        scrollToBottom();
                     }
                 } catch (e) {
                     // Skip malformed JSON lines
@@ -768,12 +790,7 @@ const sendMessage = async () => {
 
             const data = fallbackResponse.data;
 
-            if (data.conversation_id) {
-                activeConversationId.value = data.conversation_id;
-                isNewConversation.value = false;
-                await refreshConversations();
-                projectAnswered(data.conversation_id, data.project, target.project);
-            }
+            if (!(await receiveAnswer(data.conversation_id, data.project, target.project, onScreen))) return;
 
             if (data.title) {
                 const conv = conversationList.value.find(
@@ -812,6 +829,8 @@ const sendMessage = async () => {
             }
             replaceEmptyAnswer(assistantMsgId);
         } catch (fallbackError) {
+            if (!onScreen()) return;
+
             const refused = fallbackError.response?.data;
             // An answer that broke off before its first word
             messages.value = messages.value.filter((m) => m.id !== assistantMsgId || m.content.trim());
@@ -841,6 +860,7 @@ const loadConversation = async (conversationId) => {
         return;
     }
 
+    thread++;
     activeConversationId.value = conversationId;
     isLoadingConversation.value = true;
     showMobileConversations.value = false;
@@ -861,6 +881,7 @@ const loadConversation = async (conversationId) => {
 };
 
 const startNewConversation = () => {
+    thread++;
     activeConversationId.value = null;
     isNewConversation.value = true;
     messages.value = [];
