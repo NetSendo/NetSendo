@@ -127,12 +127,17 @@ const limitEnd = (until) =>
         : `${formatDate(until, null, { year: undefined, month: "short" })}, ${formatTime(until)}`;
 
 const planStatusOf = (plan) => {
-    if (plan.plan_status === "sign_in_required") return { tone: "warning", label: t("ai.plan.status.sign_in") };
+    if (plan.plan_status === "sign_in_required") {
+        const noAccess = plan.plan_reason === "not_included";
+        return { tone: "warning", label: t(noAccess ? "ai.plan.status.not_included" : "ai.plan.status.sign_in") };
+    }
     if (!plan.is_active) return { tone: "neutral", label: t("ai.status.inactive") };
 
     // A limit that is over stays in the row until the plan is used again
     const until = plan.plan_limited_until;
     if (plan.plan_status === "limited" && !(until && new Date(until) <= new Date())) {
+        if (plan.plan_reason === "blocked") return { tone: "warning", label: t("ai.plan.status.blocked") };
+
         return {
             tone: "warning",
             label: until ? t("ai.plan.status.limited_until", { time: limitEnd(until) }) : t("ai.plan.status.limited"),
@@ -855,8 +860,8 @@ const currentProviderModels = computed(() => {
                     </p>
                 </div>
 
-                <!-- How long an answer may be, for short and for long jobs -->
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <!-- How long an answer may be, for short and for long jobs. The ChatGPT plan takes no such limit -->
+                <div v-if="!isPlan(form.provider)" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                         <label for="ai-tokens-small" :class="labelClass">{{ $t("ai.modal.tokens_small_label") }}</label>
                         <input
@@ -903,8 +908,7 @@ const currentProviderModels = computed(() => {
             :open="showPlanLogin"
             :page="chatgptPlan.page"
             @close="showPlanLogin = false"
-            @connected="reloadPlan"
-            @left="reloadPlan"
+            @changed="reloadPlan"
         />
 
         <ConfirmModal

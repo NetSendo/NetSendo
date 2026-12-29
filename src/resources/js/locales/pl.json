@@ -3814,7 +3814,9 @@
                 "connected": "Połączono",
                 "sign_in": "Zaloguj ponownie",
                 "limited": "Limit planu wyczerpany",
-                "limited_until": "Limit planu do {time}"
+                "limited_until": "Limit planu do {time}",
+                    "not_included": "To konto nie ma dostępu",
+                    "blocked": "OpenAI nie przyjmuje tego serwera"
             },
             "login": {
                 "title": "Połącz plan ChatGPT",

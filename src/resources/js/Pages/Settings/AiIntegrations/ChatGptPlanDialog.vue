@@ -18,9 +18,9 @@ const props = defineProps({
     page: { type: String, default: "" },
 });
 
-// left: closed while waiting, and the server has finished with the code. The sign-in may have
-// succeeded in that very moment, so the plan has to be read again
-const emit = defineEmits(["close", "connected", "left"]);
+// changed: the plan has to be read again. Either the server said how the sign-in ended, or the
+// dialog closed after showing a code: the sign-in may have succeeded in that very moment
+const emit = defineEmits(["close", "changed"]);
 
 const { t } = useI18n();
 
@@ -32,6 +32,8 @@ const state = ref("starting");
 const code = ref("");
 const refusal = ref("");
 const secondsLeft = ref(0);
+// Whether a code has been shown since the dialog opened
+let issued = false;
 // The last question whether the code was typed got no answer; the next one may
 const unanswered = ref(false);
 
@@ -88,6 +90,7 @@ const start = async () => {
     // By the server's clock: the one of this computer may be wrong by more than the code lasts
     const now = Date.parse(response.headers?.date) || Date.now();
 
+    issued = true;
     code.value = user_code;
     interval = Math.max(MIN_INTERVAL, Number(seconds) || 0);
     deadline = Date.now() + Date.parse(expires_at) - now;
@@ -137,23 +140,23 @@ const poll = async () => {
 
     // Also when the time ran out while the answer was on its way
     finish(["connected", "expired"].includes(status) ? status : "failed");
-    if (status === "connected") emit("connected");
+    emit("changed");
 };
 
 /** Forgets the code, here and on the server, unless it has already served its purpose. */
 const leave = () => {
     const asked = polling?.request;
-    const waited = state.value === "waiting" || !!asked;
-    const pending = waited || state.value === "starting";
+    const shown = issued;
+    const pending = ["starting", "waiting"].includes(state.value) || !!asked;
 
     // The question on its way is not aborted: the server may be connecting the plan because of
     // it. Its answer is not used, only its end is waited for.
     polling = null;
     endAttempt();
-    if (!pending) return;
+    issued = false;
 
-    const given = inTurn(() => window.axios.delete(LOGIN));
-    Promise.allSettled([given, asked]).then(() => waited && emit("left"));
+    const given = pending ? inTurn(() => window.axios.delete(LOGIN)) : null;
+    Promise.allSettled([given, asked]).then(() => shown && emit("changed"));
 };
 
 watch(
