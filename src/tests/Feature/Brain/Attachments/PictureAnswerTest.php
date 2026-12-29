@@ -251,6 +251,34 @@ class PictureAnswerTest extends TestCase
         $this->assertPair($standIn, null, $answer);
     }
 
+    public function test_nothing_reads_the_pictures_only_when_every_model_refused_them(): void
+    {
+        $chosen = $this->integration('openai');
+        $this->integration('anthropic');
+        $last = $this->integration('gemini');
+        $answer = $this->start($chosen, null, $this->pictures());
+
+        $answer->retryAfter($this->refusal());
+        $this->assertTrue($answer->retryAfter(new ProviderError('Out of credits', 402)));
+        $this->assertPair($last, null, $answer);
+        $this->assertFalse($answer->retryAfter($this->refusal()));
+
+        $this->assertFalse($answer->nothingReadsPictures(), 'One of them could not say');
+    }
+
+    public function test_an_error_of_the_stand_in_of_a_resting_plan_ends_the_walk(): void
+    {
+        $plan = $this->plan();
+        $standIn = $this->integration('openai');
+        $this->integration('gemini');
+        $answer = $this->start($plan, null, $this->pictures(answerable: true));
+        $answer->follow($standIn, null);
+
+        $this->assertFalse($answer->retryAfter(new ProviderError('Down', 500)));
+        $this->assertPair($standIn, null, $answer);
+        $this->assertFalse($answer->picturesDropped());
+    }
+
     public function test_an_answer_with_pictures_forgets_the_refusal(): void
     {
         $chosen = $this->integration('openai');

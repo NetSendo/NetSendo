@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ai\ChatGptPlan\Concerns\FakesChatGptPlan;
 use Tests\TestCase;
 
@@ -61,6 +62,9 @@ class ChatWithFilesTest extends TestCase
 
     /** @var list<string> providers that answer 400 to pictures */
     private array $refusing = [];
+
+    /** @var array<string, int> models that are broken, with the status they answer */
+    private array $broken = [];
 
     private string $answer = 'It is a red car.';
 
@@ -377,6 +381,106 @@ class ChatWithFilesTest extends TestCase
         $this->assertSame([[self::SWITCHED], 'gpt-4o'], [$answer->metadata['file_notices'], $answer->model_used]);
     }
 
+    #[DataProvider('paths')]
+    public function test_a_broken_candidate_is_passed_over(string $path): void
+    {
+        $second = $this->openAi('Second', 'gpt-broken');
+        $this->openAi('Third');
+        $this->refusing = ['anthropic'];
+        $this->broken = ['gpt-broken' => 401];
+
+        $this->{$path}('What is this?', [$this->attachment('photo.jpg')]);
+
+        $this->assertSame(['anthropic', 'openai', 'openai'], array_column($this->asked, 'provider'));
+        $answer = $this->said('assistant')[0];
+        $this->assertSame(['It is a red car.', 'gpt-4o'], [$answer->content, $answer->model_used]);
+        $this->assertSame(['Model claude-sonnet-4-5 did not accept the pictures. Model gpt-4o (Third) answered.'], $answer->metadata['file_notices']);
+        $this->assertFalse(app(PictureRoute::class)->refuses($second, null));
+    }
+
+    #[DataProvider('paths')]
+    public function test_a_candidate_whose_plan_rests_is_passed_over(string $path): void
+    {
+        $plan = $this->plan();
+        $this->openAi();
+        $this->refusing = ['anthropic'];
+        Http::fake(['https://chatgpt.com/*' => fn () => Http::response(['error' => ['type' => 'usage_limit_reached']], 429)]);
+
+        $this->{$path}('What is this?', [$this->attachment('photo.jpg')]);
+
+        $this->assertSame(['anthropic', 'openai'], array_column($this->asked, 'provider'), 'The model that refused is not asked again');
+        $this->assertSame([self::SWITCHED], $this->said('assistant')[0]->metadata['file_notices']);
+        $this->assertSame(AiIntegration::PLAN_LIMITED, $plan->fresh()->plan_status);
+        $this->assertFalse(app(PictureRoute::class)->refuses($plan, null));
+    }
+
+    #[DataProvider('paths')]
+    public function test_the_text_is_answered_when_the_only_other_provider_is_broken(string $path): void
+    {
+        $second = $this->openAi();
+        $this->refusing = ['anthropic'];
+        $this->broken = ['gpt-4o' => 500];
+
+        $this->{$path}('What is this?', [$this->attachment('photo.jpg')]);
+
+        $this->assertSame([['anthropic', 1], ['openai', 1], ['anthropic', 0]], $this->walk());
+        $answer = $this->said('assistant')[0];
+        $this->assertSame(['It is a red car.', 'claude-sonnet-4-5'], [$answer->content, $answer->model_used]);
+        $this->assertSame([self::NO_PICTURES], $answer->metadata['file_notices']);
+        $this->assertFalse(app(PictureRoute::class)->refuses($second, null));
+    }
+
+    #[DataProvider('paths')]
+    public function test_a_photo_alone_with_a_broken_provider_fails_but_the_conversation_goes_on(string $path): void
+    {
+        $this->openAi();
+        $this->refusing = ['anthropic'];
+        $this->broken = ['gpt-4o' => 500];
+
+        $this->{$path}('', [$this->attachment('photo.jpg')]);
+
+        $this->assertSame([['anthropic', 1], ['openai', 1]], $this->walk());
+        $this->assertSame(__('brain.processing_error'), $this->said('assistant')[0]->content);
+
+        // The refusal is remembered, so this begins at the broken one, and gets past it
+        $this->asked = [];
+        $this->{$path}('And which colour is it exactly, please?');
+
+        $this->assertSame([['openai', 1], ['anthropic', 0]], $this->walk());
+        $answer = $this->said('assistant')[1];
+        $this->assertSame(['It is a red car.', [self::NO_PICTURES]], [$answer->content, $answer->metadata['file_notices']]);
+
+        // Once the other one works again it gets the pictures
+        [$this->asked, $this->broken] = [[], []];
+        $this->{$path}('And how old is it, do you think, roughly?');
+
+        $this->assertSame([['openai', 1]], $this->walk());
+    }
+
+    #[DataProvider('paths')]
+    public function test_an_error_of_the_chosen_model_is_not_passed_on(string $path): void
+    {
+        $this->openAi();
+        $this->broken = ['claude-sonnet-4-5' => 500];
+
+        $this->{$path}('What is this?', [$this->attachment('photo.jpg')]);
+
+        $this->assertSame([['anthropic', 1]], $this->walk());
+        $this->assertSame(__('brain.processing_error'), $this->said('assistant')[0]->content);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function paths(): array
+    {
+        return ['chat' => ['chat'], 'stream' => ['streamed']];
+    }
+
+    /** @return list<array{string, int}> who was asked, and with how many pictures */
+    private function walk(): array
+    {
+        return array_map(fn ($asked) => [$asked['provider'], count($asked['images'])], $this->asked);
+    }
+
     public function test_with_one_provider_a_text_question_is_answered_without_pictures(): void
     {
         $this->sentBefore('What is this?', $this->attachment('photo.jpg'))->conversation->addMessage('assistant', 'A car.');
@@ -648,6 +752,10 @@ class ChatWithFilesTest extends TestCase
             throw new ProviderError($this->refusal, 500);
         }
 
+        if (isset($this->broken[$data['model']])) {
+            throw new ProviderError('Broken', $this->broken[$data['model']]);
+        }
+
         if ($images !== [] && in_array($provider, $this->refusing, true)) {
             throw new ProviderError($this->refusal, 400);
         }
@@ -719,10 +827,10 @@ class ChatWithFilesTest extends TestCase
         return $losing;
     }
 
-    private function openAi(): AiIntegration
+    private function openAi(string $name = 'OpenAI', string $model = 'gpt-4o'): AiIntegration
     {
         return AiIntegration::create([
-            'provider' => 'openai', 'name' => 'OpenAI', 'api_key' => 'sk-test', 'default_model' => 'gpt-4o', 'is_active' => true,
+            'provider' => 'openai', 'name' => $name, 'api_key' => 'sk-test', 'default_model' => $model, 'is_active' => true,
         ]);
     }
 

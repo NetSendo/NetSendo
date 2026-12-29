@@ -1643,7 +1643,8 @@ PROMPT;
 
     /**
      * Whether a request that failed is made again, now with the pair and the pictures $answer names:
-     * after a refusal of the pictures, and once for a plan that rests.
+     * after a refusal of the pictures, after any error of a model only the pictures led to, and once
+     * for a plan that rests.
      */
     protected function asksAgain(PictureAnswer $answer, \Exception $e, AiBrainSettings $settings, bool &$stoodIn): bool
     {

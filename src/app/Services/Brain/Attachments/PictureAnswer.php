@@ -29,6 +29,9 @@ class PictureAnswer
 
     private bool $nothingReads = false;
 
+    /** A pair the walk came to failed for another reason, so nobody knows whether it reads pictures */
+    private bool $broken = false;
+
     /** @param  array{0: AiIntegration, 1: ?string}  $chosen */
     private function __construct(
         private readonly PictureRoute $route,
@@ -88,12 +91,19 @@ class PictureAnswer
     /** True: call again with integration(), model() and images() */
     public function retryAfter(Throwable $e): bool
     {
-        if ($this->images() === [] || ! ImagesRefused::matches($e)) {
+        if ($this->images() === []) {
             return false;
         }
 
-        $this->route->remember(...$this->current);
-        $this->refused ??= $this->current;
+        if (ImagesRefused::matches($e)) {
+            $this->route->remember(...$this->current);
+            $this->refused ??= $this->current;
+        } elseif ($this->isUsersChoice()) {
+            return false;
+        } else {
+            // Only the pictures led here: a broken candidate must not take the answer away
+            $this->broken = true;
+        }
 
         if ($this->next()) {
             return true;
@@ -105,7 +115,7 @@ class PictureAnswer
             return true;
         }
 
-        $this->nothingReads = true;
+        $this->nothingReads = ! $this->broken;
 
         return false;
     }
@@ -165,6 +175,12 @@ class PictureAnswer
         }
 
         return false;
+    }
+
+    /** The pair that would answer without any pictures: the chosen one, or the stand-in of its plan */
+    private function isUsersChoice(): bool
+    {
+        return $this->same($this->current, $this->standIn ?? $this->chosen);
     }
 
     private function dropPictures(): void
