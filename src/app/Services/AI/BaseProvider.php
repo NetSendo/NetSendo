@@ -89,12 +89,16 @@ abstract class BaseProvider implements AiProviderInterface
     }
 
     /**
-     * What a failed response says. A body without a message of its own is cut short: a server may
-     * repeat the request in it, pictures included, and this text goes to logs and exceptions.
+     * What a failed response says. A server may repeat the request in it, pictures included, and
+     * this text goes to logs and exceptions: a body without a message of its own is cut short, and
+     * what looks like base64 is left out.
      */
     protected function errorText(Response $response): string
     {
-        return $response->json('error.message') ?? mb_substr($response->body(), 0, 500);
+        $text = $response->json('error.message') ?? mb_substr($response->body(), 0, 500);
+
+        // JSON may escape the slashes
+        return preg_replace('~[A-Za-z0-9+/=\\\\]{100,}~', '[...]', $text) ?? '';
     }
 
     /**

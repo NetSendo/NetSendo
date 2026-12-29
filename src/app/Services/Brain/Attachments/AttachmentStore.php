@@ -3,9 +3,12 @@
 namespace App\Services\Brain\Attachments;
 
 use App\Models\AiConversation;
+use App\Models\AiConversationMessage;
 use App\Models\BrainAttachment;
 use App\Models\User;
 use finfo;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -96,15 +99,118 @@ class AttachmentStore
         }
     }
 
-    public function delete(BrainAttachment $attachment): void
+    /**
+     * The user's unsent files named by $ids, or the message they were already sent with: the panel
+     * sends a message again when its stream broke. The caller compares the text, see forMessage().
+     *
+     * @param  array<int, int|string>  $ids
+     * @return array{0: Collection<int, BrainAttachment>, 1: ?AiConversationMessage}
+     *
+     * @throws AttachmentRejected disabled | too_many_files | not_found
+     */
+    public function forSending(User $user, array $ids): array
     {
-        // The folder first: a row left behind can be deleted again, a folder left behind is lost.
-        // The disk does not throw, it only answers false
-        if (! Storage::disk(BrainAttachment::DISK)->deleteDirectory($attachment->directory)) {
-            throw new RuntimeException("The folder of attachment {$attachment->id} could not be removed.");
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+
+        if ($ids === []) {
+            return [collect(), null];
         }
 
-        $attachment->delete();
+        if (! $this->enabled()) {
+            throw new AttachmentRejected('disabled');
+        }
+
+        $most = (int) config('netsendo.brain_attachments.max_files');
+
+        if (count($ids) > $most) {
+            throw new AttachmentRejected('too_many_files', ['max' => $most]);
+        }
+
+        $files = BrainAttachment::forUser($user->id)->whereKey($ids)->orderBy('id')->get();
+        $sentWith = $files->pluck('ai_conversation_message_id')->unique();
+
+        if ($files->count() !== count($ids) || $sentWith->count() !== 1) {
+            throw new AttachmentRejected('not_found');
+        }
+
+        if ($sentWith->first() === null) {
+            return [$files, null];
+        }
+
+        $message = AiConversationMessage::with('conversation')->findOrFail($sentWith->first());
+        $newest = $message->conversation->messages()->where('role', 'user')
+            ->reorder()->orderByDesc('created_at')->orderByDesc('id')->value('id');
+
+        if ((int) $message->conversation->user_id !== $user->id || (int) $newest !== $message->id) {
+            throw new AttachmentRejected('not_found');
+        }
+
+        return [$files, $message];
+    }
+
+    /**
+     * The same for a message with this text. Files that went with another text are not there to
+     * be sent again.
+     *
+     * @param  array<int, int|string>  $ids
+     * @return array{0: Collection<int, BrainAttachment>, 1: ?AiConversationMessage}
+     *
+     * @throws AttachmentRejected
+     */
+    public function forMessage(User $user, string $text, array $ids): array
+    {
+        [$files, $message] = $this->forSending($user, $ids);
+
+        if ($message !== null && $message->content !== $text) {
+            throw new AttachmentRejected('not_found');
+        }
+
+        return [$files, $message];
+    }
+
+    /**
+     * Ties the files to the message they are sent with. Has to run in the transaction that saves
+     * the message: when a file was sent or deleted in the meantime, the message must go too.
+     *
+     * @param  Collection<int, BrainAttachment>  $attachments
+     *
+     * @throws AttachmentRejected not_found
+     */
+    public function attach(Collection $attachments, AiConversationMessage $message): void
+    {
+        // One conditional update, so that of two requests for the same file only one gets it
+        $claimed = BrainAttachment::forUser($message->conversation->user_id)
+            ->whereKey($attachments->pluck('id')->all())
+            ->unsent()
+            ->update([
+                'ai_conversation_id' => $message->ai_conversation_id,
+                'ai_conversation_message_id' => $message->id,
+            ]);
+
+        if ($claimed !== $attachments->count()) {
+            throw new AttachmentRejected('not_found');
+        }
+    }
+
+    /**
+     * Removes an upload that was not sent.
+     *
+     * @throws ModelNotFoundException when it was sent or removed in the meantime
+     */
+    public function delete(BrainAttachment $attachment): void
+    {
+        DB::transaction(function () use ($attachment) {
+            // Under the lock attach() has to wait, and then finds no row
+            $unsent = BrainAttachment::whereKey($attachment->id)->unsent()->lockForUpdate()->firstOrFail();
+
+            // The folder first: a row left behind can be deleted again, a folder left behind is lost.
+            // The disk does not throw, it only answers false
+            if (! Storage::disk(BrainAttachment::DISK)->deleteDirectory($unsent->directory)) {
+                throw new RuntimeException("The folder of attachment {$unsent->id} could not be removed.");
+            }
+
+            $unsent->delete();
+        });
     }
 
     /**
@@ -135,6 +241,8 @@ class AttachmentStore
             try {
                 $this->delete($attachment);
                 $removed++;
+            } catch (ModelNotFoundException) {
+                // Sent or removed by its owner in this moment
             } catch (Throwable $e) {
                 Log::warning('An unsent file of the Brain chat could not be removed', [
                     'attachment_id' => $attachment->id,

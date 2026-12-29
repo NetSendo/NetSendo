@@ -684,5 +684,6 @@ return [
         'notice_pictures_left_out' => 'Liczba obrazów, które nie zmieściły się w zapytaniu: :count.',
         'notice_file_missing' => 'Plik :name nie jest już dostępny.',
         'no_model_reads_pictures' => 'Żaden z podłączonych modeli nie przyjął obrazów. Podłącz lub wybierz model, który czyta obrazy, w Ustawienia → Integracje AI, a potem wyślij pliki ponownie.',
+        'not_over_api' => 'Pliki można wysyłać tylko w panelu. Przez API wyślij sam tekst.',
     ],
 ];

@@ -679,5 +679,6 @@ return [
         'notice_pictures_left_out' => 'Anzahl der Bilder, die nicht in die Anfrage passten: :count.',
         'notice_file_missing' => ':name ist nicht mehr verfügbar.',
         'no_model_reads_pictures' => 'Keines der verbundenen Modelle hat die Bilder angenommen. Verbinden oder wählen Sie unter Einstellungen → KI-Integrationen ein Modell, das Bilder liest, und senden Sie die Dateien dann erneut.',
+        'not_over_api' => 'Dateien können nur im Panel gesendet werden. Senden Sie über die API nur Text.',
     ],
 ];

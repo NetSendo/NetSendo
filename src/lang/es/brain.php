@@ -679,5 +679,6 @@ return [
         'notice_pictures_left_out' => 'Imágenes que no cupieron en la solicitud: :count.',
         'notice_file_missing' => ':name ya no está disponible.',
         'no_model_reads_pictures' => 'Ninguno de los modelos conectados aceptó las imágenes. Conecta o elige uno que lea imágenes en Configuración → Integraciones de IA y vuelve a enviar los archivos.',
+        'not_over_api' => 'Los archivos solo se pueden enviar en el panel. Por la API envía solo texto.',
     ],
 ];

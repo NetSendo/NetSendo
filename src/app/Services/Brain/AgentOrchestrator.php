@@ -23,6 +23,12 @@ use App\Services\Brain\Agents\ListAgent;
 use App\Services\Brain\Agents\MessageAgent;
 use App\Services\Brain\Agents\ResearchAgent;
 use App\Services\Brain\Agents\SegmentationAgent;
+use App\Services\Brain\Attachments\AttachmentPayload;
+use App\Services\Brain\Attachments\AttachmentRejected;
+use App\Services\Brain\Attachments\AttachmentStore;
+use App\Services\Brain\Attachments\ConversationFiles;
+use App\Services\Brain\Attachments\PictureAnswer;
+use App\Services\Brain\Attachments\PictureRoute;
 use App\Services\Brain\Operator\CallPresenter;
 use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
@@ -32,6 +38,7 @@ use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Skills\ResearchSkill;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Log;
@@ -67,6 +74,9 @@ class AgentOrchestrator
         protected GoalPlanner $goalPlanner,
         protected SituationAnalyzer $situationAnalyzer,
         protected OperatorAvailability $operatorAvailability,
+        protected AttachmentStore $attachmentStore,
+        protected AttachmentPayload $attachmentPayload,
+        protected PictureRoute $pictureRoute,
     ) {
         $this->registerAgents();
     }
@@ -101,6 +111,10 @@ class AgentOrchestrator
     /**
      * Process an incoming message from any channel.
      * This is the main entry point for the Brain.
+     *
+     * @param  array<int, int|string>  $attachmentIds  files of the user to send with the message
+     *
+     * @throws AttachmentRejected when one of them cannot be sent; nothing is stored then
      */
     public function processMessage(
         string $message,
@@ -108,9 +122,10 @@ class AgentOrchestrator
         string $channel = 'web',
         ?int $conversationId = null,
         bool $forceNew = false,
+        array $attachmentIds = [],
     ): array {
         // One message is one task, with its own token limit (TaskTokenBudget)
-        return TaskTokenBudget::run($user, fn () => $this->runMessage($message, $user, $channel, $conversationId, $forceNew));
+        return TaskTokenBudget::run($user, fn () => $this->runMessage($message, $user, $channel, $conversationId, $forceNew, $attachmentIds));
     }
 
     /**
@@ -122,8 +137,18 @@ class AgentOrchestrator
         string $channel,
         ?int $conversationId,
         bool $forceNew,
+        array $attachmentIds,
     ): array {
         $startTime = microtime(true);
+        [$files, $resent] = $this->attachmentStore->forMessage($user, $message, $attachmentIds);
+
+        // Only the way back to the panel was lost
+        if ($resent && $answer = $this->storedAnswer($resent)) {
+            return $answer;
+        }
+
+        $filesOnly = $files->isNotEmpty() && trim($message) === '';
+        $fileLine = $this->attachmentPayload->listLine($files);
         $settings = AiBrainSettings::getForUser($user->id);
 
         // Log brain activity start event for the activity bar
@@ -138,8 +163,10 @@ class AgentOrchestrator
             return ['type' => 'error', 'message' => $this->noModelText($user)];
         }
 
-        // Resolve conversation: specific ID, force new, or auto-find
-        if ($conversationId) {
+        // Resolve conversation: the one of a message sent again, specific ID, force new, or auto-find
+        if ($resent) {
+            $conversation = $resent->conversation;
+        } elseif ($conversationId) {
             $conversation = $this->conversationManager->getConversationById($conversationId, $user->id);
             if (!$conversation) {
                 $conversation = $this->conversationManager->createNewConversation($user, $channel);
@@ -151,7 +178,7 @@ class AgentOrchestrator
         }
 
         // Save user message
-        $userMessage = $this->conversationManager->addUserMessage($conversation, $message);
+        $userMessage = $resent ?? $this->saveUserMessage($conversation, $message, $files);
 
         try {
             // Step 0: Check if there's a pending agent awaiting user details
@@ -184,9 +211,14 @@ class AgentOrchestrator
                 $intent['requires_agent'] = true;
                 $intent['has_user_details'] = true;
                 $result = $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext);
-            } elseif ($repliesToOperator && $this->isBoundForOperator($message, $conversation, $user, $channel)) {
+            } elseif ($repliesToOperator && $this->isBoundForOperator($message, $conversation, $user, $channel, $fileLine)) {
                 $intent = ['intent' => 'operator_reply', 'agent' => self::OPERATOR];
                 $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
+            } elseif ($filesOnly) {
+                // There are no words to classify
+                $knowledgeContext = $this->knowledgeBase->getContext($user, 'general')
+                    . $this->goalPlanner->getActiveGoalsContext($user);
+                $result = $this->handleConversation($message, $user, $conversation, $knowledgeContext, $integration, $conversationModel);
             } else {
                 // Step 0.4: Deterministic follow-up detection
                 // Short messages that look like replies to bot questions/proposals
@@ -226,7 +258,7 @@ class AgentOrchestrator
                         // A request for the connected tools is no goal: the agents that work on
                         // goals cannot use them. Without the operator nothing is classified here
                         $forOperator = $this->operatorAvailability->available($user, $channel)
-                            && $this->isForOperator($this->classifyIntent($message, $conversation, $user, $channel));
+                            && $this->isForOperator($this->classifyIntent($message, $conversation, $user, $channel, $fileLine));
 
                         // Step 1: Check if this is a high-level goal
                         // Wrapped in try-catch: ai_goals table may not exist if migration hasn't been run
@@ -255,7 +287,7 @@ class AgentOrchestrator
 
                         if (!$goalData) {
                             // Step 2: Classify intent
-                            $intent = $this->classifyIntent($message, $conversation, $user, $channel);
+                            $intent = $this->classifyIntent($message, $conversation, $user, $channel, $fileLine);
 
                             if ($this->isForOperator($intent)) {
                                 $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
@@ -319,6 +351,7 @@ class AgentOrchestrator
                         'agent' => $intent['agent'] ?? null,
                         'work_mode' => $settings->work_mode,
                         'plan_id' => $result['plan_id'] ?? null,
+                        'file_notices' => ($result['notices'] ?? []) ?: null,
                     ], fn ($value) => $value !== null),
                     $result['tokens_input'] ?? 0,
                     $result['tokens_output'] ?? 0,
@@ -329,7 +362,8 @@ class AgentOrchestrator
             // Step 4.5: Auto-set continuation flag when bot proposes actions
             // This ensures follow-up replies route to handleConversation with full history
             // What follows an answer of the operator goes to the operator, so no flag is left for it
-            $this->maybeSetContinuationFlag($conversation, isset($result['operator_task']) ? '' : $result['message']);
+            // Files without a word are always answered with a question, and what is said next is a new request
+            $this->maybeSetContinuationFlag($conversation, $filesOnly || isset($result['operator_task']) ? '' : $result['message']);
 
             // Step 5: Track token usage
             $totalTokens = ($result['tokens_input'] ?? 0) + ($result['tokens_output'] ?? 0);
@@ -339,7 +373,7 @@ class AgentOrchestrator
 
             // Step 6: Auto-generate title for new conversations
             if ($integration && !$conversation->title && $conversation->message_count <= 3) {
-                $this->generateConversationTitle($conversation, $message, $result['message'], $integration);
+                $this->generateConversationTitle($conversation, $filesOnly ? $fileLine : $message, $result['message'], $integration);
             }
 
             // Step 7: Auto-enrich knowledge base (async-friendly, but done inline for now)
@@ -382,6 +416,7 @@ class AgentOrchestrator
             // Add conversation metadata to result
             $result['conversation_id'] = $conversation->id;
             $result['model'] = $modelUsed;
+            $result['notices'] ??= [];
             $result['title'] = $conversation->fresh()->title;
 
             return $result;
@@ -419,22 +454,78 @@ class AgentOrchestrator
     }
 
     /**
+     * Saves the message together with its files, or neither.
+     *
+     * @param  Collection<int, \App\Models\BrainAttachment>  $files
+     *
+     * @throws AttachmentRejected when a file was sent or deleted in the meantime
+     */
+    protected function saveUserMessage(AiConversation $conversation, string $message, Collection $files): AiConversationMessage
+    {
+        if ($files->isEmpty()) {
+            return $this->conversationManager->addUserMessage($conversation, $message);
+        }
+
+        return DB::transaction(function () use ($conversation, $message, $files) {
+            $userMessage = $this->conversationManager->addUserMessage($conversation, $message);
+            $this->attachmentStore->attach($files, $userMessage);
+
+            return $userMessage;
+        });
+    }
+
+    /** The answer a message already got, in the shape processMessage() returns; null when it has none. */
+    protected function storedAnswer(AiConversationMessage $question): ?array
+    {
+        $conversation = $question->conversation;
+        $answer = $conversation->messages()->where('role', 'assistant')->where('id', '>', $question->id)->reorder('id')->first();
+
+        if (!$answer) {
+            return null;
+        }
+
+        $planId = $answer->metadata['plan_id'] ?? null;
+        $plan = $planId
+            ? AiActionPlan::forUser($conversation->user_id)->where('status', 'pending_approval')->whereHas('pendingApproval')->find($planId)
+            : null;
+        $taskId = $answer->metadata['operator_task_id'] ?? null;
+        $task = $taskId ? BrainOperatorTask::where('user_id', $conversation->user_id)->find($taskId) : null;
+
+        return [
+            'type' => $plan ? 'approval_request' : 'message',
+            'message' => $answer->content,
+            'model' => $answer->model_used,
+            'tokens_input' => $answer->tokens_input ?? 0,
+            'tokens_output' => $answer->tokens_output ?? 0,
+            'notices' => $answer->metadata['file_notices'] ?? [],
+            'conversation_id' => $conversation->id,
+            'title' => $conversation->title,
+            ...$planId ? ['plan_id' => $planId] : [],
+            ...$plan ? ['plan' => self::planCard($plan)] : [],
+            ...$task ? ['operator_task' => app(CallPresenter::class)->task($task)] : [],
+        ];
+    }
+
+    /**
      * Classify the user's intent using AI. The operator is offered only when it may work for this
      * user in this channel; without a channel it is not.
+     *
+     * @param  string  $fileLine  names the files of the message; only the model reads it, so that a
+     *                            file name is never taken for the user's words
      */
-    public function classifyIntent(string $message, AiConversation $conversation, User $user, string $channel = ''): array
+    public function classifyIntent(string $message, AiConversation $conversation, User $user, string $channel = '', string $fileLine = ''): array
     {
         // The web chat asks once while deciding whether to stream and again in processMessage();
         // the same message in the same conversation gets the same answer without a second AI call
-        $cacheKey = $conversation->id . ':' . $channel . ':' . sha1($message);
+        $cacheKey = $conversation->id . ':' . $channel . ':' . sha1($message . "\n" . $fileLine);
         if (isset($this->intentCache[$cacheKey])) {
             return $this->intentCache[$cacheKey];
         }
 
-        return $this->intentCache[$cacheKey] = $this->classifyIntentWithAi($message, $conversation, $user, $this->operatorAvailability->available($user, $channel));
+        return $this->intentCache[$cacheKey] = $this->classifyIntentWithAi($message, $conversation, $user, $this->operatorAvailability->available($user, $channel), $fileLine);
     }
 
-    protected function classifyIntentWithAi(string $message, AiConversation $conversation, User $user, bool $withOperator): array
+    protected function classifyIntentWithAi(string $message, AiConversation $conversation, User $user, bool $withOperator, string $fileLine = ''): array
     {
         $settings = AiBrainSettings::getForUser($user->id);
 
@@ -452,8 +543,10 @@ class AgentOrchestrator
 
         // Build intent classification prompt
         $recentContext = $conversation->getRecentMessages(10)
-            ->map(fn($m) => "{$m->role}: {$m->content}")
+            ->load('attachments')
+            ->map(fn($m) => "{$m->role}: {$m->textWithFiles()}")
             ->join("\n");
+        $newMessage = $fileLine === '' ? $message : ltrim("{$message}\n{$fileLine}");
 
         $availableAgents = collect($this->agents)->map(fn(BaseAgent $agent) => [
             'name' => $agent->getName(),
@@ -499,7 +592,7 @@ RECENT CONVERSATION CONTEXT:
 {$recentContext}
 
 NEW USER MESSAGE:
-{$message}
+{$newMessage}
 
 Respond in JSON:
 {
@@ -630,8 +723,9 @@ PROMPT;
         }
 
         $history = $conversation->getRecentMessages(10)
+            ->load('attachments')
             ->reject(fn (AiConversationMessage $said) => $said->is($userMessage))
-            ->map(fn (AiConversationMessage $said) => ['role' => $said->role, 'content' => $said->content])
+            ->map(fn (AiConversationMessage $said) => ['role' => $said->role, 'content' => $said->textWithFiles()])
             ->values()->all();
 
         $runner = app(OperatorRunner::class);
@@ -771,13 +865,13 @@ PROMPT;
      * Whether a message after one of the operator belongs to it as well. A fixed reply is not
      * classified; what the plain chat would answer stays here, because that has no tools.
      */
-    protected function isBoundForOperator(string $message, AiConversation $conversation, User $user, string $channel): bool
+    protected function isBoundForOperator(string $message, AiConversation $conversation, User $user, string $channel, string $fileLine = ''): bool
     {
         if ($this->isFixedReply($message)) {
             return true;
         }
 
-        $intent = $this->classifyIntent($message, $conversation, $user, $channel);
+        $intent = $this->classifyIntent($message, $conversation, $user, $channel, $fileLine);
 
         return $this->isForOperator($intent)
             || (empty($intent['requires_agent']) && ($intent['task_type'] ?? '') !== 'situation_analysis');
@@ -1460,7 +1554,7 @@ PROMPT;
             ];
         }
 
-        $messages = $this->conversationManager->buildAiPayload(
+        [$messages, $files] = $this->conversationManager->buildAiPayloadWithFiles(
             $conversation,
             $user,
             $knowledgeContext,
@@ -1468,16 +1562,41 @@ PROMPT;
 
         TaskTokenBudget::ensureAvailable($user->id);
 
-        $ask = fn (AiIntegration $integration, ?string $model) => $this->aiService->getProvider($integration)
-            ->generateTextWithUsage(json_encode($messages), $model, ['max_tokens' => 8000, 'temperature' => 0.7, 'session' => "chat:{$conversation->id}"]);
-        $modelToUse = $preferredModel ?: null;
+        $settings = AiBrainSettings::getForUser($user->id);
+        $answer = PictureAnswer::start($this->pictureRoute, $integration, $preferredModel ?: null, $settings, $files);
+        $stoodIn = false;
+        $result = null;
 
-        try {
-            $result = $ask($integration, $modelToUse);
-        } catch (PlanException $e) {
-            [$integration, $modelToUse] = $this->aiService->standIn($e, AiBrainSettings::getForUser($user->id)) ?? throw $e;
-            $result = $ask($integration, $modelToUse);
+        while ($result === null) {
+            [$integration, $modelToUse] = [$answer->integration(), $answer->model()];
+
+            try {
+                // The provider itself: AiService would replace a resting plan without a word, and
+                // a refusal of the pictures by the other one would be put down to the plan
+                $result = $this->aiService->getProvider($integration)->generateTextWithUsage(
+                    json_encode($this->messagesFor($answer, $messages)),
+                    $modelToUse,
+                    $this->chatOptions($conversation, $answer),
+                );
+            } catch (\Exception $e) {
+                if ($this->asksAgain($answer, $e, $settings, $stoodIn)) {
+                    continue;
+                }
+
+                if ($answer->nothingReadsPictures()) {
+                    return [
+                        'type' => 'message',
+                        'message' => __('brain.attachments.no_model_reads_pictures'),
+                        'model' => 'Brain',
+                        'notices' => $answer->notices(),
+                    ];
+                }
+
+                throw $e;
+            }
         }
+
+        $answer->answered();
 
         // A provider may have used another model, or name it differently in usage records
         $actualModel = $result['model']
@@ -1490,7 +1609,55 @@ PROMPT;
             'model' => $actualModel,
             'tokens_input' => $result['tokens_input'] ?? 0,
             'tokens_output' => $result['tokens_output'] ?? 0,
+            'notices' => $answer->notices(),
         ];
+    }
+
+    /** What the chat asks a model with, on both of its paths. */
+    protected function chatOptions(AiConversation $conversation, PictureAnswer $answer): array
+    {
+        return [
+            'max_tokens' => 8000,
+            'temperature' => 0.7,
+            'session' => "chat:{$conversation->id}",
+            'images' => $answer->images(),
+        ];
+    }
+
+    /**
+     * The messages as they go out: when the pictures stay behind, the model is told so, because the
+     * labels still name them.
+     */
+    protected function messagesFor(PictureAnswer $answer, array $messages): array
+    {
+        if ($answer->picturesDropped()) {
+            $last = array_key_last(array_filter($messages, fn (array $message) => $message['role'] === 'user'));
+
+            if ($last !== null) {
+                $messages[$last]['content'] .= "\n" . ConversationFiles::PICTURES_NOT_SENT;
+            }
+        }
+
+        return $messages;
+    }
+
+    /**
+     * Whether a request that failed is made again, now with the pair and the pictures $answer names:
+     * after a refusal of the pictures, and once for a plan that rests.
+     */
+    protected function asksAgain(PictureAnswer $answer, \Exception $e, AiBrainSettings $settings, bool &$stoodIn): bool
+    {
+        if ($answer->retryAfter($e)) {
+            return true;
+        }
+
+        if ($stoodIn || !$e instanceof PlanException || !$next = $this->aiService->standIn($e, $settings)) {
+            return false;
+        }
+
+        $answer->follow(...$next);
+
+        return $stoodIn = true;
     }
 
     /**
@@ -1500,7 +1667,10 @@ PROMPT;
      * Non-streamable requests (agent actions) return null — caller should fallback to processMessage().
      *
      * @param callable $onComplete Called with (fullText, metadata) when streaming finishes
+     * @param  array<int, int|string>  $attachmentIds  files of the user to send with the message
      * @return \Generator<string>|null Yields text chunks, or null if not streamable
+     *
+     * @throws AttachmentRejected when one of them cannot be sent; no message is stored then
      */
     public function streamConversation(
         string $message,
@@ -1509,9 +1679,21 @@ PROMPT;
         ?int $conversationId = null,
         bool $forceNew = false,
         ?callable $onComplete = null,
+        array $attachmentIds = [],
     ): ?\Generator {
         $startTime = microtime(true);
         $this->streamConversationId = null;
+        [$files, $resent] = $this->attachmentStore->forMessage($user, $message, $attachmentIds);
+
+        if ($resent) {
+            // Sent before: processMessage() finds its answer or makes it
+            $this->streamConversationId = $resent->ai_conversation_id;
+
+            return null;
+        }
+
+        $filesOnly = $files->isNotEmpty() && trim($message) === '';
+        $fileLine = $this->attachmentPayload->listLine($files);
         $settings = AiBrainSettings::getForUser($user->id);
         [$integration, $conversationModel] = $this->brainModel($settings, 'conversation');
 
@@ -1553,9 +1735,12 @@ PROMPT;
 
         // Check for deterministic follow-up BEFORE calling AI classifier
         // (same logic as processMessage Step 0.4)
-        $isFollowUp = $this->isFollowUpMessage($message, $conversation);
+        $isFollowUp = !$filesOnly && $this->isFollowUpMessage($message, $conversation);
 
-        if ($isFollowUp) {
+        if ($filesOnly) {
+            // There are no words to classify
+            $intent = ['requires_agent' => false, 'intent' => 'conversation', 'task_type' => 'general'];
+        } elseif ($isFollowUp) {
             Log::debug('Stream: follow-up detected, streaming with full history', [
                 'message' => mb_substr($message, 0, 50),
             ]);
@@ -1577,7 +1762,7 @@ PROMPT;
             ];
         } else {
             // Classify intent using message text
-            $intent = $this->classifyIntent($message, $conversation, $user, $channel);
+            $intent = $this->classifyIntent($message, $conversation, $user, $channel, $fileLine);
 
             // Check for situation_analysis keywords (same pre-check as processMessage)
             if ($this->isSituationRequest(mb_strtolower($message))) {
@@ -1591,40 +1776,68 @@ PROMPT;
 
         // Conversation mode — stream it!
         // NOW save the user message (only for successful streaming path)
-        $this->conversationManager->addUserMessage($conversation, $message);
+        $this->saveUserMessage($conversation, $message, $files);
 
         $knowledgeContext = $this->knowledgeBase->getContext($user, $intent['task_type'] ?? 'general', query: $message);
-        $messages = $this->conversationManager->buildAiPayload($conversation, $user, $knowledgeContext);
-        $modelToUse = $conversationModel;
+        [$messages, $conversationFiles] = $this->conversationManager->buildAiPayloadWithFiles($conversation, $user, $knowledgeContext);
+        $answer = PictureAnswer::start($this->pictureRoute, $integration, $conversationModel, $settings, $conversationFiles);
+        // For the title: files without a message are named instead
+        $said = $filesOnly ? $fileLine : $message;
 
         // Return a generator that yields chunks and persists on completion
         return (function () use (
-            $messages, $modelToUse,
-            $conversation, $user, $message, $settings, $integration,
+            $messages, $answer, $said, $filesOnly,
+            $conversation, $user, $message, $settings,
             $intent, $startTime, $onComplete
         ) {
             $fullText = '';
             $streamCompleted = false;
             // The answer is what the ChatGPT plan says about itself
             $planExplained = false;
+            $stoodIn = false;
+            $notices = [];
+            $sent = $messages;
 
             try {
                 while (!$streamCompleted) {
+                    [$integration, $modelToUse] = [$answer->integration(), $answer->model()];
+                    $sent = $this->messagesFor($answer, $messages);
+                    // Before the text goes out, because the reader may leave at any chunk
+                    $notices = $answer->notices();
                     $actualModel = $integration->usageModel($modelToUse ?: ($integration->default_model ?: null)) ?? 'unknown';
 
                     try {
                         foreach ($this->aiService->getProvider($integration)->generateTextStream(
-                            json_encode($messages),
+                            json_encode($sent),
                             $modelToUse,
-                            ['max_tokens' => 8000, 'temperature' => 0.7, 'session' => "chat:{$conversation->id}"]
+                            $this->chatOptions($conversation, $answer),
                         ) as $chunk) {
                             $fullText .= $chunk;
                             yield $chunk;
                         }
+
+                        // A connection that times out ends the stream without an error
+                        if (trim($fullText) === '') {
+                            throw new \RuntimeException('The stream ended without any text');
+                        }
+
+                        $answer->answered();
                         $streamCompleted = true;
-                    } catch (PlanException $e) {
+                    } catch (\Exception $e) {
                         // Another provider can begin the answer, but not go on with one half said
-                        [$integration, $modelToUse] = ($fullText === '' ? $this->aiService->standIn($e, $settings) : null) ?? throw $e;
+                        if ($fullText === '' && $this->asksAgain($answer, $e, $settings, $stoodIn)) {
+                            continue;
+                        }
+
+                        if (!$answer->nothingReadsPictures()) {
+                            throw $e;
+                        }
+
+                        $fullText = __('brain.attachments.no_model_reads_pictures');
+                        $actualModel = 'Brain';
+                        $notices = $answer->notices();
+                        $streamCompleted = true;
+                        yield $fullText;
                     }
                 }
             } catch (\Exception $e) {
@@ -1632,7 +1845,8 @@ PROMPT;
                     'error' => $e->getMessage(),
                     'text_length' => strlen($fullText),
                 ]);
-                if (empty($fullText)) {
+                if (trim($fullText) === '') {
+                    $notices = [];
                     $planExplained = $e instanceof PlanException;
                     $fullText = $planExplained ? $e->speakTo($user)->getMessage() : __('brain.processing_error');
 
@@ -1643,11 +1857,15 @@ PROMPT;
                 }
             } finally {
                 // Estimate tokens for streaming (APIs don't return usage during stream)
-                $estimatedInputTokens = (int) (strlen(json_encode($messages)) / 4);
-                $estimatedOutputTokens = (int) (strlen($fullText) / 4);
+                // A picture is counted by itself, its base64 says nothing about its tokens. A request every
+                // model turned down has used none
+                $refused = $answer->nothingReadsPictures();
+                $estimatedInputTokens = $refused ? 0 : (int) (strlen(json_encode($sent)) / 4)
+                    + count($answer->images()) * (int) config('netsendo.brain_attachments.tokens_per_image');
+                $estimatedOutputTokens = $refused ? 0 : (int) (strlen($fullText) / 4);
 
                 // Always persist — even on disconnect, save what we have
-                if (!empty($fullText)) {
+                if ($fullText !== '') {
                     $this->conversationManager->addAssistantMessage(
                         $conversation,
                         $fullText,
@@ -1657,6 +1875,7 @@ PROMPT;
                             'work_mode' => $settings->work_mode,
                             'streamed' => true,
                             'completed' => $streamCompleted,
+                            ...$notices ? ['file_notices' => $notices] : [],
                         ],
                         $estimatedInputTokens, $estimatedOutputTokens, $actualModel
                     );
@@ -1667,7 +1886,7 @@ PROMPT;
 
                     // Auto-generate title (only on full completion)
                     if ($streamCompleted && !$conversation->title && $conversation->message_count <= 3) {
-                        $this->generateConversationTitle($conversation, $message, $fullText, $integration);
+                        $this->generateConversationTitle($conversation, $said, $fullText, $integration);
                     }
 
                     // Auto-enrich knowledge
@@ -1678,7 +1897,7 @@ PROMPT;
 
                     // Set continuation flag for follow-up detection
                     if ($streamCompleted) {
-                        $this->maybeSetContinuationFlag($conversation, $fullText);
+                        $this->maybeSetContinuationFlag($conversation, $filesOnly ? '' : $fullText);
                     }
                 }
 
@@ -1700,6 +1919,7 @@ PROMPT;
                         'conversation_id' => $conversation->id,
                         ...$streamCompleted ? ['model' => $actualModel] : [],
                         'title' => $conversation->fresh()->title,
+                        'notices' => $notices,
                     ]);
                 }
             }

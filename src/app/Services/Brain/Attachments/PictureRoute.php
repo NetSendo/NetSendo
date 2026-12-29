@@ -40,6 +40,12 @@ class PictureRoute
         );
     }
 
+    /** The pair has just answered a request with pictures, so an earlier refusal was about something else */
+    public function forget(AiIntegration $integration, ?string $model): void
+    {
+        Cache::forget(self::key($integration, $model));
+    }
+
     public function refuses(AiIntegration $integration, ?string $model): bool
     {
         return Cache::has(self::key($integration, $model));

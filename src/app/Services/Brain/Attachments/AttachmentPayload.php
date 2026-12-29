@@ -116,7 +116,7 @@ class AttachmentPayload
                 $taken = $pictures[$file->id] ?? [];
                 $text = $pageTexts[$file->id] ?? [];
                 $labels[] = isset($missing[$file->id])
-                    ? $file->original_name.': file no longer available'
+                    ? $this->name($file).': file no longer available'
                     : $this->label($file, count($images) + 1, count($taken), $text !== []);
 
                 foreach ($taken as $data) {
@@ -124,7 +124,7 @@ class AttachmentPayload
                 }
 
                 if ($text !== []) {
-                    $texts[] = "[Text of {$file->original_name}]";
+                    $texts[] = "[Text of {$this->name($file)}]";
 
                     foreach ($text as $page => $content) {
                         $texts[] = "--- page {$page} ---\n{$content}";
@@ -157,7 +157,7 @@ class AttachmentPayload
 
         foreach ($attachments as $file) {
             $kind = $file->isPdf() ? 'PDF, '.$file->pages.($file->pages === 1 ? ' page' : ' pages') : 'image';
-            $files[] = "{$file->original_name} ({$kind})";
+            $files[] = "{$this->name($file)} ({$kind})";
         }
 
         return $files === [] ? '' : '[Attached files: '.implode(', ', $files).']';
@@ -266,7 +266,7 @@ class AttachmentPayload
 
     private function label(BrainAttachment $file, int $first, int $count, bool $hasText): string
     {
-        $name = $file->original_name;
+        $name = $this->name($file);
 
         if ($count === 0) {
             return $name.': '.($hasText ? 'text only' : 'not shown');
@@ -276,6 +276,12 @@ class AttachmentPayload
         $pages = $file->isPdf() ? ($count === 1 ? ', page 1' : ", pages 1-{$count}") : '';
 
         return "{$numbers}: {$name}{$pages}";
+    }
+
+    /** The name for the model: it cannot imitate a line of the frame. The panel shows the real one */
+    private function name(BrainAttachment $file): string
+    {
+        return (string) preg_replace('/\p{Z}/u', ' ', strtr($file->original_name, '[]', '()'));
     }
 
     private function hasText(AiConversationMessage $message): bool

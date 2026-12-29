@@ -19,6 +19,9 @@ class PictureAnswer
     /** @var array{0: AiIntegration, 1: ?string}|null the first pair that turned the pictures down */
     private ?array $refused = null;
 
+    /** @var array{0: AiIntegration, 1: ?string}|null who answers for the chosen pair while its plan rests */
+    private ?array $standIn = null;
+
     /** @var list<array{0: AiIntegration, 1: ?string}> */
     private array $untried = [];
 
@@ -116,8 +119,20 @@ class PictureAnswer
     /** The plan rests and its stand-in took over: no refusal, so nothing is said about it here */
     public function follow(AiIntegration $integration, ?string $model): void
     {
+        if ($this->same($this->current, $this->chosen)) {
+            $this->standIn = [$integration, $model];
+        }
+
         $this->current = [$integration, $model];
         $this->forget($this->current);
+    }
+
+    /** The current pair has answered */
+    public function answered(): void
+    {
+        if ($this->images() !== []) {
+            $this->route->forget(...$this->current);
+        }
     }
 
     /** @return list<string> sentences in the user's language */
@@ -155,7 +170,7 @@ class PictureAnswer
     private function dropPictures(): void
     {
         $this->dropped = true;
-        $this->current = $this->chosen;
+        $this->current = $this->standIn ?? $this->chosen;
     }
 
     private function forget(array $asked): void

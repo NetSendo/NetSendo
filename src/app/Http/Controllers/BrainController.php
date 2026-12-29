@@ -13,6 +13,7 @@ use App\Models\AiPendingApproval;
 use App\Models\AiPerformanceSnapshot;
 use App\Models\KnowledgeEntry;
 use App\Services\Brain\AgentOrchestrator;
+use App\Services\Brain\Attachments\AttachmentRejected;
 use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\KnowledgeBaseService;
 use App\Services\Brain\ModeController;
@@ -38,6 +39,7 @@ class BrainController extends Controller
         protected TelegramAuthService $telegramAuth,
         protected TelegramBotService $telegramBot,
         protected VoiceTranscriptionService $voiceTranscription,
+        protected AttachmentStore $attachments,
     ) {}
 
     /**
@@ -46,15 +48,17 @@ class BrainController extends Controller
      */
     public function chat(Request $request): JsonResponse
     {
-        $request->validate([
-            'message' => 'required|string|max:5000',
-            'conversation_id' => 'nullable|integer',
-            'force_new' => 'nullable|boolean',
-        ]);
+        $request->validate($this->chatRules());
 
         $user = $request->user();
+        $message = (string) $request->input('message', '');
+        $attachmentIds = $request->input('attachments') ?? [];
         $conversationId = $request->input('conversation_id');
         $channel = $this->chatChannel($request);
+
+        if ($attachmentIds && $channel === 'api') {
+            return response()->json(['message' => __('brain.attachments.not_over_api'), 'reason' => 'not_over_api'], 422);
+        }
 
         // An API client that names a conversation means that one: a deleted or foreign
         // conversation is an error, not a silent new one (the panel keeps the fallback,
@@ -64,15 +68,39 @@ class BrainController extends Controller
             return response()->json(['message' => __('brain.conversation_not_found')], 404);
         }
 
-        $result = $this->orchestrator->processMessage(
-            $request->input('message'),
-            $user,
-            $channel,
-            $conversationId,
-            $request->boolean('force_new', false),
-        );
+        try {
+            $this->attachments->forMessage($user, $message, $attachmentIds);
+
+            $result = $this->orchestrator->processMessage(
+                $message,
+                $user,
+                $channel,
+                $conversationId,
+                $request->boolean('force_new', false),
+                $attachmentIds,
+            );
+        } catch (AttachmentRejected $e) {
+            return $this->attachmentsRefused($e);
+        }
 
         return response()->json($result);
+    }
+
+    /** What a chat message may hold: a text, files, or both. */
+    protected function chatRules(): array
+    {
+        return [
+            'message' => 'nullable|string|max:5000|required_without:attachments',
+            'attachments' => 'nullable|array|max:' . (int) config('netsendo.brain_attachments.max_files'),
+            'attachments.*' => 'integer|distinct',
+            'conversation_id' => 'nullable|integer',
+            'force_new' => 'nullable|boolean',
+        ];
+    }
+
+    protected function attachmentsRefused(AttachmentRejected $e): JsonResponse
+    {
+        return response()->json(['message' => $e->getMessage(), 'reason' => $e->reason], 422);
     }
 
     /**
@@ -142,46 +170,60 @@ class BrainController extends Controller
      */
     public function chatStream(Request $request)
     {
-        $request->validate([
-            'message' => 'required|string|max:5000',
-            'conversation_id' => 'nullable|integer',
-            'force_new' => 'nullable|boolean',
-        ]);
+        $request->validate($this->chatRules());
 
         $user = $request->user();
-        $message = $request->input('message');
+        $message = (string) $request->input('message', '');
+        $attachmentIds = $request->input('attachments') ?? [];
         $conversationId = $request->input('conversation_id');
         $forceNew = $request->boolean('force_new', false);
 
-        return response()->stream(function () use ($user, $message, $conversationId, $forceNew) {
+        try {
+            // While the answer can still be an error status
+            $this->attachments->forMessage($user, $message, $attachmentIds);
+        } catch (AttachmentRejected $e) {
+            return $this->attachmentsRefused($e);
+        }
+
+        return response()->stream(function () use ($user, $message, $conversationId, $forceNew, $attachmentIds) {
             // Disable output buffering for real-time streaming
             if (ob_get_level()) ob_end_clean();
 
             $metadata = [];
+            $result = null;
 
-            $stream = $this->orchestrator->streamConversation(
-                $message,
-                $user,
-                'web',
-                $conversationId,
-                $forceNew,
-                function (array $meta) use (&$metadata) {
-                    $metadata = $meta;
-                }
-            );
-
-            if ($stream === null) {
-                // Not streamable (agent request) — fall back to synchronous, in the conversation
-                // the stream attempt already opened (a second new one was left empty in the list)
-                $openedId = $this->orchestrator->streamConversationId;
-                $result = $this->orchestrator->processMessage(
+            try {
+                $stream = $this->orchestrator->streamConversation(
                     $message,
                     $user,
                     'web',
-                    $openedId ?? $conversationId,
-                    $openedId ? false : $forceNew,
+                    $conversationId,
+                    $forceNew,
+                    function (array $meta) use (&$metadata) {
+                        $metadata = $meta;
+                    },
+                    $attachmentIds,
                 );
 
+                if ($stream === null) {
+                    // Not streamable (agent request) — fall back to synchronous, in the conversation
+                    // the stream attempt already opened (a second new one was left empty in the list)
+                    $openedId = $this->orchestrator->streamConversationId;
+                    $result = $this->orchestrator->processMessage(
+                        $message,
+                        $user,
+                        'web',
+                        $openedId ?? $conversationId,
+                        $openedId ? false : $forceNew,
+                        $attachmentIds,
+                    );
+                }
+            } catch (AttachmentRejected $e) {
+                // A file was sent or deleted elsewhere after the check above
+                $result = ['type' => 'error', 'message' => $e->getMessage()];
+            }
+
+            if ($result !== null) {
                 echo "data: " . json_encode([
                     'delta' => $result['message'] ?? $result['response'] ?? '',
                 ]) . "\n\n";
@@ -194,6 +236,7 @@ class BrainController extends Controller
                     'title' => $result['title'] ?? null,
                     'type' => $result['type'] ?? 'message',
                     'plan' => $result['plan'] ?? null,
+                    'notices' => $result['notices'] ?? [],
                     // Only when Brain worked on it with the connected tools
                     ...isset($result['operator_task']) ? ['operator_task' => $result['operator_task']] : [],
                 ]) . "\n\n";

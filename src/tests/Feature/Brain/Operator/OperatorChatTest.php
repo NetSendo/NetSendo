@@ -844,7 +844,7 @@ class OperatorChatTest extends TestCase
         config(['netsendo.brain_tools.enabled' => false]);
         $this->classification = '{"requires_agent": true, "agent": "crm", "intent": "advice", "task_type": "crm"}';
 
-        $this->assertSame(['done', 'conversation_id', 'model', 'title', 'type', 'plan'], array_keys($this->stream()[1]));
+        $this->assertSame(['done', 'conversation_id', 'model', 'title', 'type', 'plan', 'notices'], array_keys($this->stream()[1]));
     }
 
     /** @return list<array<string, mixed>> */

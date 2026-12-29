@@ -238,6 +238,45 @@ class PictureAnswerTest extends TestCase
         $this->assertSame(['Model openai-model did not accept the pictures. Model gemini-model (My gemini) answered.'], $answer->notices());
     }
 
+    public function test_without_pictures_the_stand_in_goes_on_for_a_resting_plan(): void
+    {
+        $plan = $this->plan();
+        $standIn = $this->integration('openai');
+        $answer = $this->start($plan, null, $this->pictures(answerable: true));
+
+        $answer->follow($standIn, null);
+        $this->assertTrue($answer->retryAfter($this->refusal()));
+
+        $this->assertTrue($answer->picturesDropped());
+        $this->assertPair($standIn, null, $answer);
+    }
+
+    public function test_an_answer_with_pictures_forgets_the_refusal(): void
+    {
+        $chosen = $this->integration('openai');
+        $this->route->remember($chosen, null);
+        $this->route->remember($chosen, 'gpt-x');
+
+        // The one try of a model that is known to refuse, see above
+        $answer = $this->start($chosen, null, $this->pictures());
+        $answer->answered();
+
+        $this->assertFalse($this->route->refuses($chosen, 'openai-model'));
+        $this->assertTrue($this->route->refuses($chosen, 'gpt-x'), 'Another model');
+
+        $this->start($chosen, 'gpt-x', $this->pictures(answerable: true))->answered();
+        $this->assertFalse($this->route->refuses($chosen, 'openai-model'));
+
+        $this->route->remember($chosen, null);
+        $answer = $this->start($chosen, 'gpt-x', $this->pictures(answerable: true));
+        $this->assertTrue($answer->picturesDropped());
+        $answer->answered();
+        $this->assertTrue($this->route->refuses($chosen, 'gpt-x'), 'Text alone proves nothing');
+
+        $this->route->forget($chosen, 'gpt-x');
+        $this->assertFalse($this->route->refuses($chosen, 'gpt-x'));
+    }
+
     public function test_openrouter_and_ollama_are_candidates_only_with_gold(): void
     {
         $chosen = $this->integration('openai');
