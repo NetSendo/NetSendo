@@ -50,6 +50,12 @@ final readonly class KnowledgeScope
         return new self($projectId, $named->reject($projectId)->values()->all(), everything: false, labelled: true);
     }
 
+    /** Whether a row belongs to one of the other projects named in the text. */
+    public function names(?int $projectId): bool
+    {
+        return in_array($projectId, $this->alsoProjectIds, true);
+    }
+
     /** @param  list<string>  $categories  categories in which the project has an entry of its own */
     public function replacingShared(array $categories): self
     {

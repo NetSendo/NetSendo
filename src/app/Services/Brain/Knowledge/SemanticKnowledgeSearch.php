@@ -29,6 +29,9 @@ class SemanticKnowledgeSearch
     /** Knowledge of the current project goes before shared knowledge that matches about as well. */
     private const PROJECT_BONUS = 0.05;
 
+    /** Chunks looked at from each other project named, also when many others match better. */
+    private const NAMED_PROJECT_CANDIDATES = 10;
+
     /** Chunks scoring below this share of the best chunk are left out. */
     private const RELATIVE_FLOOR = 0.6;
 
@@ -41,6 +44,9 @@ class SemanticKnowledgeSearch
      * Chunks matching the question, best first, at most $perEntry from one entry.
      * Null when semantic search cannot run (no GOLD, no embedding provider, nothing embedded
      * yet, the provider failed): the caller then reads the knowledge base the SILVER way.
+     *
+     * The best chunks of each other project named in the scope, up to two that match well enough,
+     * are always among the results: those that found no place in the limit come on top of it.
      *
      * @param  list<string>  $categories  categories of the task at hand (a small bonus)
      * @param  KnowledgeScope|null  $scope  null reads everything
@@ -77,7 +83,7 @@ class SemanticKnowledgeSearch
             return null;
         }
 
-        $scores = $this->similarities($userId, $target, $queryVector, $category, $scope);
+        [$scores, $namedScores] = $this->similarities($userId, $target, $queryVector, $category, $scope);
         if ($scores === []) {
             return collect();
         }
@@ -85,6 +91,10 @@ class SemanticKnowledgeSearch
         // Bonuses only reorder close results: look at the best few dozen chunks
         arsort($scores);
         $candidates = array_slice($scores, 0, max(50, $limit * 6), true);
+        foreach ($namedScores as $ofProject) {
+            arsort($ofProject);
+            $candidates += array_slice($ofProject, 0, self::NAMED_PROJECT_CANDIDATES, true);
+        }
         $chunkRows = KnowledgeChunk::whereIn('id', array_keys($candidates))
             ->get(['id', 'knowledge_entry_id', 'chunk_index'])
             ->keyBy('id');
@@ -115,28 +125,38 @@ class SemanticKnowledgeSearch
 
         $picked = [];
         $perEntryCount = [];
-        $namedProjectEntries = [];
+        $namedPicked = [];
+        $onTop = 0;
         foreach ($ranked as $hit) {
             if ($picked !== [] && $hit['score'] < $floor) {
                 break;
             }
             $entryId = $hit['entry']->id;
+            $projectId = $hit['entry']->brain_project_id;
+            $isNamed = $scope->names($projectId);
+            $isFull = count($picked) - $onTop >= $limit;
+
+            if ($isFull && $scope->alsoProjectIds === []) {
+                break;
+            }
+            // Only the guaranteed chunks of a named project go in after the last place is taken
+            if ($isFull && (!$isNamed || array_sum($namedPicked[$projectId] ?? []) >= KnowledgeScope::ENTRIES_PER_NAMED_PROJECT)) {
+                continue;
+            }
             if (($perEntryCount[$entryId] ?? 0) >= $perEntry) {
                 continue;
             }
-            $projectId = $hit['entry']->brain_project_id;
-            if (in_array($projectId, $scope->alsoProjectIds, true)) {
-                $taken = $namedProjectEntries[$projectId] ?? [];
-                if (!isset($taken[$entryId]) && count($taken) >= KnowledgeScope::ENTRIES_PER_NAMED_PROJECT) {
+            if ($isNamed) {
+                $entriesPicked = $namedPicked[$projectId] ?? [];
+                if (!isset($entriesPicked[$entryId]) && count($entriesPicked) >= KnowledgeScope::ENTRIES_PER_NAMED_PROJECT) {
                     continue;
                 }
-                $namedProjectEntries[$projectId][$entryId] = true;
+                $namedPicked[$projectId][$entryId] = ($entriesPicked[$entryId] ?? 0) + 1;
             }
+
             $perEntryCount[$entryId] = ($perEntryCount[$entryId] ?? 0) + 1;
             $picked[] = $hit;
-            if (count($picked) >= $limit) {
-                break;
-            }
+            $onTop += $isFull ? 1 : 0;
         }
 
         $contents = KnowledgeChunk::whereIn('id', array_column($picked, 'chunk_id'))->pluck('content', 'id');
@@ -160,12 +180,14 @@ class SemanticKnowledgeSearch
      * the current project already in, so that it also counts when the best few dozen are taken.
      *
      * @param  list<float>  $queryVector
-     * @return array<int, float> chunk id => similarity
+     * @return array{array<int, float>, array<int, array<int, float>>} chunk id => similarity, for
+     *                                                                 all and for each other project named
      */
     private function similarities(int $userId, EmbeddingTarget $target, array $queryVector, ?string $category, KnowledgeScope $scope): array
     {
         $dimensions = count($queryVector);
         $scores = [];
+        $namedScores = [];
 
         DB::table('knowledge_chunks')
             ->join('knowledge_entries', 'knowledge_entries.id', '=', 'knowledge_chunks.knowledge_entry_id')
@@ -179,19 +201,23 @@ class SemanticKnowledgeSearch
                 KnowledgeEntry::forUser($userId)->within($scope)->select('id'),
             ))
             ->select('knowledge_chunks.id', 'knowledge_chunks.embedding', 'knowledge_entries.brain_project_id')
-            ->chunkById(500, function ($rows) use (&$scores, $queryVector, $dimensions, $scope) {
+            ->chunkById(500, function ($rows) use (&$scores, &$namedScores, $queryVector, $dimensions, $scope) {
                 foreach ($rows as $row) {
                     $vector = unpack('g*', $row->embedding);
                     $dot = 0.0;
                     for ($i = 0; $i < $dimensions; $i++) {
                         $dot += $queryVector[$i] * $vector[$i + 1];
                     }
-                    $ownsIt = $scope->projectId !== null && (int) $row->brain_project_id === $scope->projectId;
-                    $scores[$row->id] = $dot + ($ownsIt ? self::PROJECT_BONUS : 0);
+                    $projectId = $row->brain_project_id === null ? null : (int) $row->brain_project_id;
+                    $isOwn = $projectId !== null && $projectId === $scope->projectId;
+                    $scores[$row->id] = $dot + ($isOwn ? self::PROJECT_BONUS : 0);
+                    if ($scope->names($projectId)) {
+                        $namedScores[$projectId][$row->id] = $dot;
+                    }
                 }
             }, 'knowledge_chunks.id', 'id');
 
-        return $scores;
+        return [$scores, $namedScores];
     }
 
     /**

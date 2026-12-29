@@ -11,6 +11,7 @@ use App\Services\Brain\Knowledge\SemanticKnowledgeSearch;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectContext;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
@@ -85,7 +86,7 @@ class KnowledgeBaseService
 
         $hits = $this->semanticSearch->search($user->id, $query, $limit, [], 1, $category, $scope);
         if ($hits !== null && $hits->isNotEmpty()) {
-            return $hits->pluck('entry')->values();
+            return $this->withinLimit($hits, $scope, $limit)->pluck('entry')->values();
         }
 
         return $this->searchByWords($user, $query, $category, $limit, $scope);
@@ -104,7 +105,7 @@ class KnowledgeBaseService
 
         $hits = $this->semanticSearch->search($user->id, $query, $limit, scope: $scope);
         if ($hits !== null && $hits->isNotEmpty()) {
-            return $hits->map(fn (array $hit) => ['title' => $hit['entry']->title, 'text' => $hit['content']]);
+            return $this->withinLimit($hits, $scope, $limit)->map(fn (array $hit) => ['title' => $hit['entry']->title, 'text' => $hit['content']]);
         }
 
         return $this->searchByWords($user, $query, null, $limit, $scope)
@@ -155,7 +156,7 @@ class KnowledgeBaseService
 
     /**
      * The best entries of a query; in a project its own come first, then shared ones, then those
-     * of the projects named, which take at most half of the places.
+     * of the projects named.
      */
     private function bestOf(Builder $query, KnowledgeScope $scope, int $limit): Collection
     {
@@ -164,23 +165,60 @@ class KnowledgeBaseService
         }
 
         $of = fn (?int $projectId) => $query->clone()->inProject($projectId)->byRelevance()->limit($limit)->get();
-        $named = $this->ofNamedProjects($query, $scope)->take(intdiv($limit, 2));
 
         // A scope of only the shared entries has no project: both parts are the same then
-        return $of($scope->projectId)->concat($of(null))->unique('id')
-            ->take($limit - $named->count())
-            ->concat($named)
-            ->values();
+        return $this->shareLimit(
+            $of($scope->projectId)->concat($of(null))->unique('id'),
+            $this->ofNamedProjects($query, $scope),
+            $limit,
+        );
     }
 
-    /** The best few entries of a query from each other project the text names. */
+    /**
+     * The best few entries of a query from each other project the text names.
+     *
+     * @return Collection<int, Collection<int, KnowledgeEntry>> one collection for each project
+     */
     private function ofNamedProjects(Builder $query, KnowledgeScope $scope): Collection
     {
-        return collect($scope->alsoProjectIds)->flatMap(fn (int $projectId) => $query->clone()
+        return collect($scope->alsoProjectIds)->map(fn (int $projectId) => $query->clone()
             ->inProject($projectId)
             ->byRelevance()
             ->limit(KnowledgeScope::ENTRIES_PER_NAMED_PROJECT)
             ->get());
+    }
+
+    /**
+     * Semantic search adds the chunks of named projects on top of its limit; an explicit search
+     * promises its caller a number of results.
+     */
+    private function withinLimit(Collection $hits, KnowledgeScope $scope, int $limit): Collection
+    {
+        if ($hits->count() <= $limit) {
+            return $hits;
+        }
+
+        [$named, $others] = $hits->partition(fn (array $hit) => $scope->names($hit['entry']->brain_project_id));
+
+        return $this->shareLimit($others, $named->groupBy(fn (array $hit) => $hit['entry']->brain_project_id), $limit)
+            ->sortByDesc('score')
+            ->values();
+    }
+
+    /**
+     * The named projects take turns and get at most half of the places, or what the others leave.
+     *
+     * @param  Collection<int, Collection>  $named  the results of each named project, best first
+     */
+    private function shareLimit(Collection $others, Collection $named, int $limit): Collection
+    {
+        $inTurn = $named
+            ->flatMap(fn (Collection $results) => $results->values()->toBase()->map(fn ($result, int $turn) => ['turn' => $turn, 'result' => $result]))
+            ->sortBy('turn')
+            ->map(fn (array $item) => $item['result'])
+            ->take(max(intdiv($limit, 2), $limit - $others->count()));
+
+        return $others->take($limit - $inTurn->count())->concat($inTurn)->values();
     }
 
     /**
@@ -238,6 +276,7 @@ class KnowledgeBaseService
 
         // Record usage
         $entries->each(fn($entry) => $entry->recordUsage());
+        $this->loadProjects($entries, $scope);
 
         // Format for AI context. Whole entries go in, but no longer than SILVER allows: longer
         // ones were written for the semantic knowledge base, which sends only their matching chunks
@@ -250,9 +289,10 @@ class KnowledgeBaseService
     }
 
     /**
-     * In a project the core entries come first, its own and then the shared ones it has no
-     * replacement for, so that its other entries never push out the voice. Then its other entries
-     * and the other shared ones. The entries of a project named in the text are added on top.
+     * In a project the core entries come first, one of each category, so that neither its other
+     * entries nor many of one category push out the voice. Then the project's further core
+     * entries, its other entries and the other shared ones. The entries of a project named in the
+     * text are added on top.
      *
      * @param  list<string>  $categories
      */
@@ -264,17 +304,33 @@ class KnowledgeBaseService
             return $this->bestPerCategory($query, $categories)->take($maxEntries);
         }
 
-        $core = array_intersect($categories, self::CORE_CATEGORIES);
-        $other = array_diff($categories, self::CORE_CATEGORIES);
+        $core = array_intersect(self::CORE_CATEGORIES, $categories);
         $own = $query->clone()->inProject($scope->projectId);
-        $shared = $query->clone()->inProject(null);
 
-        return $this->bestPerCategory($own, $core)
-            ->concat($this->bestPerCategory($shared, $core))
-            ->concat($this->bestPerCategory($own, $other))
-            ->concat($this->bestPerCategory($shared, $other))
+        return $this->corePerCategory($query, $core, $scope)
+            ->concat($this->bestPerCategory($own, $core))
+            ->concat($this->bestPerCategory($own, array_diff($categories, $core)))
+            ->concat($this->bestPerCategory($query->clone()->inProject(null), $categories))
+            ->unique('id')
             ->take($maxEntries)
-            ->concat($this->ofNamedProjects($query->clone()->whereIn('category', $categories), $scope));
+            ->concat($this->ofNamedProjects($query->clone()->whereIn('category', $categories), $scope)->collapse());
+    }
+
+    /**
+     * For each core category the project's best entry, or the best shared one where it has none.
+     *
+     * @param  array<int, string>  $categories
+     */
+    private function corePerCategory(Builder $query, array $categories, KnowledgeScope $scope): Collection
+    {
+        return collect($categories)
+            ->map(fn (string $category) => $query->clone()
+                ->inProject(in_array($category, $scope->replacedCategories, true) ? $scope->projectId : null)
+                ->forCategory($category)
+                ->byRelevance()
+                ->first())
+            ->filter()
+            ->values();
     }
 
     /** @param  array<int, string>  $categories */
@@ -283,6 +339,14 @@ class KnowledgeBaseService
         return collect($categories)->flatMap(
             fn (string $category) => $query->clone()->forCategory($category)->byRelevance()->limit(3)->get()
         );
+    }
+
+    /** The labels need the projects: one query for all of them. */
+    private function loadProjects(Collection $entries, KnowledgeScope $scope): void
+    {
+        if ($scope->labelled) {
+            (new EloquentCollection($entries->all()))->loadMissing('project');
+        }
     }
 
     /** One entry, or a part of it, as the model reads it. */
@@ -309,6 +373,7 @@ class KnowledgeBaseService
 
         $coreCategories = array_values(array_intersect(self::CORE_CATEGORIES, $categories));
         $core = $this->coreEntries($user, $coreCategories, $scope);
+        $this->loadProjects($core->concat($hits->pluck('entry')), $scope);
 
         $context = "--- KNOWLEDGE BASE ---\n";
         $used = collect();
@@ -317,6 +382,9 @@ class KnowledgeBaseService
             $context .= $this->line($entry, $this->cut($entry->content, self::CORE_ENTRY_CHARS), $scope);
             $used->put($entry->id, $entry);
         }
+
+        $length = mb_strlen($context);
+        $isFull = false;
 
         foreach ($hits as $hit) {
             $entry = $hit['entry'];
@@ -328,8 +396,13 @@ class KnowledgeBaseService
             $part = $hit['chunks_total'] > 1 ? ' (' . ($hit['chunk_index'] + 1) . "/{$hit['chunks_total']})" : '';
             $line = $this->line($entry, $hit['content'], $scope, $part);
 
-            if (mb_strlen($context) + mb_strlen($line) > self::SEMANTIC_BUDGET) {
-                break;
+            // The few chunks of a project named in the text are on top of the budget as well
+            if (!$scope->names($entry->brain_project_id)) {
+                $isFull = $isFull || $length + mb_strlen($line) > self::SEMANTIC_BUDGET;
+                if ($isFull) {
+                    continue;
+                }
+                $length += mb_strlen($line);
             }
 
             $context .= $line;
@@ -342,8 +415,8 @@ class KnowledgeBaseService
     }
 
     /**
-     * The two best core entries. In a project there is at most one of each category, and the
-     * project's own go first, so that shared ones never push them out.
+     * The two best core entries. In a project they are of different categories where it can be,
+     * and the project's own go first, so that shared ones never push them out.
      *
      * @param  list<string>  $categories
      */
@@ -361,14 +434,10 @@ class KnowledgeBaseService
 
         $rank = fn (KnowledgeEntry $entry) => [$entry->brain_project_id !== null, $entry->is_verified, $entry->confidence, $entry->usage_count];
 
-        return collect($categories)
-            ->map(fn (string $category) => $query->clone()
-                ->inProject(in_array($category, $scope->replacedCategories, true) ? $scope->projectId : null)
-                ->forCategory($category)
-                ->byRelevance()
-                ->first())
-            ->filter()
+        return $this->corePerCategory($query, $categories, $scope)
             ->sort(fn (KnowledgeEntry $a, KnowledgeEntry $b) => $rank($b) <=> $rank($a))
+            ->concat($query->clone()->inProject($scope->projectId)->whereIn('category', $categories)->byRelevance()->limit(2)->get())
+            ->unique('id')
             ->take(2);
     }
 
