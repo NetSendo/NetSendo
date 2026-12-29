@@ -592,9 +592,29 @@ class PlanClientTest extends TestCase
         return ['listed' => ['c'], 'the user\'s own' => ['mine']];
     }
 
-    public function test_without_the_list_of_the_account_the_configured_one_is_used(): void
+    #[DataProvider('missingLists')]
+    public function test_without_the_list_of_the_account_the_stored_one_stays(mixed $body, int $status): void
     {
         $plan = $this->planWithModels('old');
+        $rows = $plan->models()->orderBy('id')->get()->toArray();
+        Http::fake([self::MODELS => Http::response($body, $status)]);
+
+        app(PlanModels::class)->sync($plan);
+
+        Http::assertSentCount(1);
+        $this->assertSame($rows, $plan->models()->orderBy('id')->get()->toArray());
+        $this->assertSame('old', $plan->fresh()->default_model);
+    }
+
+    public static function missingLists(): array
+    {
+        return ['failed' => ['', 500], 'empty' => [['models' => []], 200]];
+    }
+
+    public function test_without_any_list_the_configured_one_is_used(): void
+    {
+        $plan = $this->planWithModels('old');
+        $plan->models()->where('is_custom', false)->delete();
         Http::fake([self::MODELS => Http::response('', 500)]);
 
         app(PlanModels::class)->sync($plan);
@@ -603,6 +623,7 @@ class PlanClientTest extends TestCase
             array_column(config('netsendo.ai.chatgpt_plan.models'), 'model_id'),
             $plan->models()->where('is_custom', false)->orderBy('id')->pluck('model_id')->all(),
         );
+        $this->assertSame(['mine', 'b'], $plan->models()->where('is_custom', true)->orderBy('id')->pluck('model_id')->all());
         $this->assertSame(config('netsendo.ai.chatgpt_plan.models.0.model_id'), $plan->fresh()->default_model);
     }
 }

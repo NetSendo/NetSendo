@@ -13,13 +13,18 @@ final class PlanModels
     }
 
     /**
-     * Replaces the listed models with those of the account or, when they cannot be had, with
-     * the configured ones. Models the user added stay, and so does a default model that is
-     * still there; otherwise the first of the list becomes the default.
+     * Replaces the listed models with those of the account. When they cannot be had, the stored
+     * ones stay as they are, and only a plan without any gets the configured ones. Models the
+     * user added stay, and so does a default model that is still there; otherwise the first of
+     * the list becomes the default.
      */
     public function sync(AiIntegration $plan): void
     {
-        $listed = $this->client->models($plan) ?: AiIntegration::getDefaultModels(AiIntegration::CHATGPT_PLAN);
+        $listed = $this->client->models($plan);
+
+        if ($listed === [] && $plan->models()->where('is_custom', false)->doesntExist()) {
+            $listed = AiIntegration::getDefaultModels(AiIntegration::CHATGPT_PLAN);
+        }
 
         if ($listed === []) {
             return;
