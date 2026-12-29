@@ -67,11 +67,11 @@ class ImageNormalizer
     /** Phones store a photo as the sensor saw it and only note how to turn it */
     private function orientation(string $source): int
     {
-        if (! function_exists('exif_read_data') || (getimagesize($source)[2] ?? null) !== IMAGETYPE_JPEG) {
+        // Slightly damaged files and EXIF data raise warnings, and the picture is still good
+        if (! function_exists('exif_read_data') || (@getimagesize($source)[2] ?? null) !== IMAGETYPE_JPEG) {
             return 1;
         }
 
-        // Damaged EXIF data raises warnings, and the picture is still good
         return (int) (@exif_read_data($source)['Orientation'] ?? 1);
     }
 

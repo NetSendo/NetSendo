@@ -10,7 +10,9 @@ use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Erasure\PersonalDataMap;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 class AttachmentStoreTest extends TestCase
@@ -127,11 +129,31 @@ class AttachmentStoreTest extends TestCase
         $this->assertRejected('too_many_pixels', 'huge-claims.png');
     }
 
+    public function test_a_picture_too_large_for_the_memory_of_the_server_is_rejected(): void
+    {
+        // Allowed by the pixel limit, but decoding it would take some 400 MB
+        config(['netsendo.brain_attachments.max_image_pixels' => 100_000_000]);
+        $before = ini_get('memory_limit');
+        ini_set('memory_limit', (string) (memory_get_usage(true) + 100 * 1024 * 1024));
+
+        try {
+            $this->assertRejected('too_many_pixels', 'huge-claims.png');
+            $this->assertSame(1200, $this->store('photo.jpg')->width);
+        } finally {
+            ini_set('memory_limit', $before);
+        }
+    }
+
+    public function test_a_photo_with_stray_bytes_is_still_stored(): void
+    {
+        $attachment = $this->store('stray-bytes.jpg');
+
+        $this->assertSame([1200, 800], [$attachment->width, $attachment->height]);
+    }
+
     public function test_a_picture_that_cannot_be_decoded_is_corrupt(): void
     {
-        config(['netsendo.brain_attachments.max_image_pixels' => 100_000_000]);
-
-        $this->assertRejected('corrupt', 'huge-claims.png');
+        $this->assertRejected('corrupt', 'broken.png');
     }
 
     public function test_a_file_over_the_size_limit_is_rejected(): void
@@ -172,11 +194,9 @@ class AttachmentStoreTest extends TestCase
 
     public function test_a_rejected_file_leaves_nothing_on_disk_or_in_the_table(): void
     {
-        config(['netsendo.brain_attachments.max_image_pixels' => 100_000_000]);
-
         $this->assertRejected('unsupported', 'text.jpg');
         // This one fails after the folder was made
-        $this->assertRejected('corrupt', 'huge-claims.png');
+        $this->assertRejected('corrupt', 'broken.png');
 
         $this->assertDatabaseCount('brain_attachments', 0);
         $this->assertSame([], Storage::disk('local')->allFiles());
@@ -204,6 +224,25 @@ class AttachmentStoreTest extends TestCase
         Storage::disk('local')->assertExists($other->directory.'/image.jpg');
         $this->assertModelMissing($attachment);
         $this->assertModelExists($other);
+    }
+
+    public function test_the_row_stays_when_the_folder_cannot_be_removed(): void
+    {
+        $attachment = $this->store('photo.jpg');
+        $disk = Mockery::mock(Storage::disk('local'));
+        $disk->shouldReceive('deleteDirectory')->once()->with($attachment->directory)->andReturn(false);
+        Storage::set('local', $disk);
+
+        $failure = null;
+
+        try {
+            app(AttachmentStore::class)->delete($attachment);
+        } catch (RuntimeException $e) {
+            $failure = $e->getMessage();
+        }
+
+        $this->assertSame("The folder of attachment {$attachment->id} could not be removed.", $failure);
+        $this->assertModelExists($attachment);
     }
 
     public function test_limits_follow_the_lower_of_config_and_php(): void

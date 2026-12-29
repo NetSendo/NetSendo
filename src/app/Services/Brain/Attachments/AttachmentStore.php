@@ -7,6 +7,7 @@ use App\Models\User;
 use finfo;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -90,8 +91,12 @@ class AttachmentStore
 
     public function delete(BrainAttachment $attachment): void
     {
-        // The folder first: a row left behind can be deleted again, a folder left behind is lost
-        Storage::disk(BrainAttachment::DISK)->deleteDirectory($attachment->directory);
+        // The folder first: a row left behind can be deleted again, a folder left behind is lost.
+        // The disk does not throw, it only answers false
+        if (! Storage::disk(BrainAttachment::DISK)->deleteDirectory($attachment->directory)) {
+            throw new RuntimeException("The folder of attachment {$attachment->id} could not be removed.");
+        }
+
         $attachment->delete();
     }
 
@@ -107,9 +112,18 @@ class AttachmentStore
         $pixels = $header[0] * $header[1];
         $allowed = (int) config('netsendo.brain_attachments.max_image_pixels');
 
-        if ($pixels > $allowed) {
+        if ($pixels > $allowed || ! $this->fitsInMemory($pixels)) {
             throw new AttachmentRejected('too_many_pixels');
         }
+    }
+
+    /** Running out of memory ends PHP, so the need of decoding is estimated: 5 bytes per pixel */
+    private function fitsInMemory(int $pixels): bool
+    {
+        $limit = ini_parse_quantity((string) ini_get('memory_limit'));
+
+        // -1 means no limit
+        return $limit < 0 || $pixels * 5 <= $limit - memory_get_usage();
     }
 
     /** PHP refuses a larger upload before the application sees it */
