@@ -18,6 +18,7 @@ Press *Add connection*, enter the server address (usually called "MCP server URL
 
 - **Sign-in (OAuth with PKCE).** Tick the permissions you need (with none ticked the server decides), press *Connect* and confirm on the server's page, in the same browser. Where the server supports it, NetSendo registers itself as a client.
 - **Your own client details.** If the server does not register clients, create an application there with the *Return address* shown in the dialog (`https://<your-domain>/brain/tools/oauth/callback`), then enter its client ID and, if given, its secret.
+  - If the server's sign-in page says that the application is not registered although you entered no client details, the connection was made in a version before 2.15.1 with details a password manager had filled in. Remove the connection and add it again.
 - **Access token.** For a server that offers no sign-in: create a token in that program and paste it.
 - **No login.** Press *Connect*.
 
