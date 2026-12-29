@@ -25,6 +25,7 @@ use Closure;
 use Generator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -71,6 +72,8 @@ class ChatWithFilesTest extends TestCase
 
     /** What a refusal of the pictures says */
     private string $refusal = 'This model does not support images';
+
+    private int $refusalStatus = 400;
 
     /** @var ?Closure(): iterable<string> texts of a stream instead of the answer */
     private ?Closure $streamed = null;
@@ -552,8 +555,77 @@ class ChatWithFilesTest extends TestCase
 
         $this->{$path}('What is this?', [$this->attachment('photo.jpg')]);
 
-        $this->assertSame([['anthropic', 1]], $this->walk());
+        $this->assertSame([['anthropic', 1], ['anthropic', 0]], $this->walk());
         $this->assertSame(__('brain.processing_error'), $this->said('assistant')[0]->content);
+        $this->assertFalse(app(PictureRoute::class)->refuses($this->anthropic, null), 'It was broken, not blind');
+    }
+
+    /** @return array<string, array{string, int}> */
+    public static function unclearRefusals(): array
+    {
+        return ['chat 404' => ['chat', 404], 'chat 500' => ['chat', 500], 'stream 404' => ['streamed', 404], 'stream 500' => ['streamed', 500]];
+    }
+
+    #[DataProvider('unclearRefusals')]
+    public function test_a_chosen_model_that_fails_only_with_pictures_answers_the_text(string $path, int $status): void
+    {
+        $this->openAi();
+        $this->refusing = ['anthropic'];
+        $this->refusalStatus = $status;
+        $notice = 'Model claude-sonnet-4-5 did not accept the pictures, so this answer comes from the text alone.';
+
+        $result = $this->{$path}('What is this?', [$this->attachment('photo.jpg')]);
+
+        $this->assertSame([['anthropic', 1], ['anthropic', 0]], $this->walk());
+        $this->assertStringContainsString(ConversationFiles::PICTURES_NOT_SENT, $this->asked[1]['text']);
+        $answer = $this->said('assistant')[0];
+        $this->assertSame(['It is a red car.', 'claude-sonnet-4-5', [$notice]], [$answer->content, $answer->model_used, $answer->metadata['file_notices']]);
+        $this->assertSame([$notice], $path === 'chat' ? $result->json('notices') : end($result)['notices']);
+        $this->assertTrue(app(PictureRoute::class)->refuses($this->anthropic, null));
+
+        // The next question goes straight to the other one, with the pictures
+        $this->asked = [];
+        $this->{$path}('And which colour is it exactly, please?');
+        $this->assertSame([['openai', 1]], $this->walk());
+    }
+
+    #[DataProvider('paths')]
+    public function test_a_bad_key_and_a_limit_get_no_second_try(string $path): void
+    {
+        $this->openAi();
+
+        foreach ([401, 429] as $status) {
+            $this->asked = [];
+            $this->broken = ['claude-sonnet-4-5' => $status];
+            $this->{$path}('What is this?', [$this->attachment('photo.jpg')]);
+
+            $this->assertCount(1, $this->asked);
+            $this->assertNotEmpty($this->asked[0]['images']);
+        }
+    }
+
+    #[DataProvider('paths')]
+    public function test_when_the_second_try_fails_too_the_first_error_is_the_answer(string $path): void
+    {
+        $this->openAi();
+        $this->restingPlan();
+        $asked = 0;
+        // Http::fake() asks the newest fake last, so the resting one is replaced
+        AiIntegration::where('provider', AiIntegration::CHATGPT_PLAN)->sole()->forceFill(['plan_status' => AiIntegration::PLAN_CONNECTED, 'plan_limited_until' => null])->save();
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://chatgpt.com/*' => function () use (&$asked) {
+                return ++$asked === 1 ? Http::response('', 500) : Http::response(['error' => ['type' => 'usage_limit_reached']], 429);
+            },
+            'api.anthropic.com/*' => fn (Request $request) => $this->reply('anthropic', $request->data()),
+        ]);
+
+        $this->{$path}('What is this?', [$this->attachment('photo.jpg')]);
+
+        $this->assertSame(2, $asked);
+        $this->assertSame([], $this->walk(), 'The stand-in is not asked after the second try');
+        $this->assertSame([__('ai.chatgpt_plan.errors.temporary')], array_column($this->said('assistant'), 'content'));
     }
 
     /** @return array<string, array{string}> */
@@ -751,7 +823,8 @@ class ChatWithFilesTest extends TestCase
             $this->assertFalse($answer->metadata['completed']);
             $this->assertArrayNotHasKey('model', end($sent));
         }
-        $this->assertCount(2, $this->asked, 'It is no refusal, so nobody else is asked');
+        // The second message carries both photos; its stream had begun, so it is not asked for again
+        $this->assertSame([['anthropic', 1], ['anthropic', 0], ['anthropic', 2]], $this->walk());
         $this->assertSame(0, AiExecutionLog::where('action', 'stream_message')->count());
     }
 
@@ -844,7 +917,7 @@ class ChatWithFilesTest extends TestCase
         }
 
         if ($images !== [] && in_array($provider, $this->refusing, true)) {
-            throw new ProviderError($this->refusal, 400);
+            throw new ProviderError($this->refusal, $this->refusalStatus);
         }
 
         return $this->answer;

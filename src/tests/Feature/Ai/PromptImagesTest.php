@@ -60,13 +60,19 @@ class PromptImagesTest extends TestCase
 
     protected function tearDown(): void
     {
+        $this->stopServer();
+
+        parent::tearDown();
+    }
+
+    private function stopServer(): void
+    {
         if ($this->server !== null) {
             proc_terminate($this->server);
             proc_close($this->server);
             unlink($this->router);
+            $this->server = null;
         }
-
-        parent::tearDown();
     }
 
     /** @return array<string, array{string}> */
@@ -342,15 +348,33 @@ class PromptImagesTest extends TestCase
         }
 
         // Http::fake() does not reach cURL, so the real stream meets a server of our own
-        $url = $this->serverAnswering(400);
+        $url = $this->serverAnswering(400, '{"error": {"message": "bad picture"}}');
         $this->app['env'] = 'production';
 
         $e = $this->failure(fn () => iterator_to_array($this->pointedAt($provider, $url)->generateTextStream(self::PROMPT, null, ['images' => self::IMAGES]), false));
 
         $this->assertInstanceOf(ProviderError::class, $e);
-        $this->assertSame('Streaming request failed with HTTP 400', $e->getMessage());
+        $this->assertSame('Streaming request failed with HTTP 400: bad picture', $e->getMessage());
         $this->assertSame(400, $e->status);
         $this->assertTrue(ImagesRefused::matches($e));
+    }
+
+    public function test_the_body_of_a_refused_stream_is_cut_and_cleaned(): void
+    {
+        $this->app['env'] = 'production';
+        $ask = fn (string $url) => iterator_to_array($this->pointedAt('openai', $url)->generateTextStream(self::PROMPT), false);
+        $base64 = str_repeat('QUJD', 2000);
+        $said = fn (string $body, int $status = 400) => $this->failure(fn () => $ask($this->serverAnswering($status, $body)))->getMessage();
+
+        $this->assertSame('Streaming request failed with HTTP 500', $said('', 500));
+        $this->assertSame('Streaming request failed with HTTP 404: No endpoints found', $said("No endpoints found\n", 404));
+        $this->assertSame('Streaming request failed with HTTP 400: '.str_repeat('a b ', 75), $said(str_repeat('a b ', 5000)));
+        // Pictures sent back, the second one cut where the reading stopped
+        $first = str_repeat('QUJD', 990);
+        $this->assertStringNotContainsString('QUJDQUJD', $said("url: {$first}, url: {$base64}"));
+
+        // An answer that arrives is not an error text
+        $this->assertSame(['Hi'], $ask($this->serverAnswering(200, "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n")));
     }
 
     public function test_a_plan_limit_is_not_a_refusal_but_a_plan_refusal_is(): void
@@ -430,10 +454,11 @@ class PromptImagesTest extends TestCase
         return $gemini->setIntegration($integration);
     }
 
-    private function serverAnswering(int $status): string
+    private function serverAnswering(int $status, string $body): string
     {
+        $this->stopServer();
         $this->router = tempnam(sys_get_temp_dir(), 'router');
-        file_put_contents($this->router, "<?php http_response_code({$status}); echo '{\"error\":\"no\"}';");
+        file_put_contents($this->router, "<?php http_response_code({$status}); echo ".var_export($body, true).';');
 
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         $address = stream_socket_get_name($socket, false);

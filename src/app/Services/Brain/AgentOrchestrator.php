@@ -1849,7 +1849,7 @@ PROMPT;
                         }
 
                         if (!$answer->nothingReadsPictures()) {
-                            throw $e;
+                            throw $answer->failure($e);
                         }
 
                         $fullText = __('brain.attachments.no_model_reads_pictures');

@@ -35,7 +35,7 @@ class PictureRoute
     {
         Cache::put(
             self::key($integration, $model),
-            true,
+            now()->getTimestamp(),
             now()->addHours((int) config('netsendo.brain_attachments.refusal_memory_hours')),
         );
     }
@@ -49,6 +49,14 @@ class PictureRoute
     public function refuses(AiIntegration $integration, ?string $model): bool
     {
         return Cache::has(self::key($integration, $model));
+    }
+
+    /** Whether the refusal is old enough to ask once more when nobody else is left */
+    public function mayAskAgain(AiIntegration $integration, ?string $model): bool
+    {
+        $since = (int) Cache::get(self::key($integration, $model));
+
+        return now()->getTimestamp() - $since >= 60 * (int) config('netsendo.brain_attachments.refusal_retry_minutes');
     }
 
     /** The same for a default model asked by its name and without one */

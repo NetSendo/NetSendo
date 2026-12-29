@@ -28,7 +28,7 @@ final class PictureWalk
      * @param  array<string, mixed>  $options  without the pictures
      * @return array{text: string, tokens_input: int, tokens_output: int, model: string}|null
      *
-     * @throws Exception the error of the last model asked
+     * @throws Exception the error of the last model asked, or the first one of a model asked twice
      */
     public function ask(Closure $prompt, array $options): ?array
     {
@@ -52,7 +52,7 @@ final class PictureWalk
                     return null;
                 }
 
-                throw $e;
+                throw $this->answer->failure($e);
             }
 
             $this->answer->answered();
@@ -72,12 +72,18 @@ final class PictureWalk
     /**
      * Whether a request that failed is made again, now with the pair and the pictures the answer
      * names: after a refusal of the pictures, after any error of a model only the pictures led to,
-     * and once for a plan that rests.
+     * once without the pictures after an unclear error of the user's choice, and once for a plan
+     * that rests.
      */
     public function asksAgain(Exception $e): bool
     {
         if ($this->answer->retryAfter($e)) {
             return true;
+        }
+
+        // The second try was the last one: the first error is what there is to say
+        if ($this->answer->triedWithoutPictures()) {
+            return false;
         }
 
         // A plan only the pictures led to gets no stand-in: that could be the model that refused them

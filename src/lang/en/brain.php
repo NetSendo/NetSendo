@@ -673,6 +673,7 @@ return [
         ],
         'notice_switched' => 'Model :from did not accept the pictures. Model :to (:provider) answered.',
         'notice_no_pictures' => 'None of the connected models accepted the pictures, so this answer comes from the text alone.',
+        'notice_chosen_without_pictures' => 'Model :from did not accept the pictures, so this answer comes from the text alone.',
         'notice_pages_cut' => 'From :name I read :read of :total pages.',
         'notice_pages_unseen' => 'Pages of :name with no text I could read that were not shown as pictures: :count.',
         'notice_text_cut' => 'The text of :name was too long and was cut.',

@@ -5,11 +5,15 @@ namespace Tests\Feature\Brain\Attachments;
 use App\Models\AiBrainSettings;
 use App\Models\AiIntegration;
 use App\Models\User;
+use App\Services\AI\ChatGptPlan\PlanLimitReached;
+use App\Services\AI\ChatGptPlan\PlanSignInRequired;
 use App\Services\AI\ProviderError;
 use App\Services\Brain\Attachments\ConversationFiles;
 use App\Services\Brain\Attachments\PictureAnswer;
 use App\Services\Brain\Attachments\PictureRoute;
+use ArrayObject;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Tests\Feature\Ai\ChatGptPlan\Concerns\FakesChatGptPlan;
 use Tests\Feature\Concerns\ActivatesGold;
 use Tests\TestCase;
@@ -23,6 +27,8 @@ class PictureAnswerTest extends TestCase
     private const PICTURE = ['mime' => 'image/jpeg', 'data' => 'cGljdHVyZQ=='];
 
     private const NO_PICTURES = 'None of the connected models accepted the pictures, so this answer comes from the text alone.';
+
+    private const CHOSEN_WITHOUT = 'Model gpt-x did not accept the pictures, so this answer comes from the text alone.';
 
     private AiBrainSettings $settings;
 
@@ -151,12 +157,134 @@ class PictureAnswerTest extends TestCase
         $this->integration('anthropic');
         $answer = $this->start($chosen, null, $this->pictures(answerable: true));
 
-        $this->assertFalse($answer->retryAfter(new ProviderError('Too many requests', 429)));
+        foreach ([401, 402, 403, 429] as $status) {
+            $this->assertFalse($answer->retryAfter(new ProviderError('No', $status)));
+        }
+        $this->assertFalse($answer->retryAfter(new PlanLimitReached));
+        $this->assertFalse($answer->retryAfter(new PlanSignInRequired));
 
         $this->assertPair($chosen, null, $answer);
         $this->assertFalse($this->route->refuses($chosen, null));
         $this->assertFalse($answer->nothingReadsPictures());
+        $this->assertFalse($answer->triedWithoutPictures());
         $this->assertSame([], $answer->notices());
+    }
+
+    public function test_another_error_of_the_chosen_model_gets_one_try_without_the_pictures(): void
+    {
+        foreach ([404, 408, 500, null] as $status) {
+            cache()->flush();
+            $chosen = $this->integration('openai');
+            $this->integration('anthropic');
+            $answer = $this->start($chosen, 'gpt-x', $this->pictures(answerable: true));
+
+            $this->assertTrue($answer->retryAfter(new ProviderError('Broken', $status)));
+
+            $this->assertPair($chosen, 'gpt-x', $answer);
+            $this->assertSame([], $answer->images());
+            $this->assertTrue($answer->picturesDropped());
+            $this->assertTrue($answer->triedWithoutPictures());
+            $this->assertSame([self::CHOSEN_WITHOUT], $answer->notices());
+            $this->assertFalse($this->route->refuses($chosen, 'gpt-x'), 'Known only once the text was answered');
+            $this->assertFalse($answer->retryAfter(new ProviderError('Broken', $status)), 'One more try, not two');
+
+            $answer->answered();
+            $this->assertTrue($this->route->refuses($chosen, 'gpt-x'));
+            AiIntegration::query()->delete();
+        }
+    }
+
+    public function test_a_photo_alone_gets_no_try_without_the_pictures(): void
+    {
+        $answer = $this->start($this->integration('openai'), null, $this->pictures());
+
+        $this->assertFalse($answer->retryAfter(new ProviderError('Down', 500)));
+        $this->assertSame([self::PICTURE], $answer->images());
+    }
+
+    public function test_a_request_that_was_too_large_moves_on_but_is_not_remembered(): void
+    {
+        $lines = $this->warnings();
+        $chosen = $this->integration('openai');
+        $other = $this->integration('anthropic');
+        $answer = $this->start($chosen, null, $this->pictures(answerable: true));
+
+        $this->assertTrue($answer->retryAfter(new ProviderError('Too large', 413)));
+        $this->assertPair($other, null, $answer);
+        $this->assertTrue($answer->retryAfter(new ProviderError('Too large', 413)));
+        $this->assertTrue($answer->picturesDropped());
+
+        $this->assertFalse($this->route->refuses($chosen, null));
+        $this->assertFalse($this->route->refuses($other, null));
+        $this->assertSame([
+            ['integration_id' => $chosen->id, 'model' => 'openai-model', 'status' => 413, 'error' => 'Too large', 'remembered' => false, 'second_try' => false],
+            ['integration_id' => $other->id, 'model' => 'anthropic-model', 'status' => 413, 'error' => 'Too large', 'remembered' => false, 'second_try' => false],
+        ], array_column($lines->getArrayCopy(), 'context'));
+    }
+
+    public function test_what_is_decided_about_pictures_is_logged(): void
+    {
+        $lines = $this->warnings();
+        $chosen = $this->integration('openai');
+        $answer = $this->start($chosen, 'gpt-x', $this->pictures(answerable: true));
+        $answer->retryAfter(new ProviderError(str_repeat('no pictures ', 100), 400));
+        $answer->retryAfter(new ProviderError('Something secret', 500));
+
+        $answer = $this->start($chosen, 'gpt-y', $this->pictures(answerable: true));
+        $answer->retryAfter(new ProviderError('No endpoints found', 404));
+        $this->assertCount(2, $lines, 'Nothing is known before the second try has answered');
+        $answer->answered();
+
+        $this->assertSame([
+            [
+                'message' => 'Brain: a model turned the pictures down.',
+                'context' => ['integration_id' => $chosen->id, 'model' => 'gpt-x', 'status' => 400, 'error' => mb_substr(str_repeat('no pictures ', 100), 0, 200), 'remembered' => true, 'second_try' => false],
+            ],
+            [
+                'message' => 'Brain: a model asked only for the pictures failed and was passed over.',
+                'context' => ['integration_id' => $chosen->id, 'model' => 'openai-model', 'exception' => ProviderError::class, 'status' => 500],
+            ],
+            [
+                'message' => 'Brain: a model turned the pictures down.',
+                'context' => ['integration_id' => $chosen->id, 'model' => 'gpt-y', 'status' => 404, 'error' => 'No endpoints found', 'remembered' => true, 'second_try' => true],
+            ],
+        ], $lines->getArrayCopy());
+    }
+
+    public function test_a_lonely_chosen_model_is_asked_with_pictures_again_after_an_hour(): void
+    {
+        config(['netsendo.brain_attachments.refusal_retry_minutes' => 60]);
+        $chosen = $this->integration('openai');
+        $other = $this->integration('anthropic');
+        $this->route->remember($chosen, null);
+        $start = fn () => $this->start($chosen, null, $this->pictures(answerable: true));
+
+        $this->travel(59)->minutes();
+        $this->route->remember($other, null);
+        $this->assertTrue($start()->picturesDropped());
+
+        $this->travel(1)->minutes();
+        $answer = $start();
+        $this->assertPair($chosen, null, $answer);
+        $this->assertSame([self::PICTURE], $answer->images());
+        $this->assertSame([], $answer->notices());
+
+        // Refused again: the text is answered alone and the hour starts anew
+        $this->assertTrue($answer->retryAfter($this->refusal()));
+        $this->assertPair($chosen, null, $answer);
+        $this->assertSame([self::NO_PICTURES], $answer->notices());
+        $this->travel(59)->minutes();
+        $this->assertTrue($start()->picturesDropped());
+
+        $this->travel(1)->minutes();
+        $start()->answered();
+        $this->assertFalse($this->route->refuses($chosen, null));
+
+        // With somebody else to ask the day stays
+        $this->route->remember($chosen, null);
+        $this->route->forget($other, null);
+        $this->travel(2)->hours();
+        $this->assertPair($other, null, $start());
     }
 
     public function test_the_switch_is_said_under_the_answer(): void
@@ -274,9 +402,12 @@ class PictureAnswerTest extends TestCase
         $answer = $this->start($plan, null, $this->pictures(answerable: true));
         $answer->follow($standIn, null);
 
+        $this->assertTrue($answer->retryAfter(new ProviderError('Down', 500)));
+        $this->assertPair($standIn, null, $answer);
+        $this->assertTrue($answer->picturesDropped(), 'It answers for the chosen one, so it gets the same second try');
         $this->assertFalse($answer->retryAfter(new ProviderError('Down', 500)));
         $this->assertPair($standIn, null, $answer);
-        $this->assertFalse($answer->picturesDropped());
+        $this->assertSame(['Model openai-model did not accept the pictures, so this answer comes from the text alone.'], $answer->notices());
     }
 
     public function test_an_answer_with_pictures_forgets_the_refusal(): void
@@ -321,7 +452,7 @@ class PictureAnswerTest extends TestCase
 
     public function test_the_sentences_exist_in_every_language(): void
     {
-        foreach (['switched', 'no_pictures', 'pages_cut', 'pages_unseen', 'text_cut', 'pictures_left_out', 'file_missing'] as $notice) {
+        foreach (['switched', 'no_pictures', 'chosen_without_pictures', 'pages_cut', 'pages_unseen', 'text_cut', 'pictures_left_out', 'file_missing'] as $notice) {
             $keys[] = 'brain.attachments.notice_'.$notice;
         }
 
@@ -349,6 +480,19 @@ class PictureAnswerTest extends TestCase
             'provider' => $provider, 'name' => 'My '.$provider, 'api_key' => 'secret-key',
             'default_model' => $provider.'-model', 'is_active' => true,
         ]);
+    }
+
+    /** @return ArrayObject<int, array{message: string, context: array<string, mixed>}> filled as warnings are written */
+    private function warnings(): ArrayObject
+    {
+        $lines = new ArrayObject;
+        Log::listen(function ($line) use ($lines) {
+            if ($line->level === 'warning') {
+                $lines[] = ['message' => $line->message, 'context' => $line->context];
+            }
+        });
+
+        return $lines;
     }
 
     private function refusal(): ProviderError

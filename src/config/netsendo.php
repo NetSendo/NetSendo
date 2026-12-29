@@ -187,6 +187,7 @@ return [
         'timeout_plain' => 120, // seconds
         'timeout_stream' => 300,
         'refusal_memory_hours' => 24,
+        'refusal_retry_minutes' => 60, // when no other model is left to ask
 
         'unsent_hours' => 24,
         'process_timeout' => 60, // seconds, of one program that reads a PDF

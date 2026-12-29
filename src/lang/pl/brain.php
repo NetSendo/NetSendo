@@ -678,6 +678,7 @@ return [
         ],
         'notice_switched' => 'Model :from nie przyjął obrazów. Odpowiedział model :to (:provider).',
         'notice_no_pictures' => 'Żaden z podłączonych modeli nie przyjął obrazów, więc ta odpowiedź powstała na podstawie samego tekstu.',
+        'notice_chosen_without_pictures' => 'Model :from nie przyjął obrazów, więc ta odpowiedź powstała na podstawie samego tekstu.',
         'notice_pages_cut' => 'Z pliku :name odczytano :read z :total stron.',
         'notice_pages_unseen' => 'Liczba stron pliku :name, które nie mają tekstu do odczytania i nie zostały pokazane jako obrazy: :count.',
         'notice_text_cut' => 'Tekst pliku :name był za długi i został przycięty.',
