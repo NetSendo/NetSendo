@@ -508,6 +508,9 @@ Route::prefix('v1/brain')->middleware(['api.key:brain:read', 'throttle:api'])->g
     Route::get('projects/{id}', [\App\Http\Controllers\BrainProjectController::class, 'read'])
         ->whereNumber('id')
         ->name('api.v1.brain.projects.show');
+    Route::get('projects/{id}/resources', [\App\Http\Controllers\BrainProjectController::class, 'resources'])
+        ->whereNumber('id')
+        ->name('api.v1.brain.projects.resources');
 
     // Action Plans
     Route::get('plans', [\App\Http\Controllers\BrainController::class, 'plans'])
@@ -548,6 +551,9 @@ Route::prefix('v1/brain')->middleware(['api.key:brain:write', 'throttle:api'])->
     Route::put('projects/{id}', [\App\Http\Controllers\BrainProjectController::class, 'update'])
         ->whereNumber('id')
         ->name('api.v1.brain.projects.update');
+    Route::put('projects/{id}/resources', [\App\Http\Controllers\BrainProjectController::class, 'updateResources'])
+        ->whereNumber('id')
+        ->name('api.v1.brain.projects.resources.update');
     Route::post('projects/{id}/archive', [\App\Http\Controllers\BrainProjectController::class, 'archive'])
         ->whereNumber('id')
         ->name('api.v1.brain.projects.archive');

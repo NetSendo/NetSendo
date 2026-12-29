@@ -10384,9 +10384,6 @@
                 "results": "Work and results"
             },
             "soon": {
-                "resources": "The contact lists and mailboxes of this project will be here.",
-                "offer": "The products this project sells will be here.",
-                "tools": "The connected tools Brain uses for this project will be here.",
                 "results": "What Brain has done for this project and how much it has sold will be here."
             },
             "form": {
@@ -10457,6 +10454,43 @@
                 "go_back": "Go back",
                 "switch": "Switch",
                 "conversation_gone": "This conversation no longer exists. Reload the page."
+            },
+            "resources": {
+                "lists": {
+                    "title": "Contact lists",
+                    "hint": "The people this project writes to.",
+                    "empty": "You have no contact lists yet",
+                    "link": "Go to lists"
+                },
+                "mailboxes": {
+                    "title": "Mailboxes",
+                    "hint": "The addresses this project sends from.",
+                    "empty": "You have no mailboxes yet",
+                    "link": "Go to mailboxes"
+                },
+                "offers": {
+                    "title": "Products",
+                    "hint": "What this project sells.",
+                    "empty": "You have no products yet",
+                    "link": "{name} products"
+                },
+                "tools": {
+                    "title": "Connected tools",
+                    "hint": "The tools that serve this project. One tool can serve several projects.",
+                    "empty": "You have no connected tools yet",
+                    "link": "Connect a tool"
+                },
+                "ticked": "Ticked: {count} of {total}",
+                "search": "Search: {what}",
+                "none_found": "Nothing matches your search.",
+                "suggested": "suggested",
+                "default": "default mailbox",
+                "held": "In project {name}",
+                "moves": "Will move here from project {name}",
+                "also": "Also in: {name}",
+                "suggested_note": "We ticked what matches the name of the project. Untick what does not belong to it, then save.",
+                "suggested_offer": "Matching products are ticked in the “Offer” part.",
+                "saved": "Saved."
             }
         }
     },

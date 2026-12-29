@@ -1,10 +1,11 @@
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { Head, Link, router } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import ProjectKnowledge from "@/Components/Brain/Projects/ProjectKnowledge.vue";
 import ProjectProfile from "@/Components/Brain/Projects/ProjectProfile.vue";
+import ProjectResources from "@/Components/Brain/Projects/ProjectResources.vue";
 import { askProjects, reloadProps } from "@/Components/Brain/Projects/requests";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
 import Notice from "@/Components/Ui/Notice.vue";
@@ -22,6 +23,8 @@ const props = defineProps({
     mailboxes: { type: Array, required: true },
     // [{ id, name, logo_url }]
     brands: { type: Array, required: true },
+    // The project was just made: tick what its name points to
+    suggest: { type: Boolean, default: false },
 });
 
 const { t } = useI18n();
@@ -33,17 +36,17 @@ const logo = computed(() => props.brands.find(({ id }) => id === props.project.b
 const tabs = computed(() => [
     { value: "profile", label: t("brain.projects.tabs.profile") },
     { value: "knowledge", label: t("brain.projects.tabs.knowledge") },
-    { value: "resources", label: t("brain.projects.tabs.resources"), text: t("brain.projects.soon.resources") },
-    { value: "offer", label: t("brain.projects.tabs.offer"), text: t("brain.projects.soon.offer") },
-    { value: "tools", label: t("brain.projects.tabs.tools"), text: t("brain.projects.soon.tools") },
+    { value: "resources", label: t("brain.projects.tabs.resources") },
+    { value: "offer", label: t("brain.projects.tabs.offer") },
+    { value: "tools", label: t("brain.projects.tabs.tools") },
     { value: "results", label: t("brain.projects.tabs.results"), text: t("brain.projects.soon.results") },
 ]);
 
 const current = computed(() => tabs.value.find(({ value }) => value === props.tab));
 
-const openTab = (tab) => {
-    if (tab === props.tab) return;
+const RESOURCE_TABS = ["resources", "offer", "tools"];
 
+const showAddress = (tab) => {
     // Changes the address and the prop without asking the server. Not a new entry in the history:
     // going Back to one builds the page again, and what was typed in the form would be lost
     router.replace({
@@ -54,14 +57,16 @@ const openTab = (tab) => {
     });
 };
 
-// Its entries are asked for when the tab is first opened, and stay on the way back
-const knowledgeOpened = ref(false);
+const openTab = (tab) => {
+    if (tab !== props.tab) showAddress(tab);
+};
+
+// What a tab shows is asked for when it is first opened, and stays on the way back
+const opened = reactive(new Set());
 
 watch(
     () => props.tab,
-    (tab) => {
-        if (tab === "knowledge") knowledgeOpened.value = true;
-    },
+    (tab) => opened.add(tab),
     { immediate: true },
 );
 
@@ -77,6 +82,12 @@ watch(() => props.tab, showOpenTab);
 onMounted(showOpenTab);
 
 const sync = () => reloadProps("project");
+
+const resourcesSaved = async () => {
+    await sync();
+    // Opening this address again must not tick what the owner has just unticked
+    if (props.suggest) showAddress(props.tab);
+};
 
 const archiving = ref(false);
 
@@ -147,12 +158,25 @@ const archive = async (archived) => {
             />
 
             <ProjectKnowledge
-                v-if="knowledgeOpened"
+                v-if="opened.has('knowledge')"
                 v-show="tab === 'knowledge'"
                 :project="project"
                 @changed="sync"
                 @notify="showToast"
             />
+
+            <template v-for="part in RESOURCE_TABS" :key="part">
+                <ProjectResources
+                    v-if="opened.has(part)"
+                    v-show="tab === part"
+                    :project="project"
+                    :part="part"
+                    :title="tabs.find(({ value }) => value === part).label"
+                    :suggest="suggest"
+                    @changed="resourcesSaved"
+                    @notify="showToast"
+                />
+            </template>
 
             <!-- The component of a finished tab goes before this one, with its own v-if -->
             <Panel v-if="current.text" :title="current.label">

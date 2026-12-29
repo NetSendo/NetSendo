@@ -5,8 +5,8 @@ namespace Tests\Feature\Brain\Projects\Concerns;
 use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
 use App\Models\AiIntegration;
+use App\Models\BrainConnection;
 use App\Models\BrainProject;
-use App\Models\BrainProjectResource;
 use App\Models\ContactList;
 use App\Models\KnowledgeEntry;
 use App\Models\Mailbox;
@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\AI\AiProviderInterface;
 use App\Services\AI\AiService;
 use App\Services\AI\Providers\AnthropicProvider;
+use App\Services\Brain\Projects\ProjectResources;
 use Closure;
 use Generator;
 use Illuminate\Http\Client\Request;
@@ -51,10 +52,7 @@ trait WorksWithProjects
 
     protected function project(string $name, array $attributes = []): BrainProject
     {
-        $project = BrainProject::create(['user_id' => $this->user->id, 'name' => $name, ...$attributes]);
-        $this->forgetProjectCaches();
-
-        return $project;
+        return BrainProject::create(['user_id' => $this->user->id, 'name' => $name, ...$attributes]);
     }
 
     protected function listIn(?BrainProject $project, string $name, int $subscribers = 0, array $attributes = []): ContactList
@@ -67,13 +65,9 @@ trait WorksWithProjects
         }
 
         if ($project) {
-            BrainProjectResource::create([
-                'brain_project_id' => $project->id, 'user_id' => $project->user_id,
-                'resource_type' => 'list', 'resource_id' => $list->id,
-            ]);
+            $resources = app(ProjectResources::class);
+            $resources->sync($project, 'list', [...$resources->ids($project, 'list'), $list->id]);
         }
-
-        $this->forgetProjectCaches();
 
         return $list;
     }
@@ -183,6 +177,15 @@ trait WorksWithProjects
         ]);
     }
 
+    /** A connection to a tool server. */
+    protected function connection(string $name = 'Aderlo', array $attributes = []): BrainConnection
+    {
+        return BrainConnection::create([
+            'user_id' => $this->user->id, 'name' => $name, 'url' => 'https://mcp.example.com/mcp?key=secret',
+            'auth' => 'none', 'status' => 'connected', ...$attributes,
+        ]);
+    }
+
     /** The fields AiGoal::create needs. */
     protected function goalFields(): array
     {
@@ -198,15 +201,5 @@ trait WorksWithProjects
     protected function foreignProject(): BrainProject
     {
         return BrainProject::create(['user_id' => User::factory()->create()->id, 'name' => 'Foreign']);
-    }
-
-    /** This request cache appears with the class of a later task. The directory clears itself. */
-    private function forgetProjectCaches(): void
-    {
-        $class = 'App\\Services\\Brain\\Projects\\ProjectResources';
-
-        if (class_exists($class)) {
-            app()->forgetInstance($class);
-        }
     }
 }

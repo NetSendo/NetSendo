@@ -25,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Brain projects: read once per request or job, never carried into the next one
         $this->app->scoped(\App\Services\Brain\Projects\ProjectDirectory::class);
+        $this->app->scoped(\App\Services\Brain\Projects\ProjectResources::class);
     }
 
     /**

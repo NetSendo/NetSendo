@@ -10379,9 +10379,6 @@
                 "results": "Praca i wyniki"
             },
             "soon": {
-                "resources": "Tu będą listy kontaktów i skrzynki tego projektu.",
-                "offer": "Tu będą produkty, które sprzedaje ten projekt.",
-                "tools": "Tu będą podłączone narzędzia, których Brain używa w tym projekcie.",
                 "results": "Tu będzie widać, co Brain zrobił dla tego projektu i ile projekt sprzedał."
             },
             "form": {
@@ -10452,6 +10449,43 @@
                 "go_back": "Wróć",
                 "switch": "Przełącz",
                 "conversation_gone": "Tej rozmowy już nie ma. Odśwież stronę."
+            },
+            "resources": {
+                "lists": {
+                    "title": "Listy kontaktów",
+                    "hint": "Do tych osób pisze ten projekt.",
+                    "empty": "Nie masz jeszcze list kontaktów",
+                    "link": "Przejdź do list"
+                },
+                "mailboxes": {
+                    "title": "Skrzynki nadawcze",
+                    "hint": "Z tych adresów wysyła ten projekt.",
+                    "empty": "Nie masz jeszcze skrzynek",
+                    "link": "Przejdź do skrzynek"
+                },
+                "offers": {
+                    "title": "Produkty",
+                    "hint": "To sprzedaje ten projekt.",
+                    "empty": "Nie masz jeszcze produktów",
+                    "link": "Produkty {name}"
+                },
+                "tools": {
+                    "title": "Podłączone narzędzia",
+                    "hint": "Narzędzia, które służą temu projektowi. Jedno narzędzie może służyć kilku projektom.",
+                    "empty": "Nie masz jeszcze podłączonych narzędzi",
+                    "link": "Podłącz narzędzie"
+                },
+                "ticked": "Zaznaczone: {count} z {total}",
+                "search": "Szukaj: {what}",
+                "none_found": "Nic nie pasuje do wyszukiwania.",
+                "suggested": "podpowiedź",
+                "default": "domyślna skrzynka",
+                "held": "W projekcie {name}",
+                "moves": "Przejdzie tu z projektu {name}",
+                "also": "Także w: {name}",
+                "suggested_note": "Zaznaczyliśmy to, co pasuje do nazwy projektu. Odznacz, co do niego nie należy, i zapisz.",
+                "suggested_offer": "Pasujące produkty są zaznaczone w części „Oferta”.",
+                "saved": "Zapisano."
             }
         }
     },

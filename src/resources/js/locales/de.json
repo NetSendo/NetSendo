@@ -9613,9 +9613,6 @@
                 "results": "Arbeit und Ergebnisse"
             },
             "soon": {
-                "resources": "Hier stehen künftig die Kontaktlisten und Postfächer dieses Projekts.",
-                "offer": "Hier stehen künftig die Produkte, die dieses Projekt verkauft.",
-                "tools": "Hier stehen künftig die verbundenen Werkzeuge, die Brain für dieses Projekt nutzt.",
                 "results": "Hier sehen Sie künftig, was Brain für dieses Projekt getan hat und wie viel es verkauft hat."
             },
             "form": {
@@ -9686,6 +9683,43 @@
                 "go_back": "Zurück",
                 "switch": "Wechseln",
                 "conversation_gone": "Diese Unterhaltung gibt es nicht mehr. Laden Sie die Seite neu."
+            },
+            "resources": {
+                "lists": {
+                    "title": "Kontaktlisten",
+                    "hint": "An diese Personen schreibt das Projekt.",
+                    "empty": "Sie haben noch keine Kontaktlisten",
+                    "link": "Zu den Listen"
+                },
+                "mailboxes": {
+                    "title": "Postfächer",
+                    "hint": "Von diesen Adressen sendet das Projekt.",
+                    "empty": "Sie haben noch keine Postfächer",
+                    "link": "Zu den Postfächern"
+                },
+                "offers": {
+                    "title": "Produkte",
+                    "hint": "Das verkauft dieses Projekt.",
+                    "empty": "Sie haben noch keine Produkte",
+                    "link": "{name}-Produkte"
+                },
+                "tools": {
+                    "title": "Verbundene Werkzeuge",
+                    "hint": "Die Werkzeuge, die diesem Projekt dienen. Ein Werkzeug kann mehreren Projekten dienen.",
+                    "empty": "Sie haben noch keine verbundenen Werkzeuge",
+                    "link": "Werkzeug verbinden"
+                },
+                "ticked": "Ausgewählt: {count} von {total}",
+                "search": "Suchen: {what}",
+                "none_found": "Nichts passt zu Ihrer Suche.",
+                "suggested": "Vorschlag",
+                "default": "Standard-Postfach",
+                "held": "Im Projekt {name}",
+                "moves": "Wechselt hierher aus dem Projekt {name}",
+                "also": "Auch in: {name}",
+                "suggested_note": "Ausgewählt ist, was zum Namen des Projekts passt. Wählen Sie ab, was nicht dazugehört, und speichern Sie.",
+                "suggested_offer": "Passende Produkte sind im Bereich „Angebot“ ausgewählt.",
+                "saved": "Gespeichert."
             }
         }
     },

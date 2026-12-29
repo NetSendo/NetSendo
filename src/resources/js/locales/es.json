@@ -9964,9 +9964,6 @@
                 "results": "Trabajo y resultados"
             },
             "soon": {
-                "resources": "Aquí estarán las listas de contactos y los buzones de este proyecto.",
-                "offer": "Aquí estarán los productos que vende este proyecto.",
-                "tools": "Aquí estarán las herramientas conectadas que Brain usa en este proyecto.",
                 "results": "Aquí verás qué ha hecho Brain para este proyecto y cuánto ha vendido."
             },
             "form": {
@@ -10037,6 +10034,43 @@
                 "go_back": "Volver",
                 "switch": "Cambiar de proyecto",
                 "conversation_gone": "Esta conversación ya no existe. Recarga la página."
+            },
+            "resources": {
+                "lists": {
+                    "title": "Listas de contactos",
+                    "hint": "A estas personas escribe este proyecto.",
+                    "empty": "Aún no tienes listas de contactos",
+                    "link": "Ir a las listas"
+                },
+                "mailboxes": {
+                    "title": "Buzones",
+                    "hint": "Desde estas direcciones envía este proyecto.",
+                    "empty": "Aún no tienes buzones",
+                    "link": "Ir a los buzones"
+                },
+                "offers": {
+                    "title": "Productos",
+                    "hint": "Esto es lo que vende este proyecto.",
+                    "empty": "Aún no tienes productos",
+                    "link": "Productos de {name}"
+                },
+                "tools": {
+                    "title": "Herramientas conectadas",
+                    "hint": "Las herramientas que sirven a este proyecto. Una herramienta puede servir a varios proyectos.",
+                    "empty": "Aún no tienes herramientas conectadas",
+                    "link": "Conectar una herramienta"
+                },
+                "ticked": "Marcados: {count} de {total}",
+                "search": "Buscar: {what}",
+                "none_found": "Nada coincide con tu búsqueda.",
+                "suggested": "sugerencia",
+                "default": "buzón predeterminado",
+                "held": "En el proyecto {name}",
+                "moves": "Se moverá aquí desde el proyecto {name}",
+                "also": "También en: {name}",
+                "suggested_note": "Hemos marcado lo que coincide con el nombre del proyecto. Desmarca lo que no le pertenece y guarda.",
+                "suggested_offer": "Los productos que coinciden están marcados en la parte «Oferta».",
+                "saved": "Guardado."
             }
         }
     },

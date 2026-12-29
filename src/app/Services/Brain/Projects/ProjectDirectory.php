@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
 final class ProjectDirectory
 {
     /** A shorter name or alias would be found in ordinary sentences. */
-    private const MIN_NAME_LENGTH = 3;
+    public const MIN_NAME_LENGTH = 3;
 
     /** @var array<int, Collection<int, BrainProject>> */
     private array $active = [];
@@ -110,8 +110,8 @@ final class ProjectDirectory
         return [(string) $project->name, ...$aliases];
     }
 
-    /** A doubled space or a line break must not split a name of two words. */
-    private function fold(string $value): string
+    /** Without case and diacritics. A doubled space or a line break must not split a name of two words. */
+    public function fold(string $value): string
     {
         return trim(preg_replace('/\s+/', ' ', Str::lower(Str::ascii($value))));
     }

@@ -140,7 +140,7 @@ class ProjectHttpTest extends TestCase
         $this->withToken($this->key(['brain:read']))->getJson("/api/v1/brain/projects/{$project->id}")->assertOk()->assertExactJson(['project' => [
             'id' => $project->id, 'name' => 'A', 'aliases' => ['alias'], 'description' => 'About', 'rules' => 'Rules',
             'default_mailbox_id' => null, 'brand_id' => null, 'autonomous' => false, 'archived' => true,
-            'counts' => ['knowledge' => 1],
+            'counts' => ['knowledge' => 1, 'lists' => 0, 'mailboxes' => 0, 'offers' => 0, 'tools' => 0],
         ]]);
     }
 
@@ -221,7 +221,7 @@ class ProjectHttpTest extends TestCase
         $this->putJson(route('brain.api.projects.update', $project->id), ['description' => 'New'])->assertOk()->assertJsonPath('project', [
             'id' => $project->id, 'name' => 'A', 'aliases' => ['alias'], 'description' => 'New', 'rules' => 'Rules',
             'default_mailbox_id' => $mailbox->id, 'brand_id' => $brand->id, 'autonomous' => false, 'archived' => false,
-            'counts' => ['knowledge' => 0],
+            'counts' => ['knowledge' => 0, 'lists' => 0, 'mailboxes' => 0, 'offers' => 0, 'tools' => 0],
         ]);
 
         $this->putJson(route('brain.api.projects.update', $project->id), [

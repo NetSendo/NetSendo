@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from "vue";
-import { Head, Link } from "@inertiajs/vue3";
+import { Head, Link, router } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import ProjectAutonomy from "@/Components/Brain/Projects/ProjectAutonomy.vue";
@@ -72,11 +72,32 @@ const openForm = () => {
     adding.value = true;
 };
 
+/** The tab with something to suggest, or null. */
+const suggestedTab = async ({ id, name, aliases }) => {
+    const { answer } = await askProjects(
+        window.axios.post(route("brain.api.projects.suggest"), { name, aliases, project_id: id }),
+        t,
+    );
+    const { list = [], mailbox = [], ...products } = answer?.suggested ?? {};
+
+    if (list.length || mailbox.length) return "resources";
+
+    return Object.values(products).some((ids) => ids.length) ? "offer" : null;
+};
+
 const create = async () => {
     const project = await save();
     if (!project) return;
 
     adding.value = false;
+
+    // What its name points to is ticked on the project's page, for the owner to check and save
+    const tab = await suggestedTab(project);
+    if (tab) {
+        router.visit(route("brain.projects.show", { id: project.id, tab, suggest: 1 }));
+        return;
+    }
+
     await sync();
     showToast(t("brain.projects.notes.created", { name: project.name }));
 };

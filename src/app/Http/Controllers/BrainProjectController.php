@@ -7,11 +7,15 @@ use App\Models\BrainProject;
 use App\Models\Brand;
 use App\Models\KnowledgeEntry;
 use App\Models\Mailbox;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectResources;
 use App\Services\LicenseService;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -22,13 +26,16 @@ use Inertia\Response;
 /**
  * Projects of Brain: the two pages, and the JSON the panel and the public API share.
  *
- * Writes go through the model only: its events clear the cache of ProjectDirectory.
+ * Writes go through the models and ProjectResources only: that clears the caches of a request.
  */
 class BrainProjectController extends Controller
 {
     private const TABS = ['profile', 'knowledge', 'resources', 'offer', 'tools', 'results'];
 
-    public function __construct(private readonly LicenseService $license) {}
+    public function __construct(
+        private readonly LicenseService $license,
+        private readonly ProjectResources $resources,
+    ) {}
 
     /** GET /brain/projects */
     public function page(Request $request): Response
@@ -47,6 +54,8 @@ class BrainProjectController extends Controller
         return Inertia::render('Brain/Projects/Show', [
             'project' => self::present($this->ownProject($request, $id)),
             'tab' => in_array($tab, self::TABS, true) ? $tab : self::TABS[0],
+            // Set in the address by the form of a new project
+            'suggest' => $request->boolean('suggest'),
             ...$this->formOptions($request),
         ]);
     }
@@ -69,7 +78,7 @@ class BrainProjectController extends Controller
 
         $userId = $request->user()->id;
 
-        $project = $this->writingName(fn () => BrainProject::create([
+        $project = $this->saving(new BrainProject([
             'aliases' => [],
             ...$data,
             'user_id' => $userId,
@@ -85,15 +94,67 @@ class BrainProjectController extends Controller
         $data = $this->validated($request, $project);
         $this->ensureBackgroundWorkAllowed($data);
 
-        $this->writingName(fn () => $project->fill($data)->save());
+        $this->saving($project->fill($data));
 
         return response()->json(['project' => self::present($project)]);
+    }
+
+    /** What belongs to the project, and what could. */
+    public function resources(Request $request, int $id): JsonResponse
+    {
+        $project = $this->ownProject($request, $id);
+
+        return response()->json([
+            'assigned' => $this->resources->assigned($project),
+            'options' => $this->resources->options($project),
+        ]);
+    }
+
+    /** A type that is not in the body stays as it is; ids that are not the user's are dropped. */
+    public function updateResources(Request $request, int $id): JsonResponse
+    {
+        $project = $this->ownProject($request, $id);
+        $sent = $this->validatedResources($request);
+
+        DB::transaction(function () use ($project, $sent) {
+            foreach ($sent as $type => $ids) {
+                $this->resources->sync($project, $type, $ids);
+            }
+        });
+
+        return response()->json([
+            'project' => self::present($project),
+            'assigned' => $this->resources->assigned($project),
+        ]);
+    }
+
+    /** What probably belongs to a project of this name, which may not exist yet. */
+    public function suggest(Request $request, ProjectDirectory $directory): JsonResponse
+    {
+        $this->cleanNames($request);
+        $userId = $request->user()->id;
+
+        $request->validate([
+            'name' => 'required|string|max:'.BrainProject::NAME_MAX,
+            'aliases' => 'nullable|array|max:10',
+            'aliases.*' => 'string|max:80',
+            // What this project holds is left out like everything that is held; only its owner may ask
+            'project_id' => ['nullable', function (string $attribute, mixed $value, Closure $fail) use ($directory, $userId) {
+                if (! $directory->find($userId, $value)) {
+                    $fail('validation.exists')->translate();
+                }
+            }],
+        ], [], $this->fieldNames());
+
+        return response()->json([
+            'suggested' => $this->resources->suggest($request->user(), $request->input('name'), $request->input('aliases') ?? []),
+        ]);
     }
 
     public function archive(Request $request, int $id): JsonResponse
     {
         $project = $this->ownProject($request, $id);
-        $request->validate(['archived' => 'required|boolean']);
+        $request->validate(['archived' => 'required|boolean'], [], $this->fieldNames());
 
         // Archiving twice keeps the first date
         $project->archived_at = $request->boolean('archived') ? ($project->archived_at ?? now()) : null;
@@ -105,7 +166,7 @@ class BrainProjectController extends Controller
     public function destroy(Request $request, int $id): JsonResponse
     {
         $project = $this->ownProject($request, $id);
-        $request->validate(['knowledge' => 'sometimes|required|string|in:share,delete']);
+        $request->validate(['knowledge' => 'sometimes|required|string|in:share,delete'], [], $this->fieldNames());
 
         DB::transaction(function () use ($request, $project) {
             if ($request->input('knowledge') === 'delete') {
@@ -124,8 +185,12 @@ class BrainProjectController extends Controller
         return response()->json(['success' => true]);
     }
 
-    /** A project as the panel and the API get it. */
-    public static function present(BrainProject $project): array
+    /**
+     * A project as the panel and the API get it.
+     *
+     * @param  array<string, int>|null  $counts  from countsOf(), when they were read for a whole list
+     */
+    public static function present(BrainProject $project, ?array $counts = null): array
     {
         return [
             'id' => $project->id,
@@ -137,12 +202,27 @@ class BrainProjectController extends Controller
             'brand_id' => $project->brand_id === null ? null : (int) $project->brand_id,
             'autonomous' => $project->autonomous,
             'archived' => $project->archived_at !== null,
-            'counts' => [
-                'knowledge' => KnowledgeEntry::where('user_id', $project->user_id)
-                    ->where('brain_project_id', $project->id)
-                    ->count(),
-            ],
+            'counts' => $counts ?? self::countsOf(collect([$project]))[$project->id],
         ];
+    }
+
+    /**
+     * The numbers of these projects of one user, in as many queries for ten as for one.
+     *
+     * @param  Collection<int, BrainProject>  $projects
+     * @return array<int, array<string, int>> by project id
+     */
+    private static function countsOf(Collection $projects): array
+    {
+        $knowledge = KnowledgeEntry::where('user_id', $projects->first()?->user_id)
+            ->whereIn('brain_project_id', $projects->pluck('id'))
+            ->groupBy('brain_project_id')
+            ->selectRaw('brain_project_id, count(*) as number')
+            ->pluck('number', 'brain_project_id');
+
+        return collect(app(ProjectResources::class)->counts($projects))
+            ->map(fn (array $counts, int $id) => ['knowledge' => (int) $knowledge->get($id, 0), ...$counts])
+            ->all();
     }
 
     /** This user's project, or 404. */
@@ -153,13 +233,14 @@ class BrainProjectController extends Controller
 
     private function presented(Request $request, bool $activeOnly = false): array
     {
-        return BrainProject::forUser($request->user()->id)
+        $projects = BrainProject::forUser($request->user()->id)
             ->when($activeOnly, fn ($query) => $query->active())
             ->orderBy('sort_order')
             ->orderBy('name')
-            ->get()
-            ->map(fn (BrainProject $project) => self::present($project))
-            ->all();
+            ->get();
+        $counts = self::countsOf($projects);
+
+        return $projects->map(fn (BrainProject $project) => self::present($project, $counts[$project->id]))->all();
     }
 
     /** What the project form offers to choose from. */
@@ -189,13 +270,7 @@ class BrainProjectController extends Controller
     {
         $userId = $request->user()->id;
 
-        if (is_string($request->input('name'))) {
-            $request->merge(['name' => trim($request->input('name'))]);
-        }
-
-        if (is_array($request->input('aliases'))) {
-            $request->merge(['aliases' => $this->cleanAliases($request->input('aliases'))]);
-        }
+        $this->cleanNames($request);
 
         $request->validate([
             'name' => [
@@ -217,7 +292,7 @@ class BrainProjectController extends Controller
             ],
             'brand_id' => ['nullable', 'integer', Rule::exists('brands', 'id')->where('user_id', $userId)],
             'autonomous' => 'nullable|boolean',
-        ]);
+        ], [], $this->fieldNames());
 
         // input(), not the validated array, which may reorder a list
         $data = [];
@@ -237,6 +312,52 @@ class BrainProjectController extends Controller
         }
 
         return $data;
+    }
+
+    /** @return array<string, int[]> the types that were sent, each with a plain list of ids */
+    private function validatedResources(Request $request): array
+    {
+        // The body alone: a key of the address is not a type. The first is added by ApiKeyAuth, the
+        // others by a form
+        $sent = Arr::except($request->post(), ['api_key', '_method', '_token']);
+        $errors = [];
+
+        foreach ($sent as $type => $ids) {
+            if (! in_array($type, ProjectResources::TYPES, true)) {
+                $errors[$type] = __('validation.prohibited', ['attribute' => $type]);
+            } elseif (! is_array($ids) || ! array_is_list($ids) || ! collect($ids)->every($this->isId(...))) {
+                $errors[$type] = __('brain.projects.resources.ids', ['attribute' => $this->fieldNames()[$type]]);
+            }
+        }
+
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return $sent;
+    }
+
+    /** The rule "integer" would also take true and 1.0. A form sends numbers as text. */
+    private function isId(mixed $value): bool
+    {
+        return is_int($value) || (is_string($value) && preg_match('/^\d+$/D', $value));
+    }
+
+    /** What a refusal calls each field. @return array<string, string> */
+    private function fieldNames(): array
+    {
+        return __('brain.projects.fields');
+    }
+
+    private function cleanNames(Request $request): void
+    {
+        if (is_string($request->input('name'))) {
+            $request->merge(['name' => trim($request->input('name'))]);
+        }
+
+        if (is_array($request->input('aliases'))) {
+            $request->merge(['aliases' => $this->cleanAliases($request->input('aliases'))]);
+        }
     }
 
     /** Trimmed, without empty ones and repeats, as a plain list. Other values are left for validation. */
@@ -268,6 +389,21 @@ class BrainProjectController extends Controller
             ->contains(fn (string $other) => $fold($other) === $fold($name));
     }
 
+    /** Saves the project. A default mailbox that was just chosen and that no project holds becomes its own. */
+    private function saving(BrainProject $project): BrainProject
+    {
+        // The form sends every field, so a mailbox the owner has unticked must not come back with each save
+        $chosen = $project->isDirty('default_mailbox_id') ? $project->default_mailbox_id : null;
+
+        $this->writingName(fn () => $project->save());
+
+        if ($chosen !== null) {
+            $this->resources->claim($project, 'mailbox', (int) $chosen);
+        }
+
+        return $project;
+    }
+
     /**
      * The unique index has the last word on a name: its collation treats more names as equal
      * than nameTaken does, and a second request can write between that check and this one.
@@ -278,7 +414,7 @@ class BrainProjectController extends Controller
             return $write();
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages([
-                'name' => __('validation.unique', ['attribute' => validator([], [])->getDisplayableAttribute('name')]),
+                'name' => __('validation.unique', ['attribute' => $this->fieldNames()['name']]),
             ]);
         }
     }

@@ -45,15 +45,6 @@ export const removeAlias = (form, errors, index) => {
     });
 };
 
-/** The server calls one of the other names "aliases.0"; the reader knows the field by its label. */
-const readable = (fields, t) =>
-    Object.fromEntries(
-        Object.entries(fields).map(([field, message]) => [
-            field,
-            field.startsWith("aliases") ? message.replace(field, t("brain.projects.form.aliases")) : message,
-        ]),
-    );
-
 /**
  * The state of ProjectForm and its saving, for the dialog of a new project and for the page of
  * an existing one.
@@ -110,7 +101,7 @@ export function useProjectForm(t) {
         );
 
         processing.value = false;
-        errors.value = readable(result.failure?.fields ?? {}, t);
+        errors.value = result.failure?.fields ?? {};
         failure.value = result.failure?.message ?? "";
 
         return result.answer?.project ?? null;

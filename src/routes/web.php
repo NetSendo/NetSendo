@@ -320,7 +320,10 @@ Route::middleware(['auth', '2fa'])->group(function () {
             Route::get('/projects/{id}', 'show')->name('projects.show')->whereNumber('id');
             Route::get('/api/projects', 'index')->name('api.projects.index');
             Route::post('/api/projects', 'store')->name('api.projects.store');
+            Route::post('/api/projects/suggest', 'suggest')->name('api.projects.suggest');
             Route::put('/api/projects/{id}', 'update')->name('api.projects.update')->whereNumber('id');
+            Route::get('/api/projects/{id}/resources', 'resources')->name('api.projects.resources')->whereNumber('id');
+            Route::put('/api/projects/{id}/resources', 'updateResources')->name('api.projects.resources.update')->whereNumber('id');
             Route::post('/api/projects/{id}/archive', 'archive')->name('api.projects.archive')->whereNumber('id');
             Route::delete('/api/projects/{id}', 'destroy')->name('api.projects.destroy')->whereNumber('id');
         });
