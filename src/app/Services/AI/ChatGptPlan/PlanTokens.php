@@ -13,7 +13,6 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -127,7 +126,7 @@ final class PlanTokens
                 return;
             }
 
-            $response = $this->request()->post($this->address('/oauth/revoke'), [
+            $response = $this->request()->post(PlanHttp::auth('/oauth/revoke'), [
                 'token' => $token,
                 'token_type_hint' => 'refresh_token',
                 'client_id' => config('netsendo.ai.chatgpt_plan.client_id'),
@@ -183,7 +182,7 @@ final class PlanTokens
     private function renew(AiIntegration $plan): string
     {
         try {
-            $response = $this->request()->post($this->address('/oauth/token'), [
+            $response = $this->request()->post(PlanHttp::auth('/oauth/token'), [
                 'grant_type' => 'refresh_token',
                 'refresh_token' => $plan->oauth_refresh_token,
                 'client_id' => config('netsendo.ai.chatgpt_plan.client_id'),
@@ -307,18 +306,8 @@ final class PlanTokens
         return "chatgpt-plan-renew:{$plan->id}";
     }
 
-    private function address(string $path): string
-    {
-        return config('netsendo.ai.chatgpt_plan.auth_url').$path;
-    }
-
-    /** Redirects are not followed: they could take a token to another host. */
     private function request(): PendingRequest
     {
-        return Http::asForm()
-            ->acceptJson()
-            ->withUserAgent('NetSendo/'.config('netsendo.version'))
-            ->withoutRedirecting()
-            ->timeout(self::REQUEST_TIMEOUT);
+        return PlanHttp::request(self::REQUEST_TIMEOUT)->asForm()->acceptJson();
     }
 }

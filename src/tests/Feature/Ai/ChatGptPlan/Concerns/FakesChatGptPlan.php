@@ -45,4 +45,13 @@ trait FakesChatGptPlan
             'signature',
         ]);
     }
+
+    /** The text of an answer stream: every event as a data line with an empty line after it. */
+    protected function sse(array ...$events): string
+    {
+        return implode('', array_map(
+            fn (array $event) => 'data: '.json_encode($event, JSON_THROW_ON_ERROR)."\n\n",
+            $events,
+        ));
+    }
 }

@@ -7,7 +7,6 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 use Throwable;
 
 /**
@@ -42,7 +41,7 @@ final class PlanLogin
     public function start(User $user): array
     {
         try {
-            $response = $this->request()->asJson()->post($this->address('/api/accounts/deviceauth/usercode'), [
+            $response = $this->request()->asJson()->post(PlanHttp::auth('/api/accounts/deviceauth/usercode'), [
                 'client_id' => config('netsendo.ai.chatgpt_plan.client_id'),
             ]);
         } catch (ConnectionException) {
@@ -129,7 +128,7 @@ final class PlanLogin
         Cache::put($this->key($user), $attempt, Carbon::createFromTimestamp($attempt['expires_at']));
 
         try {
-            $response = $this->request()->asJson()->post($this->address('/api/accounts/deviceauth/token'), [
+            $response = $this->request()->asJson()->post(PlanHttp::auth('/api/accounts/deviceauth/token'), [
                 'device_auth_id' => $attempt['device_auth_id'],
                 'user_code' => $attempt['user_code'],
             ]);
@@ -174,12 +173,12 @@ final class PlanLogin
             return false;
         }
 
-        $response = $this->request()->asForm()->post($this->address('/oauth/token'), [
+        $response = $this->request()->asForm()->post(PlanHttp::auth('/oauth/token'), [
             'grant_type' => 'authorization_code',
             'code' => $code,
             'code_verifier' => $verifier,
             'client_id' => config('netsendo.ai.chatgpt_plan.client_id'),
-            'redirect_uri' => $this->address('/deviceauth/callback'),
+            'redirect_uri' => PlanHttp::auth('/deviceauth/callback'),
         ]);
         $tokens = $response->ok() ? $response->json() : null;
 
@@ -243,17 +242,8 @@ final class PlanLogin
         return "chatgpt-plan-login:{$user->id}";
     }
 
-    private function address(string $path): string
-    {
-        return config('netsendo.ai.chatgpt_plan.auth_url').$path;
-    }
-
-    /** Redirects are not followed: they could take a code to another host. */
     private function request(): PendingRequest
     {
-        return Http::acceptJson()
-            ->withUserAgent('NetSendo/'.config('netsendo.version'))
-            ->withoutRedirecting()
-            ->timeout(self::REQUEST_TIMEOUT);
+        return PlanHttp::request(self::REQUEST_TIMEOUT)->acceptJson();
     }
 }
