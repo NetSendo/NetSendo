@@ -27,8 +27,10 @@ use App\Services\Brain\Attachments\AttachmentPayload;
 use App\Services\Brain\Attachments\AttachmentRejected;
 use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\Attachments\ConversationFiles;
+use App\Services\Brain\Attachments\FileDescriber;
 use App\Services\Brain\Attachments\PictureAnswer;
 use App\Services\Brain\Attachments\PictureRoute;
+use App\Services\Brain\Attachments\PictureWalk;
 use App\Services\Brain\Operator\CallPresenter;
 use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
@@ -77,6 +79,7 @@ class AgentOrchestrator
         protected AttachmentStore $attachmentStore,
         protected AttachmentPayload $attachmentPayload,
         protected PictureRoute $pictureRoute,
+        protected FileDescriber $fileDescriber,
     ) {
         $this->registerAgents();
     }
@@ -200,7 +203,7 @@ class AgentOrchestrator
                 $pendingIntent = $context['pending_intent'] ?? [];
                 $pendingIntent['parameters'] = array_merge(
                     $pendingIntent['parameters'] ?? [],
-                    ['user_details' => $message]
+                    ['user_details' => $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user)]
                 );
 
                 // Clear pending state
@@ -210,7 +213,10 @@ class AgentOrchestrator
                 $intent = $pendingIntent;
                 $intent['requires_agent'] = true;
                 $intent['has_user_details'] = true;
-                $result = $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext);
+                $result = $this->withFileNotices(
+                    $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext),
+                    $userMessage,
+                );
             } elseif ($repliesToOperator && $this->isBoundForOperator($message, $conversation, $user, $channel, $fileLine)) {
                 $intent = ['intent' => 'operator_reply', 'agent' => self::OPERATOR];
                 $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
@@ -306,7 +312,11 @@ class AgentOrchestrator
 
                                 // Step 4: Route to appropriate agent or handle as conversation
                                 if ($intent['requires_agent']) {
-                                    $result = $this->handleAgentRequest($this->withUserRequest($intent, $message), $user, $conversation, $channel, $knowledgeContext);
+                                    $request = $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user);
+                                    $result = $this->withFileNotices(
+                                        $this->handleAgentRequest($this->withUserRequest($intent, $request), $user, $conversation, $channel, $knowledgeContext),
+                                        $userMessage,
+                                    );
                                 } else {
                                     $result = $this->handleConversation($message, $user, $conversation, $knowledgeContext, $integration, $conversationModel);
                                 }
@@ -478,7 +488,7 @@ class AgentOrchestrator
     protected function storedAnswer(AiConversationMessage $question): ?array
     {
         $conversation = $question->conversation;
-        $answer = $conversation->messages()->where('role', 'assistant')->where('id', '>', $question->id)->reorder('id')->first();
+        $answer = $this->answerTo($question);
 
         if (!$answer) {
             return null;
@@ -504,6 +514,30 @@ class AgentOrchestrator
             ...$plan ? ['plan' => self::planCard($plan)] : [],
             ...$task ? ['operator_task' => app(CallPresenter::class)->task($task)] : [],
         ];
+    }
+
+    protected function answerTo(AiConversationMessage $question): ?AiConversationMessage
+    {
+        return $question->conversation->messages()->where('role', 'assistant')->where('id', '>', $question->id)->reorder('id')->first();
+    }
+
+    /**
+     * Adds what there is to say about the files read for an agent or the operator, also to an
+     * answer that is in the conversation already.
+     */
+    protected function withFileNotices(array $result, AiConversationMessage $userMessage): array
+    {
+        $notices = array_values(array_unique([...$this->fileDescriber->notices(), ...$result['notices'] ?? []]));
+
+        if ($notices === []) {
+            return $result;
+        }
+
+        if (!empty($result['answer_stored']) && $answer = $this->answerTo($userMessage)) {
+            $answer->update(['metadata' => [...$answer->metadata ?? [], 'file_notices' => $notices]]);
+        }
+
+        return ['notices' => $notices] + $result;
     }
 
     /**
@@ -722,6 +756,8 @@ PROMPT;
             }
         }
 
+        // Only now: a task that is still open takes no new request
+        $instruction = $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user);
         $history = $conversation->getRecentMessages(10)
             ->load('attachments')
             ->reject(fn (AiConversationMessage $said) => $said->is($userMessage))
@@ -731,27 +767,26 @@ PROMPT;
         $runner = app(OperatorRunner::class);
 
         try {
-            $task = $runner->start($user, $conversation, $message, $history);
+            $task = $runner->start($user, $conversation, $instruction, $history);
         } catch (OperatorRefused $e) {
             $plan = $e->getPrevious();
 
-            return [
+            return $this->withFileNotices([
                 'type' => 'message',
                 'message' => $plan instanceof PlanException
                     ? $plan->speakTo($user, $language)->getMessage()
                     : $this->operatorText("refused.{$e->reason}", 'refused.other', $language),
                 'model' => 'Brain',
-            ];
+            ], $userMessage);
         }
 
         $task = $runner->advance($task, (int) config('netsendo.brain_tools.operator.sync_seconds'));
-        $unfinished = $this->tellUnfinished($task, $conversation, $settings, $language);
 
-        if ($unfinished !== null) {
-            return $unfinished;
-        }
-
-        return $this->tellEnded($task->refresh(), $conversation, $language);
+        return $this->withFileNotices(
+            $this->tellUnfinished($task, $conversation, $settings, $language)
+                ?? $this->tellEnded($task->refresh(), $conversation, $language),
+            $userMessage,
+        );
     }
 
     /** What the runner has said in the conversation about a task that is over. */
@@ -1564,63 +1599,37 @@ PROMPT;
 
         $settings = AiBrainSettings::getForUser($user->id);
         $answer = PictureAnswer::start($this->pictureRoute, $integration, $preferredModel ?: null, $settings, $files);
-        $stoodIn = false;
-        $result = null;
+        $result = (new PictureWalk($this->aiService, $settings, $answer))->ask(
+            fn () => json_encode($this->messagesFor($answer, $messages)),
+            $this->chatOptions($conversation),
+        );
 
-        while ($result === null) {
-            [$integration, $modelToUse] = [$answer->integration(), $answer->model()];
-
-            try {
-                // The provider itself: AiService would replace a resting plan without a word, and
-                // a refusal of the pictures by the other one would be put down to the plan
-                $result = $this->aiService->getProvider($integration)->generateTextWithUsage(
-                    json_encode($this->messagesFor($answer, $messages)),
-                    $modelToUse,
-                    $this->chatOptions($conversation, $answer),
-                );
-            } catch (\Exception $e) {
-                if ($this->asksAgain($answer, $e, $settings, $stoodIn)) {
-                    continue;
-                }
-
-                if ($answer->nothingReadsPictures()) {
-                    return [
-                        'type' => 'message',
-                        'message' => __('brain.attachments.no_model_reads_pictures'),
-                        'model' => 'Brain',
-                        'notices' => $answer->notices(),
-                    ];
-                }
-
-                throw $e;
-            }
+        if ($result === null) {
+            return [
+                'type' => 'message',
+                'message' => __('brain.attachments.no_model_reads_pictures'),
+                'model' => 'Brain',
+                'notices' => $answer->notices(),
+            ];
         }
-
-        $answer->answered();
-
-        // A provider may have used another model, or name it differently in usage records
-        $actualModel = $result['model']
-            ?? $integration->usageModel($modelToUse ?: ($integration->default_model ?: null))
-            ?? 'unknown';
 
         return [
             'type' => 'message',
             'message' => $result['text'],
-            'model' => $actualModel,
-            'tokens_input' => $result['tokens_input'] ?? 0,
-            'tokens_output' => $result['tokens_output'] ?? 0,
+            'model' => $result['model'],
+            'tokens_input' => $result['tokens_input'],
+            'tokens_output' => $result['tokens_output'],
             'notices' => $answer->notices(),
         ];
     }
 
-    /** What the chat asks a model with, on both of its paths. */
-    protected function chatOptions(AiConversation $conversation, PictureAnswer $answer): array
+    /** What the chat asks a model with, on both of its paths, next to the pictures. */
+    protected function chatOptions(AiConversation $conversation): array
     {
         return [
             'max_tokens' => 8000,
             'temperature' => 0.7,
             'session' => "chat:{$conversation->id}",
-            'images' => $answer->images(),
         ];
     }
 
@@ -1639,27 +1648,6 @@ PROMPT;
         }
 
         return $messages;
-    }
-
-    /**
-     * Whether a request that failed is made again, now with the pair and the pictures $answer names:
-     * after a refusal of the pictures, after any error of a model only the pictures led to, and once
-     * for a plan that rests.
-     */
-    protected function asksAgain(PictureAnswer $answer, \Exception $e, AiBrainSettings $settings, bool &$stoodIn): bool
-    {
-        if ($answer->retryAfter($e)) {
-            return true;
-        }
-
-        // A plan only the pictures led to gets no stand-in: that could be the model that refused them
-        if ($stoodIn || !$answer->isUsersChoice() || !$e instanceof PlanException || !$next = $this->aiService->standIn($e, $settings)) {
-            return false;
-        }
-
-        $answer->follow(...$next);
-
-        return $stoodIn = true;
     }
 
     /**
@@ -1783,12 +1771,13 @@ PROMPT;
         $knowledgeContext = $this->knowledgeBase->getContext($user, $intent['task_type'] ?? 'general', query: $message);
         [$messages, $conversationFiles] = $this->conversationManager->buildAiPayloadWithFiles($conversation, $user, $knowledgeContext);
         $answer = PictureAnswer::start($this->pictureRoute, $integration, $conversationModel, $settings, $conversationFiles);
+        $walk = new PictureWalk($this->aiService, $settings, $answer);
         // For the title: files without a message are named instead
         $said = $filesOnly ? $fileLine : $message;
 
         // Return a generator that yields chunks and persists on completion
         return (function () use (
-            $messages, $answer, $said, $filesOnly,
+            $messages, $answer, $walk, $said, $filesOnly,
             $conversation, $user, $message, $settings,
             $intent, $startTime, $onComplete
         ) {
@@ -1796,7 +1785,6 @@ PROMPT;
             $streamCompleted = false;
             // The answer is what the ChatGPT plan says about itself
             $planExplained = false;
-            $stoodIn = false;
             // No model has said anything, so the text is only about the failure
             $unanswered = false;
             $notices = [];
@@ -1814,7 +1802,7 @@ PROMPT;
                         foreach ($this->aiService->getProvider($integration)->generateTextStream(
                             json_encode($sent),
                             $modelToUse,
-                            $this->chatOptions($conversation, $answer),
+                            [...$this->chatOptions($conversation), 'images' => $answer->images()],
                         ) as $chunk) {
                             $fullText .= $chunk;
                             yield $chunk;
@@ -1829,7 +1817,7 @@ PROMPT;
                         $streamCompleted = true;
                     } catch (\Exception $e) {
                         // Another provider can begin the answer, but not go on with one half said
-                        if ($fullText === '' && $this->asksAgain($answer, $e, $settings, $stoodIn)) {
+                        if ($fullText === '' && $walk->asksAgain($e)) {
                             continue;
                         }
 

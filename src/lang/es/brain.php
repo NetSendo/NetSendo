@@ -678,6 +678,7 @@ return [
         'notice_text_cut' => 'El texto de :name era demasiado largo y se ha recortado.',
         'notice_pictures_left_out' => 'Imágenes que no cupieron en la solicitud: :count.',
         'notice_file_missing' => ':name ya no está disponible.',
+        'notice_files_unread' => 'No se pudieron leer los archivos, así que esto se hizo sin ellos.',
         'no_model_reads_pictures' => 'Ninguno de los modelos conectados aceptó las imágenes. Conecta o elige uno que lea imágenes en Configuración → Integraciones de IA y vuelve a enviar los archivos.',
         'not_over_api' => 'Los archivos solo se pueden enviar en el panel. Por la API envía solo texto.',
     ],
