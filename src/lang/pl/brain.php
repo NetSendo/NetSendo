@@ -714,6 +714,9 @@ return [
             'button_none' => 'Bez projektu',
             'help_list' => 'Twoje projekty',
             'help_choose' => 'Pokaż lub zmień projekt tej rozmowy',
+            'listed' => 'Projekt: :name',
+            'goals_empty' => 'Projekt :name nie ma aktywnych celów.',
+            'calendar_empty' => 'Projekt :name nie ma zaplanowanych kampanii.',
         ],
     ],
 ];

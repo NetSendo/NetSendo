@@ -709,6 +709,9 @@ return [
             'button_none' => 'Ohne Projekt',
             'help_list' => 'Ihre Projekte',
             'help_choose' => 'Projekt dieser Unterhaltung anzeigen oder ändern',
+            'listed' => 'Projekt: :name',
+            'goals_empty' => 'Das Projekt :name hat keine aktiven Ziele.',
+            'calendar_empty' => 'Im Projekt :name sind keine Kampagnen geplant.',
         ],
     ],
 ];

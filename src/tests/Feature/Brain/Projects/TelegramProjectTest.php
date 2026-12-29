@@ -13,8 +13,10 @@ use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Telegram\TelegramBotService;
 use App\Services\Brain\WeeklyDigestService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Mockery;
 use Tests\Feature\Brain\Projects\Concerns\WorksWithProjects;
@@ -223,6 +225,83 @@ class TelegramProjectTest extends TestCase
         }
     }
 
+    public function test_a_button_of_the_only_project_says_so_after_the_project_has_ended(): void
+    {
+        foreach (['archived', 'deleted'] as $end) {
+            $project = $this->project("Shop {$end}");
+            $this->telegram("/project Shop {$end}");
+            $end === 'archived' ? $project->update(['archived_at' => now()]) : $project->delete();
+
+            $this->press("project:{$project->id}");
+
+            $this->assertStringStartsWith("That project is no longer available.\n", $this->lastTelegramText());
+            $this->assertStringContainsString(
+                $end === 'archived' ? 'Project: automatic. None recognised yet.' : 'Project: automatic.',
+                $this->lastTelegramText(),
+            );
+            $this->assertArrayNotHasKey('reply_markup', $this->lastMessage()->data());
+
+            foreach (['project:auto', 'project:none'] as $button) {
+                $this->press($button);
+                $this->assertSame('Projects are set up in the NetSendo panel.', $this->lastTelegramText());
+            }
+        }
+    }
+
+    public function test_goals_and_the_calendar_of_a_project_name_it(): void
+    {
+        $project = $this->project('my_shop');
+        $this->project('NetSendo');
+        $this->telegram('/project my_shop');
+
+        $this->telegram('/goals');
+        $this->assertSame('🎯 Project my\_shop has no active goals.', $this->lastTelegramText());
+        $this->telegram('/calendar');
+        $this->assertSame('📅 Project my\_shop has no planned campaigns.', $this->lastTelegramText());
+
+        AiGoal::create([...$this->goalFields(), 'brain_project_id' => $project->id]);
+        AiCampaignCalendar::create([
+            'user_id' => $this->user->id, 'brain_project_id' => $project->id,
+            'planned_date' => now()->addDay()->toDateString(), 'week_start' => now()->startOfWeek()->toDateString(),
+            'campaign_type' => 'newsletter', 'topic' => 'Spring', 'target_audience' => 'all', 'status' => 'draft',
+        ]);
+
+        foreach (['/goals', '/calendar'] as $command) {
+            $this->telegram($command);
+            $this->assertStringStartsWith('Project: my\_shop'."\n", $this->lastTelegramText());
+        }
+    }
+
+    public function test_without_projects_the_empty_calendar_and_goals_read_as_before(): void
+    {
+        $this->telegram('/goals');
+        $this->assertSame("🎯 No active goals.\n\nCreate one in the Brain Monitor or via chat.", $this->lastTelegramText());
+
+        $this->telegram('/calendar');
+        $this->assertSame('📅 No planned campaigns. The Brain will generate a calendar during the next CRON cycle.', $this->lastTelegramText());
+
+        AiCampaignCalendar::create([
+            'user_id' => $this->user->id, 'planned_date' => now()->addDay()->toDateString(), 'week_start' => now()->startOfWeek()->toDateString(),
+            'campaign_type' => 'newsletter', 'topic' => 'Spring', 'target_audience' => 'all', 'status' => 'draft',
+        ]);
+        $this->telegram('/calendar');
+        $this->assertStringStartsWith("📅 *Upcoming Campaigns*\n", $this->lastTelegramText());
+    }
+
+    public function test_a_name_typed_exactly_wins_over_the_names_found_in_the_text(): void
+    {
+        $ai = $this->project('AI', ['aliases' => ['X']]);
+        $shop = $this->project('Shop');
+        $outlet = $this->project('Shop outlet', ['aliases' => ['outlet']]);
+
+        foreach (['  ai ' => $ai, 'x' => $ai, 'SHOP' => $shop, 'shop outlet' => $outlet, 'the outlet please' => $outlet] as $argument => $project) {
+            $this->telegram('/project none');
+            $this->telegram("/project {$argument}");
+
+            $this->assertSame($project->id, $this->current()->brain_project_id, $argument);
+        }
+    }
+
     public function test_a_name_that_fits_no_project_or_several_answers_with_the_list(): void
     {
         $this->project('GAPLI');
@@ -360,7 +439,17 @@ class TelegramProjectTest extends TestCase
         $this->telegram('/report');
         $this->assertSame($gapli->id, AiBrainActivityLog::where('event_type', 'weekly_digest')->sole()->brain_project_id);
 
+        // The snapshot writes nothing, so the project is read while it counts the campaigns
+        $during = [];
+        DB::listen(function (QueryExecuted $query) use (&$during) {
+            if (str_contains($query->sql, 'ai_performance_snapshots')) {
+                $during[] = CurrentProject::id();
+            }
+        });
         $this->telegram('/kpi');
+
+        $this->assertNotEmpty($during);
+        $this->assertSame([$gapli->id], array_values(array_unique($during)));
         $this->assertStringContainsString('KPI Snapshot', $this->lastTelegramText());
     }
 

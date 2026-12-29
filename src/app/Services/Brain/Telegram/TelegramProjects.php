@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Brain\ConversationManager;
 use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\Projects\ProjectRecognition;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -73,7 +74,7 @@ final class TelegramProjects
         $word = mb_strtolower($argument);
 
         if ($word !== 'auto' && $word !== 'none') {
-            $named = $this->directory->named($user->id, $argument);
+            $named = $this->matching($user, $argument);
 
             if ($named->count() !== 1) {
                 return $this->list($user);
@@ -92,21 +93,14 @@ final class TelegramProjects
      */
     public function button(User $user, string $value): array
     {
-        if (! $this->directory->hasAny($user->id)) {
-            return $this->noProjects();
+        if ($value === 'auto' || $value === 'none') {
+            return $this->directory->hasAny($user->id) ? $this->choose($user, $value) : $this->noProjects();
         }
 
-        if ($value !== 'auto' && $value !== 'none') {
-            $project = $this->directory->find($user->id, $value);
+        // Also when it was the only project: the press was about that one, so the answer is too
+        $project = $this->directory->find($user->id, $value);
 
-            if (! $project) {
-                return $this->unavailable($user);
-            }
-
-            $value = $project->id;
-        }
-
-        return $this->choose($user, $value);
+        return $project ? $this->choose($user, $project->id) : $this->unavailable($user);
     }
 
     /** @return array{string, ?array} */
@@ -130,16 +124,33 @@ final class TelegramProjects
         return [$this->stateText($user, $this->conversation($user)), $this->keyboard($user)];
     }
 
+    /**
+     * The projects a typed argument means. A name typed whole comes first: the search in a text
+     * skips very short names and finds more than one in "Shop outlet".
+     *
+     * @return Collection<int, BrainProject>
+     */
+    private function matching(User $user, string $argument): Collection
+    {
+        $fold = fn (string $name) => mb_strtolower(Str::squish($name));
+        $typed = $fold($argument);
+
+        $exact = $this->directory->active($user->id)->filter(fn (BrainProject $project) => collect([$project->name, ...$project->aliases ?? []])
+            ->contains(fn (mixed $name) => is_string($name) && $fold($name) === $typed));
+
+        return $exact->isNotEmpty() ? $exact->values() : $this->directory->named($user->id, $argument);
+    }
+
     /** @return array{string, ?array} */
     private function unavailable(User $user): array
     {
-        if (! $this->directory->hasAny($user->id)) {
-            return $this->noProjects();
-        }
-
         [$state, $keyboard] = $this->state($user);
 
-        return [__('brain.projects.telegram.unavailable')."\n".$state, $keyboard];
+        return [
+            __('brain.projects.telegram.unavailable')."\n".$state,
+            // Nothing to choose from leaves no buttons
+            $this->directory->hasAny($user->id) ? $keyboard : null,
+        ];
     }
 
     /** @return array{string, null} */

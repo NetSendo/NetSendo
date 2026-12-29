@@ -368,7 +368,16 @@ Requires brain:write.`,
           res = await api.request<{ project: ApiProject }>('put', path, { data });
         }
         if (archived !== undefined) {
-          res = await api.request<{ project: ApiProject }>('post', `${path}/archive`, { data: { archived } });
+          try {
+            res = await api.request<{ project: ApiProject }>('post', `${path}/archive`, { data: { archived } });
+          } catch (error) {
+            if (!res) throw error;
+
+            // The fields are in already: a bare error would read as nothing having changed
+            const failure = fail(error);
+            failure.content[0].text = `The fields were saved (${Object.keys(data).join(', ')}), but ${archived ? 'archiving' : 'restoring'} the project failed. ${failure.content[0].text}`;
+            return failure;
+          }
         }
 
         return ok({ success: true, ...res });

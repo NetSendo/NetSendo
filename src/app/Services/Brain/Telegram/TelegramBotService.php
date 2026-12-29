@@ -837,11 +837,16 @@ class TelegramBotService
                 ->get();
 
             if ($goals->isEmpty()) {
-                $this->sendMessage($chatId, "🎯 No active goals.\n\nCreate one in the Brain Monitor or via chat.");
+                $this->sendMessage($chatId, CurrentProject::get()
+                    ? '🎯 ' . $this->aboutProject('goals_empty')
+                    : "🎯 No active goals.\n\nCreate one in the Brain Monitor or via chat.");
                 return;
             }
 
             $lines = ["🎯 *" . __('brain.goals.active_goals') . "*\n"];
+            if (CurrentProject::get()) {
+                array_unshift($lines, $this->aboutProject('listed'));
+            }
             foreach ($goals as $goal) {
                 $progress = $goal->progress ?? 0;
                 $bar = str_repeat('▓', (int) ($progress / 10)) . str_repeat('░', 10 - (int) ($progress / 10));
@@ -863,6 +868,14 @@ class TelegramBotService
         } catch (\Exception $e) {
             $this->sendMessage($chatId, "❌ Could not load goals.");
         }
+    }
+
+    /** A text that names the project the command works in. */
+    protected function aboutProject(string $key): string
+    {
+        $name = self::escapeMarkdown(Str::squish(CurrentProject::get()->name));
+
+        return __("brain.projects.telegram.{$key}", ['name' => $name]);
     }
 
     /**
@@ -972,7 +985,10 @@ class TelegramBotService
             $upcoming = $calendarService->getUpcomingCampaigns($user, 7, CurrentProject::id());
 
             if ($upcoming->isEmpty()) {
-                $this->sendMessage($chatId, "📅 No planned campaigns. The Brain will generate a calendar during the next CRON cycle.");
+                // The next cycle plans for the account only, so nothing is promised for a project
+                $this->sendMessage($chatId, CurrentProject::get()
+                    ? '📅 ' . $this->aboutProject('calendar_empty')
+                    : "📅 No planned campaigns. The Brain will generate a calendar during the next CRON cycle.");
                 return;
             }
 
@@ -985,6 +1001,9 @@ class TelegramBotService
             ];
 
             $lines = ["📅 *" . __('brain.calendar.upcoming') . "*\n"];
+            if (CurrentProject::get()) {
+                array_unshift($lines, $this->aboutProject('listed'));
+            }
             foreach ($upcoming as $entry) {
                 $day = $entry->planned_date->format('D m/d');
                 $emoji = $typeEmoji[$entry->campaign_type] ?? '📧';

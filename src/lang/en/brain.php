@@ -709,6 +709,9 @@ return [
             'button_none' => 'No project',
             'help_list' => 'Your projects',
             'help_choose' => 'Show or change the project of this conversation',
+            'listed' => 'Project: :name',
+            'goals_empty' => 'Project :name has no active goals.',
+            'calendar_empty' => 'Project :name has no planned campaigns.',
         ],
     ],
 ];
