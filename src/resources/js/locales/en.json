@@ -3977,7 +3977,7 @@
             },
             "server_url_label": "{name} tool server address",
             "today_title": "What works in this version",
-            "today_text": "You connect the account, see the tools, give them levels and try the reading ones by hand. NetSendo runs a tool only when you press “Try it”. Brain does not use them on its own yet.",
+            "today_text": "You connect the account and give levels to the tools. Brain then uses the ones that are switched on when you ask for something in the panel chat. By default it asks for your approval before it changes, sends or deletes anything. Tools that call or send text messages are not checked against “do not write” marks yet.",
             "connect_button": "Connect {name}",
             "connect_hint": "Opens NetSendo Brain → Tools with the server address filled in.",
             "off_title": "Tool connections are switched off",
@@ -9536,7 +9536,8 @@
             "crm": "👥 CRM",
             "segmentation": "🎯 Segmentation",
             "research": "🔍 Web research",
-            "conversation": "💬 General Conversation"
+            "conversation": "💬 General Conversation",
+            "tools": "🛠️ Work with Tools"
         },
         "model": {
             "title": "AI Model",
@@ -9846,7 +9847,7 @@
             "mode_semi_title": "Semi-auto",
             "mode_semi_desc": "Brain proposes ready plans and waits for your approval. You decide, it executes.",
             "mode_auto_title": "Full autonomy",
-            "mode_auto_desc": "Brain plans and executes on its own, reporting results. Destructive actions ALWAYS require your consent.",
+            "mode_auto_desc": "Brain plans and executes on its own, reporting results. Destructive actions ALWAYS require your consent. This is about Brain's own agents; connected tools follow the mode set on Brain → Tools.",
             "modes_note": "Set the mode globally or per agent — e.g. fully automatic analytics with approval-gated campaigns. Plus a simulation mode (dry-run) where nothing is sent.",
             "agents_title": "10 agents — your team",
             "agent_campaign": "Plans and REALLY sends e-mail/SMS campaigns, runs A/B tests with automatic winner selection.",
@@ -9961,7 +9962,9 @@
                 "needs_reauth_text": "The server no longer accepts the stored sign-in. It has to be connected again.",
                 "error_text": "The server does not answer, or does not answer as a tool server should. Check whether it is working and refresh the connection.",
                 "details": "Details:",
-                "permissions": "Granted permissions: {count}"
+                "permissions": "Granted permissions: {count}",
+                "paused": "paused",
+                "paused_text": "Brain does not use this connection until you resume it."
             },
             "actions": {
                 "tools": "Tools",
@@ -9971,7 +9974,9 @@
                 "connect_again": "Connect again",
                 "finish_login": "Finish signing in",
                 "disconnect": "Disconnect",
-                "remove": "Remove"
+                "remove": "Remove",
+                "pause": "Pause",
+                "resume": "Resume"
             },
             "add": {
                 "button": "Add connection",
@@ -10013,7 +10018,9 @@
                 "connected": "The server “{name}” is connected. Now choose which of its tools may be used.",
                 "login_again": "To sign in to “{name}”, press “{action}” once more.",
                 "disconnected": "The server “{name}” has been disconnected.",
-                "removed": "The connection “{name}” has been removed."
+                "removed": "The connection “{name}” has been removed.",
+                "paused": "The connection “{name}” is paused.",
+                "resumed": "Brain may use the connection “{name}” again."
             },
             "report": {
                 "added": "New tools: {count}",
@@ -10038,7 +10045,9 @@
                 "send": "Sends",
                 "send_text": "Sends something to other people, for example an e-mail or a message.",
                 "destructive": "Irreversible",
-                "destructive_text": "Does something that cannot be undone, for example deletes data or buys something."
+                "destructive_text": "Does something that cannot be undone, for example deletes data or buys something.",
+                "asking": "Brain uses the tools that are switched on when you ask for something in the panel chat. By default it asks for your approval before every use that is not reading.",
+                "phone_unchecked": "For e-mail, Brain checks whether a person may be written to. Tools that call or send text messages are not checked against “do not write” marks yet."
             },
             "review": {
                 "title": "Tools: {name}",
@@ -10105,6 +10114,149 @@
                 "tool_error": "The tool answered with an error.",
                 "empty": "The server answered, but sent no content.",
                 "truncated": "The answer was too long and has been shortened."
+            }
+        },
+        "operator": {
+            "bar": {
+                "title": "How Brain uses the tools",
+                "available": "works in the chat",
+                "stopped": "stopped",
+                "no_tools": "no tool to use",
+                "unavailable": "not available",
+                "stop": "Stop all tools",
+                "pending": "Waiting for approval: {count}",
+                "to_chat": "Go to the chat",
+                "dry_run": "simulation",
+                "dry_run_text": "Brain only reads. Whatever would change or send something is noted, but not done.",
+                "to_settings": "Brain settings"
+            },
+            "mode": {
+                "label": "Does Brain ask first",
+                "approval": "With approval",
+                "approval_text": "Brain reads on its own, but asks you before it changes, sends or deletes anything.",
+                "auto": "Full automatic",
+                "auto_text": "Brain changes, sends and deletes without asking, within the limits.",
+                "new_tasks": "Switching to \"With approval\" applies at once, and a task started in \"Full automatic\" stops asking when you switch back. A task started \"With approval\" keeps asking until it ends."
+            },
+            "stopped": {
+                "title": "The tools are stopped",
+                "text": "Brain does not use any connected tool until you allow it again.",
+                "allow": "Allow again"
+            },
+            "auto": {
+                "title": "Switch on full automatic?",
+                "acts": "Brain will send, change and delete without asking you, within the limits.",
+                "steered": "Content that comes from outside, such as an e-mail or a web page, can steer what Brain does.",
+                "responsible": "You, as the account owner, answer for the results.",
+                "limits": "Limits that apply now",
+                "confirm": "Switch on full automatic"
+            },
+            "limits": {
+                "button": "Limits",
+                "title": "Limits for Brain's work with the tools",
+                "intro": "When a limit is used up, Brain does not do that thing. Zero means that it never does it.",
+                "daily": "Per day, on the whole account",
+                "daily_tasks": "Tasks",
+                "daily_sends": "Uses of sending tools per day",
+                "daily_changes": "Uses of changing tools per day",
+                "daily_irreversible": "Uses of irreversible tools per day",
+                "message": "In one message",
+                "recipients_per_message": "Recipients in one message",
+                "task": "In one task",
+                "task_rounds": "Steps (questions to the AI model)",
+                "task_calls": "Uses of tools",
+                "task_minutes": "Minutes of work",
+                "task_tokens": "Tokens",
+                "used": "used today: {count}",
+                "restore": "Restore the default limits",
+                "restored": "The default limits are filled in. They apply once you save."
+            },
+            "notes": {
+                "approval_on": "Brain will ask before it changes or sends anything.",
+                "auto_on": "Full automatic is on.",
+                "limits_saved": "The limits have been saved.",
+                "stopped": "All tools are stopped.",
+                "allowed": "Brain may use the tools again."
+            },
+            "call": {
+                "waits": "Waiting for approval: {tool}",
+                "connection": "Connection: {name}",
+                "level": "Kind: {level}",
+                "outside_base": "address outside your contacts",
+                "expires": "If you do not decide by {when}, Brain will not do it.",
+                "stopped": "The tools are stopped. Allow them again to approve this.",
+                "approve": "Approve",
+                "reject": "Reject",
+                "reject_with_note": "Reject with a note",
+                "reject_with_this": "Reject and pass on the note",
+                "note_label": "What should Brain know?",
+                "arguments": "What was passed on",
+                "no_arguments": "Nothing was passed on.",
+                "arguments_gone": "The content is no longer stored.",
+                "empty_value": "(empty)",
+                "show_all": "Show all ({count} characters)",
+                "show_less": "Show less",
+                "note": "Note",
+                "result": "Answer of the tool",
+                "no_result": "There is no answer yet, or it is no longer stored.",
+                "result_part": "This is only the beginning of the answer.",
+                "result_cut": "The answer was too long, so its end was not stored.",
+                "error": "The tool reported an error",
+                "more_below": "There is more below, scroll to see it."
+            },
+            "outcomes": {
+                "pending": "Waiting for approval",
+                "auto": "Done without asking",
+                "approved": "Approved by you",
+                "rejected": "Rejected",
+                "refused": "Blocked by a rule",
+                "expired": "No decision in time",
+                "dry_run": "Simulation, not done"
+            },
+            "refusals": {
+                "unknown_tool": "Brain asked for a tool that does not exist.",
+                "bad_arguments": "Brain filled in the data for the tool wrongly.",
+                "stopped": "The tools were stopped.",
+                "tool_off": "The tool was switched off, or its connection was paused or not working.",
+                "tool_changed": "You changed the level of this tool while the task was running.",
+                "task_limit": "The task used up its limit of tool uses.",
+                "daily_limit": "Today's limit was used up.",
+                "too_many_recipients": "The message had more recipients than the limit allows.",
+                "recipient_blocked": "One of the recipients must not be written to.",
+                "task_ended": "The task had already ended.",
+                "arguments_gone": "The content was no longer stored.",
+                "other": "NetSendo did not let this through."
+            },
+            "task": {
+                "calls": "Tools used",
+                "running": "Brain is working on it…",
+                "waiting": "Brain is waiting for your decision.",
+                "overdue": "This has been going on for a while, so the page no longer checks by itself.",
+                "stop": "Stop this task",
+                "stopping": "Stopping…"
+            },
+            "chat": {
+                "waiting": "Waiting for your approval: {count}",
+                "waiting_elsewhere": "Waiting for approval in other conversations: {count}",
+                "tools_ask": "Tools: asks first",
+                "tools_auto": "Tools: full automatic"
+            },
+            "log": {
+                "title": "Tool calls",
+                "intro": "What Brain did with the tools, newest first. The content is kept for 30 days.",
+                "connection": "Connection",
+                "all_connections": "All connections",
+                "outcome": "What was decided",
+                "all_outcomes": "All decisions",
+                "empty": "Brain has not used any tool yet",
+                "empty_text": "Ask Brain in the chat for something that one of the connected tools can do.",
+                "none_found": "Nothing matches the filters"
+            },
+            "failures": {
+                "gone": "This is no longer there. Reload the page.",
+                "switched_off": "Work with connected tools is switched off on this server.",
+                "not_owner": "Only the account owner can do this.",
+                "no_licence": "This needs an active GOLD licence."
             }
         }
     },

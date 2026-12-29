@@ -2,11 +2,17 @@
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import ConfirmModal from "@/Components/ConfirmModal.vue";
-import { Head } from "@inertiajs/vue3";
+import { Head, usePage } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import axios from "axios";
 import { useLicense } from "@/Composables/useLicense";
 import { createSafeMarkdown } from "@/utils/safeMarkdown";
+import StatusPill from "@/Components/Ui/StatusPill.vue";
+import CallRow from "@/Components/Brain/Operator/CallRow.vue";
+import ChatNotices from "@/Components/Brain/Operator/ChatNotices.vue";
+import TaskCalls from "@/Components/Brain/Operator/TaskCalls.vue";
+import { useOperatorState } from "@/Components/Brain/Operator/useOperatorState";
+import { hasEnded, useOperatorTasks } from "@/Components/Brain/Operator/useOperatorTasks";
 
 // Replies can echo untrusted content (emails, web research, subscriber data)
 const renderMarkdown = createSafeMarkdown({ breaks: true, images: false });
@@ -134,6 +140,136 @@ const scrollToBottom = async () => {
 
 watch(messages, scrollToBottom, { deep: true });
 
+// --- Tasks with connected tools ---
+// Only the account owner has them, only while they are switched on and under GOLD
+const page = usePage();
+const seesTools = computed(() => page.props.brainTools?.enabled === true);
+const usesTools = computed(() => seesTools.value && licenceAllows("brain_external_tools"));
+
+const {
+    state: operatorState,
+    saving: savingOperator,
+    load: loadOperatorState,
+    setStopped,
+} = useOperatorState();
+
+const readOperatorState = () => {
+    if (seesTools.value) loadOperatorState();
+};
+
+const taskOf = (msg) => msg.metadata?.operator_task_id ?? null;
+
+// Message id => the task to follow under it. The message that ends a task holds its calls
+// (`tool_calls`); until it is there, the last message about the task shows its live state.
+const taskUnder = computed(() => {
+    const answered = new Set();
+    const last = new Map();
+
+    for (const msg of messages.value) {
+        const id = taskOf(msg);
+        if (!id) continue;
+        if (msg.tool_calls) answered.add(id);
+        else last.set(id, msg.id);
+    }
+
+    return usesTools.value
+        ? new Map([...last].filter(([id]) => !answered.has(id)).map(([id, msgId]) => [msgId, id]))
+        : new Map();
+});
+const followedTasks = computed(() => [...taskUnder.value.values()]);
+
+// While a message is on its way the list holds texts the server does not have yet
+let sending = 0;
+let reloadWhenSent = false;
+
+const reloadAfterTask = async () => {
+    if (sending) {
+        reloadWhenSent = true;
+        return;
+    }
+    reloadWhenSent = false;
+
+    const conversationId = activeConversationId.value;
+    if (!conversationId) return;
+
+    try {
+        const { data } = await axios.get(`/brain/api/conversations/${conversationId}`);
+        if (sending) reloadWhenSent = true;
+        else if (conversationId === activeConversationId.value) messages.value = data.messages || [];
+    } catch (error) {
+        // The calls stay on the page; the answer is there when the conversation is opened again
+    }
+};
+
+const doneSending = () => {
+    sending--;
+    readOperatorState();
+    if (reloadWhenSent) reloadAfterTask();
+};
+
+const { tasks, failures, overdue, refresh, update, markAnswered } = useOperatorTasks(
+    followedTasks,
+    (id) => {
+        if (followedTasks.value.includes(id)) reloadAfterTask();
+        loadOperatorState();
+    },
+);
+
+/** With the state: a task can be out of date because the tools were stopped somewhere else. */
+const refreshTasks = () => {
+    refresh();
+    loadOperatorState();
+};
+
+const allowTools = async () => {
+    const refused = await setStopped(false);
+    if (!refused?.message) return;
+
+    messages.value.push({
+        id: Date.now(),
+        role: "system",
+        content: refused.message,
+        created_at: new Date().toISOString(),
+    });
+};
+
+/** Ties the answer of a chat request to the task it is about. */
+const attachTask = (msg, task) => {
+    if (!task) return;
+    if (hasEnded(task)) markAnswered(task.id);
+    msg.metadata = { operator_task_id: task.id };
+};
+
+// A new call waits: the owner should see it without looking for it
+const waitingCalls = computed(() =>
+    followedTasks.value
+        .flatMap((id) => tasks[id]?.calls ?? [])
+        .filter((call) => call.outcome === "pending")
+        .map((call) => call.id),
+);
+
+// To the top of the card: what is to be approved comes before the buttons
+const showFirstWaiting = async () => {
+    await nextTick();
+    const card = chatContainer.value?.querySelector("[data-waiting-call]");
+    if (!card) return;
+
+    const box = chatContainer.value;
+    box.scrollTop += card.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+};
+
+watch(
+    () => waitingCalls.value.join(),
+    (now, before) => {
+        const known = before.split(",");
+        // Not when one is only decided: the next card must not move under the hand
+        if (waitingCalls.value.some((id) => !known.includes(String(id)))) showFirstWaiting();
+        loadOperatorState();
+    },
+);
+
+onMounted(readOperatorState);
+
 // --- Voice Recording Methods ---
 const startRecording = async () => {
     if (!licenceAllows("brain_autonomy")) {
@@ -221,6 +357,7 @@ const sendVoiceMessage = async (blob) => {
 
     isTranscribing.value = true;
     isLoading.value = true;
+    sending++;
 
     // Add a placeholder user message
     const userMsgId = Date.now();
@@ -271,14 +408,16 @@ const sendVoiceMessage = async (blob) => {
         }
 
         // Add assistant response
-        messages.value.push({
+        const reply = {
             id: Date.now() + 1,
             role: "assistant",
             content: data.message || data.response || "",
             model_used: data.model || null,
             plan: data.plan || null,
             created_at: new Date().toISOString(),
-        });
+        };
+        attachTask(reply, data.operator_task);
+        messages.value.push(reply);
     } catch (error) {
         console.error("Voice message error:", error);
 
@@ -303,6 +442,7 @@ const sendVoiceMessage = async (blob) => {
     } finally {
         isLoading.value = false;
         isTranscribing.value = false;
+        doneSending();
     }
 };
 
@@ -329,6 +469,7 @@ const sendMessage = async () => {
 
     newMessage.value = "";
     isLoading.value = true;
+    sending++;
 
     // Create empty assistant message for streaming
     const assistantMsgId = Date.now() + 1;
@@ -417,6 +558,7 @@ const sendMessage = async () => {
                             msg.model_used = json.model || null;
                             msg.plan = json.plan || null;
                             msg.isStreaming = false;
+                            attachTask(msg, json.operator_task);
                         }
                     } else if (json.delta) {
                         // Append text chunk to streaming message
@@ -472,15 +614,18 @@ const sendMessage = async () => {
                 existingMsg.model_used = data.model || null;
                 existingMsg.plan = data.plan || null;
                 existingMsg.isStreaming = false;
+                attachTask(existingMsg, data.operator_task);
             } else {
-                messages.value.push({
+                const reply = {
                     id: assistantMsgId,
                     role: "assistant",
                     content: data.response || data.message || "",
                     model_used: data.model || null,
                     plan: data.plan || null,
                     created_at: new Date().toISOString(),
-                });
+                };
+                attachTask(reply, data.operator_task);
+                messages.value.push(reply);
             }
         } catch (fallbackError) {
             messages.value.push({
@@ -497,6 +642,7 @@ const sendMessage = async () => {
         }
     } finally {
         isLoading.value = false;
+        doneSending();
     }
 };
 
@@ -506,6 +652,7 @@ const loadConversation = async (conversationId) => {
     activeConversationId.value = conversationId;
     isLoadingConversation.value = true;
     showMobileConversations.value = false;
+    readOperatorState();
 
     try {
         const response = await axios.get(
@@ -667,7 +814,16 @@ const getLastMessage = (conversation) => {
                         </p>
                     </div>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
+                    <!-- Not Brain's own work mode, which stands next to it -->
+                    <StatusPill
+                        v-if="usesTools && operatorState"
+                        wrap
+                        :tone="operatorState.mode === 'auto' ? 'warning' : 'neutral'"
+                    >
+                        <template v-if="operatorState.mode === 'auto'">{{ t("brain.operator.chat.tools_auto") }}</template>
+                        <template v-else>{{ t("brain.operator.chat.tools_ask") }}</template>
+                    </StatusPill>
                     <span
                         class="rounded-full px-3 py-1 text-xs font-medium"
                         :class="{
@@ -888,12 +1044,23 @@ const getLastMessage = (conversation) => {
 
             <!-- Chat Area (Center Panel) -->
             <div
-                class="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800"
+                class="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white [container-type:size] dark:border-slate-700 dark:bg-slate-800"
             >
+                <ChatNotices
+                    v-if="operatorState"
+                    :state="operatorState"
+                    :saving="savingOperator"
+                    :decides="usesTools"
+                    :shown-tasks="followedTasks"
+                    :in-conversation="messages.length > 0 || isLoadingConversation"
+                    @allow="allowTools"
+                    @changed="loadOperatorState"
+                />
+
                 <!-- Chat Messages -->
                 <div
                     ref="chatContainer"
-                    class="flex-1 overflow-y-auto p-4 space-y-4"
+                    class="flex-1 overflow-y-auto p-4 space-y-4 [container-type:size]"
                 >
                     <!-- Empty State -->
                     <div
@@ -1005,7 +1172,11 @@ const getLastMessage = (conversation) => {
                             <!-- Assistant Message -->
                             <div
                                 v-else-if="msg.role === 'assistant'"
-                                class="max-w-[70%]"
+                                :class="
+                                    msg.tool_calls?.length || taskUnder.has(msg.id)
+                                        ? 'w-full min-w-0 xl:w-[80%]'
+                                        : 'max-w-[70%]'
+                                "
                             >
                                 <div
                                     class="rounded-2xl rounded-bl-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-700/50 dark:text-slate-200"
@@ -1062,6 +1233,29 @@ const getLastMessage = (conversation) => {
                                         </span>
                                     </div>
                                 </div>
+
+                                <!-- Calls of a finished task -->
+                                <ul
+                                    v-if="msg.tool_calls?.length"
+                                    :aria-label="t('brain.operator.task.calls')"
+                                    class="mt-2 divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-700/60 dark:border-slate-700/60 dark:bg-slate-800"
+                                >
+                                    <li v-for="call in msg.tool_calls" :key="call.id">
+                                        <CallRow :call="call" :expandable="usesTools" />
+                                    </li>
+                                </ul>
+
+                                <!-- A task Brain is still working on -->
+                                <TaskCalls
+                                    v-else-if="taskUnder.has(msg.id)"
+                                    class="mt-2"
+                                    :task="tasks[taskUnder.get(msg.id)] ?? null"
+                                    :failure="failures[taskUnder.get(msg.id)] ?? ''"
+                                    :overdue="overdue"
+                                    :stopped="!!operatorState?.stopped"
+                                    @changed="update"
+                                    @refresh="refreshTasks"
+                                />
 
                                 <!-- Action Plan Preview -->
                                 <div

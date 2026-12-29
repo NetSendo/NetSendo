@@ -86,6 +86,44 @@ abstract class BaseProvider implements AiProviderInterface
     }
 
     /**
+     * Send a tool request built by a ToolFormat. The JSON goes out as it is: encoding it again
+     * would change numbers in the stored turns.
+     *
+     * @param  array{timeout?: int}  $options  seconds; tool turns take longer than plain text, so 120 by default
+     * @param  array<string, string>|null  $headers  instead of the default ones
+     */
+    protected function makeToolRequest(string $endpoint, string $json, array $options, ?array $headers = null): array
+    {
+        try {
+            $response = Http::withHeaders($headers ?? $this->getDefaultHeaders())
+                ->timeout((int) ($options['timeout'] ?? 120))
+                ->withBody($json, 'application/json')
+                ->post(rtrim($this->getBaseUrl(), '/') . '/' . $endpoint);
+        } catch (\Exception $e) {
+            Log::error("AI Provider Request Error: " . $e->getMessage(), [
+                'provider' => $this->integration->provider,
+                'endpoint' => $endpoint,
+            ]);
+
+            return [
+                'success' => false,
+                'error' => $e->getMessage(),
+                'timed_out' => $e instanceof \Illuminate\Http\Client\ConnectionException,
+            ];
+        }
+
+        if ($response->successful()) {
+            return ['success' => true, 'body' => $response->body()];
+        }
+
+        return [
+            'success' => false,
+            'error' => $response->json('error.message') ?? $response->body(),
+            'status' => $response->status(),
+        ];
+    }
+
+    /**
      * Get default headers for API requests.
      */
     protected function getDefaultHeaders(): array
@@ -111,6 +149,11 @@ abstract class BaseProvider implements AiProviderInterface
      */
     protected function makeStreamingRequest(string $url, array $data, array $headers = []): \Generator
     {
+        // Http::fake() does not reach cURL, so a test has to replace this method
+        if (app()->runningUnitTests()) {
+            throw new \RuntimeException('Attempted a streaming request to [' . parse_url($url, PHP_URL_HOST) . '] in a test. Replace makeStreamingRequest() of the provider.');
+        }
+
         $defaultHeaders = $this->getDefaultHeaders();
         $allHeaders = array_merge($defaultHeaders, $headers);
 

@@ -3,10 +3,13 @@
 namespace App\Services\AI\Providers;
 
 use App\Services\AI\BaseProvider;
+use App\Services\AI\Contracts\CallsTools;
+use App\Services\AI\Tools\AnthropicToolFormat;
+use App\Services\AI\Tools\ToolTurn;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
-class AnthropicProvider extends BaseProvider
+class AnthropicProvider extends BaseProvider implements CallsTools
 {
     protected function getDefaultModel(): string
     {
@@ -216,6 +219,18 @@ class AnthropicProvider extends BaseProvider
             'tokens_input' => (int) ($usage['input_tokens'] ?? 0),
             'tokens_output' => (int) ($usage['output_tokens'] ?? 0),
         ];
+    }
+
+    /**
+     * The temperature option is not sent, as in the text methods: Claude 4.7 and later accept
+     * only the default.
+     */
+    public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn
+    {
+        $model = $this->getModel($options['model'] ?? null);
+        $request = AnthropicToolFormat::request($model, $system, $messages, $tools, (int) ($options['max_tokens'] ?? 4000));
+
+        return AnthropicToolFormat::read($this->makeToolRequest('v1/messages', $request, $options), $model, 'Anthropic');
     }
 
     /**

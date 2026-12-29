@@ -12,7 +12,7 @@ return [
     |
     */
 
-    'version' => '2.14.1',
+    'version' => '2.15.0',
 
     /*
     |--------------------------------------------------------------------------
@@ -93,6 +93,27 @@ return [
         'max_result_chars' => 20000,
         'max_tools_per_connection' => 200,
         'max_definition_bytes' => 65536,
+
+        // Brain using the tools itself. The owner can change the limits of a task and of a day.
+        'operator' => [
+            'task_rounds' => 15,
+            'task_calls' => 30,
+            'task_minutes' => 10,
+            // Every round sends the whole conversation again, so a task needs more than a plan of Brain
+            'task_tokens' => (int) env('BRAIN_OPERATOR_TASK_TOKENS', 300000),
+            'daily_tasks' => 300,
+            'daily_sends' => 30,
+            'daily_changes' => 200,
+            'daily_irreversible' => 10,
+            'recipients_per_message' => 5,
+            'approval_hours' => 24,
+            'sync_seconds' => 45, // of one chat request; the task goes on in the queue
+            'content_days' => 30, // transcripts, arguments and results
+            'trail_months' => 12, // what was called, when and by whose decision
+            'stale_minutes' => 30, // without progress, then a running task counts as interrupted
+            // Ollama cuts longer conversations without a word; more needs more memory on its server
+            'ollama_num_ctx' => (int) env('BRAIN_OPERATOR_OLLAMA_NUM_CTX', 16384),
+        ],
     ],
 
     /*

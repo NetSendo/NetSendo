@@ -561,6 +561,55 @@ return [
         'segmentation_desc' => 'Podziel bazę na segmenty według aktywności, zainteresowań i scoringu.',
     ],
 
+    // === Brain using the connected tools itself ===
+    'operator' => [
+        // Said in the conversation when a task ends without an answer, by stop reason
+        'ended' => [
+            'model_without_tools' => '⚠️ Używany model AI nie potrafi pracować z narzędziami. Wybierz w ustawieniach Brain inny model do pracy z narzędziami i poproś ponownie.',
+            'model_error' => '⚠️ Model AI nie odpowiedział, więc zadanie zostało zakończone. Sprawdź integrację AI w ustawieniach albo poproś ponownie za chwilę.',
+            'save_failed' => '⚠️ Zadanie zostało zakończone, bo nie udało się zapisać jego postępu. Część wywołań mogła zostać wykonana: zanim poprosisz ponownie, sprawdź listę wywołań narzędzi.',
+            'interrupted' => '⚠️ Zadanie zostało przerwane przed końcem. Na liście wywołań narzędzi sprawdzisz, co zostało zrobione. Możesz poprosić ponownie.',
+            'stopped' => '⏹️ Zadanie zostało zatrzymane, bo używanie podłączonych narzędzi jest wstrzymane. Włącz je ponownie, żeby zlecać takie zadania.',
+            'switched_off' => '⏹️ Zadanie zostało zatrzymane, bo podłączone narzędzia są wyłączone w tej instalacji.',
+            'no_licence' => '⏹️ Zadanie zostało zatrzymane, bo praca z podłączonymi narzędziami wymaga aktywnej licencji GOLD.',
+            'not_owner' => '⏹️ Zadanie zostało zatrzymane, bo zadania z podłączonymi narzędziami może zlecać tylko właściciel konta.',
+            'person_erased' => '⏹️ Zadanie zostało zatrzymane, bo usunięto dane osoby, której dotyczyło.',
+            'content_removed' => '⏹️ Zadanie zostało zatrzymane, bo jego treść nie jest już przechowywana. Możesz poprosić ponownie.',
+            'by_owner' => '⏹️ Zadanie zostało zatrzymane na Twoje polecenie. Wywołania wykonane wcześniej nie zostaną cofnięte.',
+            'other' => '⏹️ Zadanie zostało zakończone bez odpowiedzi.',
+        ],
+        // Said when a task may not start
+        'refused' => [
+            'daily_limit' => 'Dzisiejszy limit zadań z podłączonymi narzędziami jest wyczerpany. Możesz go podnieść w limitach narzędzi Brain albo poprosić ponownie jutro.',
+            'stopped' => 'Używanie podłączonych narzędzi jest wstrzymane, więc to zadanie się nie rozpoczęło. Włącz je ponownie i powtórz prośbę.',
+            'no_tools' => 'Żadne podłączone narzędzie nie jest teraz włączone, więc to zadanie się nie rozpoczęło. Włącz potrzebne narzędzia w narzędziach Brain i powtórz prośbę.',
+            'no_model' => 'Nie ma modelu AI, który mógłby wykonać to zadanie, więc się nie rozpoczęło. W ustawieniach Brain wybierz do „Praca z narzędziami” model, który potrafi używać narzędzi, i powtórz prośbę.',
+            'other' => 'Nie można teraz rozpocząć tego zadania, bo podłączone narzędzia są niedostępne.',
+        ],
+        // Said when a call cannot be approved now
+        'decision' => [
+            'stopped' => 'Narzędzia są zatrzymane. Pozwól na nie znowu, żeby to zatwierdzić.',
+        ],
+        // Said when the time of the chat request is up or a call needs the owner, by task status
+        'progress' => [
+            'waiting_approval' => '⏳ Wywołanie narzędzia czeka na Twoją zgodę. Sprawdź je i zatwierdź albo odrzuć, a praca ruszy dalej. „Zatrzymaj to zadanie” kończy pracę.',
+            'running' => '⏳ Praca nad tym jeszcze trwa. Wynik pojawi się w tej rozmowie. „Zatrzymaj to zadanie” kończy pracę.',
+        ],
+        // Stands in for the answer when the model gave none
+        'log' => [
+            'intro' => 'Wywołania narzędzi w tym zadaniu:',
+            'nothing' => 'W tym zadaniu nie użyto żadnego narzędzia.',
+            'done' => 'wykonane',
+            'error' => 'narzędzie zgłosiło błąd',
+            'unknown' => 'nie wiadomo, czy się udało',
+            'refused' => 'odmowa zgodnie z regułą, niewykonane',
+            'rejected' => 'odrzucone przez Ciebie, niewykonane',
+            'expired' => 'brak decyzji na czas, niewykonane',
+            'dry_run' => 'tryb próbny, niewykonane',
+            'pending' => 'czeka na Twoją decyzję',
+        ],
+    ],
+
     // === Tools of connected servers ===
     'tools' => [
         'errors' => [

@@ -20,20 +20,20 @@ export async function ask(request, t) {
 
 /**
  * Why a request failed, in the user's language: `message` for the request as a whole, `fields`
- * with the first text of each refused field, `reason` why a login failed, in the server's word for it.
+ * with the first text of each refused field, `reason` why it was refused, in the server's word for
+ * it, `status` of the answer (0 when none came).
  */
 function failureOf(response, t) {
-    const failure = { message: "", fields: {}, reason: "" };
+    const { status = 0, data } = response ?? {};
+    const failure = { message: "", fields: {}, reason: data?.reason ?? "", status };
 
     if (!response) return { ...failure, message: t("brain.tools.failures.network") };
-
-    const { status, data } = response;
 
     if (status === 422 && data?.errors) {
         const first = ([field, messages]) => [field, [messages].flat()[0]];
         return { ...failure, fields: Object.fromEntries(Object.entries(data.errors).map(first)) };
     }
-    if (status === 422) return { ...failure, message: data?.message ?? "", reason: data?.reason ?? "" };
+    if (status === 422) return { ...failure, message: data?.message ?? "" };
     // Without GOLD there is nothing to add: the upgrade dialog has just opened (bootstrap.js)
     if (status === 402) return failure;
     if (status === 401 || status === 419) return { ...failure, message: t("brain.tools.failures.session") };

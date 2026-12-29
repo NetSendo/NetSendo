@@ -6,9 +6,11 @@ use App\Models\AiActionPlan;
 use App\Models\AiBrainActivityLog;
 use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
+use App\Models\AiConversationMessage;
 use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
 use App\Models\AiIntegration;
+use App\Models\BrainOperatorTask;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\Agents\BaseAgent;
@@ -19,13 +21,34 @@ use App\Services\Brain\Agents\ListAgent;
 use App\Services\Brain\Agents\MessageAgent;
 use App\Services\Brain\Agents\ResearchAgent;
 use App\Services\Brain\Agents\SegmentationAgent;
+use App\Services\Brain\Operator\CallPresenter;
+use App\Services\Brain\Operator\Enums\CallOutcome;
+use App\Services\Brain\Operator\Enums\TaskStatus;
+use App\Services\Brain\Operator\OperatorAvailability;
+use App\Services\Brain\Operator\OperatorRefused;
+use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Skills\ResearchSkill;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use App\Services\Brain\SituationAnalyzer;
 
 class AgentOrchestrator
 {
+    /** Not one of the agents: Brain works on such a request itself, with the connected tools. */
+    protected const OPERATOR = 'operator';
+
+    /** A message that is only one of these ends the task it answers, in the languages of the panel. */
+    protected const STOP_WORDS = [
+        'stop', 'cancel', 'abort',
+        'anuluj', 'zatrzymaj', 'przerwij',
+        'stopp', 'abbrechen', 'anhalten',
+        'para', 'parar', 'cancelar', 'detener',
+    ];
+
     protected array $agents = [];
 
     /** Intents classified in this request, by conversation and message. */
@@ -41,6 +64,7 @@ class AgentOrchestrator
         protected KnowledgeBaseService $knowledgeBase,
         protected GoalPlanner $goalPlanner,
         protected SituationAnalyzer $situationAnalyzer,
+        protected OperatorAvailability $operatorAvailability,
     ) {
         $this->registerAgents();
     }
@@ -107,11 +131,11 @@ class AgentOrchestrator
 
         [$integration, $conversationModel] = $this->brainModel($settings, 'conversation');
 
-        if (!$integration) {
-            return [
-                'type' => 'error',
-                'message' => __('brain.no_ai_integration'),
-            ];
+        $noModel = ['type' => 'error', 'message' => __('brain.no_ai_integration')];
+
+        // Stopping a task asks no model, so it works without one
+        if (!$integration && !$this->isStopForOpenConversation($message, $user, $channel, $conversationId, $forceNew)) {
+            return $noModel;
         }
 
         // Resolve conversation: specific ID, force new, or auto-find
@@ -127,14 +151,24 @@ class AgentOrchestrator
         }
 
         // Save user message
-        $this->conversationManager->addUserMessage($conversation, $message);
+        $userMessage = $this->conversationManager->addUserMessage($conversation, $message);
 
         try {
             // Step 0: Check if there's a pending agent awaiting user details
             $context = $conversation->context ?? [];
             $pendingAgent = $context['pending_agent'] ?? null;
+            $repliesToOperator = $this->operatorSpokeLast($conversation, $user, $channel);
+            $stopped = $this->isStopForOperator($message, $conversation, $user, $channel)
+                ? $this->stopOperatorTasks($conversation, $user)
+                : null;
 
-            if ($pendingAgent && isset($this->agents[$pendingAgent])) {
+            if ($stopped !== null) {
+                $intent = ['intent' => 'operator_stop', 'agent' => self::OPERATOR];
+                $result = $stopped;
+            } elseif (!$integration) {
+                // The task has ended by itself in the meantime
+                return $noModel;
+            } elseif ($pendingAgent && isset($this->agents[$pendingAgent])) {
                 // User is replying to an info request — route directly to the agent
                 $pendingIntent = $context['pending_intent'] ?? [];
                 $pendingIntent['parameters'] = array_merge(
@@ -150,12 +184,15 @@ class AgentOrchestrator
                 $intent['requires_agent'] = true;
                 $intent['has_user_details'] = true;
                 $result = $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext);
+            } elseif ($repliesToOperator && $this->isBoundForOperator($message, $conversation, $user, $channel)) {
+                $intent = ['intent' => 'operator_reply', 'agent' => self::OPERATOR];
+                $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
             } else {
                 // Step 0.4: Deterministic follow-up detection
                 // Short messages that look like replies to bot questions/proposals
                 // should ALWAYS go to handleConversation with full history.
                 // This prevents the AI classifier from misrouting them as new requests.
-                $isFollowUp = $this->isFollowUpMessage($message, $conversation);
+                $isFollowUp = !$repliesToOperator && $this->isFollowUpMessage($message, $conversation);
 
                 if ($isFollowUp) {
                     Log::debug('Deterministic follow-up detected, routing to conversation handler', [
@@ -186,6 +223,11 @@ class AgentOrchestrator
                     if ($isSituationAnalysis) {
                         $result = $this->handleSituationAnalysis($user, $conversation, $settings);
                     } else {
+                        // A request for the connected tools is no goal: the agents that work on
+                        // goals cannot use them. Without the operator nothing is classified here
+                        $forOperator = $this->operatorAvailability->available($user, $channel)
+                            && $this->isForOperator($this->classifyIntent($message, $conversation, $user, $channel));
+
                         // Step 1: Check if this is a high-level goal
                         // Wrapped in try-catch: ai_goals table may not exist if migration hasn't been run
                         $goalData = null;
@@ -193,7 +235,7 @@ class AgentOrchestrator
                             // Goals are part of Brain autonomy (GOLD); without it the chat goes
                             // straight to intent classification. In advisory mode Brain only
                             // advises, so no goal (with plans to approve) is opened either
-                            $goalData = $settings->autonomyLicensed()
+                            $goalData = !$forOperator && $settings->autonomyLicensed()
                                 && $settings->effectiveMode() !== ModeController::MODE_MANUAL
                                 ? $this->goalPlanner->isGoalRequest($message, $user)
                                 : null;
@@ -213,10 +255,12 @@ class AgentOrchestrator
 
                         if (!$goalData) {
                             // Step 2: Classify intent
-                            $intent = $this->classifyIntent($message, $conversation, $user);
+                            $intent = $this->classifyIntent($message, $conversation, $user, $channel);
 
+                            if ($this->isForOperator($intent)) {
+                                $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
                             // Step 2.5: Handle situation_analysis intent via SituationAnalyzer
-                            if (($intent['task_type'] ?? '') === 'situation_analysis') {
+                            } elseif (($intent['task_type'] ?? '') === 'situation_analysis') {
                                 $result = $this->handleSituationAnalysis($user, $conversation, $settings);
                             } else {
                                 // Step 3: Get knowledge context for this intent
@@ -240,6 +284,10 @@ class AgentOrchestrator
                 }
             }
 
+            // What is said about a task of the operator is in the conversation already
+            $stored = $result['answer_stored'] ?? false;
+            unset($result['answer_stored']);
+
             // A task stopped by its token limit says so, whichever of its steps hit the limit
             $result = $this->withTaskLimitNotice($result);
 
@@ -253,23 +301,26 @@ class AgentOrchestrator
                 $modelUsed = ($result['type'] ?? '') === 'info_request' ? 'Brain' : 'unknown';
             }
 
-            $this->conversationManager->addAssistantMessage(
-                $conversation,
-                $result['message'],
-                array_filter([
-                    'intent' => $intent['intent'] ?? 'conversation',
-                    'agent' => $intent['agent'] ?? null,
-                    'work_mode' => $settings->work_mode,
-                    'plan_id' => $result['plan_id'] ?? null,
-                ], fn ($value) => $value !== null),
-                $result['tokens_input'] ?? 0,
-                $result['tokens_output'] ?? 0,
-                $modelUsed,
-            );
+            if (!$stored) {
+                $this->conversationManager->addAssistantMessage(
+                    $conversation,
+                    $result['message'],
+                    array_filter([
+                        'intent' => $intent['intent'] ?? 'conversation',
+                        'agent' => $intent['agent'] ?? null,
+                        'work_mode' => $settings->work_mode,
+                        'plan_id' => $result['plan_id'] ?? null,
+                    ], fn ($value) => $value !== null),
+                    $result['tokens_input'] ?? 0,
+                    $result['tokens_output'] ?? 0,
+                    $modelUsed,
+                );
+            }
 
             // Step 4.5: Auto-set continuation flag when bot proposes actions
             // This ensures follow-up replies route to handleConversation with full history
-            $this->maybeSetContinuationFlag($conversation, $result['message']);
+            // What follows an answer of the operator goes to the operator, so no flag is left for it
+            $this->maybeSetContinuationFlag($conversation, isset($result['operator_task']) ? '' : $result['message']);
 
             // Step 5: Track token usage
             $totalTokens = ($result['tokens_input'] ?? 0) + ($result['tokens_output'] ?? 0);
@@ -278,7 +329,7 @@ class AgentOrchestrator
             }
 
             // Step 6: Auto-generate title for new conversations
-            if (!$conversation->title && $conversation->message_count <= 3) {
+            if ($integration && !$conversation->title && $conversation->message_count <= 3) {
                 $this->generateConversationTitle($conversation, $message, $result['message'], $integration);
             }
 
@@ -356,21 +407,22 @@ class AgentOrchestrator
     }
 
     /**
-     * Classify the user's intent using AI.
+     * Classify the user's intent using AI. The operator is offered only when it may work for this
+     * user in this channel; without a channel it is not.
      */
-    public function classifyIntent(string $message, AiConversation $conversation, User $user): array
+    public function classifyIntent(string $message, AiConversation $conversation, User $user, string $channel = ''): array
     {
         // The web chat asks once while deciding whether to stream and again in processMessage();
         // the same message in the same conversation gets the same answer without a second AI call
-        $cacheKey = $conversation->id . ':' . sha1($message);
+        $cacheKey = $conversation->id . ':' . $channel . ':' . sha1($message);
         if (isset($this->intentCache[$cacheKey])) {
             return $this->intentCache[$cacheKey];
         }
 
-        return $this->intentCache[$cacheKey] = $this->classifyIntentWithAi($message, $conversation, $user);
+        return $this->intentCache[$cacheKey] = $this->classifyIntentWithAi($message, $conversation, $user, $this->operatorAvailability->available($user, $channel));
     }
 
-    protected function classifyIntentWithAi(string $message, AiConversation $conversation, User $user): array
+    protected function classifyIntentWithAi(string $message, AiConversation $conversation, User $user, bool $withOperator): array
     {
         $settings = AiBrainSettings::getForUser($user->id);
 
@@ -404,6 +456,11 @@ class AgentOrchestrator
         // Every registered agent can be chosen (the revenue, funnel and deliverability agents
         // were missing from a hard-coded list, so the chat never reached them)
         $agentNames = implode('|', array_keys($this->agents));
+
+        if ($withOperator) {
+            $agentDescriptions .= "\n" . $this->operatorDescription($user);
+            $agentNames .= '|' . self::OPERATOR;
+        }
 
         // Get marketing/sales skill context for richer intent classification
         $langCode = $settings->resolveLanguage($user);
@@ -475,8 +532,11 @@ PROMPT;
                     'parameters' => [],
                 ], $parsed);
 
+                if ($withOperator && $intent['agent'] === self::OPERATOR) {
+                    // Also a question: only the tools can answer it
+                    $intent['requires_agent'] = true;
                 // An agent name the registry does not know cannot take the request
-                if (!empty($intent['requires_agent']) && !isset($this->agents[$intent['agent'] ?? ''])) {
+                } elseif (!empty($intent['requires_agent']) && !isset($this->agents[$intent['agent'] ?? ''])) {
                     $intent['requires_agent'] = false;
                     $intent['agent'] = null;
                 }
@@ -513,6 +573,214 @@ PROMPT;
 
         // Fallback: simple keyword matching
         return $this->fallbackIntentClassification($message);
+    }
+
+    /**
+     * One line for the classification. The names come from the owner or the servers, so they are
+     * quoted and kept on that line.
+     */
+    protected function operatorDescription(User $user): string
+    {
+        $names = array_map(
+            fn (string $name) => json_encode(Str::limit(Str::squish($name), 60, ''), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            $this->operatorAvailability->connectionNames($user),
+        );
+
+        return '- ' . self::OPERATOR . ': works with the outside tools the user has connected (' . implode(', ', $names) . ');'
+            . ' choose it, with requires_agent=true, for every request that needs one of them, also for a question that only they can answer';
+    }
+
+    protected function isForOperator(array $intent): bool
+    {
+        return !empty($intent['requires_agent']) && ($intent['agent'] ?? null) === self::OPERATOR;
+    }
+
+    /**
+     * Let Brain work on the request with the connected tools, for as long as a chat request may
+     * take. The operator has a mode of its own: the work mode of Brain does not matter here.
+     */
+    protected function handleOperatorRequest(
+        string $message,
+        AiConversationMessage $userMessage,
+        User $user,
+        AiConversation $conversation,
+    ): array {
+        $settings = AiBrainSettings::getForUser($user->id);
+        $language = $settings->resolveLanguage($user);
+
+        // One task at a time: a message never approves a call, and never starts work beside it
+        foreach ($this->unfinishedOperatorTasks($conversation, $user)->orderByDesc('id')->get() as $task) {
+            $unfinished = $this->tellUnfinished($task, $conversation, $settings, $language);
+
+            if ($unfinished !== null) {
+                return $unfinished;
+            }
+        }
+
+        $history = $conversation->getRecentMessages(10)
+            ->reject(fn (AiConversationMessage $said) => $said->is($userMessage))
+            ->map(fn (AiConversationMessage $said) => ['role' => $said->role, 'content' => $said->content])
+            ->values()->all();
+
+        $runner = app(OperatorRunner::class);
+
+        try {
+            $task = $runner->start($user, $conversation, $message, $history);
+        } catch (OperatorRefused $e) {
+            return [
+                'type' => 'message',
+                'message' => $this->operatorText("refused.{$e->reason}", 'refused.other', $language),
+                'model' => 'Brain',
+            ];
+        }
+
+        $task = $runner->advance($task, (int) config('netsendo.brain_tools.operator.sync_seconds'));
+        $unfinished = $this->tellUnfinished($task, $conversation, $settings, $language);
+
+        if ($unfinished !== null) {
+            return $unfinished;
+        }
+
+        return $this->tellEnded($task->refresh(), $conversation, $language);
+    }
+
+    /** What the runner has said in the conversation about a task that is over. */
+    protected function tellEnded(BrainOperatorTask $task, AiConversation $conversation, string $language): array
+    {
+        // The runner has counted its message on a model of its own
+        $conversation->refresh();
+
+        return $this->operatorResult($task, $task->summary ?? $this->operatorText("ended.{$task->stop_reason}", 'ended.other', $language));
+    }
+
+    /**
+     * Whether a message is the owner's word to stop the task the operator has just spoken about.
+     * It counts also while the tools are stopped, without a licence or without a usable model, like
+     * the button does.
+     */
+    protected function isStopForOperator(string $message, AiConversation $conversation, User $user, string $channel): bool
+    {
+        return config('netsendo.brain_tools.enabled')
+            && $channel === OperatorAvailability::PANEL_CHANNEL
+            && preg_match('/^(' . implode('|', self::STOP_WORDS) . ')[.!]?$/iu', trim($message)) === 1
+            && $this->lastOperatorTaskId($conversation) !== null
+            && $this->unfinishedOperatorTasks($conversation, $user)->exists();
+    }
+
+    /** The same for a message whose conversation is not opened yet; none is created to find out. */
+    protected function isStopForOpenConversation(string $message, User $user, string $channel, ?int $conversationId, bool $forceNew): bool
+    {
+        $conversation = match (true) {
+            (bool) $conversationId => $this->conversationManager->getConversationById($conversationId, $user->id),
+            $forceNew => null,
+            default => AiConversation::findActive($user->id, $channel),
+        };
+
+        return $conversation !== null && $this->isStopForOperator($message, $conversation, $user, $channel);
+    }
+
+    /** Ends every unfinished task of the conversation. Null when there is none any more. */
+    protected function stopOperatorTasks(AiConversation $conversation, User $user): ?array
+    {
+        $ended = null;
+
+        foreach ($this->unfinishedOperatorTasks($conversation, $user)->orderBy('id')->get() as $task) {
+            $ended = app(OperatorRunner::class)->end($task, TaskStatus::Stopped, 'by_owner', CallOutcome::Rejected);
+        }
+
+        return $ended === null ? null : $this->tellEnded(
+            $ended, $conversation, AiBrainSettings::getForUser($user->id)->resolveLanguage($user),
+        );
+    }
+
+    /**
+     * Says in the conversation that a task still works or waits, or returns null when it is over.
+     * The runner ends a task under the lock of its row, so this is never said after its answer.
+     */
+    protected function tellUnfinished(
+        BrainOperatorTask $task,
+        AiConversation $conversation,
+        AiBrainSettings $settings,
+        string $language,
+    ): ?array {
+        return DB::transaction(function () use ($task, $conversation, $settings, $language) {
+            $task = BrainOperatorTask::whereKey($task->id)->lockForUpdate()->first();
+
+            if (!in_array($task?->status, [TaskStatus::Running, TaskStatus::Waiting], true)) {
+                return null;
+            }
+
+            $text = __("brain.operator.progress.{$task->status->value}", [], $language);
+
+            $this->conversationManager->addAssistantMessage($conversation, $text, [
+                'agent' => self::OPERATOR,
+                'work_mode' => $settings->work_mode,
+                'operator_task_id' => $task->id,
+            ], model: $task->model);
+
+            return $this->operatorResult($task, $text);
+        });
+    }
+
+    /** The answer of the chat about a task, whose message is in the conversation already. */
+    protected function operatorResult(BrainOperatorTask $task, string $text): array
+    {
+        return [
+            'type' => 'message',
+            'message' => $text,
+            'model' => $task->model,
+            'operator_task' => app(CallPresenter::class)->task($task),
+            // The tokens of a task are charged while it works
+            'tokens_charged' => true,
+            'answer_stored' => true,
+            'failed' => $task->status === TaskStatus::Failed,
+        ];
+    }
+
+    protected function operatorText(string $key, string $otherwise, string $language): string
+    {
+        $key = Lang::has("brain.operator.{$key}", $language) ? $key : $otherwise;
+
+        return __("brain.operator.{$key}", [], $language);
+    }
+
+    /** Whether the operator has spoken last in this conversation, so that a reply is one to it. */
+    protected function operatorSpokeLast(AiConversation $conversation, User $user, string $channel): bool
+    {
+        return $this->operatorAvailability->available($user, $channel)
+            && $this->lastOperatorTaskId($conversation) !== null;
+    }
+
+    /**
+     * Whether a message after one of the operator belongs to it as well. A fixed reply is not
+     * classified; what the plain chat would answer stays here, because that has no tools.
+     */
+    protected function isBoundForOperator(string $message, AiConversation $conversation, User $user, string $channel): bool
+    {
+        if ($this->isFixedReply($message)) {
+            return true;
+        }
+
+        $intent = $this->classifyIntent($message, $conversation, $user, $channel);
+
+        return $this->isForOperator($intent)
+            || (empty($intent['requires_agent']) && ($intent['task_type'] ?? '') !== 'situation_analysis');
+    }
+
+    /** @return Builder<BrainOperatorTask> */
+    protected function unfinishedOperatorTasks(AiConversation $conversation, User $user): Builder
+    {
+        return BrainOperatorTask::where('user_id', $user->id)
+            ->where('ai_conversation_id', $conversation->id)
+            ->whereIn('status', [TaskStatus::Running, TaskStatus::Waiting]);
+    }
+
+    /** The task of the last assistant message. Read each time: the queue writes messages as well. */
+    protected function lastOperatorTaskId(AiConversation $conversation): ?int
+    {
+        return $conversation->messages()->where('role', 'assistant')
+            ->reorder()->orderByDesc('created_at')->orderByDesc('id')
+            ->first()?->metadata['operator_task_id'] ?? null;
     }
 
     /**
@@ -1246,6 +1514,11 @@ PROMPT;
             return null; // Agent flow — not streamable, processMessage will handle
         }
 
+        if ($this->operatorSpokeLast($conversation, $user, $channel)
+            || $this->isStopForOperator($message, $conversation, $user, $channel)) {
+            return null; // Never plain chat, so not streamable — processMessage will choose who answers
+        }
+
         // Check for deterministic follow-up BEFORE calling AI classifier
         // (same logic as processMessage Step 0.4)
         $isFollowUp = $this->isFollowUpMessage($message, $conversation);
@@ -1272,7 +1545,7 @@ PROMPT;
             ];
         } else {
             // Classify intent using message text
-            $intent = $this->classifyIntent($message, $conversation, $user);
+            $intent = $this->classifyIntent($message, $conversation, $user, $channel);
 
             // Check for situation_analysis keywords (same pre-check as processMessage)
             if ($this->isSituationRequest(mb_strtolower($message))) {
@@ -1967,7 +2240,6 @@ PROMPT;
     protected function isFollowUpMessage(string $message, AiConversation $conversation): bool
     {
         $trimmed = trim($message);
-        $lower = mb_strtolower($trimmed);
         $length = mb_strlen($trimmed);
 
         // Only consider short messages (< 60 chars) — longer messages are likely new requests
@@ -1980,32 +2252,7 @@ PROMPT;
         $awaitingContinuation = !empty($context['awaiting_continuation']);
 
         // Signal 2: Message matches common follow-up patterns
-        $followUpPatterns = [
-            // Polish affirmations
-            'tak', 'ok', 'okej', 'dobrze', 'jasne', 'pewnie', 'zgoda', 'super', 'git',
-            'zrób', 'zrob', 'rób', 'rob', 'dalej', 'lecimy', 'jazda', 'dawaj', 'wio',
-            'tak, zrób', 'tak zrób', 'tak. zrób', 'tak zrob', 'tak. zrob',
-            'zrób to', 'zrob to', 'rób to', 'rob to',
-            'no to lecimy', 'no to jazda', 'no to dawaj',
-            'wyślij', 'wyslij', 'zaplanuj', 'wykonaj', 'uruchom', 'startuj',
-            'dobra', 'spoko', 'luzik', 'w porządku', 'w porzadku',
-            // English affirmations
-            'yes', 'yep', 'yeah', 'sure', 'do it', 'go ahead', 'proceed',
-            'go for it', 'let\'s go', 'start', 'execute', 'send it', 'send',
-            'fine', 'perfect', 'great', 'awesome', 'sounds good', 'lgtm',
-            // Negations (also follow-ups)
-            'nie', 'no', 'nope', 'nie, dziękuję', 'anuluj', 'cancel', 'stop',
-            'nie chcę', 'nie chce', 'rezygnuję', 'rezygnuje',
-        ];
-
-        $isPatternMatch = in_array($lower, $followUpPatterns, true);
-
-        // Also match numbered responses: "1", "2", "A", "B", "opcja 1", "option 2", etc.
-        if (!$isPatternMatch) {
-            $isPatternMatch = (bool) preg_match('/^(opcja\s+)?\d{1,2}\.?$/iu', $lower)
-                || (bool) preg_match('/^[a-d]\.?$/i', $lower)
-                || (bool) preg_match('/^(tak|yes|ok)[\.\!\,]?\s*(zrób|zrob|dalej|wyślij|wyslij|proceed|send|go)?[\.\!]?$/iu', $lower);
-        }
+        $isPatternMatch = $this->isFixedReply($message);
 
         // If the conversation is flagged AND pattern matches → definite follow-up
         if ($awaitingContinuation && $isPatternMatch) {
@@ -2048,6 +2295,41 @@ PROMPT;
         }
 
         return false;
+    }
+
+    /** Whether a message is one of the common short replies: "yes", "no", "send it", "2", "B". */
+    protected function isFixedReply(string $message): bool
+    {
+        $lower = mb_strtolower(trim($message));
+
+        $followUpPatterns = [
+            // Polish affirmations
+            'tak', 'ok', 'okej', 'dobrze', 'jasne', 'pewnie', 'zgoda', 'super', 'git',
+            'zrób', 'zrob', 'rób', 'rob', 'dalej', 'lecimy', 'jazda', 'dawaj', 'wio',
+            'tak, zrób', 'tak zrób', 'tak. zrób', 'tak zrob', 'tak. zrob',
+            'zrób to', 'zrob to', 'rób to', 'rob to',
+            'no to lecimy', 'no to jazda', 'no to dawaj',
+            'wyślij', 'wyslij', 'zaplanuj', 'wykonaj', 'uruchom', 'startuj',
+            'dobra', 'spoko', 'luzik', 'w porządku', 'w porzadku',
+            // English affirmations
+            'yes', 'yep', 'yeah', 'sure', 'do it', 'go ahead', 'proceed',
+            'go for it', 'let\'s go', 'start', 'execute', 'send it', 'send',
+            'fine', 'perfect', 'great', 'awesome', 'sounds good', 'lgtm',
+            // Negations (also follow-ups)
+            'nie', 'no', 'nope', 'nie, dziękuję', 'anuluj', 'cancel', 'stop',
+            'nie chcę', 'nie chce', 'rezygnuję', 'rezygnuje',
+        ];
+
+        $isPatternMatch = in_array($lower, $followUpPatterns, true);
+
+        // Also match numbered responses: "1", "2", "A", "B", "opcja 1", "option 2", etc.
+        if (!$isPatternMatch) {
+            $isPatternMatch = (bool) preg_match('/^(opcja\s+)?\d{1,2}\.?$/iu', $lower)
+                || (bool) preg_match('/^[a-d]\.?$/i', $lower)
+                || (bool) preg_match('/^(tak|yes|ok)[\.\!\,]?\s*(zrób|zrob|dalej|wyślij|wyslij|proceed|send|go)?[\.\!]?$/iu', $lower);
+        }
+
+        return $isPatternMatch;
     }
 
     /**

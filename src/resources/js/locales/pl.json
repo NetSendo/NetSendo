@@ -3278,7 +3278,7 @@
             },
             "server_url_label": "Adres serwera narzędzi {name}",
             "today_title": "Co działa w tej wersji",
-            "today_text": "Łączysz konto, widzisz narzędzia, nadajesz im poziomy i ręcznie wypróbowujesz te, które tylko czytają. NetSendo uruchamia narzędzie tylko wtedy, gdy klikniesz „Wypróbuj”. Brain nie używa ich jeszcze sam.",
+            "today_text": "Łączysz konto i nadajesz narzędziom poziomy. Brain używa włączonych narzędzi, gdy poprosisz go o coś w czacie w panelu. Domyślnie pyta o zgodę, zanim coś zmieni, wyśle albo usunie. Narzędzia, które dzwonią albo wysyłają SMS-y, nie są jeszcze sprawdzane pod kątem oznaczeń „nie pisać”.",
             "connect_button": "Połącz konto {name}",
             "connect_hint": "Otworzy NetSendo Brain → Narzędzia z wpisanym adresem serwera.",
             "off_title": "Połączenia z narzędziami są wyłączone",
@@ -9531,7 +9531,8 @@
             "crm": "👥 CRM",
             "segmentation": "🎯 Segmentacja",
             "research": "🔍 Badania internetowe",
-            "conversation": "💬 Konwersacja ogólna"
+            "conversation": "💬 Konwersacja ogólna",
+            "tools": "🛠️ Praca z narzędziami"
         },
         "model": {
             "title": "Model AI",
@@ -9841,7 +9842,7 @@
             "mode_semi_title": "Półautomat",
             "mode_semi_desc": "Brain proponuje gotowe plany i czeka na Twoje zatwierdzenie. Ty decydujesz, on wykonuje.",
             "mode_auto_title": "Pełna autonomia",
-            "mode_auto_desc": "Brain planuje i wykonuje sam, raportując wyniki. Akcje destrukcyjne ZAWSZE wymagają Twojej zgody.",
+            "mode_auto_desc": "Brain planuje i wykonuje sam, raportując wyniki. Akcje destrukcyjne ZAWSZE wymagają Twojej zgody. Dotyczy to własnych agentów Braina; podłączone narzędzia działają w trybie ustawionym w Brain → Narzędzia.",
             "modes_note": "Tryb ustawisz globalnie lub osobno dla każdego agenta — np. analizy w pełni automatyczne, a kampanie za zatwierdzeniem. Do tego tryb symulacji (dry-run), w którym nic nie zostaje wysłane.",
             "agents_title": "10 agentów — Twój zespół",
             "agent_campaign": "Planuje i realnie wysyła kampanie e-mail/SMS, prowadzi testy A/B z automatycznym wyborem zwycięzcy.",
@@ -9956,7 +9957,9 @@
                 "needs_reauth_text": "Serwer nie przyjmuje już zapisanego logowania. Trzeba go połączyć ponownie.",
                 "error_text": "Serwer nie odpowiada albo nie odpowiada tak, jak powinien serwer narzędzi. Sprawdź, czy działa, i odśwież połączenie.",
                 "details": "Szczegóły:",
-                "permissions": "Przyznane uprawnienia: {count}"
+                "permissions": "Przyznane uprawnienia: {count}",
+                "paused": "wstrzymane",
+                "paused_text": "Brain nie używa tego połączenia, dopóki go nie wznowisz."
             },
             "actions": {
                 "tools": "Narzędzia",
@@ -9966,7 +9969,9 @@
                 "connect_again": "Połącz ponownie",
                 "finish_login": "Dokończ logowanie",
                 "disconnect": "Rozłącz",
-                "remove": "Usuń"
+                "remove": "Usuń",
+                "pause": "Wstrzymaj",
+                "resume": "Wznów"
             },
             "add": {
                 "button": "Dodaj połączenie",
@@ -10008,7 +10013,9 @@
                 "connected": "Serwer „{name}” jest połączony. Wybierz teraz, których narzędzi można używać.",
                 "login_again": "Aby zalogować się do serwera „{name}”, naciśnij jeszcze raz „{action}”.",
                 "disconnected": "Serwer „{name}” został rozłączony.",
-                "removed": "Połączenie „{name}” zostało usunięte."
+                "removed": "Połączenie „{name}” zostało usunięte.",
+                "paused": "Połączenie „{name}” jest wstrzymane.",
+                "resumed": "Brain znów może używać połączenia „{name}”."
             },
             "report": {
                 "added": "Nowe narzędzia: {count}",
@@ -10033,7 +10040,9 @@
                 "send": "Wysyła",
                 "send_text": "Wysyła coś do innych osób, na przykład e-mail albo wiadomość.",
                 "destructive": "Nieodwracalne",
-                "destructive_text": "Robi coś, czego nie da się cofnąć, na przykład usuwa dane albo coś kupuje."
+                "destructive_text": "Robi coś, czego nie da się cofnąć, na przykład usuwa dane albo coś kupuje.",
+                "asking": "Brain używa włączonych narzędzi, gdy poprosisz go o coś w czacie w panelu. Domyślnie pyta o zgodę przed każdym użyciem, które nie jest samym czytaniem.",
+                "phone_unchecked": "Przy e-mailach Brain sprawdza, czy do danej osoby wolno pisać. Narzędzia, które dzwonią albo wysyłają SMS-y, nie są jeszcze sprawdzane pod kątem oznaczeń „nie pisać”."
             },
             "review": {
                 "title": "Narzędzia: {name}",
@@ -10100,6 +10109,149 @@
                 "tool_error": "Narzędzie odpowiedziało błędem.",
                 "empty": "Serwer odpowiedział, ale nie przysłał żadnej treści.",
                 "truncated": "Odpowiedź była za długa i została skrócona."
+            }
+        },
+        "operator": {
+            "bar": {
+                "title": "Jak Brain używa narzędzi",
+                "available": "działa w czacie",
+                "stopped": "zatrzymane",
+                "no_tools": "brak narzędzi do użycia",
+                "unavailable": "niedostępne",
+                "stop": "Zatrzymaj wszystkie narzędzia",
+                "pending": "Czeka na zgodę: {count}",
+                "to_chat": "Przejdź do czatu",
+                "dry_run": "tryb próbny",
+                "dry_run_text": "Brain tylko czyta. To, co miałoby coś zmienić albo wysłać, zapisuje, ale tego nie robi.",
+                "to_settings": "Ustawienia Braina"
+            },
+            "mode": {
+                "label": "Czy Brain pyta o zgodę",
+                "approval": "Z zatwierdzaniem",
+                "approval_text": "Brain sam czyta dane, ale pyta o zgodę, zanim coś zmieni, wyśle albo usunie.",
+                "auto": "Pełny automat",
+                "auto_text": "Brain zmienia, wysyła i usuwa bez pytania, w granicach limitów.",
+                "new_tasks": "Przejście na „Z zatwierdzaniem” działa od razu, a zadanie rozpoczęte w trybie „Pełny automat” przestaje pytać, gdy wrócisz do tego trybu. Zadanie rozpoczęte w trybie „Z zatwierdzaniem” pyta do końca."
+            },
+            "stopped": {
+                "title": "Narzędzia są zatrzymane",
+                "text": "Brain nie używa żadnego podłączonego narzędzia, dopóki znów na to nie pozwolisz.",
+                "allow": "Pozwól znowu"
+            },
+            "auto": {
+                "title": "Włączyć pełny automat?",
+                "acts": "Brain będzie wysyłać, zmieniać i usuwać bez pytania, w granicach limitów.",
+                "steered": "Treść, która przychodzi z zewnątrz, na przykład e-mail albo strona internetowa, może wpłynąć na to, co Brain zrobi.",
+                "responsible": "Za skutki odpowiadasz Ty jako właściciel konta.",
+                "limits": "Limity, które teraz obowiązują",
+                "confirm": "Włącz automat"
+            },
+            "limits": {
+                "button": "Limity",
+                "title": "Limity pracy Braina z narzędziami",
+                "intro": "Gdy limit się wyczerpie, Brain nie zrobi już danej rzeczy. Zero oznacza, że nie zrobi jej nigdy.",
+                "daily": "Dziennie, na całym koncie",
+                "daily_tasks": "Zadania",
+                "daily_sends": "Użycia narzędzi, które wysyłają (dziennie)",
+                "daily_changes": "Użycia narzędzi, które zmieniają dane (dziennie)",
+                "daily_irreversible": "Użycia narzędzi o nieodwracalnych skutkach (dziennie)",
+                "message": "W jednej wiadomości",
+                "recipients_per_message": "Odbiorcy w jednej wiadomości",
+                "task": "W jednym zadaniu",
+                "task_rounds": "Kroki (pytania do modelu AI)",
+                "task_calls": "Użycia narzędzi",
+                "task_minutes": "Minuty pracy",
+                "task_tokens": "Tokeny",
+                "used": "dziś wykorzystano: {count}",
+                "restore": "Przywróć domyślne limity",
+                "restored": "Wpisaliśmy domyślne limity. Zaczną działać po zapisaniu."
+            },
+            "notes": {
+                "approval_on": "Brain będzie pytać o zgodę, zanim coś zmieni albo wyśle.",
+                "auto_on": "Pełny automat jest włączony.",
+                "limits_saved": "Limity zostały zapisane.",
+                "stopped": "Wszystkie narzędzia są zatrzymane.",
+                "allowed": "Brain znów może używać narzędzi."
+            },
+            "call": {
+                "waits": "Czeka na zgodę: {tool}",
+                "connection": "Połączenie: {name}",
+                "level": "Rodzaj: {level}",
+                "outside_base": "adres spoza Twoich kontaktów",
+                "expires": "Bez Twojej decyzji do {when} Brain tego nie zrobi.",
+                "stopped": "Narzędzia są zatrzymane. Pozwól na nie znowu, żeby to zatwierdzić.",
+                "approve": "Zatwierdź",
+                "reject": "Odrzuć",
+                "reject_with_note": "Odrzuć z uwagą",
+                "reject_with_this": "Odrzuć i przekaż uwagę",
+                "note_label": "Co Brain powinien wiedzieć?",
+                "arguments": "Co zostało przekazane",
+                "no_arguments": "Nic nie zostało przekazane.",
+                "arguments_gone": "Treść nie jest już przechowywana.",
+                "empty_value": "(puste)",
+                "show_all": "Pokaż całość (znaki: {count})",
+                "show_less": "Zwiń",
+                "note": "Uwaga",
+                "result": "Odpowiedź narzędzia",
+                "no_result": "Nie ma jeszcze odpowiedzi albo nie jest już przechowywana.",
+                "result_part": "To tylko początek odpowiedzi.",
+                "result_cut": "Odpowiedź była za długa, więc jej koniec nie został zapisany.",
+                "error": "Narzędzie zgłosiło błąd",
+                "more_below": "Niżej jest więcej, przewiń, żeby zobaczyć."
+            },
+            "outcomes": {
+                "pending": "Czeka na zgodę",
+                "auto": "Wykonane bez pytania",
+                "approved": "Zatwierdzone przez Ciebie",
+                "rejected": "Odrzucone",
+                "refused": "Zablokowane przez zasady",
+                "expired": "Brak decyzji na czas",
+                "dry_run": "Tryb próbny, niewykonane"
+            },
+            "refusals": {
+                "unknown_tool": "Brain chciał użyć narzędzia, które nie istnieje.",
+                "bad_arguments": "Brain źle wypełnił dane dla narzędzia.",
+                "stopped": "Narzędzia były zatrzymane.",
+                "tool_off": "Narzędzie było wyłączone albo jego połączenie było wstrzymane lub nie działało.",
+                "tool_changed": "Poziom tego narzędzia został zmieniony w trakcie zadania.",
+                "task_limit": "Zadanie wyczerpało limit użyć narzędzi.",
+                "daily_limit": "Dzisiejszy limit był już wyczerpany.",
+                "too_many_recipients": "Wiadomość miała więcej odbiorców, niż pozwala limit.",
+                "recipient_blocked": "Do jednego z odbiorców nie wolno pisać.",
+                "task_ended": "Zadanie było już zakończone.",
+                "arguments_gone": "Treść nie była już przechowywana.",
+                "other": "NetSendo tego nie przepuściło."
+            },
+            "task": {
+                "calls": "Użyte narzędzia",
+                "running": "Brain nad tym pracuje…",
+                "waiting": "Brain czeka na Twoją decyzję.",
+                "overdue": "To trwa już dłuższą chwilę, więc strona przestała sama sprawdzać.",
+                "stop": "Zatrzymaj to zadanie",
+                "stopping": "Zatrzymywanie…"
+            },
+            "chat": {
+                "waiting": "Czeka na Twoją zgodę: {count}",
+                "waiting_elsewhere": "Czeka na zgodę w innych rozmowach: {count}",
+                "tools_ask": "Narzędzia: pyta o zgodę",
+                "tools_auto": "Narzędzia: pełny automat"
+            },
+            "log": {
+                "title": "Użycia narzędzi",
+                "intro": "Co Brain zrobił narzędziami, od najnowszych. Treść przechowujemy przez 30 dni.",
+                "connection": "Połączenie",
+                "all_connections": "Wszystkie połączenia",
+                "outcome": "Decyzja",
+                "all_outcomes": "Wszystkie decyzje",
+                "empty": "Brain nie użył jeszcze żadnego narzędzia",
+                "empty_text": "Poproś Braina w czacie o coś, co potrafi jedno z podłączonych narzędzi.",
+                "none_found": "Nic nie pasuje do filtrów"
+            },
+            "failures": {
+                "gone": "Tego już nie ma. Odśwież stronę.",
+                "switched_off": "Praca z podłączonymi narzędziami jest wyłączona na tym serwerze.",
+                "not_owner": "Może to zrobić tylko właściciel konta.",
+                "no_licence": "Do tego potrzebna jest aktywna licencja GOLD."
             }
         }
     },

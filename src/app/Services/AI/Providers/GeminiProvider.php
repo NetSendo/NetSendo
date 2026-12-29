@@ -3,11 +3,14 @@
 namespace App\Services\AI\Providers;
 
 use App\Services\AI\BaseProvider;
+use App\Services\AI\Contracts\CallsTools;
 use App\Services\AI\EmbeddingProviderInterface;
+use App\Services\AI\Tools\GeminiToolFormat;
+use App\Services\AI\Tools\ToolTurn;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
-class GeminiProvider extends BaseProvider implements EmbeddingProviderInterface
+class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProviderInterface
 {
     public function embeddingModels(): array
     {
@@ -318,6 +321,18 @@ class GeminiProvider extends BaseProvider implements EmbeddingProviderInterface
         } catch (\Exception $e) {
             throw new \Exception('Gemini Vision Error: ' . $e->getMessage());
         }
+    }
+
+    public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn
+    {
+        $modelId = $this->getModel($options['model'] ?? null);
+        $request = GeminiToolFormat::request($modelId, $system, $messages, $tools, $this->generationConfig($modelId, $options, 4000));
+
+        // The key goes in a header, so it never lands in a logged URL
+        $headers = ['Accept' => 'application/json', 'x-goog-api-key' => (string) $this->getApiKey()];
+        $response = $this->makeToolRequest("models/{$modelId}:generateContent", $request, $options, $headers);
+
+        return GeminiToolFormat::read($response, $modelId, 'Gemini');
     }
 
     /**

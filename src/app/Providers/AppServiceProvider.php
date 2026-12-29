@@ -19,6 +19,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Brain tools: the one layer that talks to an outside tool server
         $this->app->bind(\App\Services\Brain\Tools\Contracts\McpGateway::class, \App\Services\Brain\Tools\LaravelMcpGateway::class);
+
+        // Brain operator: the model that calls the tools
+        $this->app->bind(\App\Services\Brain\Operator\Contracts\ToolModel::class, \App\Services\Brain\Operator\RoutedToolModel::class);
     }
 
     /**

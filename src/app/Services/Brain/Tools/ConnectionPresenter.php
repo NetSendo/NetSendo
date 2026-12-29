@@ -60,6 +60,7 @@ final class ConnectionPresenter
             'host' => $connection->host(),
             'auth' => $connection->auth->value,
             'status' => $connection->status->value,
+            'paused' => $connection->isPaused(),
             'last_error' => $connection->last_error,
             'last_used_at' => $connection->last_used_at?->toIso8601String(),
             'tools_synced_at' => $connection->tools_synced_at?->toIso8601String(),

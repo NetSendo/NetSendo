@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+## [2.15.0] – Brain uses connected tools - 2026-12-29
+
+**Release date:** 2026-12-29
+
+### Added
+
+- **Brain uses the connected tools** (GOLD, `BRAIN_TOOLS_ENABLED=true`). The account owner asks in the panel chat; Brain's AI model picks among the switched-on tools, calls them and reports what was done. API keys, the MCP connector, Telegram and team members do not start it. It needs a model that can call tools, the queue worker and the scheduler.
+  - *With approval* (default) runs *Reads* tools at once and asks before a *Changes*, *Sends* or *Irreversible* call, on a card with everything that would be passed on. A request expires after 24 hours. *Full automatic* asks about nothing and is switched on only through a confirmation window; switching back to *With approval* applies at once, also to a running task. A task started *With approval* keeps asking until it ends; a task started in *Full automatic* stops asking when you switch back to it.
+  - Limits per task (steps, uses of tools, minutes of work, tokens) and per day (tasks, sends, changes, irreversible actions), and at most 5 recipients in one message by default. *Brain → Tools → Limits* changes them.
+  - *Stop all tools* stops calls to connected tools with one click; a connection can be paused. A request that waits while the tools are stopped is kept and can be approved after *Allow again*. *Stop this task* ends one task; so does a message that is only a stop word such as "stop", when it answers Brain's message about that task. While Brain's simulation mode is on, only reading calls are made, also in a task already running and for a request already waiting.
+  - A *Sends* call by e-mail is refused when a recipient is marked *Do not write*, has a status other than active, was deleted or is on the suppression list. Unsubscribing from a list alone does not block it, and tools without an e-mail recipient are not checked.
+  - Built-in reading look-ups: find a person, a person's card, their one-to-one mail threads, the knowledge base, the offers.
+- **Journal of tool calls** under *Brain → Monitor → Tool calls*.
+- **Tool calling for AI providers:** OpenAI, Anthropic, Google Gemini, Grok, OpenRouter and Ollama, where the chosen model supports it.
+- **Retention and erasure.** Task content is removed after 30 days: the request, what was passed on, tool answers and the exchange with the model are stored encrypted, Brain's final answer and rejection notes are not. The record of what was called, when and by whose decision is removed after 12 months (`brain:operator-prune`, daily). Erasing a person empties the stored task content in which their e-mail address appears. Your messages and Brain's answers stay in the chat conversation, also past an erasure. `brain:operator-tend` (every 5 minutes) expires unanswered requests and ends interrupted tasks.
+- **Settings in `.env`:** `BRAIN_OPERATOR_TASK_TOKENS` (default 300000) and `BRAIN_OPERATOR_OLLAMA_NUM_CTX` (default 16384). New database tables are added by the usual migrations.
+  - Guide: [`docs/BRAIN_TOOL_CONNECTIONS.md`](docs/BRAIN_TOOL_CONNECTIONS.md), with the limits of this version.
+
+### Changed
+
+- **Chat of NetSendo Brain,** for an owner with a tool switched on: a request that needs a connected tool goes to the tools, and a short reply to such an answer goes back to them. Accounts with no switched-on tool are answered as before.
+- **Brain → Tools** shows how Brain uses the tools (mode, limits, waiting requests, stop) and lets a connection be paused. The Marketplace pages of the tool services say that Brain now uses switched-on tools.
+- What is sent to the AI provider now includes, in such a task, what is passed to the tools and what they answer.
+
 ## [2.14.1] – Marketplace pages for Aderlo Cloud, Telofia and Voxiora - 2026-12-28
 
 **Release date:** 2026-12-28

@@ -556,6 +556,55 @@ return [
         'segmentation_desc' => 'Teile die Basis nach Aktivität, Interessen und Scoring in Segmente.',
     ],
 
+    // === Brain using the connected tools itself ===
+    'operator' => [
+        // Said in the conversation when a task ends without an answer, by stop reason
+        'ended' => [
+            'model_without_tools' => '⚠️ Das verwendete KI-Modell kann nicht mit Werkzeugen arbeiten. Wählen Sie in den Brain-Einstellungen ein anderes Modell für die Arbeit mit Werkzeugen und fragen Sie erneut.',
+            'model_error' => '⚠️ Das KI-Modell hat nicht geantwortet, daher wurde die Aufgabe beendet. Prüfen Sie die KI-Integration in den Einstellungen oder fragen Sie gleich noch einmal.',
+            'save_failed' => '⚠️ Die Aufgabe wurde beendet, weil ihr Fortschritt nicht gespeichert werden konnte. Einige Aufrufe können ausgeführt worden sein: Prüfen Sie die Liste der Werkzeugaufrufe, bevor Sie erneut fragen.',
+            'interrupted' => '⚠️ Die Aufgabe wurde vor dem Ende unterbrochen. Die Liste der Werkzeugaufrufe zeigt, was erledigt wurde. Sie können erneut fragen.',
+            'stopped' => '⏹️ Die Aufgabe wurde gestoppt, weil die Nutzung verbundener Werkzeuge angehalten ist. Erlauben Sie sie wieder, um solche Aufgaben zu erteilen.',
+            'switched_off' => '⏹️ Die Aufgabe wurde gestoppt, weil verbundene Werkzeuge in dieser Installation ausgeschaltet sind.',
+            'no_licence' => '⏹️ Die Aufgabe wurde gestoppt, weil die Arbeit mit verbundenen Werkzeugen eine aktive GOLD-Lizenz braucht.',
+            'not_owner' => '⏹️ Die Aufgabe wurde gestoppt, weil nur der Kontoinhaber Aufgaben mit verbundenen Werkzeugen erteilen kann.',
+            'person_erased' => '⏹️ Die Aufgabe wurde gestoppt, weil die Daten einer Person gelöscht wurden, um die es ging.',
+            'content_removed' => '⏹️ Die Aufgabe wurde gestoppt, weil ihr Inhalt nicht mehr gespeichert ist. Sie können erneut fragen.',
+            'by_owner' => '⏹️ Die Aufgabe wurde auf Ihren Wunsch gestoppt. Bereits ausgeführte Aufrufe werden nicht rückgängig gemacht.',
+            'other' => '⏹️ Die Aufgabe wurde ohne Antwort beendet.',
+        ],
+        // Said when a task may not start
+        'refused' => [
+            'daily_limit' => 'Das heutige Limit für Aufgaben mit verbundenen Werkzeugen ist erreicht. Sie können es in den Limits der Brain-Werkzeuge erhöhen oder morgen erneut fragen.',
+            'stopped' => 'Die Nutzung verbundener Werkzeuge ist angehalten, daher wurde diese Aufgabe nicht begonnen. Erlauben Sie sie wieder und wiederholen Sie die Anfrage.',
+            'no_tools' => 'Zurzeit ist kein verbundenes Werkzeug eingeschaltet, daher wurde diese Aufgabe nicht begonnen. Schalten Sie die benötigten Werkzeuge in den Brain-Werkzeugen ein und wiederholen Sie die Anfrage.',
+            'no_model' => 'Es gibt kein KI-Modell, das diese Aufgabe übernehmen kann, daher wurde sie nicht begonnen. Wählen Sie in den Brain-Einstellungen für „Arbeit mit Werkzeugen“ ein Modell, das Werkzeuge nutzen kann, und wiederholen Sie die Anfrage.',
+            'other' => 'Diese Aufgabe kann jetzt nicht begonnen werden, weil die verbundenen Werkzeuge nicht verfügbar sind.',
+        ],
+        // Said when a call cannot be approved now
+        'decision' => [
+            'stopped' => 'Die Werkzeuge sind gestoppt. Erlauben Sie sie wieder, um das zu genehmigen.',
+        ],
+        // Said when the time of the chat request is up or a call needs the owner, by task status
+        'progress' => [
+            'waiting_approval' => '⏳ Ein Werkzeugaufruf wartet auf Ihre Zustimmung. Prüfen Sie ihn und stimmen Sie zu oder lehnen Sie ab, dann geht es weiter. „Diese Aufgabe stoppen“ beendet die Arbeit.',
+            'running' => '⏳ Die Arbeit daran läuft noch. Das Ergebnis erscheint in dieser Unterhaltung. „Diese Aufgabe stoppen“ beendet die Arbeit.',
+        ],
+        // Stands in for the answer when the model gave none
+        'log' => [
+            'intro' => 'Werkzeugaufrufe in dieser Aufgabe:',
+            'nothing' => 'In dieser Aufgabe wurde kein Werkzeug benutzt.',
+            'done' => 'ausgeführt',
+            'error' => 'das Werkzeug meldete einen Fehler',
+            'unknown' => 'Ergebnis unbekannt',
+            'refused' => 'durch eine Regel abgelehnt, nicht ausgeführt',
+            'rejected' => 'von Ihnen abgelehnt, nicht ausgeführt',
+            'expired' => 'keine rechtzeitige Entscheidung, nicht ausgeführt',
+            'dry_run' => 'Probelauf, nicht ausgeführt',
+            'pending' => 'wartet auf Ihre Entscheidung',
+        ],
+    ],
+
     // === Tools of connected servers ===
     'tools' => [
         'errors' => [

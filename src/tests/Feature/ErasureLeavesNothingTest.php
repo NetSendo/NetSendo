@@ -7,6 +7,7 @@ use App\Jobs\ProcessCalendlyWebhook;
 use App\Jobs\SendFunnelSmsJob;
 use App\Jobs\SendWebinarEmail;
 use App\Jobs\SweepErasedPerson;
+use App\Models\BrainOperatorTask;
 use App\Models\ContactIntelligenceRecord;
 use App\Models\CrmContact;
 use App\Models\ErasureRequest;
@@ -177,7 +178,7 @@ class ErasureLeavesNothingTest extends TestCase
     {
         foreach ($rows as $table => $ids) {
             // These stay, without their text: logs of the AI for the token counts, a form's integration
-            if (in_array($table, ['ai_execution_logs', 'ai_brain_activity_logs', 'form_integrations', 'campaign_audits', 'brain_connections', 'affiliate_clicks'], true)) {
+            if (in_array($table, ['ai_execution_logs', 'ai_brain_activity_logs', 'form_integrations', 'campaign_audits', 'brain_connections', 'brain_operator_tasks', 'brain_tool_calls', 'affiliate_clicks'], true)) {
                 continue;
             }
 
@@ -477,6 +478,17 @@ class ErasureLeavesNothingTest extends TestCase
             'user_id' => $u, 'name' => Str::random(8), 'url' => 'https://tools.example.org', 'auth' => 'none',
             'last_error' => $text,
         ] + $at);
+        // The rest of the content is encrypted, where the search of this test cannot see it
+        $task = BrainOperatorTask::create([
+            'user_id' => $u, 'mode' => 'approval', 'status' => 'completed', 'tool_scope' => [], 'instruction' => $text,
+            'transcript' => [['role' => 'user', 'content' => $text]], 'summary' => $text,
+        ]);
+        $own['brain_operator_tasks'][] = $task->id;
+        $own['brain_tool_calls'][] = $task->calls()->create([
+            'user_id' => $u, 'tool_name' => 'Mail', 'model_name' => 'c1_mail', 'level' => 'send', 'round' => 1,
+            'provider_call_id' => 'call_1', 'arguments' => ['to' => self::EMAIL], 'result' => $text,
+            'outcome' => 'approved', 'note' => $text,
+        ])->id;
         // No text names the person: the finding goes because its mail does
         $add('campaign_audit_issues', [
             'campaign_audit_id' => $audit, 'severity' => 'info', 'category' => 'content',

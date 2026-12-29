@@ -109,9 +109,9 @@ class AiConversation extends Model
     }
 
     /**
-     * Get or create an active conversation for user + channel.
+     * The conversation a user + channel is in now, or null when the next message opens a new one.
      */
-    public static function getOrCreateActive(int $userId, string $channel = 'web'): self
+    public static function findActive(int $userId, string $channel = 'web'): ?self
     {
         $conversation = static::forUser($userId)
             ->forChannel($channel)
@@ -119,17 +119,21 @@ class AiConversation extends Model
             ->orderByDesc('last_activity_at')
             ->first();
 
-        // Create new if none exists or last message was > 2 hours ago
+        // None when the last message was > 2 hours ago
         // (increased from 30 min — short timeouts caused context loss during natural conversation pauses)
-        if (!$conversation || ($conversation->last_activity_at && $conversation->last_activity_at->lt(now()->subMinutes(120)))) {
-            $conversation = static::create([
-                'user_id' => $userId,
-                'channel' => $channel,
-                'status' => 'active',
-                'last_activity_at' => now(),
-            ]);
-        }
+        return $conversation?->last_activity_at?->lt(now()->subMinutes(120)) ? null : $conversation;
+    }
 
-        return $conversation;
+    /**
+     * Get or create an active conversation for user + channel.
+     */
+    public static function getOrCreateActive(int $userId, string $channel = 'web'): self
+    {
+        return static::findActive($userId, $channel) ?? static::create([
+            'user_id' => $userId,
+            'channel' => $channel,
+            'status' => 'active',
+            'last_activity_at' => now(),
+        ]);
     }
 }

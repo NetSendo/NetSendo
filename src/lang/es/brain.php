@@ -556,6 +556,55 @@ return [
         'segmentation_desc' => 'Divide la base en segmentos por actividad, intereses y puntuación.',
     ],
 
+    // === Brain using the connected tools itself ===
+    'operator' => [
+        // Said in the conversation when a task ends without an answer, by stop reason
+        'ended' => [
+            'model_without_tools' => '⚠️ El modelo de IA en uso no puede trabajar con herramientas. Elige otro modelo para el trabajo con herramientas en los ajustes de Brain y vuelve a pedirlo.',
+            'model_error' => '⚠️ El modelo de IA no respondió, así que la tarea terminó. Comprueba la integración de IA en los ajustes o vuelve a pedirlo en un momento.',
+            'save_failed' => '⚠️ La tarea terminó porque no se pudo guardar su progreso. Es posible que algunas llamadas se hayan realizado: revisa la lista de llamadas a herramientas antes de volver a pedirlo.',
+            'interrupted' => '⚠️ La tarea se interrumpió antes de terminar. La lista de llamadas a herramientas muestra lo que se hizo. Puedes volver a pedirlo.',
+            'stopped' => '⏹️ La tarea se detuvo porque el uso de las herramientas conectadas está detenido. Vuelve a permitirlo para encargar estas tareas.',
+            'switched_off' => '⏹️ La tarea se detuvo porque las herramientas conectadas están desactivadas en esta instalación.',
+            'no_licence' => '⏹️ La tarea se detuvo porque trabajar con herramientas conectadas requiere una licencia GOLD activa.',
+            'not_owner' => '⏹️ La tarea se detuvo porque solo el propietario de la cuenta puede encargar tareas con herramientas conectadas.',
+            'person_erased' => '⏹️ La tarea se detuvo porque se borraron los datos de una persona de la que trataba.',
+            'content_removed' => '⏹️ La tarea se detuvo porque su contenido ya no está guardado. Puedes volver a pedirlo.',
+            'by_owner' => '⏹️ La tarea se detuvo a petición tuya. Las llamadas ya realizadas no se deshacen.',
+            'other' => '⏹️ La tarea terminó sin respuesta.',
+        ],
+        // Said when a task may not start
+        'refused' => [
+            'daily_limit' => 'Se ha agotado el límite de hoy de tareas con herramientas conectadas. Puedes aumentarlo en los límites de las herramientas de Brain o volver a pedirlo mañana.',
+            'stopped' => 'El uso de las herramientas conectadas está detenido, así que esta tarea no ha empezado. Vuelve a permitirlo y repite la petición.',
+            'no_tools' => 'Ahora no hay ninguna herramienta conectada activada, así que esta tarea no ha empezado. Activa las que necesites en las herramientas de Brain y repite la petición.',
+            'no_model' => 'No hay ningún modelo de IA que pueda hacer esta tarea, así que no ha empezado. En los ajustes de Brain elige para «Trabajo con herramientas» un modelo que pueda usar herramientas y repite la petición.',
+            'other' => 'Esta tarea no puede empezar ahora porque las herramientas conectadas no están disponibles.',
+        ],
+        // Said when a call cannot be approved now
+        'decision' => [
+            'stopped' => 'Las herramientas están detenidas. Permítelas de nuevo para aprobar esto.',
+        ],
+        // Said when the time of the chat request is up or a call needs the owner, by task status
+        'progress' => [
+            'waiting_approval' => '⏳ Una llamada a una herramienta espera tu aprobación. Revísala y apruébala o recházala, y el trabajo continuará. «Detener esta tarea» termina el trabajo.',
+            'running' => '⏳ Sigo trabajando en ello. El resultado aparecerá en esta conversación. «Detener esta tarea» termina el trabajo.',
+        ],
+        // Stands in for the answer when the model gave none
+        'log' => [
+            'intro' => 'Llamadas a herramientas en esta tarea:',
+            'nothing' => 'En esta tarea no se usó ninguna herramienta.',
+            'done' => 'hecho',
+            'error' => 'la herramienta informó de un error',
+            'unknown' => 'resultado desconocido',
+            'refused' => 'rechazada por una regla, no realizada',
+            'rejected' => 'rechazada por ti, no realizada',
+            'expired' => 'sin decisión a tiempo, no realizada',
+            'dry_run' => 'modo de prueba, no realizada',
+            'pending' => 'pendiente de tu decisión',
+        ],
+    ],
+
     // === Tools of connected servers ===
     'tools' => [
         'errors' => [

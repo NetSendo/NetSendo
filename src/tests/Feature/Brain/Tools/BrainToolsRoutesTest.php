@@ -35,7 +35,7 @@ class BrainToolsRoutesTest extends TestCase
     use RefreshDatabase;
 
     private const CONNECTION_KEYS = [
-        'id', 'name', 'host', 'auth', 'status', 'last_error', 'last_used_at', 'tools_synced_at', 'scopes', 'counts',
+        'id', 'name', 'host', 'auth', 'status', 'paused', 'last_error', 'last_used_at', 'tools_synced_at', 'scopes', 'counts',
     ];
 
     private User $owner;
@@ -148,6 +148,7 @@ class BrainToolsRoutesTest extends TestCase
             'tools' => ['GET', "/brain/tools/connections/{$connection}/tools"],
             'update tools' => ['PUT', "/brain/tools/connections/{$connection}/tools"],
             'try' => ['POST', "/brain/tools/connections/{$connection}/tools/{$tool}/try"],
+            'pause' => ['PUT', "/brain/tools/connections/{$connection}/pause"],
             'destroy' => ['DELETE', "/brain/tools/connections/{$connection}"],
         ];
     }
@@ -190,13 +191,13 @@ class BrainToolsRoutesTest extends TestCase
 
     // Who may use the routes
 
-    public function test_there_are_ten_routes_with_the_callback_among_them(): void
+    public function test_there_are_eleven_routes_with_the_callback_among_them(): void
     {
         $names = collect(Route::getRoutes())
             ->map(fn ($route) => $route->getName())
             ->filter(fn (?string $name) => str_starts_with((string) $name, 'brain.tools.'));
 
-        $this->assertCount(10, $names);
+        $this->assertCount(11, $names);
         $this->assertSame(url('/brain/tools/oauth/callback'), route('brain.tools.callback'));
     }
 
@@ -244,7 +245,7 @@ class BrainToolsRoutesTest extends TestCase
         $this->activateGold(now()->subDay()->toDateString());
 
         foreach (self::everyRoute($connection->id, $tool->id) as $name => [$method, $url]) {
-            if (in_array($name, ['index', 'tools', 'destroy'], true)) {
+            if (in_array($name, ['index', 'tools', 'pause', 'destroy'], true)) {
                 continue;
             }
 
@@ -302,7 +303,7 @@ class BrainToolsRoutesTest extends TestCase
         $routes = collect(Route::getRoutes())
             ->filter(fn ($route) => str_contains($route->getActionName(), 'BrainToolsController'));
 
-        $this->assertCount(10, $routes);
+        $this->assertCount(11, $routes);
         $this->assertTrue($routes->filter(fn ($route) => str_starts_with($route->uri(), 'api/'))->isEmpty());
     }
 

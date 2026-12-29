@@ -5,6 +5,7 @@ namespace App\Services\Brain;
 use App\Models\KnowledgeEntry;
 use App\Models\User;
 use App\Services\AI\AiService;
+use App\Services\Brain\Knowledge\KnowledgeChunker;
 use App\Services\Brain\Knowledge\SemanticKnowledgeSearch;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -80,6 +81,46 @@ class KnowledgeBaseService
             return $hits->pluck('entry')->values();
         }
 
+        return $this->searchByWords($user, $query, $category, $limit);
+    }
+
+    /**
+     * Passages of the knowledge base that match a query, best first: the matching chunks with the
+     * semantic knowledge base (GOLD), otherwise the part of each entry where the words stand.
+     *
+     * @return Collection<int, array{title: string, text: string}>
+     */
+    public function passages(User $user, string $query, int $limit = 5): Collection
+    {
+        $hits = $this->semanticSearch->search($user->id, $query, $limit);
+        if ($hits !== null && $hits->isNotEmpty()) {
+            return $hits->map(fn (array $hit) => ['title' => $hit['entry']->title, 'text' => $hit['content']]);
+        }
+
+        return $this->searchByWords($user, $query, null, $limit)
+            ->map(fn (KnowledgeEntry $entry) => ['title' => $entry->title, 'text' => $this->around($entry->content, $query)])
+            ->values();
+    }
+
+    /** The part of a text around the first place where a word of the query stands, else its start. */
+    private function around(?string $text, string $query): string
+    {
+        $text = (string) $text;
+        $places = [];
+        foreach (preg_split('/\s+/u', $query, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            $place = mb_strlen($word) >= 3 ? mb_stripos($text, $word) : false;
+            if ($place !== false) {
+                $places[] = $place;
+            }
+        }
+
+        $start = $places === [] ? 0 : max(0, min($places) - 300);
+
+        return ($start > 0 ? '…' : '') . $this->cut(mb_substr($text, $start), KnowledgeChunker::MAX);
+    }
+
+    private function searchByWords(User $user, string $query, ?string $category, int $limit): Collection
+    {
         $q = KnowledgeEntry::forUser($user->id)->active();
 
         if ($category) {

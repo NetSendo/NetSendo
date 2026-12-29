@@ -7,9 +7,15 @@ use App\Jobs\DispatchListWebhookJob;
 use App\Jobs\DispatchWebhookJob;
 use App\Jobs\ProcessCalendlyWebhook;
 use App\Listeners\LeadScoringListener;
+use App\Models\BrainOperatorTask;
+use App\Models\BrainToolCall;
 use App\Models\ErasureRequest;
 use App\Models\Message;
 use App\Models\Subscriber;
+use App\Services\Brain\Operator\Enums\CallOutcome;
+use App\Services\Brain\Operator\Enums\TaskStatus;
+use App\Services\Brain\Operator\OperatorRunner;
+use App\Services\Brain\Operator\PersonHashes;
 use App\Services\Crm\CrmTaskExternalCleanup;
 use App\Services\SubscriberErasureService;
 use Closure;
@@ -28,6 +34,7 @@ use Illuminate\Support\Facades\Storage;
  *
  * A row of a table is the person's when it names one of their old ids, or when it holds their
  * address (or, in webhook and API logs, their phone) and was written before the erasure.
+ * What the operator of Brain keeps is encrypted and is found by the hash of the address.
  *
  * One batch is one transaction: it takes the entry's row, removes, adds to removed_counts
  * and moves the cursor, so a run can stop anywhere and two runs cannot count one row twice.
@@ -48,6 +55,7 @@ class ContentSweep
         'rows', 'notifications', 'webhook_logs', 'api_request_logs', 'activity_logs', 'ai_execution_logs',
         'ai_brain_activity_logs', 'form_submissions', 'form_integrations', 'automation_rule_logs', 'crm_tasks',
         'campaign_audits', 'campaign_audit_issues', 'brain_connections',
+        'brain_operator_tasks', 'brain_tool_calls',
         'page_visits', 'pixel_events', 'affiliate_clicks', 'exports', 'brain', 'failed_jobs',
     ];
 
@@ -379,6 +387,7 @@ class ContentSweep
             'campaign_audit_issues' => $this->auditIssueRows(),
             // The error is what an outside server answered. No column says when it was written
             'brain_connections' => $this->blankedRows($table, ['last_error']),
+            'brain_operator_tasks', 'brain_tool_calls' => $this->operatorRows($table),
             // A subscriber's own rows went with the erasure, these name nobody
             'form_submissions' => $this->logRows(
                 $table,
@@ -523,6 +532,59 @@ class ContentSweep
                 ->whereIn('id', $matched)
                 ->update(array_fill_keys($columns, null))],
         ];
+    }
+
+    /**
+     * The content of the operator is encrypted, so the person is found by the hash of their
+     * address, or the row counts as naming everyone. It stays without its content. A task goes with
+     * any of its calls, because its transcript repeats them. What still waited cannot go on.
+     */
+    private function operatorRows(string $table): array
+    {
+        $hash = PersonHashes::of($this->address->email);
+
+        return [
+            ['created_at'],
+            fn (Builder $rows) => $rows->whereIn('user_id', $this->userIds)->where(
+                fn (Builder $any) => $any->where('person_hashes', 'like', "%{$hash}%")
+                    ->orWhere('person_hashes', 'like', '%"'.PersonHashes::EVERYONE.'"%'),
+            ),
+            fn (object $row) => $this->writtenBefore($row->created_at),
+            function (Collection $matched) use ($table) {
+                if ($table === 'brain_operator_tasks') {
+                    return ['logs' => $this->emptyTasks($matched)];
+                }
+
+                // The tasks first: emptyTasks() locks them before any call is touched
+                $tasks = $this->emptyTasks(BrainToolCall::whereKey($matched)->distinct()->pluck('brain_operator_task_id'));
+
+                return ['logs' => $tasks + BrainToolCall::whereKey($matched)->update(BrainToolCall::withoutContent())];
+            },
+        ];
+    }
+
+    /**
+     * Locks every task, finished ones too, before their calls, as the operator does. The other way
+     * round the two can deadlock, and the result of a call that was made can be lost.
+     *
+     * @return int how many still had their content
+     */
+    private function emptyTasks(Collection $ids): int
+    {
+        BrainOperatorTask::whereKey($ids)->orderBy('id')->lockForUpdate()->get(['id', 'status'])
+            ->filter(fn (BrainOperatorTask $task) => in_array($task->status, [TaskStatus::Running, TaskStatus::Waiting], true))
+            ->each(fn (BrainOperatorTask $task) => app(OperatorRunner::class)->end($task, TaskStatus::Stopped, 'person_erased'));
+
+        // A call of a task that is over can still be marked as waiting. The outcome is looked at here
+        // and not in the locking read: by the index on it MySQL would lock calls of other tasks, in
+        // the opposite order to a decision about them
+        $waiting = BrainToolCall::whereIn('brain_operator_task_id', $ids)->orderBy('id')->lockForUpdate()->get(['id', 'outcome'])
+            ->filter(fn (BrainToolCall $call) => $call->outcome === CallOutcome::Pending);
+        BrainToolCall::whereKey($waiting->modelKeys())
+            ->where('outcome', CallOutcome::Pending)
+            ->update(['outcome' => CallOutcome::Expired]);
+
+        return BrainOperatorTask::whereKey($ids)->whereNull('content_pruned_at')->update(BrainOperatorTask::withoutContent());
     }
 
     /**

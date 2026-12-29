@@ -3,10 +3,13 @@
 namespace App\Services\AI\Providers;
 
 use App\Services\AI\BaseProvider;
+use App\Services\AI\Contracts\CallsTools;
 use App\Services\AI\EmbeddingProviderInterface;
+use App\Services\AI\Tools\OllamaToolFormat;
+use App\Services\AI\Tools\ToolTurn;
 use Illuminate\Support\Facades\Http;
 
-class OllamaProvider extends BaseProvider implements EmbeddingProviderInterface
+class OllamaProvider extends BaseProvider implements CallsTools, EmbeddingProviderInterface
 {
     /** Multilingual models first: knowledge bases are often not in English. */
     public function embeddingModels(): array
@@ -168,6 +171,26 @@ class OllamaProvider extends BaseProvider implements EmbeddingProviderInterface
         ];
 
         return $names[$name] ?? ucfirst(str_replace(['-', '_'], ' ', $name));
+    }
+
+    /**
+     * Tools work in /api/chat only, not in /api/generate used by the text methods. The `num_ctx`
+     * option sets the context length, which a server may keep too short for tools and history.
+     */
+    public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn
+    {
+        $model = $this->getModel($options['model'] ?? null);
+        $modelOptions = [
+            'num_predict' => (int) ($options['max_tokens'] ?? 4000),
+            'temperature' => $options['temperature'] ?? 0.7,
+        ];
+        if (is_int($options['num_ctx'] ?? null) && $options['num_ctx'] > 0) {
+            $modelOptions['num_ctx'] = $options['num_ctx'];
+        }
+
+        $request = OllamaToolFormat::request($model, $system, $messages, $tools, $modelOptions);
+
+        return OllamaToolFormat::read($this->makeToolRequest('api/chat', $request, $options), $model, 'Ollama');
     }
 
     /**
