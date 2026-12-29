@@ -9,7 +9,9 @@ use App\Models\Brand;
 use App\Models\Mailbox;
 use App\Models\User;
 use App\Services\Brain\Projects\ProjectDirectory;
+use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
 use Tests\Feature\Brain\Projects\Concerns\WorksWithProjects;
 use Tests\Feature\Concerns\ActivatesGold;
@@ -186,7 +188,8 @@ class ProjectHttpTest extends TestCase
         $id = $this->postJson(route('brain.api.projects.store'), [
             'name' => 'A', 'aliases' => ['first' => ' gapli.com ', 'x' => '', 'y' => null, 'z' => 'GAPLI.com', 'w' => 'shop'],
         ])->assertCreated()->assertJsonPath('project.aliases', ['gapli.com', 'shop'])->json('project.id');
-        $this->assertSame('["gapli.com","shop"]', BrainProject::find($id)->getRawOriginal('aliases'));
+        // Decoded to an object if it were stored as one; MySQL adds spaces of its own to the text
+        $this->assertSame(['gapli.com', 'shop'], json_decode(BrainProject::find($id)->getRawOriginal('aliases')));
 
         $update = fn (mixed $aliases) => $this->putJson(route('brain.api.projects.update', $id), ['aliases' => $aliases]);
 
@@ -348,9 +351,74 @@ class ProjectHttpTest extends TestCase
         $this->assertNull($foreign->fresh()->archived_at);
     }
 
+    public function test_a_name_the_index_refuses_after_the_check_is_a_validation_error_on_store(): void
+    {
+        $this->actingAs($this->user);
+        $this->insertOnceBefore('creating', fn () => DB::table('brain_projects')->insert([
+            'user_id' => $this->user->id, 'name' => 'Twice',
+        ]));
+
+        $this->postJson(route('brain.api.projects.store'), ['name' => 'Twice'])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.name', [$this->takenMessage()]);
+
+        $this->assertSame(1, BrainProject::where('name', 'Twice')->count());
+    }
+
+    public function test_a_name_the_index_refuses_after_the_check_is_a_validation_error_on_update(): void
+    {
+        [$project, $other] = [$this->project('A'), $this->project('B')];
+        $this->actingAs($this->user);
+        $this->insertOnceBefore('updating', fn () => DB::table('brain_projects')->where('id', $other->id)->update(['name' => 'Twice']));
+
+        $this->putJson(route('brain.api.projects.update', $project->id), ['name' => 'Twice'])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.name', [$this->takenMessage()]);
+
+        $this->assertSame(1, BrainProject::where('name', 'Twice')->count());
+        $this->assertSame('A', $project->fresh()->name);
+    }
+
+    public function test_two_names_the_database_may_take_for_one_never_end_in_a_server_error(): void
+    {
+        $this->actingAs($this->user);
+        $this->postJson(route('brain.api.projects.store'), ['name' => 'A 🚀'])->assertCreated();
+
+        // MySQL gives all emoji one weight and refuses the second name; SQLite stores it
+        $response = $this->postJson(route('brain.api.projects.store'), ['name' => 'A 🔥']);
+
+        $this->assertContains($response->status(), [201, 422]);
+        $response->status() === 201
+            ? $response->assertJsonPath('project.name', 'A 🔥')
+            : $response->assertJsonValidationErrors('name');
+    }
+
     private function foreignMailbox(): Mailbox
     {
         return Mailbox::factory()->create(['user_id' => User::factory()->create()->id]);
+    }
+
+    /** Stands for a second request that writes between the name check and this write. */
+    private function insertOnceBefore(string $event, Closure $write): void
+    {
+        $done = false;
+
+        BrainProject::$event(function () use (&$done, $write) {
+            if (! $done) {
+                $done = true;
+                $write();
+            }
+        });
+    }
+
+    /** The message of the ordinary check, so both refusals read the same. */
+    private function takenMessage(): string
+    {
+        $this->project('Seen');
+        $message = $this->postJson(route('brain.api.projects.store'), ['name' => 'Seen'])->json('errors.name.0');
+        $this->assertNotEmpty($message);
+
+        return $message;
     }
 
     private function key(array $permissions): string

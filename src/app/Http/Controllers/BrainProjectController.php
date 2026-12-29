@@ -9,11 +9,13 @@ use App\Models\KnowledgeEntry;
 use App\Models\Mailbox;
 use App\Services\LicenseService;
 use Closure;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -67,12 +69,12 @@ class BrainProjectController extends Controller
 
         $userId = $request->user()->id;
 
-        $project = BrainProject::create([
+        $project = $this->writingName(fn () => BrainProject::create([
             'aliases' => [],
             ...$data,
             'user_id' => $userId,
             'sort_order' => (int) BrainProject::forUser($userId)->max('sort_order') + 1,
-        ]);
+        ]));
 
         return response()->json(['project' => self::present($project)], 201);
     }
@@ -83,7 +85,7 @@ class BrainProjectController extends Controller
         $data = $this->validated($request, $project);
         $this->ensureBackgroundWorkAllowed($data);
 
-        $project->fill($data)->save();
+        $this->writingName(fn () => $project->fill($data)->save());
 
         return response()->json(['project' => self::present($project)]);
     }
@@ -107,7 +109,7 @@ class BrainProjectController extends Controller
 
         DB::transaction(function () use ($request, $project) {
             if ($request->input('knowledge') === 'delete') {
-                // One by one, as the deletion of a single entry does, so its cleanup happens
+                // Through the model, the same as the endpoint that deletes one entry
                 KnowledgeEntry::where('user_id', $project->user_id)
                     ->where('brain_project_id', $project->id)
                     ->get()
@@ -264,6 +266,21 @@ class BrainProjectController extends Controller
             ->when($except, fn ($query) => $query->whereKeyNot($except->id))
             ->pluck('name')
             ->contains(fn (string $other) => $fold($other) === $fold($name));
+    }
+
+    /**
+     * The unique index has the last word on a name: its collation treats more names as equal
+     * than nameTaken does, and a second request can write between that check and this one.
+     */
+    private function writingName(Closure $write): mixed
+    {
+        try {
+            return $write();
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages([
+                'name' => __('validation.unique', ['attribute' => validator([], [])->getDisplayableAttribute('name')]),
+            ]);
+        }
     }
 
     /**
