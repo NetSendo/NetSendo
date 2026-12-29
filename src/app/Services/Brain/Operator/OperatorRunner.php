@@ -654,7 +654,7 @@ final class OperatorRunner
             if ($conversation !== null) {
                 $this->conversations->addAssistantMessage(
                     $conversation, $answer, ['operator_task_id' => $task->id],
-                    $task->tokens_input, $task->tokens_output, $task->model,
+                    $task->tokens_input, $task->tokens_output, $task->usageModel(),
                 )->update(['tool_calls' => $this->rows($task)]);
             }
         });

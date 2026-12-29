@@ -732,7 +732,7 @@ PROMPT;
                 'agent' => self::OPERATOR,
                 'work_mode' => $settings->work_mode,
                 'operator_task_id' => $task->id,
-            ], model: $task->model);
+            ], model: $task->usageModel());
 
             return $this->operatorResult($task, $text);
         });
@@ -744,7 +744,7 @@ PROMPT;
         return [
             'type' => 'message',
             'message' => $text,
-            'model' => $task->model,
+            'model' => $task->usageModel(),
             'operator_task' => app(CallPresenter::class)->task($task),
             // The tokens of a task are charged while it works
             'tokens_charged' => true,

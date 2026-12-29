@@ -85,4 +85,15 @@ class BrainOperatorTask extends Model
     {
         return $this->hasMany(BrainToolCall::class);
     }
+
+    /**
+     * The model name to record usage and answers under. `model` is what the provider is asked
+     * for; an integration that is not billed per token has a name of its own for the records.
+     */
+    public function usageModel(): ?string
+    {
+        $integration = $this->ai_integration_id ? AiIntegration::find($this->ai_integration_id) : null;
+
+        return $integration ? $integration->usageModel($this->model) : $this->model;
+    }
 }
