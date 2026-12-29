@@ -116,6 +116,28 @@ class BrainAttachment extends Model
         return Storage::disk(self::DISK)->path($this->directory.'/'.$file);
     }
 
+    /**
+     * What the chat page gets. Where the file is kept stays on the server.
+     *
+     * @return array{id:int, kind:string, name:string, size:int, width:?int, height:?int, pages:?int, url:string, thumb_url:?string, available:bool}
+     */
+    public function forPanel(): array
+    {
+        return [
+            'id' => $this->id,
+            'kind' => $this->kind,
+            'name' => $this->original_name,
+            'size' => $this->size,
+            'width' => $this->width,
+            'height' => $this->height,
+            'pages' => $this->pages,
+            // Relative, so that a wrong APP_URL behind a proxy does not break the pictures
+            'url' => route('brain.attachments.file', $this->id, false),
+            'thumb_url' => $this->isImage() ? route('brain.attachments.thumb', $this->id, false) : null,
+            'available' => $this->isAvailable(),
+        ];
+    }
+
     public function isAvailable(): bool
     {
         return Storage::disk(self::DISK)->exists($this->directory.'/'.$this->mainFile());

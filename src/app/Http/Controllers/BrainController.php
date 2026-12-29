@@ -243,7 +243,7 @@ class BrainController extends Controller
             ->when($request->query('search'), fn ($q, $search) => $q->where('title', 'like', '%' . addcslashes($search, '%_\\') . '%'))
             ->orderByDesc('last_activity_at')
             ->with(['messages' => function ($q) {
-                $q->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(1);
+                $q->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(1)->withCount('attachments');
             }])
             ->paginate(20);
 
@@ -257,7 +257,7 @@ class BrainController extends Controller
     public function conversation(Request $request, int $id): JsonResponse
     {
         $conversation = AiConversation::forUser($request->user()->id)
-            ->with('messages')
+            ->with('messages.attachments')
             ->findOrFail($id);
 
         // Plans still waiting for a decision keep their approve/reject buttons after a reload
@@ -275,6 +275,10 @@ class BrainController extends Controller
         $conversation->messages->each(function ($message) use ($pendingPlans) {
             $plan = $pendingPlans->get($message->metadata['plan_id'] ?? null);
             $message->setAttribute('plan', $plan ? \App\Services\Brain\AgentOrchestrator::planCard($plan) : null);
+
+            // The rows would say where the files are kept; the loaded relation also wins over an attribute
+            $files = $message->attachments->map->forPanel()->all();
+            $message->unsetRelation('attachments')->setAttribute('attachments', $files);
         });
 
         return response()->json($conversation);

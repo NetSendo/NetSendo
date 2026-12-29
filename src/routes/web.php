@@ -284,6 +284,14 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::post('/api/chat', [\App\Http\Controllers\BrainController::class, 'chat'])->name('api.chat');
         Route::post('/api/chat/stream', [\App\Http\Controllers\BrainController::class, 'chatStream'])->name('api.chat.stream');
         Route::post('/api/chat/voice', [\App\Http\Controllers\BrainController::class, 'chatVoice'])->name('api.chat.voice')->middleware('licensed:brain_autonomy');
+        // Files of the chat: photos and PDFs, each only its owner's
+        Route::controller(\App\Http\Controllers\BrainAttachmentController::class)->group(function () {
+            Route::post('/api/attachments', 'store')->name('api.attachments.store')->middleware('throttle:30,1');
+            Route::delete('/api/attachments/{id}', 'destroy')->name('api.attachments.destroy')->whereNumber('id');
+            Route::get('/attachments/{id}/file', 'file')->name('attachments.file')->whereNumber('id');
+            Route::get('/attachments/{id}/thumb', 'thumb')->name('attachments.thumb')->whereNumber('id');
+        });
+
         Route::get('/api/conversations', [\App\Http\Controllers\BrainController::class, 'conversations'])->name('api.conversations');
         Route::get('/api/conversations/{id}', [\App\Http\Controllers\BrainController::class, 'conversation'])->name('api.conversations.show');
         Route::put('/api/conversations/{id}', [\App\Http\Controllers\BrainController::class, 'updateConversation'])->name('api.conversations.update');

@@ -6,6 +6,7 @@ use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
 use App\Models\AiIntegration;
 use App\Models\KnowledgeEntry;
+use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\ModeController;
 use App\Services\Brain\Telegram\TelegramAuthService;
 use Illuminate\Http\Request;
@@ -33,7 +34,7 @@ class BrainPageController extends Controller
             ->whereHas('messages')
             ->orderByDesc('last_activity_at')
             ->with(['messages' => function ($q) {
-                $q->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(1);
+                $q->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(1)->withCount('attachments');
             }])
             ->limit(30)
             ->get();
@@ -45,6 +46,8 @@ class BrainPageController extends Controller
                 // What the agents really do: per-agent modes win over the global one
                 'effective_mode' => $settings->effectiveMode(),
             ],
+            // What the page checks before it sends a file
+            'attachments' => app(AttachmentStore::class)->limits(),
         ]);
     }
 
