@@ -13,6 +13,9 @@ import ChatNotices from "@/Components/Brain/Operator/ChatNotices.vue";
 import TaskCalls from "@/Components/Brain/Operator/TaskCalls.vue";
 import { useOperatorState } from "@/Components/Brain/Operator/useOperatorState";
 import { hasEnded, useOperatorTasks } from "@/Components/Brain/Operator/useOperatorTasks";
+import ComposerFiles from "@/Components/Brain/Attachments/ComposerFiles.vue";
+import MessageFiles from "@/Components/Brain/Attachments/MessageFiles.vue";
+import { useAttachments } from "@/Components/Brain/Attachments/useAttachments";
 
 // Replies can echo untrusted content (emails, web research, subscriber data)
 const renderMarkdown = createSafeMarkdown({ breaks: true, images: false });
@@ -24,6 +27,8 @@ const { can: licenceAllows, requireGold } = useLicense();
 const props = defineProps({
     conversations: Array,
     settings: Object,
+    // What may be added to a message: AttachmentStore::limits()
+    attachments: { type: Object, default: () => ({ enabled: false }) },
 });
 
 // The mode the agents really work in (per-agent modes win over the global one)
@@ -454,20 +459,156 @@ onUnmounted(() => {
     }
 });
 
+// --- Files of the message being written ---
+const {
+    items: composerFiles,
+    accept: acceptedFiles,
+    add: addFiles,
+    remove: removeFile,
+    clear: clearFiles,
+    readyIds,
+    readyFiles,
+    isUploading,
+    hasReady,
+} = useAttachments(props.attachments);
+const fileInput = ref(null);
+const isDraggingFiles = ref(false);
+
+const canSend = computed(
+    () => (newMessage.value.trim() !== "" || hasReady.value) && !isUploading.value && !isLoading.value,
+);
+
+const onFilesChosen = (event) => {
+    addFiles(event.target.files);
+    // So that the same file can be chosen again
+    event.target.value = "";
+};
+
+const carriesFiles = (event) =>
+    props.attachments.enabled && Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+// Dragged text is left to the browser
+const onDragOver = (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    isDraggingFiles.value = true;
+};
+
+const onDragLeave = (event) => {
+    // Moving over what is inside the chat leaves elements too
+    if (!event.currentTarget.contains(event.relatedTarget)) isDraggingFiles.value = false;
+};
+
+const onDrop = (event) => {
+    isDraggingFiles.value = false;
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    addFiles(event.dataTransfer.files);
+};
+
+const onPaste = (event) => {
+    const files = Array.from(event.clipboardData?.files ?? []);
+    if (!props.attachments.enabled || !files.length) return;
+
+    // Text copied from an office program comes with a picture of it, and the text is what is
+    // meant. A copied file comes with its name as the text.
+    const lines = event.clipboardData.getData("text/plain").split(/[\r\n]+/).filter((line) => line.trim());
+    if (lines.some((line) => !files.some((file) => line.trim().endsWith(file.name)))) return;
+
+    event.preventDefault();
+    addFiles(files);
+};
+
+const noticesOf = (msg) => msg.notices ?? msg.metadata?.file_notices ?? [];
+
 // --- API Methods ---
+const showSystemMessage = (content) => {
+    messages.value.push({
+        id: Date.now() + 2,
+        role: "system",
+        content,
+        created_at: new Date().toISOString(),
+    });
+};
+
+/**
+ * What the server keeps as the answer to this message, or null. A failed answer does not say
+ * which conversation it belongs to, and then it is the one used last.
+ */
+const storedAnswer = async (text, fileIds, conversationId) => {
+    try {
+        let id = conversationId;
+        if (!id) {
+            const { data } = await axios.get("/brain/api/conversations", { params: { channel: "web" } });
+            id = data.data?.[0]?.id;
+        }
+        if (!id) return null;
+
+        const { data } = await axios.get(`/brain/api/conversations/${id}`);
+        const stored = data.messages || [];
+        const askedAt = stored.map((m) => m.role).lastIndexOf("user");
+        const asked = stored[askedAt];
+        const idsOf = (list) => [...list].sort((a, b) => a - b).join();
+        if (
+            !asked ||
+            (asked.content ?? "").trim() !== text ||
+            idsOf((asked.attachments ?? []).map((file) => file.id)) !== idsOf(fileIds)
+        ) {
+            return null;
+        }
+
+        const answer = stored.slice(askedAt + 1).reverse().find((m) => m.role === "assistant" && m.content?.trim());
+        return answer ? { answer, conversationId: id } : null;
+    } catch (error) {
+        return null;
+    }
+};
+
+/** Nobody should be left with an empty bubble: it gets the stored sentence, or gives way to an error. */
+const fillEmptyAnswer = async (msgId, text, fileIds, conversationId) => {
+    const isEmpty = (msg) => msg && !msg.content.trim() && !msg.plan && !taskOf(msg);
+    if (!isEmpty(messages.value.find((m) => m.id === msgId))) return;
+
+    const found = await storedAnswer(text, fileIds, conversationId);
+    // Another conversation may have been opened in the meantime
+    const msg = messages.value.find((m) => m.id === msgId);
+    if (!msg) return;
+
+    if (!found) {
+        messages.value = messages.value.filter((m) => m.id !== msgId);
+        showSystemMessage(t("brain.error_generic", "Wystąpił błąd. Spróbuj ponownie."));
+        return;
+    }
+
+    const { content, model_used, plan, metadata, tool_calls } = found.answer;
+    Object.assign(msg, { content, model_used, plan, metadata, tool_calls, notices: undefined });
+
+    if (!activeConversationId.value) {
+        activeConversationId.value = found.conversationId;
+        isNewConversation.value = false;
+        await refreshConversations();
+    }
+};
+
 const sendMessage = async () => {
+    if (!canSend.value) return;
+
     const text = newMessage.value.trim();
-    if (!text || isLoading.value) return;
+    // Kept for the second way of sending, because the row of files is emptied now
+    const fileIds = readyIds.value;
+    const conversationId = activeConversationId.value;
 
     // Add user message to chat
     messages.value.push({
         id: Date.now(),
         role: "user",
         content: text,
+        attachments: readyFiles.value,
         created_at: new Date().toISOString(),
     });
 
     newMessage.value = "";
+    clearFiles();
     isLoading.value = true;
     sending++;
 
@@ -498,12 +639,20 @@ const sendMessage = async () => {
             },
             body: JSON.stringify({
                 message: text,
+                attachments: fileIds,
                 conversation_id: activeConversationId.value,
                 force_new: isNewConversation.value,
             }),
         });
 
         if (!response.ok) {
+            // Refused for its files: the other way of sending would only hear the same
+            const refused = response.status === 422 ? await response.json().catch(() => null) : null;
+            if (refused?.reason && refused.message) {
+                showSystemMessage(refused.message);
+                return;
+            }
+
             throw new Error(`HTTP ${response.status}`);
         }
 
@@ -514,6 +663,7 @@ const sendMessage = async () => {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
+        let answeredIn = conversationId;
 
         while (true) {
             const { done, value } = await reader.read();
@@ -535,6 +685,7 @@ const sendMessage = async () => {
                     if (json.done) {
                         // Stream complete — update metadata
                         if (json.conversation_id) {
+                            answeredIn = json.conversation_id;
                             activeConversationId.value = json.conversation_id;
                             isNewConversation.value = false;
                             await refreshConversations();
@@ -557,7 +708,9 @@ const sendMessage = async () => {
                         if (msg) {
                             msg.model_used = json.model || null;
                             msg.plan = json.plan || null;
-                            msg.isStreaming = false;
+                            msg.notices = json.notices ?? [];
+                            // Without a text it is still waiting for the stored one
+                            msg.isStreaming = !msg.content.trim();
                             attachTask(msg, json.operator_task);
                         }
                     } else if (json.delta) {
@@ -576,6 +729,8 @@ const sendMessage = async () => {
             }
         }
 
+        await fillEmptyAnswer(assistantMsgId, text, fileIds, answeredIn);
+
         // Ensure streaming flag is off
         const finalMsg = messages.value.find((m) => m.id === assistantMsgId);
         if (finalMsg) finalMsg.isStreaming = false;
@@ -584,6 +739,7 @@ const sendMessage = async () => {
         try {
             const fallbackResponse = await axios.post("/brain/api/chat", {
                 message: text,
+                attachments: fileIds,
                 conversation_id: activeConversationId.value,
                 force_new: isNewConversation.value,
             });
@@ -613,6 +769,7 @@ const sendMessage = async () => {
                 existingMsg.content = data.response || data.message || "";
                 existingMsg.model_used = data.model || null;
                 existingMsg.plan = data.plan || null;
+                existingMsg.notices = data.notices ?? [];
                 existingMsg.isStreaming = false;
                 attachTask(existingMsg, data.operator_task);
             } else {
@@ -622,23 +779,28 @@ const sendMessage = async () => {
                     content: data.response || data.message || "",
                     model_used: data.model || null,
                     plan: data.plan || null,
+                    notices: data.notices ?? [],
                     created_at: new Date().toISOString(),
                 };
                 attachTask(reply, data.operator_task);
                 messages.value.push(reply);
             }
+            await fillEmptyAnswer(assistantMsgId, text, fileIds, data.conversation_id ?? conversationId);
         } catch (fallbackError) {
-            messages.value.push({
-                id: Date.now() + 2,
-                role: "system",
-                content:
-                    fallbackError.response?.data?.error ||
+            const refused = fallbackError.response?.data;
+            // An answer that broke off before its first word
+            messages.value = messages.value.filter((m) => m.id !== assistantMsgId || m.content.trim());
+            const brokenOff = messages.value.find((m) => m.id === assistantMsgId);
+            if (brokenOff) brokenOff.isStreaming = false;
+
+            showSystemMessage(
+                refused?.error ||
+                    (refused?.reason && refused.message) ||
                     t(
                         "brain.error_generic",
                         "Wystąpił błąd. Spróbuj ponownie.",
                     ),
-                created_at: new Date().toISOString(),
-            });
+            );
         }
     } finally {
         isLoading.value = false;
@@ -766,6 +928,9 @@ const formatDate = (dateStr) => {
 const getLastMessage = (conversation) => {
     if (conversation.messages && conversation.messages.length > 0) {
         const msg = conversation.messages[0];
+        if (!msg.content?.trim() && msg.attachments_count > 0) {
+            return t("brain.attachments.files_count", { count: msg.attachments_count }, msg.attachments_count);
+        }
         return (
             msg.content?.substring(0, 60) +
                 (msg.content?.length > 60 ? "..." : "") || ""
@@ -1044,8 +1209,19 @@ const getLastMessage = (conversation) => {
 
             <!-- Chat Area (Center Panel) -->
             <div
-                class="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white [container-type:size] dark:border-slate-700 dark:bg-slate-800"
+                class="relative flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white [container-type:size] dark:border-slate-700 dark:bg-slate-800"
+                @dragover="onDragOver"
+                @dragleave="onDragLeave"
+                @drop="onDrop"
             >
+                <!-- The drag goes on under it, so it must not catch the pointer -->
+                <div
+                    v-if="isDraggingFiles"
+                    class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-cyan-500 bg-cyan-50/90 p-4 text-center text-sm font-medium text-cyan-700 dark:bg-slate-900/90 dark:text-cyan-300"
+                >
+                    {{ t("brain.attachments.drop_here") }}
+                </div>
+
                 <ChatNotices
                     v-if="operatorState"
                     :state="operatorState"
@@ -1159,7 +1335,12 @@ const getLastMessage = (conversation) => {
                                 v-if="msg.role === 'user'"
                                 class="max-w-[70%] rounded-2xl rounded-br-md bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-3 text-sm text-white shadow-lg shadow-cyan-500/10"
                             >
-                                <p class="whitespace-pre-wrap">
+                                <MessageFiles
+                                    v-if="msg.attachments?.length"
+                                    :files="msg.attachments"
+                                    :class="{ 'mb-2': msg.content }"
+                                />
+                                <p v-if="msg.content" class="whitespace-pre-wrap">
                                     {{ msg.content }}
                                 </p>
                                 <p
@@ -1233,6 +1414,14 @@ const getLastMessage = (conversation) => {
                                         </span>
                                     </div>
                                 </div>
+
+                                <!-- What was not read, or who answered instead -->
+                                <ul
+                                    v-if="noticesOf(msg).length"
+                                    class="mt-1.5 space-y-0.5 px-4 text-xs text-slate-500 dark:text-slate-400"
+                                >
+                                    <li v-for="(notice, idx) in noticesOf(msg)" :key="idx" class="break-words">{{ notice }}</li>
+                                </ul>
 
                                 <!-- Calls of a finished task -->
                                 <ul
@@ -1362,6 +1551,8 @@ const getLastMessage = (conversation) => {
                 <div
                     class="border-t border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800"
                 >
+                    <ComposerFiles v-if="props.attachments.enabled" :items="composerFiles" @remove="removeFile" />
+
                     <!-- Recording indicator -->
                     <div v-if="isRecording" class="flex items-center gap-3">
                         <div
@@ -1413,10 +1604,11 @@ const getLastMessage = (conversation) => {
                     </div>
 
                     <!-- Normal input + buttons -->
-                    <div v-else class="flex items-end gap-3">
+                    <div v-else class="flex items-end gap-2 sm:gap-3">
                         <textarea
                             v-model="newMessage"
                             @keydown="handleKeyDown"
+                            @paste="onPaste"
                             :placeholder="
                                 t(
                                     'brain.placeholder',
@@ -1424,9 +1616,43 @@ const getLastMessage = (conversation) => {
                                 )
                             "
                             rows="1"
-                            class="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 placeholder-slate-400 transition-colors focus:border-cyan-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white dark:placeholder-slate-500 dark:focus:border-cyan-500 dark:focus:bg-slate-600"
+                            class="min-w-0 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 placeholder-slate-400 transition-colors focus:border-cyan-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white dark:placeholder-slate-500 dark:focus:border-cyan-500 dark:focus:bg-slate-600"
                             :disabled="isLoading || isTranscribing"
                         ></textarea>
+                        <!-- Files: without "capture", so that a phone offers the camera and the gallery -->
+                        <template v-if="props.attachments.enabled">
+                            <input
+                                ref="fileInput"
+                                type="file"
+                                multiple
+                                class="hidden"
+                                :accept="acceptedFiles"
+                                @change="onFilesChosen"
+                            />
+                            <button
+                                type="button"
+                                @click="fileInput.click()"
+                                :disabled="isLoading || isTranscribing"
+                                class="flex h-11 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition-colors hover:border-cyan-500 hover:text-cyan-600 disabled:opacity-50 sm:w-11 dark:border-slate-600 dark:text-slate-300 dark:hover:border-cyan-500 dark:hover:text-cyan-400"
+                                :title="t('brain.attachments.add')"
+                                :aria-label="t('brain.attachments.add')"
+                            >
+                                <svg
+                                    class="h-5 w-5"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    viewBox="0 0 24 24"
+                                    aria-hidden="true"
+                                >
+                                    <path
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        stroke-width="2"
+                                        d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
+                                    />
+                                </svg>
+                            </button>
+                        </template>
                         <!-- Microphone button -->
                         <button
                             @click="startRecording"
@@ -1456,7 +1682,9 @@ const getLastMessage = (conversation) => {
                         <!-- Send button -->
                         <button
                             @click="sendMessage"
-                            :disabled="!newMessage.trim() || isLoading"
+                            :disabled="!canSend"
+                            :title="t('brain.send')"
+                            :aria-label="t('brain.send')"
                             class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/25 transition-all hover:shadow-xl hover:shadow-cyan-500/30 disabled:opacity-50 disabled:shadow-none"
                         >
                             <svg

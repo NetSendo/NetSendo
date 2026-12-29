@@ -9225,6 +9225,22 @@
         "delete_conversation_title": "Diese Konversation löschen?",
         "delete_conversation_confirm": "Die Konversation und alle ihre Nachrichten werden gelöscht. Das lässt sich nicht rückgängig machen. Darin begonnene Pläne und Ziele bleiben erhalten.",
         "delete_conversation_failed": "Die Konversation konnte nicht gelöscht werden. Bitte erneut versuchen.",
+        "attachments": {
+            "add": "Fotos oder PDFs hinzufügen",
+            "drop_here": "Dateien hier ablegen",
+            "remove": "{name} entfernen",
+            "uploading": "Wird hochgeladen…",
+            "pages": "{count} Seite | {count} Seiten",
+            "files_count": "{count} Datei | {count} Dateien",
+            "open_pdf": "PDF in einem neuen Tab öffnen",
+            "unavailable": "Diese Datei ist nicht mehr verfügbar",
+            "close": "Schließen",
+            "image_alt": "Foto: {name}",
+            "error_too_many": "Zu viele Dateien. Das Limit pro Nachricht ist {max}.",
+            "error_too_large": "Diese Datei ist zu groß. Das Limit beträgt {limit} MB.",
+            "error_unsupported": "Diese Art von Datei kann nicht hinzugefügt werden.",
+            "error_failed": "Die Datei konnte nicht hochgeladen werden. Bitte erneut versuchen."
+        },
         "tools": {
             "nav": "Werkzeuge",
             "title": "Externe Werkzeuge",

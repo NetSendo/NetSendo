@@ -9576,6 +9576,22 @@
         "delete_conversation_title": "¿Eliminar esta conversación?",
         "delete_conversation_confirm": "Se eliminarán la conversación y todos sus mensajes. No se puede deshacer. Los planes y objetivos iniciados en ella se conservan.",
         "delete_conversation_failed": "No se pudo eliminar la conversación. Inténtalo de nuevo.",
+        "attachments": {
+            "add": "Añadir fotos o PDF",
+            "drop_here": "Suelta los archivos aquí",
+            "remove": "Quitar {name}",
+            "uploading": "Subiendo…",
+            "pages": "{count} página | {count} páginas",
+            "files_count": "{count} archivo | {count} archivos",
+            "open_pdf": "Abrir el PDF en una pestaña nueva",
+            "unavailable": "Este archivo ya no está disponible",
+            "close": "Cerrar",
+            "image_alt": "Foto: {name}",
+            "error_too_many": "Demasiados archivos. El límite por mensaje es {max}.",
+            "error_too_large": "Este archivo es demasiado grande. El límite es de {limit} MB.",
+            "error_unsupported": "No se puede añadir este tipo de archivo.",
+            "error_failed": "No se pudo subir el archivo. Inténtalo de nuevo."
+        },
         "tools": {
             "nav": "Herramientas",
             "title": "Herramientas externas",

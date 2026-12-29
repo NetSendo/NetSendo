@@ -9991,6 +9991,22 @@
         "delete_conversation_title": "Delete this conversation?",
         "delete_conversation_confirm": "The conversation and all its messages will be deleted. This cannot be undone. Plans and goals started in it are kept.",
         "delete_conversation_failed": "The conversation could not be deleted. Try again.",
+        "attachments": {
+            "add": "Add photos or PDFs",
+            "drop_here": "Drop the files here",
+            "remove": "Remove {name}",
+            "uploading": "Uploading…",
+            "pages": "{count} page | {count} pages",
+            "files_count": "{count} file | {count} files",
+            "open_pdf": "Open the PDF in a new tab",
+            "unavailable": "This file is no longer available",
+            "close": "Close",
+            "image_alt": "Photo: {name}",
+            "error_too_many": "Too many files. The limit for one message is {max}.",
+            "error_too_large": "This file is too large. The limit is {limit} MB.",
+            "error_unsupported": "This kind of file cannot be added.",
+            "error_failed": "The file could not be uploaded. Try again."
+        },
         "tools": {
             "nav": "Tools",
             "title": "External tools",

@@ -9986,6 +9986,22 @@
         "delete_conversation_title": "Usunąć tę konwersację?",
         "delete_conversation_confirm": "Konwersacja i wszystkie jej wiadomości zostaną usunięte. Tego nie da się cofnąć. Plany i cele rozpoczęte w tej konwersacji zostaną zachowane.",
         "delete_conversation_failed": "Nie udało się usunąć konwersacji. Spróbuj ponownie.",
+        "attachments": {
+            "add": "Dodaj zdjęcia lub PDF",
+            "drop_here": "Upuść pliki tutaj",
+            "remove": "Usuń {name}",
+            "uploading": "Wgrywanie…",
+            "pages": "{count} str.",
+            "files_count": "Pliki: {count}",
+            "open_pdf": "Otwórz PDF w nowej karcie",
+            "unavailable": "Ten plik nie jest już dostępny",
+            "close": "Zamknij",
+            "image_alt": "Zdjęcie: {name}",
+            "error_too_many": "Za dużo plików. Limit na jedną wiadomość to {max}.",
+            "error_too_large": "Ten plik jest za duży. Limit to {limit} MB.",
+            "error_unsupported": "Pliku tego rodzaju nie można dodać.",
+            "error_failed": "Nie udało się wgrać pliku. Spróbuj ponownie."
+        },
         "tools": {
             "nav": "Narzędzia",
             "title": "Narzędzia zewnętrzne",
