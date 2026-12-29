@@ -4362,7 +4362,7 @@
                 "privacy": "What Brain sends goes to your ChatGPT account and follows that account's settings, including the one that decides whether conversations may be used to improve the models.",
                 "limits": "Brain's work counts towards the same limits as your own conversations in ChatGPT.",
                 "connected_title": "Connected",
-                "connected_text": "Brain now uses the ChatGPT plan. To choose a model, press “Edit” next to the plan.",
+                "connected_text": "The ChatGPT plan is connected.",
                 "expired_title": "The code has expired",
                 "expired_text": "Get a new code and type it on the OpenAI page.",
                 "failed_title": "Could not sign in",

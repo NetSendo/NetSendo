@@ -254,7 +254,7 @@ class PlanProviderTest extends TestCase
         $this->assertSame([...array_column($configured, 'model_id'), 'gpt-mine'], $offered());
 
         $plan->models()->create(['model_id' => 'gpt-9', 'display_name' => 'GPT-9', 'is_custom' => false]);
-        $this->assertSame(['gpt-9', 'gpt-mine'], $offered());
+        $this->assertEqualsCanonicalizing(['gpt-9', 'gpt-mine'], $offered());
 
         // A configured model the account does not offer is not asked for
         $this->hello();

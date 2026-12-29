@@ -2,11 +2,13 @@
 
 namespace App\Services\AI\ChatGptPlan;
 
+use App\Models\AiIntegration;
+
 /** OpenAI did not do what was asked, for a reason other than the sign-in or the usage limit. */
 final class PlanRefused extends PlanException
 {
     /** Reasons that say the plan cannot answer anything for now (see PlanState) */
-    private const RESTING = ['not_included', 'blocked'];
+    private const RESTING = [AiIntegration::PLAN_NOT_INCLUDED, AiIntegration::PLAN_BLOCKED];
 
     /**
      * @param  'throttled'|'temporary'|'not_included'|'blocked'|'incomplete'|'refused'|'switched_off'  $reason

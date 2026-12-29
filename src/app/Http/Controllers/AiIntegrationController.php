@@ -48,7 +48,7 @@ class AiIntegrationController extends Controller
                 'can_connect' => $request->user()->isAdmin(),
                 'page' => config('netsendo.ai.chatgpt_plan.device_page'),
                 // Who answers while the connected plan cannot
-                'in_use' => $plan && !$plan->planWorks() ? $this->aiService->getDefaultIntegration()?->name : null,
+                'in_use' => $plan && !$plan->isUsable() ? $this->aiService->getDefaultIntegration()?->name : null,
             ],
         ]);
     }

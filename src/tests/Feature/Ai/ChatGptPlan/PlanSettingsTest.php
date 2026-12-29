@@ -164,6 +164,28 @@ class PlanSettingsTest extends TestCase
         $this->assertSame(['gpt-9'], AiIntegration::chatGptPlan()->models()->pluck('model_id')->all());
     }
 
+    public function test_a_model_list_that_cannot_be_stored_does_not_hide_the_connection(): void
+    {
+        $this->fakeOpenAi(['https://chatgpt.com/backend-api/codex/models*' => Http::response(['models' => [
+            ['slug' => 'gpt-9', 'visibility' => 'list'],
+        ]])]);
+        AiModel::creating(fn () => throw new RuntimeException('internal detail'));
+        $this->postJson(self::LOGIN)->assertOk();
+        $this->travel(6)->seconds();
+
+        $this->getJson(self::LOGIN)->assertOk()->assertExactJson(['status' => 'connected']);
+        $this->assertTrue(AiIntegration::chatGptPlan()->isUsable());
+    }
+
+    public function test_a_plan_turned_off_says_who_answers_instead(): void
+    {
+        $this->openAi();
+        $this->plan(['is_active' => false]);
+
+        $this->get('/settings/ai-integrations')->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('chatgptPlan.in_use', 'OpenAI'));
+    }
+
     public function test_a_cancelled_sign_in_is_over(): void
     {
         $this->fakeOpenAi();
@@ -610,7 +632,7 @@ class PlanSettingsTest extends TestCase
             $this->assertStringNotContainsString($secret, $body);
         }
         // Nor the encrypted values
-        foreach (['oauth_access_token', 'oauth_refresh_token', 'oauth_account_id'] as $column) {
+        foreach (['oauth_access_token', 'oauth_refresh_token', 'oauth_account_id', 'oauth_residency'] as $column) {
             $this->assertStringNotContainsString($column, $body);
         }
     }

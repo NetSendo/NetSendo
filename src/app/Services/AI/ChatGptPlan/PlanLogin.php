@@ -5,8 +5,10 @@ namespace App\Services\AI\ChatGptPlan;
 use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -19,13 +21,19 @@ final class PlanLogin
     /** Seconds */
     private const REQUEST_TIMEOUT = 10;
 
-    private const POLL_LOCK_LIFE = 30;
+    /** Longer than a question, the exchange of its answer and the storing can take together */
+    private const POLL_LOCK_LIFE = 90;
 
     private const MIN_INTERVAL = 3;
+
+    private const MAX_INTERVAL = 30;
 
     private const DEFAULT_INTERVAL = 5;
 
     private const CODE_LIFE_MINUTES = 15;
+
+    /** Questions in a row that OpenAI may leave without a proper answer before the attempt ends */
+    private const MAX_MISSES = 3;
 
     public function __construct(private readonly PlanTokens $tokens)
     {
@@ -44,11 +52,15 @@ final class PlanLogin
             $response = $this->request()->asJson()->post(PlanHttp::auth('/api/accounts/deviceauth/usercode'), [
                 'client_id' => config('netsendo.ai.chatgpt_plan.client_id'),
             ]);
-        } catch (ConnectionException) {
+        } catch (ConnectionException $e) {
+            $this->log('code', $e::class);
+
             throw new PlanRefused('temporary');
         }
 
         if (! $response->successful()) {
+            $this->log('code', "status {$response->status()}");
+
             throw new PlanRefused(match (true) {
                 $response->tooManyRequests() => 'throttled',
                 $response->serverError() => 'temporary',
@@ -63,7 +75,7 @@ final class PlanLogin
             throw new PlanRefused('temporary', $response->status());
         }
 
-        $interval = max(self::MIN_INTERVAL, (int) $response->json('interval') ?: self::DEFAULT_INTERVAL);
+        $interval = min(self::MAX_INTERVAL, max(self::MIN_INTERVAL, (int) $response->json('interval') ?: self::DEFAULT_INTERVAL));
         $expires = $this->expiry($response->json('expires_at'));
 
         Cache::put($this->key($user), [
@@ -72,6 +84,7 @@ final class PlanLogin
             'interval' => $interval,
             'next_poll_at' => now()->getTimestamp() + $interval,
             'expires_at' => $expires->getTimestamp(),
+            'misses' => 0,
         ], $expires);
 
         return [
@@ -125,70 +138,148 @@ final class PlanLogin
     {
         // Before the request, so that an attempt cancelled during it does not come back
         $attempt['next_poll_at'] = now()->getTimestamp() + $attempt['interval'];
-        Cache::put($this->key($user), $attempt, Carbon::createFromTimestamp($attempt['expires_at']));
+        $this->remember($user, $attempt);
 
         try {
             $response = $this->request()->asJson()->post(PlanHttp::auth('/api/accounts/deviceauth/token'), [
                 'device_auth_id' => $attempt['device_auth_id'],
                 'user_code' => $attempt['user_code'],
             ]);
+            $missed = $response->tooManyRequests() || $response->serverError() ? "status {$response->status()}" : null;
+        } catch (ConnectionException $e) {
+            $response = null;
+            $missed = $e::class;
+        }
 
-            if ($response->forbidden() || $response->notFound()) {
-                return 'pending';
+        if ($missed !== null) {
+            return $this->missed($user, $attempt, $missed);
+        }
+
+        if ($response->forbidden() || $response->notFound()) {
+            if ($attempt['misses'] > 0 && $this->isCurrent($user, $attempt)) {
+                $this->remember($user, ['misses' => 0] + $attempt);
             }
 
-            // Cancelled, or replaced by a new code, while OpenAI was answering
-            if ($response->ok() && ! $this->isCurrent($user, $attempt)) {
-                return 'expired';
-            }
+            return 'pending';
+        }
 
-            $approval = $response->ok() ? $response->json() : null;
-            $connected = is_array($approval) && $this->connect($user, $approval);
-        } catch (ConnectionException|PlanException) {
-            $connected = false;
+        // Cancelled, or replaced by a new code, while OpenAI was answering
+        if ($response->ok() && ! $this->isCurrent($user, $attempt)) {
+            return 'expired';
+        }
+
+        try {
+            $problem = $response->ok() ? $this->connect($user, $response->json()) : ['answer', "status {$response->status()}"];
+        } catch (PlanException $e) {
+            $problem = ['storing', $e->reason()];
         } catch (Throwable $e) {
             $this->end($user, $attempt);
+            $this->log('storing', $e::class);
 
             throw $e;
         }
 
         $this->end($user, $attempt);
 
-        return $connected ? 'connected' : 'failed';
+        if ($problem !== null) {
+            $this->log(...$problem);
+        }
+
+        return $problem === null ? 'connected' : 'failed';
+    }
+
+    /**
+     * No proper answer: the code may still be typed, so the attempt goes on for a few questions.
+     *
+     * @param  array<string, mixed>  $attempt
+     * @return 'pending'|'failed'
+     */
+    private function missed(User $user, array $attempt, string $problem): string
+    {
+        $attempt['misses']++;
+
+        if ($attempt['misses'] >= self::MAX_MISSES) {
+            $this->end($user, $attempt);
+            $this->log('answer', $problem);
+
+            return 'failed';
+        }
+
+        if ($this->isCurrent($user, $attempt)) {
+            $this->remember($user, $attempt);
+        }
+
+        return 'pending';
     }
 
     /**
      * Exchanges the approval for tokens and hands them over.
      *
-     * @param  array<string, mixed>  $approval
+     * @return ?array{string, string} the step that failed and what happened there, null when connected
      *
-     * @throws ConnectionException|PlanException
+     * @throws PlanException
      */
-    private function connect(User $user, #[\SensitiveParameter] array $approval): bool
+    private function connect(User $user, #[\SensitiveParameter] mixed $approval): ?array
     {
-        $code = $approval['authorization_code'] ?? null;
-        $verifier = $approval['code_verifier'] ?? null;
+        $code = is_array($approval) ? ($approval['authorization_code'] ?? null) : null;
+        $verifier = is_array($approval) ? ($approval['code_verifier'] ?? null) : null;
 
         if (! is_string($code) || ! is_string($verifier)) {
-            return false;
+            return ['answer', 'incomplete'];
         }
 
-        $response = $this->request()->asForm()->post(PlanHttp::auth('/oauth/token'), [
+        try {
+            $response = $this->exchange($code, $verifier);
+        } catch (ConnectionException $e) {
+            return ['exchange', $e::class];
+        }
+
+        $tokens = $response->ok() ? $response->json() : null;
+
+        if (! is_array($tokens)) {
+            return ['exchange', "status {$response->status()}"];
+        }
+
+        $this->tokens->accept($tokens, $user);
+
+        return null;
+    }
+
+    /**
+     * The person has already approved, so a lost connection or a failure at OpenAI is worth one
+     * more try.
+     *
+     * @throws ConnectionException
+     */
+    private function exchange(#[\SensitiveParameter] string $code, #[\SensitiveParameter] string $verifier): Response
+    {
+        $send = fn (): Response => $this->request()->asForm()->post(PlanHttp::auth('/oauth/token'), [
             'grant_type' => 'authorization_code',
             'code' => $code,
             'code_verifier' => $verifier,
             'client_id' => config('netsendo.ai.chatgpt_plan.client_id'),
             'redirect_uri' => PlanHttp::auth('/deviceauth/callback'),
         ]);
-        $tokens = $response->ok() ? $response->json() : null;
 
-        if (! is_array($tokens)) {
-            return false;
+        try {
+            $response = $send();
+        } catch (ConnectionException) {
+            return $send();
         }
 
-        $this->tokens->accept($tokens, $user);
+        return $response->serverError() ? $send() : $response;
+    }
 
-        return true;
+    /** Only the step and a status, a reason or a class: a message may repeat what was sent or answered. */
+    private function log(string $step, string $problem): void
+    {
+        Log::warning('ChatGPT plan: the sign-in failed.', ['step' => $step, 'problem' => $problem]);
+    }
+
+    /** @param  array<string, mixed>  $attempt */
+    private function remember(User $user, array $attempt): void
+    {
+        Cache::put($this->key($user), $attempt, Carbon::createFromTimestamp($attempt['expires_at']));
     }
 
     /** @return ?array<string, mixed> */

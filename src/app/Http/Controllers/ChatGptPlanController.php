@@ -9,6 +9,8 @@ use App\Services\AI\ChatGptPlan\PlanRefused;
 use App\Services\AI\ChatGptPlan\PlanTokens;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /** Connects and disconnects the installation's ChatGPT plan; the settings page calls it. */
 class ChatGptPlanController extends Controller
@@ -37,7 +39,12 @@ class ChatGptPlanController extends Controller
         $status = $this->login->poll($request->user());
 
         if ($status === 'connected' && $plan = AiIntegration::chatGptPlan()) {
-            $models->sync($plan);
+            try {
+                $models->sync($plan);
+            } catch (Throwable $e) {
+                // The plan is connected all the same; "Test connection" reads the list again
+                Log::warning('ChatGPT plan: the model list could not be stored.', ['problem' => $e::class]);
+            }
         }
 
         return response()->json(['status' => $status]);

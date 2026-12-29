@@ -3829,7 +3829,7 @@
                 "privacy": "To, co wysyła Brain, trafia na Twoje konto ChatGPT i podlega jego ustawieniom, także temu, które decyduje, czy rozmowy mogą służyć do ulepszania modeli.",
                 "limits": "Praca Braina zużywa te same limity co Twoje własne rozmowy w ChatGPT.",
                 "connected_title": "Połączono",
-                "connected_text": "Brain używa teraz planu ChatGPT. Model wybierzesz przyciskiem „Edytuj” przy planie.",
+                "connected_text": "Plan ChatGPT jest połączony.",
                 "expired_title": "Kod stracił ważność",
                 "expired_text": "Wydaj nowy kod i wpisz go na stronie OpenAI.",
                 "failed_title": "Nie udało się zalogować",

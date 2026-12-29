@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Ai\ChatGptPlan;
 
+use App\Models\AiBrainSettings;
 use App\Models\AiIntegration;
 use App\Models\Notification;
 use App\Models\User;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Illuminate\Support\Sleep;
 use Tests\Feature\Ai\ChatGptPlan\Concerns\FakesChatGptPlan;
 use Tests\TestCase;
 
@@ -367,6 +369,102 @@ class PlanTokensTest extends TestCase
         $this->state()->limited($plan, $until->copy()->setTimezone('Asia/Tokyo'));
 
         $this->assertSame($until->getTimestamp(), $plan->fresh()->plan_limited_until->getTimestamp());
+    }
+
+    /** @return array<string, array{string, string, string}> */
+    public static function rests(): array
+    {
+        return [
+            'no such access' => ['notIncluded', AiIntegration::PLAN_SIGN_IN, 'not_included'],
+            'server not accepted' => ['blocked', AiIntegration::PLAN_LIMITED, 'blocked'],
+        ];
+    }
+
+    #[DataProvider('rests')]
+    public function test_a_plan_that_cannot_answer_rests_and_says_why_once(string $report, string $status, string $reason): void
+    {
+        $this->openAi();
+        $plan = $this->plan(['connected_by' => $this->admin->id]);
+
+        $this->state()->{$report}($plan);
+        $this->state()->{$report}($plan);
+
+        $this->assertSame([$status, $reason, false], [$plan->plan_status, $plan->plan_reason, $plan->isUsable()]);
+        $this->assertEquals($status === AiIntegration::PLAN_LIMITED ? now()->addMinutes(15) : null, $plan->plan_limited_until);
+        $text = fn (string $key, array $with = []) => __("ai.chatgpt_plan.notifications.{$key}", $with, 'en');
+        $this->assertSame(
+            [$text("{$reason}_title"), $text("{$reason}_message").' '.$text('taken_over_by', ['name' => 'My OpenAI key'])],
+            [Notification::sole()->title, Notification::sole()->message],
+        );
+
+        // Everybody who asks hears the same reason
+        $this->assertSame(__("ai.chatgpt_plan.errors.{$reason}"), PlanState::obstacle()->getMessage());
+
+        // A new sign-in starts afresh
+        $this->tokens()->accept(['access_token' => $this->jwt(), 'refresh_token' => 'refresh-new'], $this->admin);
+        $this->assertSame([AiIntegration::PLAN_CONNECTED, null], [$plan->refresh()->plan_status, $plan->plan_reason]);
+    }
+
+    public function test_another_reason_counts_only_when_the_plan_was_tried_again(): void
+    {
+        $plan = $this->plan(['connected_by' => $this->admin->id]);
+        $this->state()->limited($plan, now()->addHours(2));
+
+        // The answer to a request sent before the limit was met
+        $this->state()->blocked($plan);
+        $this->assertNull($plan->fresh()->plan_reason);
+        $this->assertSame(1, Notification::count());
+
+        $this->travel(3)->hours();
+        $this->state()->blocked($plan);
+        $this->assertSame('blocked', $plan->fresh()->plan_reason);
+        $this->assertSame(2, Notification::count());
+
+        $this->travel(16)->minutes();
+        $this->state()->blocked($plan);
+        $this->assertFalse($plan->fresh()->isUsable());
+        $this->assertSame(2, Notification::count());
+
+        $this->travel(16)->minutes();
+        $this->state()->working($plan);
+        $this->assertSame([AiIntegration::PLAN_CONNECTED, null], [$plan->fresh()->plan_status, $plan->fresh()->plan_reason]);
+    }
+
+    public function test_a_sign_in_that_names_no_account_is_refused(): void
+    {
+        $token = $this->jwt(['chatgpt_account_id' => null]);
+
+        $e = $this->refusal(PlanRefused::class, fn () => $this->tokens()->accept(['access_token' => $token, 'refresh_token' => 'r'], $this->admin));
+
+        $this->assertSame('refused', $e->reason);
+        $this->assertSame(0, AiIntegration::count());
+        $this->assertNull(AiBrainSettings::getForUser($this->admin->id)->preferred_integration_id);
+    }
+
+    public function test_only_the_first_sign_in_changes_what_brain_uses(): void
+    {
+        $openai = $this->openAi();
+        $signIn = fn () => $this->tokens()->accept(['access_token' => $this->jwt(), 'refresh_token' => 'r'], $this->admin);
+        $settings = AiBrainSettings::getForUser($this->admin->id);
+
+        $plan = $signIn();
+        $this->assertSame($plan->id, (int) $settings->refresh()->preferred_integration_id);
+
+        $settings->update(['preferred_integration_id' => $openai->id, 'preferred_model' => 'gpt-5.2']);
+        $signIn();
+        $this->assertSame([$openai->id, 'gpt-5.2'], [(int) $settings->refresh()->preferred_integration_id, $settings->preferred_model]);
+    }
+
+    public function test_a_renewal_that_never_gets_its_turn_is_temporary(): void
+    {
+        Sleep::fake(syncWithCarbon: true);
+        $plan = $this->expiringPlan();
+        Cache::lock("chatgpt-plan-renew:{$plan->id}", 600)->get();
+
+        $e = $this->refusal(PlanRefused::class, fn () => $this->tokens()->fresh($plan));
+
+        $this->assertSame('temporary', $e->reason);
+        Http::assertNothingSent();
     }
 
     public function test_a_late_limit_does_not_hide_that_a_sign_in_is_needed(): void

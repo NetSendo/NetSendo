@@ -17,6 +17,8 @@ return new class extends Migration
             $table->string('oauth_residency', 64)->nullable();
             $table->string('plan_type', 64)->nullable();
             $table->string('plan_status', 32)->nullable();
+            // Why the plan rests when it is neither a used up limit nor a lost sign-in
+            $table->string('plan_reason', 32)->nullable();
             $table->timestamp('plan_limited_until')->nullable();
             $table->foreignId('connected_by')->nullable()->constrained('users')->nullOnDelete();
         });
@@ -34,6 +36,7 @@ return new class extends Migration
                 'oauth_residency',
                 'plan_type',
                 'plan_status',
+                'plan_reason',
                 'plan_limited_until',
             ]);
         });

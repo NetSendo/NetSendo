@@ -73,7 +73,7 @@ class PlanStandInTest extends TestCase
     /**
      * The plan reads what a message is about and then refuses everything else; OpenAI answers.
      *
-     * @param  array{array<string, mixed>, int}  $refusal  body and status
+     * @param  array{array<string, mixed>|string, int}  $refusal  body and status
      */
     private function planStops(array $refusal = [self::LIMIT, 429], string $intent = self::TALK): void
     {
@@ -124,12 +124,14 @@ class PlanStandInTest extends TestCase
         return AiConversation::where('user_id', $this->user->id)->sole()->messages()->where('role', 'assistant')->latest('id')->first();
     }
 
-    /** @return array<string, array{array{array<string, mixed>, int}, string}> */
+    /** @return array<string, array{array{array<string, mixed>|string, int}, string}> */
     public static function stops(): array
     {
         return [
             'limit' => [[self::LIMIT, 429], AiIntegration::PLAN_LIMITED],
             'sign in again' => [[[], 401], AiIntegration::PLAN_SIGN_IN],
+            'no such access' => [[['error' => ['type' => 'usage_not_included']], 429], AiIntegration::PLAN_SIGN_IN],
+            'server not accepted' => [['<html>wall</html>', 403], AiIntegration::PLAN_LIMITED],
         ];
     }
 
@@ -170,12 +172,13 @@ class PlanStandInTest extends TestCase
     #[DataProvider('stops')]
     public function test_without_another_provider_the_plan_says_what_happened(array $refusal): void
     {
-        $plan = $this->plan();
+        $this->plan();
         $this->planStops($refusal);
 
         $this->postJson('/brain/api/chat', ['message' => 'Hello there'])->assertOk()->assertJsonPath('type', 'error');
 
-        $said = $plan->fresh()->plan_status === AiIntegration::PLAN_LIMITED ? new PlanLimitReached : new PlanSignInRequired;
+        // The limit had no time, and the next try is not the end of it
+        $said = $refusal === [self::LIMIT, 429] ? new PlanLimitReached : PlanState::obstacle();
         $this->assertSame($said->getMessage(), $this->answer()->content);
     }
 
@@ -260,19 +263,21 @@ class PlanStandInTest extends TestCase
         $this->assertArrayNotHasKey('model', end($sent));
     }
 
-    /** @return array<string, array{string, class-string<PlanException>}> */
+    /** @return array<string, array{string, ?string, class-string<PlanException>}> */
     public static function restingPlans(): array
     {
         return [
-            'limited' => [AiIntegration::PLAN_LIMITED, PlanLimitReached::class],
-            'signed out' => [AiIntegration::PLAN_SIGN_IN, PlanSignInRequired::class],
+            'limited' => [AiIntegration::PLAN_LIMITED, null, PlanLimitReached::class],
+            'signed out' => [AiIntegration::PLAN_SIGN_IN, null, PlanSignInRequired::class],
+            'no such access' => [AiIntegration::PLAN_SIGN_IN, 'not_included', PlanRefused::class],
+            'server not accepted' => [AiIntegration::PLAN_LIMITED, 'blocked', PlanRefused::class],
         ];
     }
 
     #[DataProvider('restingPlans')]
-    public function test_a_resting_plan_explains_why_nobody_answers(string $status, string $class): void
+    public function test_a_resting_plan_explains_why_nobody_answers(string $status, ?string $reason, string $class): void
     {
-        $this->plan(['plan_status' => $status, 'plan_limited_until' => now()->addHours(2)]);
+        $this->plan(['plan_status' => $status, 'plan_reason' => $reason, 'plan_limited_until' => now()->addHours(2)]);
         $said = PlanState::obstacle();
         $this->assertInstanceOf($class, $said);
 

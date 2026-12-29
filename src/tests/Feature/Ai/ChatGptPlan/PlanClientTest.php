@@ -89,8 +89,14 @@ class PlanClientTest extends TestCase
         $e = $this->refusal(PlanRefused::class, $plan);
 
         $this->assertSame([$reason, $status], [$e->reason, $e->status]);
-        $this->assertSame(AiIntegration::PLAN_CONNECTED, $plan->fresh()->plan_status);
-        $this->assertSame(0, Notification::count());
+        // These two say something about the plan itself, so it rests; the others change nothing
+        [$state, $because] = match ($reason) {
+            'not_included' => [AiIntegration::PLAN_SIGN_IN, 'not_included'],
+            'blocked' => [AiIntegration::PLAN_LIMITED, 'blocked'],
+            default => [AiIntegration::PLAN_CONNECTED, null],
+        };
+        $this->assertSame([$state, $because], [$plan->fresh()->plan_status, $plan->fresh()->plan_reason]);
+        $this->assertSame($because === null ? 0 : 1, Notification::count());
 
         return $e;
     }
@@ -360,7 +366,7 @@ class PlanClientTest extends TestCase
         $e = $this->assertRefused($reason, 200, $plan);
         $this->assertSame(__("ai.chatgpt_plan.errors.{$reason}").($detail === null ? '' : " {$detail}"), $e->getMessage());
 
-        $this->refusal(PlanRefused::class, $plan, $seen);
+        $this->refusal(PlanRefused::class, $this->plan(), $seen);
         $this->assertSame([self::DELTA], $seen);
     }
 

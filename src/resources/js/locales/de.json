@@ -3291,7 +3291,7 @@
                 "privacy": "Was Brain sendet, geht an Ihr ChatGPT-Konto und unterliegt dessen Einstellungen, auch der Einstellung, ob Unterhaltungen zur Verbesserung der Modelle verwendet werden dürfen.",
                 "limits": "Die Arbeit von Brain zählt zu denselben Limits wie Ihre eigenen Unterhaltungen in ChatGPT.",
                 "connected_title": "Verbunden",
-                "connected_text": "Brain nutzt jetzt das ChatGPT-Abo. Ein Modell wählen Sie über „Bearbeiten“ neben dem Abo.",
+                "connected_text": "Das ChatGPT-Abo ist verbunden.",
                 "expired_title": "Der Code ist abgelaufen",
                 "expired_text": "Fordern Sie einen neuen Code an und geben Sie ihn auf der OpenAI-Seite ein.",
                 "failed_title": "Anmeldung nicht möglich",

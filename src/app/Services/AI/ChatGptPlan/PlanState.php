@@ -34,16 +34,18 @@ final class PlanState
 
         return match (true) {
             ! $plan?->is_active, $plan->planWorks() => null,
+            $plan->plan_reason !== null => new PlanRefused($plan->plan_reason),
             $plan->plan_status === AiIntegration::PLAN_LIMITED => new PlanLimitReached($plan->plan_limited_until),
             default => new PlanSignInRequired,
         };
     }
 
-    /** The plan answered: a limit that was in effect is over. */
+    /** The plan answered: a limit, or whatever else kept it waiting, is over. */
     public function working(AiIntegration $plan): void
     {
         $changed = $this->update($plan, fn (Builder $row) => $row->where('plan_status', AiIntegration::PLAN_LIMITED), [
             'plan_status' => AiIntegration::PLAN_CONNECTED,
+            'plan_reason' => null,
             'plan_limited_until' => null,
         ]);
 
@@ -64,19 +66,7 @@ final class PlanState
             ? Carbon::instance($until)->setTimezone(config('app.timezone'))
             : now()->addMinutes((int) config('netsendo.ai.chatgpt_plan.limit_retry_minutes'));
 
-        // Not from sign_in_required: a late answer must not hide that a sign-in is needed
-        $changed = $this->update($plan, fn (Builder $row) => $row->where('plan_status', AiIntegration::PLAN_CONNECTED), [
-            'plan_status' => AiIntegration::PLAN_LIMITED,
-            'plan_limited_until' => $until,
-        ]);
-
-        if (! $changed) {
-            $this->update($plan, fn (Builder $row) => $row
-                ->where('plan_status', AiIntegration::PLAN_LIMITED)
-                ->where(fn (Builder $time) => $time
-                    ->whereNull('plan_limited_until')
-                    ->orWhere('plan_limited_until', '<', $until)), ['plan_limited_until' => $until]);
-
+        if (! $this->wait($plan, $until, null)) {
             return;
         }
 
@@ -90,20 +80,82 @@ final class PlanState
         ]);
     }
 
+    /** OpenAI does not accept connections from this server: the plan is tried again in a while. */
+    public function blocked(AiIntegration $plan): void
+    {
+        $until = now()->addMinutes((int) config('netsendo.ai.chatgpt_plan.limit_retry_minutes'));
+
+        if ($this->wait($plan, $until, AiIntegration::PLAN_BLOCKED)) {
+            $this->warn($plan, 'blocked');
+        }
+    }
+
+    /** The account has no such access: the plan rests until somebody signs in with another one. */
+    public function notIncluded(AiIntegration $plan): void
+    {
+        if ($this->needSignIn($plan, AiIntegration::PLAN_NOT_INCLUDED)) {
+            $this->warn($plan, 'not_included');
+        }
+    }
+
     /** The sign-in is gone: the plan rests until somebody signs in with a code again. */
     public function signInAgain(AiIntegration $plan): void
     {
-        $changed = $this->update($plan, fn (Builder $row) => $row->where('plan_status', '!=', AiIntegration::PLAN_SIGN_IN), [
+        if ($this->needSignIn($plan, null)) {
+            $this->warn($plan, 'sign_in');
+        }
+    }
+
+    /**
+     * The plan waits until a time. While it waits for one reason already, another one only makes
+     * the wait longer; when it was tried again after its wait, the new reason counts.
+     *
+     * @return bool whether people should hear about it
+     */
+    private function wait(AiIntegration $plan, CarbonInterface $until, ?string $reason): bool
+    {
+        // Not from sign_in_required: a late answer must not hide that a sign-in is needed
+        $changed = $this->update($plan, fn (Builder $row) => $row->where(fn (Builder $state) => $state
+            ->where('plan_status', AiIntegration::PLAN_CONNECTED)
+            ->orWhere(fn (Builder $tried) => $tried
+                ->where('plan_status', AiIntegration::PLAN_LIMITED)
+                ->where('plan_limited_until', '<=', now())
+                ->where(fn (Builder $other) => $reason === null
+                    ? $other->whereNotNull('plan_reason')
+                    : $other->whereNull('plan_reason')->orWhere('plan_reason', '!=', $reason)))), [
+                        'plan_status' => AiIntegration::PLAN_LIMITED,
+                        'plan_reason' => $reason,
+                        'plan_limited_until' => $until,
+                    ]);
+
+        if (! $changed) {
+            $this->update($plan, fn (Builder $row) => $row
+                ->where('plan_status', AiIntegration::PLAN_LIMITED)
+                ->where(fn (Builder $time) => $time
+                    ->whereNull('plan_limited_until')
+                    ->orWhere('plan_limited_until', '<', $until)), ['plan_limited_until' => $until]);
+        }
+
+        return $changed;
+    }
+
+    /** @return bool whether people should hear about it */
+    private function needSignIn(AiIntegration $plan, ?string $reason): bool
+    {
+        return $this->update($plan, fn (Builder $row) => $row->where('plan_status', '!=', AiIntegration::PLAN_SIGN_IN), [
             'plan_status' => AiIntegration::PLAN_SIGN_IN,
+            'plan_reason' => $reason,
             'plan_limited_until' => null,
         ]);
+    }
 
-        if ($changed) {
-            $this->notify($plan, 'warning', fn (string $locale): array => [
-                __('ai.chatgpt_plan.notifications.sign_in_title', [], $locale),
-                __('ai.chatgpt_plan.notifications.sign_in_message', [], $locale).' '.$this->successor($locale),
-            ]);
-        }
+    /** Tells what happened and who works for Brain instead. */
+    private function warn(AiIntegration $plan, string $text): void
+    {
+        $this->notify($plan, 'warning', fn (string $locale): array => [
+            __("ai.chatgpt_plan.notifications.{$text}_title", [], $locale),
+            __("ai.chatgpt_plan.notifications.{$text}_message", [], $locale).' '.$this->successor($locale),
+        ]);
     }
 
     /**

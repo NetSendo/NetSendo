@@ -31,7 +31,7 @@ final class PlanTokens
 
     private const LOCK_WAIT = 20;
 
-    private const LOCK_LIFE = 30;
+    private const LOCK_LIFE = 60;
 
     /** The last moment a TIMESTAMP column can hold. */
     private const MAX_TIMESTAMP = 2147483647;
@@ -42,7 +42,8 @@ final class PlanTokens
 
     /**
      * Saves the tokens of a new sign-in, the first or a repeated one, in the installation's
-     * single plan row, and makes the plan the model Brain uses for the person who signed in.
+     * single plan row. The first one makes the plan what Brain uses for the person who signed in;
+     * after a repeated one Brain's settings stay as they are.
      *
      * @param  array<string, mixed>  $tokens  OpenAI's answer to the token exchange
      *
@@ -51,6 +52,11 @@ final class PlanTokens
     public function accept(#[\SensitiveParameter] array $tokens, User $by): AiIntegration
     {
         if ($this->text($tokens, 'access_token') === null || $this->text($tokens, 'refresh_token') === null) {
+            throw new PlanRefused('refused');
+        }
+
+        // Without the account no request can be made, so the plan would only seem connected
+        if (! isset($this->columns($tokens)['oauth_account_id'])) {
             throw new PlanRefused('refused');
         }
 
@@ -64,10 +70,12 @@ final class PlanTokens
                 : $this->locked($this->renewalLock($existing), fn () => $this->store($tokens, $by));
         });
 
-        AiBrainSettings::getForUser($by->id)->update([
-            'preferred_integration_id' => $plan->id,
-            'preferred_model' => null,
-        ]);
+        if ($plan->wasRecentlyCreated) {
+            AiBrainSettings::getForUser($by->id)->update([
+                'preferred_integration_id' => $plan->id,
+                'preferred_model' => null,
+            ]);
+        }
 
         return $plan;
     }
@@ -201,7 +209,7 @@ final class PlanTokens
             }
 
             if ($plan->plan_status === AiIntegration::PLAN_SIGN_IN || blank($plan->oauth_refresh_token)) {
-                throw new PlanSignInRequired;
+                throw PlanState::obstacle() ?? new PlanSignInRequired;
             }
 
             return $stored() ?? $this->renew($plan);
@@ -265,6 +273,7 @@ final class PlanTokens
             'is_active' => true,
             'connected_by' => $by->id,
             'plan_status' => AiIntegration::PLAN_CONNECTED,
+            'plan_reason' => null,
             'plan_limited_until' => null,
             'default_model' => $plan->default_model ?: config('netsendo.ai.chatgpt_plan.models.0.model_id'),
         ])->save();

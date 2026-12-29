@@ -272,7 +272,7 @@ final class PlanClient
         $wall = $response->hasHeader('cf-mitigated') || ($status === 403 && str_starts_with(ltrim($text), '<'));
 
         return match (true) {
-            $wall => new PlanRefused('blocked', $status),
+            $wall => $this->blocked($plan, $status),
             $status === 429 => $this->planRefusal($plan, $error, $status) ?? new PlanRefused('temporary', $status),
             $status >= 500 => new PlanRefused('temporary', $status),
             default => new PlanRefused('refused', $status, $this->detail($plan, $error['message'] ?? $body['detail'] ?? null)),
@@ -313,7 +313,20 @@ final class PlanClient
             return new PlanLimitReached($until);
         }
 
-        return $this->says($error, ['usage_not_included']) ? new PlanRefused('not_included', $status) : null;
+        if ($this->says($error, ['usage_not_included'])) {
+            $this->state->notIncluded($plan);
+
+            return new PlanRefused(AiIntegration::PLAN_NOT_INCLUDED, $status);
+        }
+
+        return null;
+    }
+
+    private function blocked(AiIntegration $plan, int $status): PlanRefused
+    {
+        $this->state->blocked($plan);
+
+        return new PlanRefused(AiIntegration::PLAN_BLOCKED, $status);
     }
 
     /**

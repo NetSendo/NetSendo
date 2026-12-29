@@ -8,9 +8,13 @@ use App\Models\User;
 use App\Services\AI\ChatGptPlan\PlanLogin;
 use App\Services\AI\ChatGptPlan\PlanRefused;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ai\ChatGptPlan\Concerns\FakesChatGptPlan;
 use Tests\TestCase;
@@ -262,15 +266,63 @@ class PlanLoginTest extends TestCase
         Http::assertSentCount(1);
     }
 
-    public function test_an_outage_while_asking_ends_the_attempt(): void
+    /** @return list<string> what as many polls in a row say, each after its interval */
+    private function polls(int $times): array
     {
-        $this->fakeOpenAi(Http::response([], 500));
-        $this->login()->start($this->admin);
-        $this->travel(6)->seconds();
+        return array_map(function () {
+            $this->travel(6)->seconds();
 
-        $this->assertSame('failed', $this->login()->poll($this->admin));
-        $this->assertSame('expired', $this->login()->poll($this->admin));
-        Http::assertSentCount(2);
+            return $this->login()->poll($this->admin);
+        }, range(1, $times));
+    }
+
+    public function test_an_outage_while_asking_ends_the_attempt_only_when_it_lasts(): void
+    {
+        Log::spy();
+        $this->fakeOpenAi(Http::sequence()
+            ->push([], 500)->push([], 429)->push([], 403)
+            ->pushFailedConnection()->push([], 503)->push([], 500));
+        $this->login()->start($this->admin);
+
+        // The third answer is a proper one, so the count starts again
+        $this->assertSame(['pending', 'pending', 'pending', 'pending', 'pending', 'failed', 'expired'], $this->polls(7));
+        Http::assertSentCount(7);
+        Log::shouldHaveReceived('warning')->once()
+            ->with('ChatGPT plan: the sign-in failed.', ['step' => 'answer', 'problem' => 'status 500']);
+    }
+
+    public function test_the_exchange_is_tried_once_more_after_an_outage(): void
+    {
+        $tokens = ['access_token' => $this->jwt(), 'refresh_token' => 'refresh-new'];
+        $this->fakeOpenAi($this->approved(), Http::sequence()->push([], 502)->push($tokens));
+        $this->login()->start($this->admin);
+
+        $this->assertSame(['connected'], $this->polls(1));
+        Http::assertSentCount(4);
+    }
+
+    public function test_an_exchange_that_fails_twice_ends_the_attempt_and_leaves_no_secret_in_the_log(): void
+    {
+        $logged = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $log) use (&$logged) {
+            $logged[] = $log->message.json_encode($log->context);
+        });
+        $this->fakeOpenAi($this->approved(), Http::sequence()
+            ->pushFailedConnection('auth-code-secret')->pushFailedConnection('verifier-secret'));
+        $this->login()->start($this->admin);
+
+        $this->assertSame(['failed', 'expired'], $this->polls(2));
+        $this->assertSame(
+            ['ChatGPT plan: the sign-in failed.'.json_encode(['step' => 'exchange', 'problem' => ConnectionException::class])],
+            $logged,
+        );
+    }
+
+    public function test_the_time_between_questions_has_an_upper_limit(): void
+    {
+        $this->fakeOpenAi(code: ['interval' => 3600]);
+
+        $this->assertSame(30, $this->login()->start($this->admin)['interval']);
     }
 
     #[DataProvider('failedExchanges')]
@@ -291,6 +343,7 @@ class PlanLoginTest extends TestCase
             'refused' => [['error' => 'invalid_grant'], 400],
             'not JSON' => ['<html>', 200],
             'no refresh token' => [['access_token' => 'a.b.c'], 200],
+            'no account' => [['access_token' => 'a.b.c', 'refresh_token' => 'r'], 200],
         ];
     }
 
@@ -344,7 +397,7 @@ class PlanLoginTest extends TestCase
                 if (++$asked === 1) {
                     $this->login()->start($this->admin);
 
-                    return Http::response([], 500);
+                    return Http::response([], 400);
                 }
 
                 return Http::response([], 403);

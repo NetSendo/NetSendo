@@ -27,6 +27,12 @@ class AiIntegration extends Model
 
     public const PLAN_LIMITED = 'limited';
 
+    /** plan_reason: the account has no such access, so the plan rests until another sign-in */
+    public const PLAN_NOT_INCLUDED = 'not_included';
+
+    /** plan_reason: OpenAI does not accept connections from this server; tried again like a limit */
+    public const PLAN_BLOCKED = 'blocked';
+
     /** Added to model names in usage records, so that usage on the plan is priced at zero. */
     public const PLAN_MODEL_MARK = ' (ChatGPT plan)';
 
@@ -111,7 +117,7 @@ class AiIntegration extends Model
         }
 
         return $this->plan_status === self::PLAN_CONNECTED
-            || ($this->plan_status === self::PLAN_LIMITED && (bool) $this->plan_limited_until?->isPast());
+            || ($this->plan_status === self::PLAN_LIMITED && $this->plan_limited_until !== null && !$this->plan_limited_until->isFuture());
     }
 
     /** The model name to record usage under. Never send it to the provider. */
@@ -365,7 +371,7 @@ class AiIntegration extends Model
                     ->where('plan_status', self::PLAN_CONNECTED)
                     ->orWhere(fn ($limited) => $limited
                         ->where('plan_status', self::PLAN_LIMITED)
-                        ->where('plan_limited_until', '<', now()))));
+                        ->where('plan_limited_until', '<=', now()))));
         });
     }
 

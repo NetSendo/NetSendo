@@ -82,11 +82,20 @@ class PlanStateTest extends TestCase
         $this->assertSame(['openai'], AiIntegration::usable()->pluck('provider')->all());
         $this->assertSame('openai', $this->defaultProvider());
 
-        $this->travel(11)->minutes();
+        // The very second the limit ends counts as after it, in the model and in the query alike
+        $this->travelTo($plan->plan_limited_until);
 
         $this->assertTrue($plan->isUsable());
         $this->assertContains(AiIntegration::CHATGPT_PLAN, AiIntegration::usable()->pluck('provider')->all());
         $this->assertSame(AiIntegration::CHATGPT_PLAN, $this->defaultProvider());
+    }
+
+    public function test_a_limit_without_a_time_is_not_over(): void
+    {
+        $plan = $this->plan(['plan_status' => AiIntegration::PLAN_LIMITED]);
+
+        $this->assertFalse($plan->isUsable());
+        $this->assertSame(0, AiIntegration::usable()->count());
     }
 
     public function test_the_switch_hides_the_provider_and_keeps_the_row(): void
@@ -128,6 +137,9 @@ class PlanStateTest extends TestCase
             $this->assertStringNotContainsString($value, $plan->toJson());
         }
 
+        // The page tells why the plan rests
+        $this->assertArrayHasKey('plan_reason', $plan->toArray());
+
         $row = DB::table('ai_integrations')->where('id', $plan->id)->first();
         $this->assertNotSame($access, $row->oauth_access_token);
         $this->assertNotSame('refresh-test', $row->oauth_refresh_token);
@@ -138,9 +150,10 @@ class PlanStateTest extends TestCase
     {
         $plan = $this->plan();
 
-        $plan->update(['oauth_refresh_token' => 'other', 'plan_status' => AiIntegration::PLAN_SIGN_IN]);
+        $plan->update(['oauth_refresh_token' => 'other', 'plan_status' => AiIntegration::PLAN_SIGN_IN, 'plan_reason' => 'blocked']);
 
         $this->assertSame('refresh-test', $plan->refresh()->oauth_refresh_token);
+        $this->assertNull($plan->plan_reason);
         $this->assertSame(AiIntegration::PLAN_CONNECTED, $plan->plan_status);
     }
 
