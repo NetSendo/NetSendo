@@ -34,6 +34,13 @@ export function useAttachments(limits) {
     const tooLarge = (kind) =>
         t("brain.attachments.error_too_large", { limit: Math.round((maxBytes(kind) / MB) * 10) / 10 });
 
+    const unsupported = (type) => {
+        if (limits.pdf) return t("brain.attachments.error_unsupported");
+        return type === PDF_TYPE
+            ? t("brain.attachments.error_pdf_unavailable")
+            : t("brain.attachments.error_unsupported_no_pdf");
+    };
+
     const isListed = (item) => items.value.some(({ key }) => key === item.key);
 
     const fail = (item, error) => {
@@ -125,7 +132,7 @@ export function useAttachments(limits) {
             items.value.push(item);
 
             if (!types.includes(file.type)) {
-                fail(item, t("brain.attachments.error_unsupported"));
+                fail(item, unsupported(file.type));
             } else if (taken >= limits.max_files) {
                 fail(item, t("brain.attachments.error_too_many", { max: limits.max_files }));
             } else {

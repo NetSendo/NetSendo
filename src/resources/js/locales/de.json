@@ -9238,7 +9238,9 @@
             "image_alt": "Foto: {name}",
             "error_too_many": "Zu viele Dateien. Das Limit pro Nachricht ist {max}.",
             "error_too_large": "Diese Datei ist zu groß. Das Limit beträgt {limit} MB.",
-            "error_unsupported": "Diese Art von Datei kann nicht hinzugefügt werden.",
+            "error_unsupported": "Diese Art von Datei kann nicht hinzugefügt werden. Möglich sind JPG, PNG, WebP, GIF und PDF.",
+            "error_unsupported_no_pdf": "Diese Art von Datei kann nicht hinzugefügt werden. Möglich sind JPG, PNG, WebP und GIF.",
+            "error_pdf_unavailable": "Diese Installation kann keine PDF-Dateien lesen. Sie können Bilder hinzufügen.",
             "error_failed": "Die Datei konnte nicht hochgeladen werden. Bitte erneut versuchen."
         },
         "tools": {

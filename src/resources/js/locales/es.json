@@ -9589,7 +9589,9 @@
             "image_alt": "Foto: {name}",
             "error_too_many": "Demasiados archivos. El límite por mensaje es {max}.",
             "error_too_large": "Este archivo es demasiado grande. El límite es de {limit} MB.",
-            "error_unsupported": "No se puede añadir este tipo de archivo.",
+            "error_unsupported": "No se puede añadir este tipo de archivo. Puedes añadir JPG, PNG, WebP, GIF o PDF.",
+            "error_unsupported_no_pdf": "No se puede añadir este tipo de archivo. Puedes añadir JPG, PNG, WebP o GIF.",
+            "error_pdf_unavailable": "Esta instalación no puede leer archivos PDF. Puedes añadir imágenes.",
             "error_failed": "No se pudo subir el archivo. Inténtalo de nuevo."
         },
         "tools": {

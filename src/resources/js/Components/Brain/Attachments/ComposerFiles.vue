@@ -1,8 +1,9 @@
 <script setup>
+import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 /** The files of the message being written, above the text field. */
-defineProps({
+const props = defineProps({
     // Of useAttachments()
     items: { type: Array, required: true },
 });
@@ -10,17 +11,48 @@ defineProps({
 defineEmits(["remove"]);
 
 const { t } = useI18n();
+
+const list = ref(null);
+
+/** Scrolls the row, and only the row, until the chip is in view. */
+const reveal = (key) => {
+    const row = list.value;
+    const chip = row?.querySelector(`[data-key="${key}"]`);
+    if (!chip) return;
+
+    const bottom = chip.offsetTop + chip.offsetHeight;
+    if (bottom > row.scrollTop + row.clientHeight) row.scrollTop = bottom - row.clientHeight;
+    if (chip.offsetTop < row.scrollTop) row.scrollTop = chip.offsetTop;
+};
+
+// A chip that was added or refused below the fold would look as if nothing had happened
+watch(
+    () => props.items.map(({ key, status }) => ({ key, refused: status === "error" })),
+    (now, before) => {
+        const known = new Map(before.map(({ key, refused }) => [key, refused]));
+        const changed = now.filter(({ key, refused }) => !known.has(key) || (refused && !known.get(key)));
+        const shown = changed.findLast(({ refused }) => refused) ?? changed.at(-1);
+        if (shown) reveal(shown.key);
+    },
+    { flush: "post" },
+);
 </script>
 
 <template>
-    <ul v-if="items.length" class="mb-3 flex max-h-40 flex-wrap gap-2 overflow-y-auto">
+    <!-- "relative": the place of a chip is measured from the row -->
+    <ul
+        v-if="items.length"
+        ref="list"
+        class="relative mb-3 grid max-h-40 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]"
+    >
         <li
             v-for="item in items"
             :key="item.key"
-            class="flex w-full min-w-0 items-center gap-2 rounded-xl border p-1.5 pr-1 text-xs sm:w-64"
+            :data-key="item.key"
+            class="flex min-w-0 items-center gap-2 rounded-xl border p-1.5 pr-1 text-xs"
             :class="
                 item.status === 'error'
-                    ? 'border-rose-300 bg-rose-50 dark:border-rose-500/40 dark:bg-rose-500/10'
+                    ? 'col-span-full border-rose-300 bg-rose-50 dark:border-rose-500/40 dark:bg-rose-500/10'
                     : 'border-slate-200 bg-slate-50 dark:border-slate-600 dark:bg-slate-700/50'
             "
         >
