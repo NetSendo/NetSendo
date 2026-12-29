@@ -146,12 +146,9 @@ class PlaybookService
                 continue;
             }
 
-            $message = $this->generateEmailMessage($user, $def, $item, $options);
+            $message = $this->generateEmailMessage($user, $def, $item, $options, $mailboxId);
             if (!$message) {
                 return ['funnel' => null, 'message_ids' => $messageIds, 'errors' => ["Content generation failed for {$item['key']}"]];
-            }
-            if ($mailboxId && !$message->mailbox_id) {
-                $message->update(['mailbox_id' => $mailboxId]);
             }
             $emailMessages[$item['key']] = $message;
             $messageIds[] = $message->id;
@@ -229,7 +226,7 @@ class PlaybookService
      * Generate one playbook e-mail with the LLM and persist it as a
      * funnel-ready Message (status 'ready' — invisible to the broadcast cron).
      */
-    protected function generateEmailMessage(User $user, array $def, array $item, array $options): ?Message
+    protected function generateEmailMessage(User $user, array $def, array $item, array $options, ?int $mailboxId): ?Message
     {
         $settings = AiBrainSettings::getForUser($user->id);
         $strategy = $settings->getStrategyForAgent('campaign');
@@ -276,6 +273,7 @@ PROMPT;
 
             return Message::create([
                 'user_id' => $user->id,
+                'mailbox_id' => $mailboxId,
                 'subject' => $data['subject'],
                 'preheader' => $data['preheader'] ?? '',
                 'content' => $data['content'],

@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\Brain\Projects;
 
+use App\Models\ActivityLog;
 use App\Models\AiActionPlanStep;
 use App\Models\AiBrainSettings;
 use App\Models\BrainProject;
 use App\Models\ContactList;
 use App\Models\Mailbox;
 use App\Models\Message;
+use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Projects\CurrentProject;
@@ -247,6 +249,152 @@ class ProjectSenderTest extends TestCase
         $this->assertSame('a@a.example', $this->sendStep()->result['sender']);
     }
 
+    /** A draft of Brain that nobody addressed yet, with the mailbox somebody may already have put on it. */
+    private function draft(?Mailbox $mailbox = null): Message
+    {
+        return Message::create([
+            'user_id' => $this->user->id, 'subject' => 'Again', 'content' => '<p>Text</p>',
+            'channel' => 'email', 'type' => 'broadcast', 'status' => 'draft', 'mailbox_id' => $mailbox?->id,
+        ]);
+    }
+
+    /** Brain sends or schedules an existing message to these lists. */
+    private function address(Message $message, array $lists, array $config = [], ?BrainProject $project = null): AiActionPlanStep
+    {
+        $this->runPlan($project, 'campaign', [['schedule_send', [
+            'message_id' => $message->id,
+            'list_ids' => array_map(fn (ContactList $list) => $list->id, $lists),
+            ...$config,
+        ]]]);
+
+        return $this->sendStep();
+    }
+
+    public function test_a_message_addressed_again_gets_the_mailbox_of_the_new_lists(): void
+    {
+        [, $boxA, $inA] = $this->business('A', 'a@a.example');
+        [, $boxB, $inB] = $this->business('B', 'b@b.example');
+        $message = $this->draft();
+
+        $this->address($message, [$inA]);
+        $this->assertSame($boxA->id, $message->fresh()->mailbox_id);
+
+        $step = $this->address($message, [$inB]);
+
+        $this->assertSame('completed', $step->status);
+        $this->assertSame($boxB->id, $message->fresh()->mailbox_id);
+        $this->assertSame('b@b.example', $step->result['sender']);
+    }
+
+    public function test_the_automatic_mailbox_is_cleared_when_the_new_lists_have_none(): void
+    {
+        [, $boxA, $inA] = $this->business('A', 'a@a.example');
+        [, , $inB] = $this->business('B', 'b@b.example');
+        $message = $this->draft();
+        $this->address($message, [$inA]);
+        $this->assertSame($boxA->id, $message->fresh()->mailbox_id);
+
+        $step = $this->address($message, [$inA, $inB]);
+
+        $this->assertSame('completed', $step->status);
+        $this->assertNull($message->fresh()->mailbox_id);
+        $this->assertArrayNotHasKey('sender', $step->result);
+    }
+
+    public function test_a_mailbox_the_owner_chose_stays_when_the_message_is_addressed_again(): void
+    {
+        [, , $inA] = $this->business('A', 'a@a.example');
+        [, , $inB] = $this->business('B', 'b@b.example');
+        $chosen = $this->mailbox('chosen@a.example');
+        $message = $this->draft($chosen);
+        $message->contactLists()->sync([$inA->id]);
+
+        $step = $this->address($message, [$inB]);
+
+        $this->assertSame('completed', $step->status);
+        $this->assertSame($chosen->id, $message->fresh()->mailbox_id);
+        $this->assertArrayNotHasKey('sender', $step->result);
+    }
+
+    public function test_a_mailbox_the_steps_config_names_stays(): void
+    {
+        [, , $inA] = $this->business('A', 'a@a.example');
+        [, , $inB] = $this->business('B', 'b@b.example');
+        $named = $this->mailbox('named@a.example');
+        $message = $this->draft($named);
+        $message->contactLists()->sync([$inA->id]);
+
+        $step = $this->address($message, [$inB], ['mailbox_id' => $named->id]);
+
+        $this->assertSame($named->id, $message->fresh()->mailbox_id);
+        $this->assertArrayNotHasKey('sender', $step->result);
+    }
+
+    public function test_an_account_without_projects_keeps_a_mailbox_when_addressing_again_and_asks_nothing(): void
+    {
+        $box = $this->mailbox('account@example.com');
+        $first = $this->listIn(null, 'First', 1);
+        $second = $this->listIn(null, 'Second', 1);
+        $message = $this->draft($box);
+        $message->contactLists()->sync([$first->id]);
+
+        $step = $this->address($message, [$second]);
+
+        $this->assertSame('completed', $step->status);
+        $this->assertSame($box->id, $message->fresh()->mailbox_id);
+        $this->assertArrayNotHasKey('sender', $step->result);
+
+        $message = $message->fresh();
+        $this->sender->readdress($this->user, $message, fn () => $this->fail('the lists were read'), [$second->id]);
+        DB::enableQueryLog();
+
+        $answer = $this->sender->readdress($this->user, $message, fn () => $this->fail('the lists were read'), [$second->id]);
+
+        $this->assertSame([$box->id, false], $answer);
+        $this->assertSame([], DB::getQueryLog());
+    }
+
+    public function test_a_lists_mailbox_that_is_inactive_does_not_count_as_its_own(): void
+    {
+        $inactive = $this->mailbox('list@a.example', ['is_active' => false]);
+        [, $box, $list] = $this->business('A', 'a@a.example', ['default_mailbox_id' => $inactive->id]);
+        $message = $this->draft();
+
+        $this->address($message, [$list]);
+
+        $this->assertSame($box->id, $message->fresh()->mailbox_id);
+    }
+
+    public function test_a_send_scheduled_for_later_stores_the_mailbox(): void
+    {
+        [, $box, $list] = $this->business('A', 'a@a.example');
+        $message = $this->draft();
+
+        $step = $this->address($message, [$list], ['send_at' => now()->addDays(3)->format('Y-m-d H:i')]);
+
+        $this->assertSame('completed', $step->status);
+        $this->assertTrue($message->fresh()->send_at->isFuture());
+        $this->assertSame($box->id, $message->fresh()->mailbox_id);
+        $this->assertSame('a@a.example', $step->result['sender']);
+    }
+
+    public function test_a_blocked_send_saves_no_mailbox(): void
+    {
+        [, , $list] = $this->business('A', 'a@a.example');
+        $this->listIn(null, 'Other', 0);
+        Subscriber::factory()->create(['user_id' => $this->user->id])
+            ->contactLists()->attach($list->id, ['status' => 'active', 'subscribed_at' => now()]);
+        AiBrainSettings::getForUser($this->user->id)->update([
+            'strategy_settings' => ['campaign' => ['max_audience_per_campaign' => 1]],
+        ]);
+        $message = $this->draft();
+
+        $step = $this->address($message, [$list]);
+
+        $this->assertSame('failed', $step->status);
+        $this->assertNull($message->fresh()->mailbox_id);
+    }
+
     public function test_an_sms_message_gets_no_mailbox(): void
     {
         [$a, , $list] = $this->business('A', 'a@a.example');
@@ -289,6 +437,11 @@ class ProjectSenderTest extends TestCase
             Message::whereIn('id', $step->result['message_ids'])->pluck('mailbox_id')->unique()->all(),
         );
         $this->assertSame('b@b.example', $step->result['sender']);
+        // One write per e-mail: the activity log has its creation and no update after it
+        $this->assertSame(
+            ['message.created'],
+            ActivityLog::where('model_type', Message::class)->pluck('action')->unique()->values()->all(),
+        );
     }
 
     public function test_the_emails_of_a_welcome_funnel_of_an_account_without_projects_are_as_before(): void

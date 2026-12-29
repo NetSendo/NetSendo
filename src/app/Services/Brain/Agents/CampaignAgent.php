@@ -652,12 +652,11 @@ PROMPT;
             : $message->crmContacts()->get());
 
         // Lists without a mailbox of their own send from their project's mailbox
-        $sender = [];
-        if (!$message->mailbox_id && $message->channel === 'email'
-            && ($mailboxId = app(ProjectSender::class)->mailboxId($user, $listIds, $message->type))) {
-            $message->mailbox_id = $mailboxId;
-            $sender = ['sender' => Mailbox::find($mailboxId)->from_email];
-        }
+        // The relation query still reads the lists the message has now: they are replaced on save
+        [$message->mailbox_id, $written] = app(ProjectSender::class)->readdress(
+            $user, $message, fn () => $message->contactLists()->pluck('contact_lists.id')->all(), $listIds,
+        );
+        $sender = $written ? ['sender' => Mailbox::find($message->mailbox_id)->from_email] : [];
 
         $recipients = $message->getUniqueRecipients();
         $recipientsCount = $recipients->count();

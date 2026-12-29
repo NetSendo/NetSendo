@@ -4,7 +4,9 @@ namespace App\Services\Brain\Projects;
 
 use App\Models\ContactList;
 use App\Models\Mailbox;
+use App\Models\Message;
 use App\Models\User;
+use Closure;
 
 /**
  * Which mailbox Brain writes on a message: the sender follows the recipient lists, so mail to one
@@ -49,6 +51,35 @@ final class ProjectSender
         $mailbox = $mailboxId ? Mailbox::where('user_id', $user->id)->active()->find($mailboxId) : null;
 
         return $mailbox && $mailbox->canSendType($type) && ! $mailbox->hasReachedDailyLimit() ? $mailbox->id : null;
+    }
+
+    /**
+     * The mailbox a message should carry once Brain addresses it to these lists.
+     *
+     * Nothing records who wrote a mailbox on a message. One that is exactly the rule's answer for the
+     * lists the message has now counts as written by the rule and is decided again, also to none;
+     * any other one was somebody's choice and stays.
+     *
+     * @param  Closure(): int[]  $currentListIds  read only when the answer depends on them
+     * @param  int[]  $newListIds
+     * @return array{0: ?int, 1: bool} the mailbox, and whether the rule wrote it now
+     */
+    public function readdress(User $user, Message $message, Closure $currentListIds, array $newListIds): array
+    {
+        $kept = [$message->mailbox_id, false];
+
+        // An SMS has no mailbox
+        if ($message->channel !== 'email' || ! $this->directory->hasAny($user->id)) {
+            return $kept;
+        }
+
+        if ($message->mailbox_id && (int) $message->mailbox_id !== $this->mailboxId($user, $currentListIds(), $message->type)) {
+            return $kept;
+        }
+
+        $mailboxId = $this->mailboxId($user, $newListIds, $message->type);
+
+        return [$mailboxId, $mailboxId !== null];
     }
 
     private function hasOwnMailbox(ContactList $list, string $type): bool
