@@ -152,14 +152,16 @@ final class ResponsesToolFormat extends ToolFormat
     }
 
     /**
-     * A UUID that names the conversation, the same in each of its turns: they all begin with the
-     * same system text and the same first item.
+     * A UUID that names the conversation, the same in each of its turns. Without a name from the
+     * caller it comes from what all the turns begin with: the system text and the first item.
      *
      * @param  list<array<string, mixed>|\stdClass>  $input
+     * @param  ?string  $conversation  the caller's own name for it
      */
-    public static function session(AiIntegration $plan, string $instructions, array $input): string
+    public static function session(AiIntegration $plan, string $instructions, array $input, ?string $conversation = null): string
     {
-        $hash = hash('sha256', json_encode([$plan->id, $instructions, $input[0] ?? null], self::JSON | JSON_THROW_ON_ERROR));
+        $named = $conversation !== null ? [$plan->id, $conversation] : [$plan->id, $instructions, $input[0] ?? null];
+        $hash = hash('sha256', json_encode($named, self::JSON | JSON_THROW_ON_ERROR));
 
         // Version 8 is the one for ids made in a way of one's own
         return sprintf(

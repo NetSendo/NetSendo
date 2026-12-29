@@ -35,7 +35,10 @@ final class PlanRefused extends PlanException
 
     protected function sentence(?string $language, ?string $timezone): string
     {
-        $sentence = __("ai.chatgpt_plan.errors.{$this->reason}", [], $language);
+        // 200: the answer itself said that it failed, so the code would only confuse
+        $sentence = $this->reason === 'refused' && ! in_array($this->status, [0, 200], true)
+            ? __('ai.chatgpt_plan.errors.refused_code', ['code' => $this->status], $language)
+            : __("ai.chatgpt_plan.errors.{$this->reason}", [], $language);
 
         return filled($this->detail) ? "{$sentence} {$this->detail}" : $sentence;
     }

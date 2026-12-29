@@ -18,6 +18,7 @@ use App\Services\AI\ChatGptPlan\PlanRefused;
 use App\Services\AI\ChatGptPlan\PlanSignInRequired;
 use App\Services\AI\ChatGptPlan\PlanState;
 use App\Services\AI\Providers\OpenAiProvider;
+use App\Services\AI\Tools\ResponsesToolFormat;
 use App\Services\Brain\Operator\OperatorRefused;
 use App\Services\Brain\Operator\OperatorRunner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -98,6 +99,22 @@ class PlanStandInTest extends TestCase
     private function asksForIntent(Request $request): bool
     {
         return str_contains($request->body(), "Classify the user's intent");
+    }
+
+    public function test_a_chat_keeps_one_session_on_both_of_its_paths(): void
+    {
+        $plan = $this->plan();
+        $this->planStops([$this->sse(
+            ['type' => 'response.output_text.delta', 'delta' => 'Hi'],
+            ['type' => 'response.output_item.done', 'item' => ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => 'Hi']]]],
+            ['type' => 'response.completed', 'response' => ['model' => 'gpt-5.5']],
+        ), 200]);
+
+        $this->postJson('/brain/api/chat', ['message' => 'Hello there'])->assertOk()->assertJsonPath('message', 'Hi');
+        $this->stream();
+
+        $chat = ResponsesToolFormat::session($plan, '', [], 'chat:'.AiConversation::sole()->id);
+        $this->assertCount(2, Http::recorded(fn (Request $request) => $request->hasHeader('session_id', $chat)));
     }
 
     /** OpenAI's own provider with a stream that does not go to cURL, which Http::fake() cannot reach */

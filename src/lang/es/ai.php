@@ -11,6 +11,7 @@ return [
             'temporary' => 'El plan de ChatGPT no responde en este momento. Inténtalo de nuevo en unos instantes.',
             'incomplete' => 'La respuesta del plan de ChatGPT se ha cortado. Inténtalo de nuevo.',
             'refused' => 'OpenAI ha rechazado la solicitud.',
+            'refused_code' => 'OpenAI ha rechazado la solicitud (código :code).',
             'throttled' => 'Demasiados intentos de inicio de sesión. Espera unos minutos e inténtalo de nuevo.',
             'switched_off' => 'El plan de ChatGPT está desactivado en este NetSendo.',
         ],

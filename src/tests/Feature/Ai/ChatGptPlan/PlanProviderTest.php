@@ -20,6 +20,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -500,7 +501,12 @@ class PlanProviderTest extends TestCase
         $this->thrown(ToolRequestTimedOut::class, fn () => $this->ask($plan));
         $this->assertSame(120, $timeout);
         $this->assertSame('temporary', $this->thrown(PlanRefused::class, fn () => $this->ai()->generateContent('Hi', $plan))->reason);
-        $this->assertSame(300, $timeout);
+        $this->assertSame(240, $timeout);
+        config(['netsendo.ai.chatgpt_plan.stream_deadline' => 60, 'netsendo.ai.chatgpt_plan.request_deadline' => 50]);
+        $this->thrown(PlanRefused::class, fn () => $this->ai()->generateContent('Hi', $plan));
+        $this->assertSame(50, $timeout);
+        $this->thrown(PlanRefused::class, fn () => iterator_to_array($this->ai()->getProvider($plan)->generateTextStream('Hi')));
+        $this->assertSame(60, $timeout);
 
         $answer = fn () => Http::response('down', 503);
         $this->assertSame(503, $this->thrown(PlanRefused::class, fn () => $this->ask($plan))->status);
@@ -570,6 +576,53 @@ class PlanProviderTest extends TestCase
         )]);
 
         $this->assertSame('Hello', $this->ask($this->plan())->text);
+    }
+
+    public function test_a_conversation_named_by_its_caller_keeps_its_session_whatever_is_said(): void
+    {
+        $done = [$this->message('Done.'), $this->completed()];
+        $this->answers($done, $done, $done, $done);
+        $plan = $this->plan();
+        $provider = $this->ai()->getProvider($plan);
+
+        $provider->generateText('First', null, ['session' => 'chat:7']);
+        iterator_to_array($provider->generateTextStream('Second', null, ['session' => 'chat:7']));
+        $provider->generateText('Second', null, ['session' => 'chat:8']);
+        $provider->generateText('Second');
+
+        $sessions = array_map(fn (int $i) => $this->sent($i)->header('session_id')[0], range(0, 3));
+        $this->assertSame($sessions[0], $sessions[1]);
+        $this->assertCount(3, array_unique($sessions));
+        $this->assertTrue(Str::isUuid($sessions[0]));
+        $this->assertStringNotContainsString('chat:7', $this->sent()->body());
+    }
+
+    public function test_the_live_stream_carries_a_refusal_in_words(): void
+    {
+        $this->answers([['type' => 'response.refusal.delta', 'delta' => 'I cannot '], ['type' => 'response.refusal.delta', 'delta' => 'do that.'], $this->completed()]);
+
+        $this->assertSame(['I cannot ', 'do that.'], iterator_to_array($this->ai()->getProvider($this->plan())->generateTextStream('Hi'), false));
+    }
+
+    public function test_an_answer_cut_off_and_a_replaced_model_are_in_the_log(): void
+    {
+        Log::spy();
+        $this->answers([$this->message('Half'), $this->incomplete('max_output_tokens')]);
+
+        $this->thrown(PlanRefused::class, fn () => $this->ai()->getProvider($this->plan())->generateText('Hi', 'claude-opus-4'));
+
+        Log::shouldHaveReceived('warning')->once()
+            ->with('ChatGPT plan: a request was not answered.', ['reason' => 'incomplete', 'status' => 200]);
+        Log::shouldHaveReceived('debug')->once()
+            ->with('ChatGPT plan: a model it does not have was replaced.', ['asked' => 'claude-opus-4', 'used' => 'gpt-5.5']);
+    }
+
+    public function test_a_turn_that_cannot_be_written_down_is_refused(): void
+    {
+        $call = ['role' => 'assistant', 'text' => null, 'calls' => [['id' => 'a', 'name' => 'send_mail', 'arguments' => ['to' => INF]]]];
+
+        $this->assertSame('refused', $this->thrown(PlanRefused::class, fn () => $this->ask($this->plan(), [self::USER, $call]))->reason);
+        Http::assertNothingSent();
     }
 
     public function test_a_conversation_keeps_its_session(): void

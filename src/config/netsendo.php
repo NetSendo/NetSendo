@@ -37,8 +37,11 @@ return [
             'client_version' => '99.0.0',
             'reasoning_effort' => 'low',
             'instructions' => 'You are NetSendo Brain, the assistant of a marketing and CRM application.',
-            // Seconds
-            'request_timeout' => 300,
+            // Seconds: the longest silence, the longest answer in one piece, the longest live one.
+            // The first two stay below the 300 after which the web server gives a page up.
+            'request_timeout' => 240,
+            'request_deadline' => 280,
+            'stream_deadline' => 600,
             'renew_before_seconds' => 300,
             // Wait after a usage limit when no reset time is given
             'limit_retry_minutes' => 15,

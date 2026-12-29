@@ -122,7 +122,9 @@ class PlanLoginTest extends TestCase
         } catch (PlanRefused $e) {
             $this->assertSame($reason, $e->reason);
             $this->assertSame($status, $e->status);
-            $this->assertSame(__("ai.chatgpt_plan.errors.{$reason}"), $e->getMessage());
+            $this->assertSame($reason === 'refused'
+                ? __('ai.chatgpt_plan.errors.refused_code', ['code' => $status])
+                : __("ai.chatgpt_plan.errors.{$reason}"), $e->getMessage());
         }
     }
 

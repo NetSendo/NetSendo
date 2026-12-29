@@ -12,7 +12,10 @@ use App\Services\AI\ChatGptPlan\PlanModels;
 use App\Services\AI\ChatGptPlan\PlanRefused;
 use App\Services\AI\ChatGptPlan\PlanSignInRequired;
 use App\Services\AI\ChatGptPlan\PlanTokens;
+use GuzzleHttp\Psr7\Exception\TimeoutException;
+use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\PumpStream;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
@@ -20,6 +23,7 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 use Tests\Feature\Ai\ChatGptPlan\Concerns\FakesChatGptPlan;
 use Tests\TestCase;
@@ -66,12 +70,12 @@ class PlanClientTest extends TestCase
      * @param  class-string<PlanException>  $class
      * @param  ?list<array<string, mixed>>  $seen  filled with the events that came before the refusal
      */
-    private function refusal(string $class, AiIntegration $plan, ?array &$seen = null): PlanException
+    private function refusal(string $class, AiIntegration $plan, ?array &$seen = null, array $body = ['model' => 'gpt-5.5']): PlanException
     {
         $seen = [];
 
         try {
-            foreach ($this->client()->events($plan, ['model' => 'gpt-5.5'], 'session-1') as $event) {
+            foreach ($this->client()->events($plan, $body, 'session-1') as $event) {
                 $seen[] = $event;
             }
         } catch (PlanException $e) {
@@ -143,8 +147,9 @@ class PlanClientTest extends TestCase
         });
         $this->assertTrue($options['stream']);
         $this->assertFalse($options['allow_redirects']);
-        $this->assertSame(300, $options['timeout']);
-        $this->assertSame(300, $options['read_timeout']);
+        $this->assertSame(240, $options['timeout']);
+        // Also for the headers, so not the short time of a single read
+        $this->assertSame(240, $options['read_timeout']);
     }
 
     public function test_the_residency_header_is_sent_when_the_account_has_one(): void
@@ -336,7 +341,10 @@ class PlanClientTest extends TestCase
 
         $e = $this->assertRefused($reason, $status, $this->plan());
 
-        $this->assertSame(__("ai.chatgpt_plan.errors.{$reason}").($detail === null ? '' : " {$detail}"), $e->getMessage());
+        $sentence = $reason === 'refused'
+            ? __('ai.chatgpt_plan.errors.refused_code', ['code' => $status])
+            : __("ai.chatgpt_plan.errors.{$reason}");
+        $this->assertSame($sentence.($detail === null ? '' : " {$detail}"), $e->getMessage());
         Http::assertSentCount(1);
     }
 
@@ -435,8 +443,92 @@ class PlanClientTest extends TestCase
             $this->assertStringEndsWith('for model gpt-5.5.', $e->getMessage());
         }
 
-        $this->assertSame([], $logged);
+        // Once each, by reason and status alone
+        $this->assertSame(array_map(
+            fn (int $status) => 'ChatGPT plan: a request was not answered.'.json_encode(['reason' => 'refused', 'status' => $status]),
+            [400, 422, 200],
+        ), $logged);
         $this->assertSame(0, Notification::count());
+    }
+
+    /**
+     * A connection that delivers its parts one read at a time. A number is a read that ended after
+     * so many seconds without data, on the clock of the test.
+     *
+     * @param  list<string|int>  $parts
+     */
+    private function connection(array $parts): StreamInterface
+    {
+        return FnStream::decorate(Utils::streamFor(''), [
+            'eof' => function () use (&$parts) {
+                return $parts === [];
+            },
+            'read' => function () use (&$parts) {
+                $part = array_shift($parts);
+
+                if (is_int($part)) {
+                    $this->travel($part)->seconds();
+
+                    throw new TimeoutException('Unable to read from stream: timed out');
+                }
+
+                return $part;
+            },
+        ]);
+    }
+
+    public function test_a_pause_is_not_the_end_of_an_answer(): void
+    {
+        $this->freezeSecond();
+        $delta = $this->sse(self::DELTA);
+        Http::fake([self::RESPONSES => Http::sequence()
+            ->push($this->connection([$delta, 3, 3, 3, $delta, 3, 3, 3, $this->sse(self::COMPLETED)]))
+            // Silent for as long as is allowed
+            ->push($this->connection([$delta, 3, 3, 3, 3, $delta]))
+            // Never silent for long, but without an end
+            ->push($this->connection([$delta, 6, $delta, 6, $delta, 6, $delta, 6, $this->sse(self::COMPLETED)]))]);
+        $plan = $this->plan();
+        $ask = fn () => iterator_to_array($this->client()->events($plan, [], 'session-1', 10, 20), false);
+
+        $this->assertSame([self::DELTA, self::DELTA, self::COMPLETED], $ask());
+
+        foreach ([12, 24] as $seconds) {
+            $start = now();
+            try {
+                $ask();
+                $this->fail('The answer passed for a whole one.');
+            } catch (PlanRefused $e) {
+                $this->assertSame('incomplete', $e->reason);
+                $this->assertEquals($seconds, $start->diffInSeconds(now()));
+            }
+        }
+    }
+
+    public function test_a_line_may_be_long_but_not_endless(): void
+    {
+        $long = ['type' => 'response.output_item.done', 'item' => ['text' => str_repeat('x', 1024 * 1024)]];
+        $this->assertSame([$long, self::COMPLETED], iterator_to_array(
+            PlanClient::decode(str_split($this->sse($long, self::COMPLETED), 8192)), false,
+        ));
+
+        $read = 0;
+        $endless = (function () use (&$read) {
+            while (true) {
+                $read += 65536;
+                yield str_repeat('x', 65536);
+            }
+        })();
+        $this->assertSame([], iterator_to_array(PlanClient::decode($endless), false));
+        $this->assertLessThan(5 * 1024 * 1024, $read);
+    }
+
+    public function test_a_request_that_cannot_be_written_down_is_refused_and_not_sent(): void
+    {
+        $e = $this->refusal(PlanRefused::class, $this->plan(), body: ['input' => INF]);
+
+        $this->assertSame(['refused', 0], [$e->reason, $e->status]);
+        $this->assertSame(__('ai.chatgpt_plan.errors.refused'), $e->getMessage());
+        Http::assertNothingSent();
     }
 
     public function test_a_long_sentence_is_cut_after_the_tokens_are_out(): void
@@ -447,7 +539,7 @@ class PlanClientTest extends TestCase
 
         $e = $this->refusal(PlanRefused::class, $this->plan());
 
-        $detail = substr($e->getMessage(), strlen(__('ai.chatgpt_plan.errors.refused')) + 1);
+        $detail = substr($e->getMessage(), strlen(__('ai.chatgpt_plan.errors.refused_code', ['code' => 400])) + 1);
         $this->assertSame(300, mb_strlen($detail));
         $this->assertStringNotContainsString('eyJ', $detail);
     }

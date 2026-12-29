@@ -1469,7 +1469,7 @@ PROMPT;
         TaskTokenBudget::ensureAvailable($user->id);
 
         $ask = fn (AiIntegration $integration, ?string $model) => $this->aiService->getProvider($integration)
-            ->generateTextWithUsage(json_encode($messages), $model, ['max_tokens' => 8000, 'temperature' => 0.7]);
+            ->generateTextWithUsage(json_encode($messages), $model, ['max_tokens' => 8000, 'temperature' => 0.7, 'session' => "chat:{$conversation->id}"]);
         $modelToUse = $preferredModel ?: null;
 
         try {
@@ -1616,7 +1616,7 @@ PROMPT;
                         foreach ($this->aiService->getProvider($integration)->generateTextStream(
                             json_encode($messages),
                             $modelToUse,
-                            ['max_tokens' => 8000, 'temperature' => 0.7]
+                            ['max_tokens' => 8000, 'temperature' => 0.7, 'session' => "chat:{$conversation->id}"]
                         ) as $chunk) {
                             $fullText .= $chunk;
                             yield $chunk;

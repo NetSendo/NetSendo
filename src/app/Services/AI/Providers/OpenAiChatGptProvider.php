@@ -12,6 +12,7 @@ use App\Services\AI\Tools\ResponsesToolFormat;
 use App\Services\AI\Tools\ToolRequestTimedOut;
 use App\Services\AI\Tools\ToolSpec;
 use App\Services\AI\Tools\ToolTurn;
+use Illuminate\Support\Facades\Log;
 
 /**
  * OpenAI's models on a ChatGPT plan. What goes wrong comes out as a PlanException, whose message
@@ -36,7 +37,15 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
         $default = $this->integration->default_model ?: $this->getDefaultModel();
         $known = [$default, ...array_column($this->integration->availableModels(), 'model_id')];
 
-        return in_array($model, $known, true) ? $model : $default;
+        if (in_array($model, $known, true)) {
+            return $model;
+        }
+
+        if ($model !== null) {
+            Log::debug('ChatGPT plan: a model it does not have was replaced.', ['asked' => $model, 'used' => $default]);
+        }
+
+        return $default;
     }
 
     public function supportsFetchModels(): bool
@@ -79,7 +88,7 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
     public function generateTextWithUsage(string $prompt, ?string $model = null, array $options = []): array
     {
         $model = $this->getModel($model);
-        $events = iterator_to_array($this->events($model, ...$this->prompt($prompt)), false);
+        $events = iterator_to_array($this->events($model, self::instructions(), self::prompt($prompt), session: $options['session'] ?? null), false);
         $this->ensureWhole($events[array_key_last($events)]);
         $turn = ResponsesToolFormat::read($events, $this->integration->usageModel($model));
 
@@ -101,10 +110,19 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
      */
     public function generateTextStream(string $prompt, ?string $model = null, array $options = []): \Generator
     {
-        foreach ($this->events($this->getModel($model), ...$this->prompt($prompt)) as $event) {
+        $events = $this->events(
+            $this->getModel($model),
+            self::instructions(),
+            self::prompt($prompt),
+            total: (int) config('netsendo.ai.chatgpt_plan.stream_deadline'),
+            session: $options['session'] ?? null,
+        );
+
+        foreach ($events as $event) {
             $this->ensureWhole($event);
 
-            if ($event['type'] === 'response.output_text.delta' && ($event['delta'] ?? '') !== '') {
+            // A refusal in words is the answer too
+            if (in_array($event['type'], ['response.output_text.delta', 'response.refusal.delta'], true) && ($event['delta'] ?? '') !== '') {
                 yield $event['delta'];
             }
         }
@@ -115,24 +133,13 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
     {
         $model = $this->getModel($options['model'] ?? null);
         $timeout = (int) ($options['timeout'] ?? self::TOOL_TIMEOUT);
-        // The limit of the connection starts again with every piece of the answer, so the whole
-        // turn is measured here. Not strictly: an overrun shows when the next event arrives, so
-        // a turn can last up to the limit and one more silent read.
         $deadline = now()->addSeconds($timeout);
-        $late = fn () => now()->gte($deadline);
-        $events = [];
 
         try {
-            foreach ($this->events($model, $system, ResponsesToolFormat::input($messages), $tools, $timeout) as $event) {
-                $events[] = $event;
-
-                if (! in_array($event['type'], ['response.completed', 'response.incomplete'], true) && $late()) {
-                    throw new ToolRequestTimedOut(__('ai.chatgpt_plan.errors.temporary'));
-                }
-            }
+            $events = iterator_to_array($this->events($model, $system, $messages, $tools, $timeout, $timeout), false);
         } catch (PlanRefused $e) {
-            // No status: there was no answer at all. Incomplete and late: it went silent.
-            $timedOut = ($e->reason === 'temporary' && $e->status === 0) || ($e->reason === 'incomplete' && $late());
+            // No status: there was no answer at all. Incomplete and late: the time was up.
+            $timedOut = ($e->reason === 'temporary' && $e->status === 0) || ($e->reason === 'incomplete' && now()->gte($deadline));
 
             throw $timedOut ? new ToolRequestTimedOut($e->getMessage(), previous: $e) : $e;
         }
@@ -141,32 +148,51 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
     }
 
     /**
-     * @param  list<array<string, mixed>|\stdClass>  $input
+     * @param  array<int, array<string, mixed>>  $messages  as generateWithTools() takes them
      * @param  ToolSpec[]  $tools
+     * @param  ?int  $silence  see PlanClient::events(), like $total
+     * @param  ?string  $session  the caller's name for the conversation
      * @return \Generator<int, array<string, mixed>>
+     *
+     * @throws PlanRefused when the request cannot be written down
      */
-    private function events(string $model, string $instructions, array $input, array $tools = [], ?int $timeout = null): \Generator
-    {
-        $session = ResponsesToolFormat::session($this->integration, $instructions, $input);
+    private function events(
+        string $model,
+        string $instructions,
+        array $messages,
+        array $tools = [],
+        ?int $silence = null,
+        ?int $total = null,
+        ?string $session = null,
+    ): \Generator {
+        try {
+            $input = ResponsesToolFormat::input($messages);
+            $session = ResponsesToolFormat::session($this->integration, $instructions, $input, $session);
+        } catch (\JsonException) {
+            throw PlanClient::logged(new PlanRefused('refused'));
+        }
+
         $body = ResponsesToolFormat::request($model, $instructions, $input, $tools) + ['prompt_cache_key' => $session];
 
-        return $this->client()->events($this->integration, $body, $session, $timeout);
+        return $this->client()->events($this->integration, $body, $session, $silence, $total);
     }
 
-    /** @return array{string, list<array<string, mixed>>} instructions and input for a plain prompt */
-    private function prompt(string $prompt): array
+    private static function instructions(): string
     {
-        return [
-            (string) config('netsendo.ai.chatgpt_plan.instructions'),
-            ResponsesToolFormat::input([['role' => 'user', 'text' => $prompt]]),
-        ];
+        return (string) config('netsendo.ai.chatgpt_plan.instructions');
+    }
+
+    /** @return list<array{role: string, text: string}> */
+    private static function prompt(string $prompt): array
+    {
+        return [['role' => 'user', 'text' => $prompt]];
     }
 
     /** Plain text has no way to say that it was cut off, so it must not pass for a whole answer. */
     private function ensureWhole(array $event): void
     {
         if ($event['type'] === 'response.incomplete') {
-            throw new PlanRefused('incomplete', 200);
+            throw PlanClient::logged(new PlanRefused('incomplete', 200));
         }
     }
 

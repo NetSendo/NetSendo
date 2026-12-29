@@ -3,13 +3,16 @@
 namespace App\Services\AI\ChatGptPlan;
 
 use App\Models\AiIntegration;
+use Carbon\CarbonInterface;
 use Closure;
 use Generator;
+use GuzzleHttp\Psr7\Exception\TimeoutException;
 use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use JsonException;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 use Throwable;
@@ -23,8 +26,14 @@ final class PlanClient
     /** Seconds; a model call has its own time in the configuration */
     private const LIST_TIMEOUT = 15;
 
+    /** The longest single read of a live answer; between reads the clocks are looked at */
+    private const SLICE = 3;
+
     /** Bytes */
     private const CHUNK = 8192;
+
+    /** One line of a stream; a longer one is no event, only a way to fill the memory */
+    private const MAX_LINE = 4 * 1024 * 1024;
 
     private const MAX_ERROR_BODY = 65536;
 
@@ -63,17 +72,50 @@ final class PlanClient
      *
      * @param  array<string, mixed>  $body
      * @param  string  $session  a UUID that names the conversation
-     * @param  ?int  $timeout  seconds, request_timeout from the configuration when null
+     * @param  ?int  $silence  seconds without a word, request_timeout from the configuration when null
+     * @param  ?int  $total  seconds for the whole answer, request_deadline from the configuration when null
      * @return Generator<int, array<string, mixed>>
      *
      * @throws PlanSignInRequired|PlanLimitReached|PlanRefused
      */
-    public function events(AiIntegration $plan, array $body, string $session, ?int $timeout = null): Generator
+    public function events(AiIntegration $plan, array $body, string $session, ?int $silence = null, ?int $total = null): Generator
     {
-        $timeout ??= (int) config('netsendo.ai.chatgpt_plan.request_timeout');
+        try {
+            yield from $this->ask($plan, $body, $session, $silence, $total);
+        } catch (PlanException $e) {
+            throw self::logged($e);
+        }
+    }
+
+    /** Leaves a refusal in the log, without its message: that may repeat what OpenAI said. */
+    public static function logged(PlanException $refusal): PlanException
+    {
+        Log::warning('ChatGPT plan: a request was not answered.', ['reason' => $refusal->reason(), 'status' => $refusal->status]);
+
+        return $refusal;
+    }
+
+    /**
+     * @param  array<string, mixed>  $body
+     * @return Generator<int, array<string, mixed>>
+     *
+     * @throws PlanException
+     */
+    private function ask(AiIntegration $plan, array $body, string $session, ?int $silence, ?int $total): Generator
+    {
+        $silence ??= (int) config('netsendo.ai.chatgpt_plan.request_timeout');
+        $until = now()->addSeconds($total ?? (int) config('netsendo.ai.chatgpt_plan.request_deadline'));
         // As it was before the call: a limit that another call meets meanwhile is not over
         $wasLimited = $plan->plan_status === AiIntegration::PLAN_LIMITED;
-        $json = json_encode($body, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        try {
+            $json = json_encode($body, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (JsonException) {
+            throw new PlanRefused('refused');
+        }
+
+        // Asked for again before a repeated request: the first one has used some of the time
+        $timeout = fn (): int => max(1, min($silence, (int) ceil(now()->diffInSeconds($until))));
 
         $response = $this->call($plan, $timeout, fn (PendingRequest $request) => $request
             ->withHeaders([
@@ -81,8 +123,12 @@ final class PlanClient
                 'session_id' => $session,
                 'x-client-request-id' => $session,
             ])
-            // Without read_timeout a model that thinks for over a minute would be cut off
-            ->withOptions(['stream' => true, 'read_timeout' => $timeout])
+            ->withOptions([
+                'stream' => true,
+                // For the wait for the headers: without it a model that thinks for over a minute would be cut off
+                'read_timeout' => $timeout(),
+                'stream_factory' => new SlicedStreamFactory(min(self::SLICE, $timeout())),
+            ])
             ->withBody($json, 'application/json')
             ->post(PlanHttp::api('/responses')));
 
@@ -90,7 +136,7 @@ final class PlanClient
             throw $this->refusal($plan, $response);
         }
 
-        foreach (self::decode($this->chunks($response->toPsrResponse()->getBody())) as $event) {
+        foreach (self::decode($this->chunks($response->toPsrResponse()->getBody(), $silence, $until)) as $event) {
             if ($event['type'] === 'response.failed' || $event['type'] === 'error') {
                 throw $this->failure($plan, $event);
             }
@@ -143,7 +189,7 @@ final class PlanClient
 
     /**
      * Puts the lines of an event stream together from chunks cut anywhere and yields the JSON
-     * objects with a type; every other line is skipped.
+     * objects with a type; every other line is skipped. A line without an end is the end.
      *
      * @internal public for its test
      *
@@ -158,6 +204,10 @@ final class PlanClient
             $lines = explode("\n", $chunk);
             $lines[0] = $rest.$lines[0];
             $rest = array_pop($lines);
+
+            if (strlen($rest) > self::MAX_LINE) {
+                return;
+            }
 
             foreach ($lines as $line) {
                 if (($event = self::event($line)) !== null) {
@@ -180,16 +230,26 @@ final class PlanClient
     }
 
     /**
-     * The body as it arrives. A connection that breaks or goes silent ends it like any other
-     * end: whether the answer was whole shows in its events.
+     * The body as it arrives. A connection that breaks, goes silent or takes too long ends it like
+     * any other end: whether the answer was whole shows in its events.
      *
+     * @param  int  $silence  seconds
      * @return Generator<int, string>
      */
-    private function chunks(StreamInterface $body): Generator
+    private function chunks(StreamInterface $body, int $silence, CarbonInterface $until): Generator
     {
-        while (true) {
+        $heard = now();
+
+        while (now()->lt($until)) {
             try {
                 $chunk = $body->eof() ? '' : $body->read(self::CHUNK);
+            } catch (TimeoutException) {
+                // Only this read has ended, the connection is still there
+                if ($heard->diffInSeconds(now()) >= $silence) {
+                    return;
+                }
+
+                continue;
             } catch (RuntimeException) {
                 return;
             }
@@ -199,6 +259,8 @@ final class PlanClient
             }
 
             yield $chunk;
+            // Only now: what the reader did with the chunk is not silence
+            $heard = now();
         }
     }
 
@@ -206,11 +268,12 @@ final class PlanClient
      * Sends a request with the sign-in of the plan. An access token that is not accepted is
      * renewed once and the request repeated once.
      *
+     * @param  int|Closure(): int  $timeout  seconds
      * @param  Closure(PendingRequest): Response  $send
      *
      * @throws PlanSignInRequired|PlanRefused
      */
-    private function call(AiIntegration $plan, int $timeout, Closure $send): Response
+    private function call(AiIntegration $plan, int|Closure $timeout, Closure $send): Response
     {
         if (! AiIntegration::chatGptPlanEnabled()) {
             throw new PlanRefused('switched_off');
@@ -222,18 +285,18 @@ final class PlanClient
 
         try {
             $token = $this->tokens->fresh($plan);
-            $response = $send($this->request($plan, $token, $timeout));
+            $response = $send($this->request($plan, $token, value($timeout)));
 
             if ($response->status() === 401) {
                 $token = $this->tokens->renewAfterRefusal($plan, $token);
-                $response = $send($this->request($plan, $token, $timeout));
+                $response = $send($this->request($plan, $token, value($timeout)));
             }
         } catch (HttpClientException) {
             // Not passed on: its message can carry the address and the answer
             throw new PlanRefused('temporary');
         }
 
-        return $response->status() === 401 ? throw $this->signInAgain($plan) : $response;
+        return $response->status() === 401 ? throw $this->signInAgain($plan, 401) : $response;
     }
 
     private function request(AiIntegration $plan, #[\SensitiveParameter] string $token, int $timeout): PendingRequest
@@ -245,11 +308,11 @@ final class PlanClient
         ]);
     }
 
-    private function signInAgain(AiIntegration $plan): PlanSignInRequired
+    private function signInAgain(AiIntegration $plan, int $status = 0): PlanSignInRequired
     {
         $this->state->signInAgain($plan);
 
-        return new PlanSignInRequired;
+        return new PlanSignInRequired($status);
     }
 
     /** What an answer with a status other than 200 (and 401) means. */
@@ -258,7 +321,7 @@ final class PlanClient
         $status = $response->status();
         $text = '';
 
-        foreach ($this->chunks($response->toPsrResponse()->getBody()) as $chunk) {
+        foreach ($this->chunks($response->toPsrResponse()->getBody(), self::LIST_TIMEOUT, now()->addSeconds(self::LIST_TIMEOUT)) as $chunk) {
             $text .= $chunk;
 
             if (strlen($text) >= self::MAX_ERROR_BODY) {
@@ -310,7 +373,7 @@ final class PlanClient
             $until = $this->time($error['resets_at'] ?? null);
             $this->state->limited($plan, $until);
 
-            return new PlanLimitReached($until);
+            return new PlanLimitReached($until, $status);
         }
 
         if ($this->says($error, ['usage_not_included'])) {
