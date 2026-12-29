@@ -146,9 +146,18 @@ const check = async () => {
     focusFirst(found.value.auth === "token" ? "input" : "[data-server]");
 };
 
+// A closed section holds nothing: what was typed there, or put there by a password manager, is gone
+watch(ownClient, (open) => {
+    if (open) return;
+
+    form.clientId = "";
+    form.clientSecret = "";
+});
+
 const credentials = () => {
     if (auth.value === "token") return { token: form.token };
-    if (auth.value === "oauth") return { client_id: form.clientId, client_secret: form.clientSecret };
+    // A client of the owner's is sent only while its section is open and so can be seen
+    if (auth.value === "oauth" && ownClient.value) return { client_id: form.clientId, client_secret: form.clientSecret };
 
     return {};
 };
@@ -287,37 +296,45 @@ const changeAddress = () => {
                         </button>
                         <p :class="hintClass">{{ t("brain.tools.add.own_client_hint") }}</p>
 
-                        <div v-show="ownClient" id="tool-server-client" class="mt-4 space-y-4">
-                            <CopyField
-                                :label="t('brain.tools.add.callback_label')"
-                                :value="callbackUrl"
-                                :hint="t('brain.tools.add.callback_hint')"
-                            />
-                            <div>
-                                <label for="tool-server-client-id" :class="labelClass">{{ t("brain.tools.add.client_id") }}</label>
-                                <input
-                                    id="tool-server-client-id"
-                                    v-model="form.clientId"
-                                    type="text"
-                                    autocomplete="off"
-                                    autocapitalize="off"
-                                    spellcheck="false"
-                                    :aria-invalid="!!errors.client_id"
-                                    :aria-describedby="errors.client_id ? 'tool-server-client-id-error' : undefined"
-                                    class="mt-1 font-mono"
-                                    :class="[fieldClass, { '!border-rose-500': errors.client_id }]"
+                        <!-- The fields are in the page only while the section is open: a hidden text field
+                             next to a password field is what a password manager fills with a saved login -->
+                        <div id="tool-server-client">
+                            <div v-if="ownClient" class="mt-4 space-y-4">
+                                <CopyField
+                                    :label="t('brain.tools.add.callback_label')"
+                                    :value="callbackUrl"
+                                    :hint="t('brain.tools.add.callback_hint')"
                                 />
-                                <p v-if="errors.client_id" id="tool-server-client-id-error" :class="errorClass">
-                                    {{ errors.client_id }}
-                                </p>
+                                <div>
+                                    <label for="tool-server-client-id" :class="labelClass">{{ t("brain.tools.add.client_id") }}</label>
+                                    <input
+                                        id="tool-server-client-id"
+                                        v-model="form.clientId"
+                                        type="text"
+                                        autocomplete="off"
+                                        autocapitalize="off"
+                                        spellcheck="false"
+                                        data-1p-ignore
+                                        data-lpignore="true"
+                                        data-bwignore="true"
+                                        data-form-type="other"
+                                        :aria-invalid="!!errors.client_id"
+                                        :aria-describedby="errors.client_id ? 'tool-server-client-id-error' : undefined"
+                                        class="mt-1 font-mono"
+                                        :class="[fieldClass, { '!border-rose-500': errors.client_id }]"
+                                    />
+                                    <p v-if="errors.client_id" id="tool-server-client-id-error" :class="errorClass">
+                                        {{ errors.client_id }}
+                                    </p>
+                                </div>
+                                <SecretField
+                                    id="tool-server-client-secret"
+                                    v-model="form.clientSecret"
+                                    :label="t('brain.tools.add.client_secret')"
+                                    :hint="t('brain.tools.add.client_secret_hint')"
+                                    :error="errors.client_secret"
+                                />
                             </div>
-                            <SecretField
-                                id="tool-server-client-secret"
-                                v-model="form.clientSecret"
-                                :label="t('brain.tools.add.client_secret')"
-                                :hint="t('brain.tools.add.client_secret_hint')"
-                                :error="errors.client_secret"
-                            />
                         </div>
                     </div>
                 </template>

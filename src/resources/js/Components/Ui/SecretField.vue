@@ -6,6 +6,9 @@ import { errorClass, fieldClass, hintClass, labelClass } from "@/Components/Ui/f
  * A field for a key, a token or a password: hidden as it is typed, with a button to look at
  * it. A saved secret is never sent back to the page; its masked form goes in `placeholder`,
  * and leaving the field empty keeps what is stored.
+ *
+ * It is never the login of this panel, so browsers and password managers are told to keep a
+ * saved login out of it: one filled in unseen would be saved as the key, or sent to another service.
  */
 defineProps({
     id: { type: String, required: true },
@@ -30,7 +33,11 @@ const visible = ref(false);
                 :value="modelValue"
                 :type="visible ? 'text' : 'password'"
                 :placeholder="placeholder"
-                autocomplete="off"
+                autocomplete="new-password"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 spellcheck="false"
                 class="pr-11 font-mono"
                 :class="[fieldClass, { '!border-rose-500': error }]"
