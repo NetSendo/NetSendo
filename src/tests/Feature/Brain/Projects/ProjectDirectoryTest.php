@@ -66,6 +66,40 @@ class ProjectDirectoryTest extends TestCase
         $this->assertSame(['GAPLI', 'GAPLI Hurt'], $this->named('gapli hurt and also gapli'));
     }
 
+    public function test_runs_of_whitespace_in_the_text_do_not_split_a_name(): void
+    {
+        $this->project('GAPLI');
+        $this->project('GAPLI Hurt');
+
+        foreach (['gapli  hurt', "gapli\thurt", "gapli\nhurt", "gapli \r\n hurt", "gapli\u{00A0}hurt"] as $text) {
+            $this->assertSame(['GAPLI Hurt'], $this->named($text), json_encode($text));
+        }
+    }
+
+    public function test_extra_spaces_in_a_stored_name_are_ignored(): void
+    {
+        $this->project('GAPLI  Hurt ', ['aliases' => [" Hurtownia \t GAPLI "]]);
+
+        $this->assertSame(['GAPLI  Hurt '], $this->named('offer for gapli hurt'));
+        $this->assertSame(['GAPLI  Hurt '], $this->named('hurtownia gapli'));
+    }
+
+    public function test_malformed_stored_aliases_are_skipped(): void
+    {
+        $scalar = $this->project('Scalar');
+        $mixed = $this->project('Mixed');
+        $none = $this->project('None');
+
+        foreach ([[$scalar, '"abc"'], [$mixed, '[["x"], 5, null, "", "gapli.com"]'], [$none, 'null']] as [$project, $json]) {
+            DB::table('brain_projects')->where('id', $project->id)->update(['aliases' => $json]);
+        }
+        $this->directory->forget();
+
+        $this->assertSame(['Mixed'], $this->named('gapli.com'));
+        $this->assertSame(['Mixed', 'None', 'Scalar'], $this->named('scalar, mixed and none'));
+        $this->assertSame([], $this->named('abc'));
+    }
+
     public function test_a_project_named_twice_appears_once(): void
     {
         $this->project('GAPLI', ['aliases' => ['gapli.com', 'Gapli']]);

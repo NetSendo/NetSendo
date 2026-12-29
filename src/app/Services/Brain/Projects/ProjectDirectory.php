@@ -56,8 +56,8 @@ final class ProjectDirectory
         $matches = [];
 
         foreach ($this->active($userId) as $project) {
-            foreach ([$project->name, ...($project->aliases ?? [])] as $name) {
-                $name = trim($this->fold((string) $name));
+            foreach ($this->namesOf($project) as $name) {
+                $name = $this->fold($name);
 
                 if (strlen($name) < self::MIN_NAME_LENGTH) {
                     continue;
@@ -98,8 +98,21 @@ final class ProjectDirectory
         }
     }
 
+    /**
+     * A stored row may hold anything as aliases, and one bad row must not break the chat.
+     *
+     * @return list<string>
+     */
+    private function namesOf(BrainProject $project): array
+    {
+        $aliases = is_array($project->aliases) ? array_values(array_filter($project->aliases, 'is_string')) : [];
+
+        return [(string) $project->name, ...$aliases];
+    }
+
+    /** A doubled space or a line break must not split a name of two words. */
     private function fold(string $value): string
     {
-        return Str::lower(Str::ascii($value));
+        return trim(preg_replace('/\s+/', ' ', Str::lower(Str::ascii($value))));
     }
 }
