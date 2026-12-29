@@ -65,8 +65,7 @@ const {
     recognised: recognisedProject,
     switching: switchingProject,
     choose: chooseProject,
-    startsNew,
-    projectToSend,
+    target: messageTarget,
     showProjectOf,
     startNew: startNewProject,
     answered: projectAnswered,
@@ -414,6 +413,7 @@ const formatRecordingTime = (seconds) => {
 const sendVoiceMessage = async (blob) => {
     if (!blob || blob.size === 0) return;
 
+    const target = messageTarget();
     isTranscribing.value = true;
     isLoading.value = true;
     sending++;
@@ -437,14 +437,14 @@ const sendVoiceMessage = async (blob) => {
 
         const formData = new FormData();
         formData.append("audio", blob, `voice.${ext}`);
-        if (activeConversationId.value) {
-            formData.append("conversation_id", activeConversationId.value);
+        if (target.conversation_id) {
+            formData.append("conversation_id", target.conversation_id);
         }
-        if (startsNew.value) {
+        if (target.force_new) {
             formData.append("force_new", "1");
         }
-        for (const [name, value] of Object.entries(projectToSend())) {
-            formData.append(name, value);
+        if (target.project) {
+            formData.append("project", target.project);
         }
 
         const response = await axios.post("/brain/api/chat/voice", formData, {
@@ -467,7 +467,7 @@ const sendVoiceMessage = async (blob) => {
             activeConversationId.value = data.conversation_id;
             isNewConversation.value = false;
             await refreshConversations();
-            projectAnswered(data.conversation_id, data.project);
+            projectAnswered(data.conversation_id, data.project, target.project);
         }
 
         // Add assistant response
@@ -606,6 +606,8 @@ const sendMessage = async () => {
     const text = newMessage.value.trim();
     // Kept for the second way of sending, because the row of files is emptied now
     const fileIds = readyIds.value;
+    // Also for both ways: what is open or picked can change while the first one waits
+    const target = messageTarget();
 
     // Add user message to chat
     messages.value.push({
@@ -649,9 +651,7 @@ const sendMessage = async () => {
             body: JSON.stringify({
                 message: text,
                 attachments: fileIds,
-                conversation_id: activeConversationId.value,
-                force_new: startsNew.value,
-                ...projectToSend(),
+                ...target,
             }),
         });
 
@@ -711,7 +711,7 @@ const sendMessage = async () => {
                             activeConversationId.value = json.conversation_id;
                             isNewConversation.value = false;
                             await refreshConversations();
-                            projectAnswered(json.conversation_id, json.project);
+                            projectAnswered(json.conversation_id, json.project, target.project);
                         }
 
                         if (json.title) {
@@ -763,9 +763,7 @@ const sendMessage = async () => {
             const fallbackResponse = await axios.post("/brain/api/chat", {
                 message: text,
                 attachments: fileIds,
-                conversation_id: activeConversationId.value,
-                force_new: startsNew.value,
-                ...projectToSend(),
+                ...target,
             });
 
             const data = fallbackResponse.data;
@@ -774,7 +772,7 @@ const sendMessage = async () => {
                 activeConversationId.value = data.conversation_id;
                 isNewConversation.value = false;
                 await refreshConversations();
-                projectAnswered(data.conversation_id, data.project);
+                projectAnswered(data.conversation_id, data.project, target.project);
             }
 
             if (data.title) {
@@ -1106,14 +1104,35 @@ const getLastMessage = (conversation) => {
                     <div
                         class="border-b border-slate-200 p-3 dark:border-slate-700"
                     >
-                        <ProjectFilter
-                            class="mb-2 w-full"
-                            :projects="projects"
-                            :model-value="projectFilter"
-                            :all-label="t('brain.projects.knowledge.all')"
-                            :none-label="t('brain.projects.chat.none')"
-                            @update:model-value="filterByProject"
-                        />
+                        <div v-if="projects.length" class="mb-2 flex items-center gap-2">
+                            <ProjectFilter
+                                class="min-w-0 flex-1"
+                                :projects="projects"
+                                :model-value="projectFilter"
+                                :all-label="t('brain.projects.knowledge.all')"
+                                :none-label="t('brain.projects.chat.none')"
+                                @update:model-value="filterByProject"
+                            />
+                            <!-- On a phone the list covers the chat, and the filter can hide the open conversation -->
+                            <button
+                                type="button"
+                                :aria-label="t('common.close')"
+                                :title="t('common.close')"
+                                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 lg:hidden dark:text-slate-300 dark:hover:bg-slate-700/60"
+                                @click="showMobileConversations = false"
+                            >
+                                <svg
+                                    aria-hidden="true"
+                                    class="h-5 w-5"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    viewBox="0 0 24 24"
+                                >
+                                    <path stroke-linecap="round" d="M6 6l12 12M18 6L6 18" />
+                                </svg>
+                            </button>
+                        </div>
                         <button
                             @click="startNewConversation"
                             class="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-cyan-500/25 transition-all hover:shadow-xl hover:shadow-cyan-500/30"

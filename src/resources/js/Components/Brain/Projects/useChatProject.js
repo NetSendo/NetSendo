@@ -19,6 +19,8 @@ export function useChatProject({ projects, conversations, activeId, isNew, reloa
     const filter = ref("all");
     // What the first message of a new conversation carries: "auto", "none" or an id
     const picked = ref("auto");
+    // Whether the owner used the switch or the filter while nothing was open
+    const touched = ref(false);
     // Of the open conversation: { id, choice, project }. Kept apart from the list, which may not hold it
     const open = ref(null);
     // A choice on its way to the server: { id, value }
@@ -38,13 +40,23 @@ export function useChatProject({ projects, conversations, activeId, isNew, reloa
         picked.value = filter.value === "all" ? "auto" : filter.value;
     };
 
-    // With nothing open and nothing picked the server goes on with the last conversation. A picked
-    // project must not land on that one, which is not on the screen.
-    const startsNew = computed(() => isNew.value || (activeId.value === null && picked.value !== "auto"));
+    /**
+     * Where a message sent now goes. Read once per message: the filter can change while it waits.
+     *
+     * With nothing open and nothing picked the server goes on with the last conversation. A pick
+     * must not land on that one, which is not on the screen.
+     */
+    const target = () => {
+        const nothingOpen = activeId.value === null;
+        const startsNew = isNew.value || (nothingOpen && touched.value);
 
-    /** What a message sent now says about the project. Only a new conversation gets one this way. */
-    const projectToSend = () =>
-        projects().length && activeId.value === null && startsNew.value ? { project: picked.value } : {};
+        return {
+            conversation_id: activeId.value,
+            force_new: startsNew,
+            // Only a new conversation gets its project this way
+            ...(projects().length && nothingOpen && startsNew ? { project: picked.value } : {}),
+        };
+    };
 
     const listParams = () => (filter.value === "all" ? {} : { project: filter.value });
 
@@ -62,11 +74,12 @@ export function useChatProject({ projects, conversations, activeId, isNew, reloa
 
     const startNew = () => {
         open.value = null;
+        touched.value = false;
         pickFromFilter();
     };
 
-    /** An answer came, with a decision about the project or without one. */
-    const answered = (id, decision) => {
+    /** An answer came, with a decision about the project or without one. `sent` is what the message carried. */
+    const answered = (id, decision, sent = "auto") => {
         if (!projects().length || !id) return;
         if (decision) {
             write(id, decision.choice, decision.id ? { id: decision.id, name: decision.name } : null);
@@ -77,7 +90,7 @@ export function useChatProject({ projects, conversations, activeId, isNew, reloa
         // An answer that failed says nothing, but the conversation is open from now on
         const row = conversations.value.find((conversation) => conversation.id === id);
         if (row) showProjectOf(row);
-        else write(id, picked.value === "auto" ? "auto" : "manual", projects().find((project) => project.id === picked.value) ?? null);
+        else write(id, sent === "auto" ? "auto" : "manual", projects().find((project) => project.id === sent) ?? null);
     };
 
     /** @returns {Promise<boolean>} whether the conversation is in the chosen project now */
@@ -86,6 +99,7 @@ export function useChatProject({ projects, conversations, activeId, isNew, reloa
 
         if (id === null) {
             picked.value = value;
+            touched.value = true;
             return true;
         }
         if (switching.value) return false;
@@ -114,21 +128,27 @@ export function useChatProject({ projects, conversations, activeId, isNew, reloa
     };
 
     const filterBy = async (value) => {
-        const before = { filter: filter.value, picked: picked.value };
+        const before = { filter: filter.value, picked: picked.value, touched: touched.value };
 
         filter.value = value;
-        if (activeId.value === null) pickFromFilter();
+        if (activeId.value === null) {
+            pickFromFilter();
+            touched.value = true;
+        }
 
         const error = await reloadList();
         if (!error || filter.value !== value) return;
 
         filter.value = before.filter;
-        if (activeId.value === null) picked.value = before.picked;
+        if (activeId.value === null) {
+            picked.value = before.picked;
+            touched.value = before.touched;
+        }
         onRefused(t(error.response?.status === 422 ? "brain.projects.failures.gone" : "common.notifications.error_occurred"));
     };
 
     return {
         filter, filterBy, listParams, switchValue, recognised, switching, choose,
-        startsNew, projectToSend, showProjectOf, startNew, answered,
+        target, showProjectOf, startNew, answered,
     };
 }
