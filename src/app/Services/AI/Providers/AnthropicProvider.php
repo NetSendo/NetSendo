@@ -58,7 +58,7 @@ class AnthropicProvider extends BaseProvider implements CallsTools
 
             // Anthropic uses error.message format
             $errorBody = $response->json();
-            $errorMessage = $errorBody['error']['message'] ?? $response->body();
+            $errorMessage = $this->errorText($response);
             $errorType = $errorBody['error']['type'] ?? 'unknown_error';
 
             Log::warning("Anthropic API error", [

@@ -3,6 +3,7 @@
 namespace App\Services\AI;
 
 use App\Models\AiIntegration;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -71,7 +72,7 @@ abstract class BaseProvider implements AiProviderInterface
 
             return [
                 'success' => false,
-                'error' => $response->json('error.message') ?? $response->body(),
+                'error' => $this->errorText($response),
                 'status' => $response->status(),
             ];
         } catch (\Exception $e) {
@@ -85,6 +86,15 @@ abstract class BaseProvider implements AiProviderInterface
                 'error' => $e->getMessage(),
             ];
         }
+    }
+
+    /**
+     * What a failed response says. A body without a message of its own is cut short: a server may
+     * repeat the request in it, pictures included, and this text goes to logs and exceptions.
+     */
+    protected function errorText(Response $response): string
+    {
+        return $response->json('error.message') ?? mb_substr($response->body(), 0, 500);
     }
 
     /**
@@ -120,7 +130,7 @@ abstract class BaseProvider implements AiProviderInterface
 
         return [
             'success' => false,
-            'error' => $response->json('error.message') ?? $response->body(),
+            'error' => $this->errorText($response),
             'status' => $response->status(),
         ];
     }

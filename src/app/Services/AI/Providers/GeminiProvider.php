@@ -88,7 +88,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 ];
             }
 
-            $error = $response->json('error.message') ?? $response->body();
+            $error = $this->errorText($response);
             return [
                 'success' => false,
                 'message' => 'Błąd połączenia: ' . $error,
@@ -151,7 +151,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 ]);
 
             if (!$response->successful()) {
-                $error = $response->json('error.message') ?? $response->body();
+                $error = $this->errorText($response);
                 throw new ProviderError('Gemini Error: ' . $error, $response->status());
             }
 
@@ -187,7 +187,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 ]);
 
             if (!$response->successful()) {
-                $error = $response->json('error.message') ?? $response->body();
+                $error = $this->errorText($response);
                 throw new ProviderError('Gemini Error: ' . $error, $response->status());
             }
 
@@ -311,7 +311,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 ]);
 
             if (!$response->successful()) {
-                $error = $response->json('error.message') ?? $response->body();
+                $error = $this->errorText($response);
                 throw new \Exception('Gemini Vision Error: ' . $error);
             }
 

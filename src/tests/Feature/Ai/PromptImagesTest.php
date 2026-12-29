@@ -295,7 +295,7 @@ class PromptImagesTest extends TestCase
     #[DataProvider('providers')]
     public function test_limits_bad_keys_and_outages_are_not_a_refusal_of_pictures(string $provider): void
     {
-        foreach ([429, 401, 403, 408, 500, null] as $status) {
+        foreach ([401, 402, 403, 404, 408, 429, 500, null] as $status) {
             Http::swap(new Factory);
             Http::preventStrayRequests();
             Http::fake(['*' => $status === null ? Http::failedConnection() : Http::response(['error' => ['message' => 'no']], $status)]);
@@ -306,6 +306,24 @@ class PromptImagesTest extends TestCase
             if ($provider === AiIntegration::CHATGPT_PLAN) {
                 AiIntegration::query()->delete();
             }
+        }
+    }
+
+    /** A server may repeat the request in its complaint, and the pictures must not end up in logs through it. */
+    #[DataProvider('keyed')]
+    public function test_an_error_without_a_message_is_cut_short(string $provider): void
+    {
+        $echo = str_repeat('QUJD', 2000).'THE-TAIL';
+        Http::fake(['*' => Http::response(['detail' => [['input' => $echo]]], 400)]);
+
+        foreach (['generateText', 'generateTextWithUsage'] as $method) {
+            $e = $this->failure(fn () => $this->provider($provider)->{$method}(self::PROMPT, null, ['images' => self::IMAGES]));
+
+            $this->assertInstanceOf(ProviderError::class, $e);
+            // The first 500 characters of the body after the name of the provider
+            $this->assertLessThan(550, strlen($e->getMessage()));
+            $this->assertStringContainsString('{"detail"', $e->getMessage());
+            $this->assertStringNotContainsString('THE-TAIL', $e->getMessage());
         }
     }
 
