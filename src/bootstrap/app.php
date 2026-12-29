@@ -68,6 +68,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api/cron/webhook',
             'webhooks/bounce/*',
             'webhooks/stripe',
+            'webhooks/stripe/*',
             'webhooks/polar',
             'webhooks/tpay',
             'webhooks/woocommerce',

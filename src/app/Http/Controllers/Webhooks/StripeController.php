@@ -3,11 +3,11 @@
 namespace App\Http\Controllers\Webhooks;
 
 use App\Http\Controllers\Controller;
+use App\Models\StripeConnection;
 use App\Models\StripeTransaction;
 use App\Services\AffiliateConversionService;
 use App\Services\SalesFunnelService;
 use App\Services\Stripe\StripeConnections;
-use App\Services\Stripe\StripeConnectionUnusable;
 use App\Services\Stripe\StripeServices;
 use App\Services\StripeService;
 use App\Services\WebhookDispatcher;
@@ -34,16 +34,43 @@ class StripeController extends Controller
             return response('Not found', 404);
         }
 
-        try {
-            $stripe = $services->for($connection);
-        } catch (StripeConnectionUnusable $e) {
-            Log::error('Stripe webhook: connection unusable', [
-                'connection_id' => $connection->id,
-                'error' => $e->getMessage(),
-            ]);
-            return response('Connection unusable', 500);
+        return $this->receive(
+            $request,
+            $connection,
+            $services,
+            fn () => $connection->legacy_webhook_secret ?: $connection->webhook_secret
+        );
+    }
+
+    /**
+     * Handle incoming Stripe webhook sent to the address of a connection.
+     */
+    public function handleConnection(
+        Request $request,
+        StripeConnections $connections,
+        StripeServices $services,
+        string $webhookKey
+    ): Response {
+        $connection = $connections->byWebhookKey($webhookKey);
+        if (!$connection?->isActive()) {
+            return response('Not found', 404);
         }
 
+        return $this->receive($request, $connection, $services, fn () => $connection->webhook_secret);
+    }
+
+    /**
+     * Check the signature and handle the event for the connection.
+     *
+     * @param \Closure(): ?string $secret read only here, where an unreadable value is caught
+     */
+    private function receive(
+        Request $request,
+        StripeConnection $connection,
+        StripeServices $services,
+        \Closure $secret
+    ): Response {
+        $stripe = $services->for($connection);
         $payload = $request->getContent();
         $sigHeader = $request->header('Stripe-Signature');
 
@@ -53,11 +80,7 @@ class StripeController extends Controller
         }
 
         try {
-            $event = $stripe->verifyWebhookSignature(
-                $payload,
-                $sigHeader,
-                $connection->legacy_webhook_secret ?: $connection->webhook_secret
-            );
+            $event = $stripe->verifyWebhookSignature($payload, $sigHeader, $secret());
         } catch (\Stripe\Exception\SignatureVerificationException $e) {
             Log::warning('Stripe webhook: invalid signature', [
                 'error' => $e->getMessage(),
@@ -65,6 +88,7 @@ class StripeController extends Controller
             return response('Invalid signature', 400);
         } catch (\Exception $e) {
             Log::error('Stripe webhook: verification failed', [
+                'connection_id' => $connection->id,
                 'error' => $e->getMessage(),
             ]);
             return response('Verification failed', 400);
@@ -76,6 +100,7 @@ class StripeController extends Controller
         ]);
 
         try {
+            $this->noteEvent($connection);
             $this->processEvent($stripe, $event);
         } catch (\Throwable $e) {
             Log::error('Stripe webhook: processing failed', [
@@ -89,6 +114,19 @@ class StripeController extends Controller
         }
 
         return response('OK', 200);
+    }
+
+    /**
+     * Keep when the connection last got an event, written at most once a minute.
+     */
+    private function noteEvent(StripeConnection $connection): void
+    {
+        if ($connection->last_event_at?->gt(now()->subMinute())) {
+            return;
+        }
+
+        // Past the model: nothing else of the row changes, "updated_at" included
+        StripeConnection::whereKey($connection->id)->toBase()->update(['last_event_at' => now()]);
     }
 
     /**

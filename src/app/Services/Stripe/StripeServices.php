@@ -10,15 +10,12 @@ use App\Services\StripeService;
  */
 class StripeServices
 {
-    public function __construct(private StripeConnections $connections)
-    {
-    }
-
     /**
-     * @throws StripeConnectionUnusable
+     * The service asks for the key when it first needs Stripe, so this works for
+     * any connection.
      */
     public function for(StripeConnection $connection): StripeService
     {
-        return new StripeService($connection, $this->connections->client($connection));
+        return new StripeService($connection);
     }
 }

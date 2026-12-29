@@ -5,7 +5,7 @@ namespace Tests\Feature\Sales;
 use App\Jobs\DispatchWebhookJob;
 use App\Models\RevenueEvent;
 use App\Models\SalesFunnel;
-use App\Models\Setting;
+use App\Models\StripeConnection;
 use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
 use App\Models\Subscriber;
@@ -15,26 +15,21 @@ use App\Services\AffiliateConversionService;
 use App\Services\CampaignAuditorService;
 use App\Services\Sales\SalesLedger;
 use App\Services\SalesFunnelService;
-use App\Services\StripeService;
 use App\Services\WebhookDispatcher;
 use Closure;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
-use Stripe\ApiRequestor;
 use Stripe\Exception\ApiConnectionException;
-use Stripe\HttpClient\ClientInterface;
-use Stripe\Stripe;
+use Tests\Feature\Stripe\Concerns\TalksToStripe;
 use Tests\TestCase;
 
 /**
@@ -45,10 +40,11 @@ use Tests\TestCase;
 class StripeWebhookLedgerTest extends TestCase
 {
     use RefreshDatabase;
-
-    private const SECRET = 'whsec_test';
+    use TalksToStripe;
 
     private User $owner;
+
+    private StripeConnection $connection;
 
     private StripeProduct $product;
 
@@ -60,13 +56,15 @@ class StripeWebhookLedgerTest extends TestCase
     {
         parent::setUp();
 
-        Setting::create(['key' => 'stripe_webhook_secret', 'value' => Crypt::encryptString(self::SECRET)]);
-        Setting::create(['key' => 'stripe_secret_key', 'value' => Crypt::encryptString('sk_test_1')]);
-        $this->stripeAnswers(fn () => $this->fail('Stripe was asked for something'));
-
         $this->owner = User::factory()->create();
+        $this->connection = $this->stripeConnection([
+            'user_id' => $this->owner->id,
+            'answers_legacy_url' => true,
+            'legacy_webhook_secret' => 'whsec_test',
+        ]);
         $this->product = StripeProduct::create([
             'user_id' => $this->owner->id,
+            'stripe_connection_id' => $this->connection->id,
             'name' => 'Course',
             'price' => 49700,
             'currency' => 'PLN',
@@ -83,15 +81,6 @@ class StripeWebhookLedgerTest extends TestCase
         ]);
         $this->affiliates = $this->spy(AffiliateConversionService::class);
         $this->funnels = $this->spy(SalesFunnelService::class);
-    }
-
-    protected function tearDown(): void
-    {
-        // Both are static in the Stripe library and would reach other tests
-        ApiRequestor::setHttpClient(null);
-        Stripe::setApiKey(null);
-
-        parent::tearDown();
     }
 
     // --- Payments ---
@@ -134,6 +123,7 @@ class StripeWebhookLedgerTest extends TestCase
         // The other delivery stores its row when this one is about to
         $this->onFirst(TransactionBeginning::class, fn () => DB::table('stripe_transactions')->insert([
             'user_id' => $this->owner->id,
+            'stripe_connection_id' => $this->connection->id,
             'stripe_session_id' => 'cs_1',
             'amount' => 49700,
             'created_at' => now(),
@@ -357,12 +347,7 @@ class StripeWebhookLedgerTest extends TestCase
 
     public function test_subscription_refund_is_matched_by_invoice_lookup(): void
     {
-        $this->app->bind(StripeService::class, fn () => new class extends StripeService {
-            protected function invoiceIdOfPaymentIntent(string $paymentIntentId): ?string
-            {
-                return ['pi_9' => 'in_1'][$paymentIntentId] ?? null;
-            }
-        });
+        $this->stripeAnswers(fn () => $this->stripeList([['id' => 'inpay_1', 'invoice' => 'in_1']]));
         $this->deliver($this->subscriptionCheckout());
 
         $this->deliver($this->refund(10000, ['payment_intent' => 'pi_9']))->assertOk();
@@ -468,7 +453,7 @@ class StripeWebhookLedgerTest extends TestCase
 
     public function test_refund_is_skipped_when_there_is_no_key_to_ask_stripe(): void
     {
-        Setting::where('key', 'stripe_secret_key')->delete();
+        $this->connection->update(['secret_key' => null]);
         $this->deliver($this->subscriptionCheckout());
 
         $this->deliver($this->refund(10000, ['payment_intent' => 'pi_9']))->assertOk();
@@ -577,18 +562,6 @@ class StripeWebhookLedgerTest extends TestCase
 
     // --- Helpers ---
 
-    private function deliver(array $event): TestResponse
-    {
-        $payload = json_encode($event);
-        $time = time();
-        $signature = hash_hmac('sha256', "{$time}.{$payload}", self::SECRET);
-
-        return $this->call('POST', '/webhooks/stripe', server: [
-            'CONTENT_TYPE' => 'application/json',
-            'HTTP_STRIPE_SIGNATURE' => "t={$time},v1={$signature}",
-        ], content: $payload);
-    }
-
     private function checkout(array $session = []): array
     {
         return $this->event('evt_checkout', 'checkout.session.completed', array_replace([
@@ -635,36 +608,6 @@ class StripeWebhookLedgerTest extends TestCase
             'payment_intent' => 'pi_1',
             'refunded' => false,
         ], $charge));
-    }
-
-    private function event(string $id, string $type, array $object): array
-    {
-        return ['id' => $id, 'object' => 'event', 'type' => $type, 'livemode' => true, 'data' => ['object' => $object]];
-    }
-
-    /** Answers the requests of the Stripe library in place of the network. */
-    private function stripeAnswers(Closure $answer): void
-    {
-        ApiRequestor::setHttpClient(new class($answer) implements ClientInterface {
-            public function __construct(private Closure $answer)
-            {
-            }
-
-            public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
-            {
-                return ($this->answer)($method, $absUrl, $params);
-            }
-        });
-    }
-
-    private function stripeList(array $items): array
-    {
-        return [json_encode(['object' => 'list', 'data' => $items, 'has_more' => false]), 200, []];
-    }
-
-    private function stripeError(int $status): array
-    {
-        return [json_encode(['error' => ['message' => 'Refused']]), $status, []];
     }
 
     private function breakLedger(\Throwable $error): void

@@ -51,16 +51,6 @@ class SalesFunnelCheckoutController extends Controller
             abort(404, 'Product is not available');
         }
 
-        try {
-            $stripe = app(StripeServices::class)->for($product->stripeConnection);
-        } catch (StripeConnectionUnusable $e) {
-            Log::warning('Stripe checkout not possible', [
-                'product_id' => $productId,
-                'error' => $e->getMessage(),
-            ]);
-            abort(404, 'Product is not available');
-        }
-
         $options = [];
 
         // If product has sales funnel, use its success URL
@@ -76,8 +66,15 @@ class SalesFunnelCheckoutController extends Controller
         }
 
         try {
-            $checkoutUrl = $stripe->getCheckoutUrl($product, $options);
+            $checkoutUrl = app(StripeServices::class)->for($product->stripeConnection)
+                ->getCheckoutUrl($product, $options);
             return redirect()->away($checkoutUrl);
+        } catch (StripeConnectionUnusable $e) {
+            Log::warning('Stripe checkout not possible', [
+                'product_id' => $productId,
+                'error' => $e->getMessage(),
+            ]);
+            abort(404, 'Product is not available');
         } catch (\Exception $e) {
             Log::error('Stripe checkout failed', [
                 'product_id' => $productId,

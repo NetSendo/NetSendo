@@ -1165,6 +1165,9 @@ Route::prefix('webhooks/bounce')->name('webhooks.bounce.')->group(function () {
 
 // Stripe Webhook (public, Stripe-signature authenticated)
 Route::post('/webhooks/stripe', [\App\Http\Controllers\Webhooks\StripeController::class, 'handle'])->name('webhooks.stripe');
+// The address of one Stripe connection
+Route::post('/webhooks/stripe/{webhookKey}', [\App\Http\Controllers\Webhooks\StripeController::class, 'handleConnection'])
+    ->where('webhookKey', '[A-Za-z0-9]+')->name('webhooks.stripe.connection');
 
 // Polar Webhook (public, Polar-signature authenticated)
 Route::post('/webhooks/polar', [\App\Http\Controllers\Webhooks\PolarController::class, 'handle'])->name('webhooks.polar');

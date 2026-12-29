@@ -7,6 +7,8 @@ use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
 use App\Services\Sales\BuyerMatcher;
 use App\Services\Sales\SalesLedger;
+use App\Services\Stripe\StripeConnections;
+use App\Services\Stripe\StripeConnectionUnusable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Stripe\Checkout\Session;
@@ -25,8 +27,19 @@ class StripeService
 {
     public function __construct(
         private StripeConnection $connection,
-        private StripeClient $client
+        private ?StripeClient $client = null
     ) {}
+
+    /**
+     * Built when Stripe is first asked: events of a connection without a usable
+     * key are still received.
+     *
+     * @throws StripeConnectionUnusable
+     */
+    private function client(): StripeClient
+    {
+        return $this->client ??= app(StripeConnections::class)->client($this->connection);
+    }
 
     /**
      * Create a product in Stripe and save it locally.
@@ -35,7 +48,7 @@ class StripeService
     {
         try {
             // Create product in Stripe
-            $stripeProduct = $this->client->products->create([
+            $stripeProduct = $this->client()->products->create([
                 'name' => $data['name'],
                 'description' => $data['description'] ?? null,
                 'metadata' => [
@@ -56,7 +69,7 @@ class StripeService
                 ];
             }
 
-            $stripePrice = $this->client->prices->create($priceData);
+            $stripePrice = $this->client()->prices->create($priceData);
 
             // Create local product
             return StripeProduct::create([
@@ -90,7 +103,7 @@ class StripeService
         try {
             // Update product in Stripe
             if ($product->stripe_product_id) {
-                $this->client->products->update($product->stripe_product_id, [
+                $this->client()->products->update($product->stripe_product_id, [
                     'name' => $data['name'] ?? $product->name,
                     'description' => $data['description'] ?? $product->description,
                 ]);
@@ -98,7 +111,7 @@ class StripeService
 
             // If price changed, create a new price (Stripe prices are immutable)
             if (isset($data['price']) && $data['price'] !== $product->price) {
-                $newPrice = $this->client->prices->create([
+                $newPrice = $this->client()->prices->create([
                     'product' => $product->stripe_product_id,
                     'unit_amount' => $data['price'],
                     'currency' => strtolower($data['currency'] ?? $product->currency),
@@ -106,7 +119,7 @@ class StripeService
 
                 // Deactivate old price
                 if ($product->stripe_price_id) {
-                    $this->client->prices->update($product->stripe_price_id, ['active' => false]);
+                    $this->client()->prices->update($product->stripe_price_id, ['active' => false]);
                 }
 
                 $data['stripe_price_id'] = $newPrice->id;
@@ -142,7 +155,7 @@ class StripeService
         try {
             // Archive in Stripe
             if ($product->stripe_product_id) {
-                $this->client->products->update($product->stripe_product_id, ['active' => false]);
+                $this->client()->products->update($product->stripe_product_id, ['active' => false]);
             }
 
             // Soft delete locally
@@ -191,7 +204,7 @@ class StripeService
                 $sessionData['customer_email'] = $options['customer_email'];
             }
 
-            return $this->client->checkout->sessions->create($sessionData);
+            return $this->client()->checkout->sessions->create($sessionData);
 
         } catch (ApiErrorException $e) {
             Log::error('Stripe checkout session creation failed', [
@@ -247,6 +260,16 @@ class StripeService
             Log::warning('Stripe webhook product not found', [
                 'session_id' => $session->id,
                 'product_id' => $productId,
+            ]);
+            return null;
+        }
+
+        // A connection sells only its own products
+        if ($product->stripe_connection_id !== $this->connection->id) {
+            Log::warning('Stripe webhook product of another connection', [
+                'session_id' => $session->id,
+                'product_id' => $product->id,
+                'connection_id' => $this->connection->id,
             ]);
             return null;
         }
@@ -374,7 +397,10 @@ class StripeService
      */
     private function findTransaction(string $column, ?string $stripeId): ?StripeTransaction
     {
-        return $stripeId ? StripeTransaction::where($column, $stripeId)->orderBy('id')->first() : null;
+        return $stripeId
+            ? StripeTransaction::where('stripe_connection_id', $this->connection->id)
+                ->where($column, $stripeId)->orderBy('id')->first()
+            : null;
     }
 
     /**
@@ -386,6 +412,12 @@ class StripeService
     {
         try {
             return $this->invoiceIdOfPaymentIntent($paymentIntentId);
+        } catch (StripeConnectionUnusable $e) {
+            Log::warning('Stripe refund: no key to look up the invoice', [
+                'payment_intent' => $paymentIntentId,
+                'connection_id' => $this->connection->id,
+            ]);
+            return null;
         } catch (ApiErrorException $e) {
             if ($e instanceof ApiConnectionException || $e instanceof RateLimitException || $e->getHttpStatus() >= 500) {
                 throw $e;
@@ -402,7 +434,7 @@ class StripeService
 
     protected function invoiceIdOfPaymentIntent(string $paymentIntentId): ?string
     {
-        $payments = $this->client->invoicePayments->all([
+        $payments = $this->client()->invoicePayments->all([
             'payment' => ['type' => 'payment_intent', 'payment_intent' => $paymentIntentId],
             'limit' => 1,
         ]);
@@ -438,11 +470,11 @@ class StripeService
 
         try {
             // Fetch all active products from Stripe
-            $products = $this->client->products->all(['active' => true, 'limit' => 100]);
+            $products = $this->client()->products->all(['active' => true, 'limit' => 100]);
 
             foreach ($products->data as $stripeProduct) {
                 // Get the default/active price for this product
-                $prices = $this->client->prices->all([
+                $prices = $this->client()->prices->all([
                     'product' => $stripeProduct->id,
                     'active' => true,
                     'limit' => 1,
