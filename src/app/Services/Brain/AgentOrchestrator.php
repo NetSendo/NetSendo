@@ -201,9 +201,11 @@ class AgentOrchestrator
             } elseif ($pendingAgent && isset($this->agents[$pendingAgent])) {
                 // User is replying to an info request — route directly to the agent
                 $pendingIntent = $context['pending_intent'] ?? [];
+                // The files of an earlier message are described in the pending intent already
+                $bringsFiles = $userMessage->attachments()->exists();
                 $pendingIntent['parameters'] = array_merge(
                     $pendingIntent['parameters'] ?? [],
-                    ['user_details' => $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user)]
+                    ['user_details' => $bringsFiles ? $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user) : $message]
                 );
 
                 // Clear pending state
@@ -213,10 +215,8 @@ class AgentOrchestrator
                 $intent = $pendingIntent;
                 $intent['requires_agent'] = true;
                 $intent['has_user_details'] = true;
-                $result = $this->withFileNotices(
-                    $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext),
-                    $userMessage,
-                );
+                $result = $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext);
+                $result = $bringsFiles ? $this->withFileNotices($result, $userMessage) : $result;
             } elseif ($repliesToOperator && $this->isBoundForOperator($message, $conversation, $user, $channel, $fileLine)) {
                 $intent = ['intent' => 'operator_reply', 'agent' => self::OPERATOR];
                 $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
@@ -284,7 +284,10 @@ class AgentOrchestrator
                         if ($goalData) {
                             try {
                                 // Create persistent goal and decompose
-                                $result = $this->handleGoalRequest($goalData, $user, $conversation);
+                                $result = $this->withFileNotices(
+                                    $this->handleGoalRequest($goalData, $message, $userMessage, $user, $conversation),
+                                    $userMessage,
+                                );
                             } catch (\Exception $e) {
                                 Log::warning('Goal handling failed, falling back to intent classification', ['error' => $e->getMessage()]);
                                 $goalData = null; // Fall through to normal flow
@@ -1432,10 +1435,14 @@ PROMPT;
      */
     protected function handleGoalRequest(
         array $goalData,
+        string $message,
+        AiConversationMessage $userMessage,
         User $user,
         AiConversation $conversation,
     ): array {
         $settings = AiBrainSettings::getForUser($user->id);
+        // Before the goal is there, because the token limit can stop the read
+        $request = $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user);
 
         // Create persistent goal
         $goal = $this->goalPlanner->createGoal(
@@ -1446,6 +1453,12 @@ PROMPT;
             $goalData['success_criteria'] ?? null,
             $conversation->id,
         );
+
+        // The title and the description say nothing of the files. The goal keeps what was read in
+        // them for its planning and for the agents of its steps, which may start days later
+        if ($request !== $message) {
+            $goal->addContext(AiGoal::REQUEST, $request);
+        }
 
         // Log goal creation
         AiBrainActivityLog::logEvent($user->id, 'goal_created', 'started', null, [
@@ -1468,7 +1481,7 @@ PROMPT;
             ];
 
             $knowledgeContext = $this->knowledgeBase->getContext($user, $intent['task_type'], query: $intent['intent'] ?? null);
-            return $this->handleAgentRequest($intent, $user, $conversation, 'web', $knowledgeContext);
+            return $this->handleAgentRequest($this->withGoalRequest($intent, $goal), $user, $conversation, 'web', $knowledgeContext);
         }
 
         // Format the goal overview for the user
@@ -1523,6 +1536,16 @@ PROMPT;
         return $result;
     }
 
+    /** Gives the agent the request behind the goal when it came with files, which no step repeats. */
+    protected function withGoalRequest(array $intent, AiGoal $goal): array
+    {
+        if ($request = $goal->requestWithFiles()) {
+            $intent['intent'] .= "\nThis is part of a goal the user asked for with these words and files:\n" . $request;
+        }
+
+        return $intent;
+    }
+
     /**
      * Start one step of a goal's decomposition: the agent plans it, and the agent's mode decides
      * what happens next (advice, a plan waiting for approval, or an immediate run).
@@ -1555,6 +1578,7 @@ PROMPT;
             ],
         ];
 
+        $intent = $this->withGoalRequest($intent, $goal);
         $conversation ??= $goal->conversation ?? new AiConversation(['user_id' => $user->id]);
 
         // A goal step is one task with its own token limit

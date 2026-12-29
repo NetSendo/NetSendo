@@ -154,6 +154,10 @@ PROMPT;
             ));
         }
 
+        // What the user attached is in none of the fields above
+        $request = $goal->requestWithFiles();
+        $requestStr = $request ? "\nUSER'S REQUEST:\n{$request}" : '';
+
         // Metric target (outcome-driven goals, Brain 2.0 Phase 4)
         $metricStr = '';
         if ($goal->target_metric && $goal->target_value !== null) {
@@ -179,7 +183,7 @@ PROMPT;
 You are an expert marketing strategist. Decompose this goal into sequential plans.
 
 GOAL: {$goal->title}
-DESCRIPTION: {$goal->description}
+DESCRIPTION: {$goal->description}{$requestStr}
 {$criteriaStr}
 {$metricStr}
 {$failuresStr}

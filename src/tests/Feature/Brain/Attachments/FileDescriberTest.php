@@ -6,10 +6,12 @@ use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
 use App\Models\AiConversationMessage;
 use App\Models\AiExecutionLog;
+use App\Models\AiGoal;
 use App\Models\AiIntegration;
 use App\Models\BrainAttachment;
 use App\Models\BrainOperatorTask;
 use App\Models\User;
+use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\Attachments\ConversationFiles;
 use App\Services\Brain\Attachments\FileDescriber;
@@ -70,6 +72,10 @@ class FileDescriberTest extends TestCase
     private string $classification = self::CRM;
 
     private string $description = self::DESCRIPTION;
+
+    private string $goal = '{"is_goal": true, "title": "Win back", "description": "Win her back", "confidence": 0.9}';
+
+    private string $decomposition = 'No plans';
 
     /** @var list<string> providers that answer 400 to pictures */
     private array $refusing = [];
@@ -285,7 +291,8 @@ class FileDescriberTest extends TestCase
     {
         $this->refusing = ['anthropic'];
 
-        $text = $this->withFiles('Read this', $this->say('Read this', $this->pdf(['Total 120'], 1)));
+        $message = $this->say('Read this', $this->pdf(['Total 120'], 1));
+        $text = $this->withFiles('Read this', $message);
 
         $this->assertStringContainsString(self::DESCRIPTION, $text);
         $this->assertSame([['anthropic', 1], ['anthropic', 0]], $this->walk());
@@ -293,6 +300,14 @@ class FileDescriberTest extends TestCase
         $this->assertStringEndsWith("\n".ConversationFiles::PICTURES_NOT_SENT, $this->reads[1]['text']);
         $this->assertStringNotContainsString(ConversationFiles::PICTURES_NOT_SENT, $this->reads[0]['text']);
         $this->assertSame([self::NO_PICTURES], $this->describer->notices());
+
+        // Nothing is kept, so a model that reads pictures gets them with the next request
+        $this->assertNull($message->fresh()->metadata['files_description'] ?? null);
+        [$this->refusing, $this->reads] = [[], []];
+        $this->openAi();
+        $this->withFiles('Read this', $message);
+        $this->assertSame([['openai', 1]], $this->walk());
+        $this->assertSame(self::DESCRIPTION, $message->fresh()->metadata['files_description']);
     }
 
     /** @return array<string, array{int|string}> */
@@ -419,6 +434,67 @@ class FileDescriberTest extends TestCase
         $this->assertSame([], $this->talk->fresh()->context);
     }
 
+    public function test_a_reply_without_files_does_not_describe_them_again(): void
+    {
+        $this->semiAutomatic();
+        $this->classification = '{"requires_agent": true, "agent": "research", "intent": "look her up", "task_type": "research"}';
+        $this->openAi();
+        $this->refusing = ['anthropic'];
+        $this->chat('Look her up', $this->attachment('photo.jpg'))->assertOk()
+            ->assertJsonPath('type', 'info_request')->assertJsonPath('notices', [self::SWITCHED]);
+        $this->prompts = [];
+
+        // The read of another request in the same process leaves no notice behind
+        $this->chat('Her company above all')->assertOk()->assertJsonPath('notices', []);
+
+        $this->assertStringContainsString('"user_details":"Her company above all"', $this->prompts[0]);
+        $this->assertSame(1, substr_count($this->prompts[0], 'What Brain read'));
+        $this->assertCount(2, $this->reads);
+    }
+
+    public function test_a_goal_is_planned_with_what_the_files_say(): void
+    {
+        $this->semiAutomatic();
+        $this->openAi();
+        $this->refusing = ['anthropic'];
+        $this->decomposition = '{"plans": [{"order": 1, "agent": "crm", "intent": "add the contact", "title": "Contact"}]}';
+
+        $result = app(AgentOrchestrator::class)->processMessage(
+            'Win this customer back', $this->user, 'web', $this->talk->id, attachmentIds: [$this->attachment('photo.jpg')->id],
+        );
+
+        $this->assertNotNull($result['goal_id']);
+        $this->assertSame([self::SWITCHED], $result['notices']);
+        $this->assertSame([self::SWITCHED], $this->lastAnswer()->metadata['file_notices']);
+        $this->assertStringNotContainsString('What Brain read', $result['message']);
+        $request = "Win this customer back\n\n".self::FRAMED;
+        $this->assertStringContainsString("USER'S REQUEST:\n{$request}", $this->promptWith('Decompose this goal'));
+        // The agent of the first step gets it as well
+        $this->assertStringContainsString("add the contact\nThis is part of a goal the user asked for with these words and files:\n{$request}", $this->promptWith('detailed CRM plan'));
+        $this->assertCount(2, $this->reads);
+    }
+
+    public function test_a_goal_that_cannot_be_split_reaches_its_agent_with_the_files(): void
+    {
+        $this->semiAutomatic();
+        $this->goal = '{"is_goal": true, "title": "Win back", "description": "Win her back", "confidence": 0.9, "agent": "crm"}';
+
+        $this->chat('Win this customer back', $this->attachment('photo.jpg'))->assertOk();
+
+        $this->assertStringContainsString("Win this customer back\n\n".self::FRAMED, $this->promptWith('detailed CRM plan'));
+    }
+
+    public function test_a_goal_without_files_is_planned_as_before(): void
+    {
+        $this->semiAutomatic();
+
+        $this->chat('Win our customers back')->assertOk();
+
+        $this->assertStringContainsString("DESCRIPTION: Win her back\n\n", $this->promptWith('Decompose this goal'));
+        $this->assertStringNotContainsString("USER'S REQUEST", $this->promptWith('Decompose this goal'));
+        $this->assertNull(AiGoal::sole()->requestWithFiles());
+    }
+
     public function test_a_tool_task_gets_the_description_in_its_instruction(): void
     {
         $this->operator();
@@ -493,7 +569,12 @@ class FileDescriberTest extends TestCase
             $answer = $this->description;
         } else {
             $this->prompts[] = $text;
-            $answer = str_contains($text, "Classify the user's intent") ? $this->classification : 'Brain answer';
+            $answer = match (true) {
+                str_contains($text, "Classify the user's intent") => $this->classification,
+                str_contains($text, 'HIGH-LEVEL GOAL') => str_contains($text, 'back') ? $this->goal : '{"is_goal": false}',
+                str_contains($text, 'Decompose this goal') => $this->decomposition,
+                default => 'Brain answer',
+            };
         }
 
         return Http::response($provider === 'anthropic'
@@ -516,6 +597,19 @@ class FileDescriberTest extends TestCase
         AiIntegration::whereKeyNot($this->anthropic->id)->delete();
         $this->talkAs($this->owner);
         $this->classification = self::OPERATOR;
+    }
+
+    /** Brain plans and asks for approval, which needs GOLD; in the advisory mode it only advises. */
+    private function semiAutomatic(): void
+    {
+        $this->activateGold();
+        AiBrainSettings::getForUser($this->user->id)->update(['work_mode' => 'semi_auto']);
+    }
+
+    /** The first prompt that holds the words */
+    private function promptWith(string $words): string
+    {
+        return collect($this->prompts)->first(fn (string $prompt) => str_contains($prompt, $words), '');
     }
 
     private function openAi(): AiIntegration

@@ -76,7 +76,7 @@ class FileDescriber
             ->first(fn (AiConversationMessage $message) => $message->attachments->isNotEmpty());
     }
 
-    /** Reads the files and keeps the text with their message. Null when nothing could be read. */
+    /** Reads the files and keeps the text with their message, when it has seen them whole. Null when nothing could be read. */
     private function read(string $request, AiConversationMessage $owner, User $user): ?string
     {
         $files = $this->payload->forReading($owner);
@@ -128,7 +128,12 @@ class FileDescriber
         }
 
         $this->notices = $answer->notices();
-        $owner->update(['metadata' => [...$owner->metadata ?? [], self::KEPT => $description]]);
+
+        // Without the pictures it is not the whole of the files: a model that reads them may be
+        // connected before the next request
+        if (! $answer->picturesDropped()) {
+            $owner->update(['metadata' => [...$owner->metadata ?? [], self::KEPT => $description]]);
+        }
 
         return $description;
     }
