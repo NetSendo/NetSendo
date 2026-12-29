@@ -22,6 +22,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Feature\Ai\ChatGptPlan\Concerns\FakesChatGptPlan;
 use Tests\Feature\Brain\Operator\Concerns\RunsOperatorTasks;
@@ -479,8 +480,9 @@ class PlanProviderTest extends TestCase
         $this->thrown(ToolRequestTimedOut::class, fn () => $this->ask($plan, options: ['timeout' => 20]));
         $this->assertSame(20, $timeout);
         $this->thrown(ToolRequestTimedOut::class, fn () => $this->ask($plan));
-        $this->assertSame(300, $timeout);
+        $this->assertSame(120, $timeout);
         $this->assertSame('temporary', $this->thrown(PlanRefused::class, fn () => $this->ai()->generateContent('Hi', $plan))->reason);
+        $this->assertSame(300, $timeout);
 
         $answer = fn () => Http::response('down', 503);
         $this->assertSame(503, $this->thrown(PlanRefused::class, fn () => $this->ask($plan))->status);
@@ -493,25 +495,63 @@ class PlanProviderTest extends TestCase
         $this->assertTrue($until->equalTo($this->thrown(PlanLimitReached::class, fn () => $this->ask($plan))->until));
     }
 
-    /** The time limit of the connection starts again with every piece that arrives. */
-    public function test_an_answer_that_takes_longer_than_the_caller_allows_is_a_timeout(): void
+    /**
+     * An answer whose pieces arrive $seconds apart, on the clock of the test.
+     *
+     * @param  int  $read  counts the pieces that were taken
+     */
+    private function slow(int $seconds, int &$read, string ...$parts): PumpStream
     {
-        $slow = function (string ...$parts) {
-            return new PumpStream(function () use (&$parts) {
-                usleep(600_000);
+        return new PumpStream(function () use ($seconds, &$read, &$parts) {
+            $this->travel($seconds)->seconds();
 
-                return $parts === [] ? false : str_pad(array_shift($parts), 8192, "\n");
-            });
-        };
+            if ($parts === []) {
+                return false;
+            }
+
+            $read++;
+
+            // Padded to the size of a read: the stream asks for more until a read is full
+            return str_pad(array_shift($parts), 8192, "\n");
+        });
+    }
+
+    /** The time limit of the connection starts again with every piece that arrives. */
+    #[DataProvider('limits')]
+    public function test_a_turn_with_tools_is_bounded_as_a_whole(array $options, int $limit): void
+    {
         $piece = $this->sse($this->delta('x'));
+        $apart = intdiv($limit, 2);
+        $read = 0;
         Http::fake([self::RESPONSES => Http::sequence()
-            ->push($slow($piece, $piece, $piece, $piece, $piece, $piece))
-            ->push($slow($this->sse($this->message('Hello')), $this->sse($this->completed())))]);
+            // Steady, never silent for as long as the limit
+            ->push($this->slow($apart, $read, ...array_fill(0, 6, $piece)))
+            // Silent after the first piece
+            ->push($this->slow($limit - 1, $read, $piece))
+            // Broken off in time
+            ->push($this->slow(1, $read, $piece))]);
         $plan = $this->plan();
 
-        $this->thrown(ToolRequestTimedOut::class, fn () => $this->ask($plan, options: ['timeout' => 1]));
-        // Late, but whole
-        $this->assertSame('Hello', $this->ask($plan, options: ['timeout' => 1])->text);
+        $this->thrown(ToolRequestTimedOut::class, fn () => $this->ask($plan, options: $options));
+        $this->assertSame(2, $read);
+        $this->thrown(ToolRequestTimedOut::class, fn () => $this->ask($plan, options: $options));
+        $this->assertSame('incomplete', $this->thrown(PlanRefused::class, fn () => $this->ask($plan, options: $options))->reason);
+    }
+
+    /** @return array<string, array{array<string, int>, int}> */
+    public static function limits(): array
+    {
+        return ['the limit of the caller' => [['timeout' => 20], 20], 'the default' => [[], 120]];
+    }
+
+    public function test_an_answer_whose_last_event_is_late_still_counts(): void
+    {
+        $read = 0;
+        Http::fake([self::RESPONSES => Http::response(
+            $this->slow(119, $read, $this->sse($this->message('Hello')), $this->sse($this->completed()))
+        )]);
+
+        $this->assertSame('Hello', $this->ask($this->plan())->text);
     }
 
     public function test_a_conversation_keeps_its_session(): void

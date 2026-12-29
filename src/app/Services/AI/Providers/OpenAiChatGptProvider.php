@@ -19,6 +19,9 @@ use App\Services\AI\Tools\ToolTurn;
  */
 final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
 {
+    /** Seconds; the default CallsTools promises. Plain text has request_timeout from the configuration. */
+    private const TOOL_TIMEOUT = 120;
+
     protected function getDefaultModel(): string
     {
         return config('netsendo.ai.chatgpt_plan.models.0.model_id');
@@ -109,10 +112,12 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
     public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn
     {
         $model = $this->getModel($options['model'] ?? null);
-        $timeout = isset($options['timeout']) ? (int) $options['timeout'] : null;
-        $started = hrtime(true);
-        // The limit of the connection starts again with every piece of the answer
-        $late = fn () => $timeout !== null && hrtime(true) - $started >= $timeout * 1_000_000_000;
+        $timeout = (int) ($options['timeout'] ?? self::TOOL_TIMEOUT);
+        // The limit of the connection starts again with every piece of the answer, so the whole
+        // turn is measured here. Not strictly: an overrun shows when the next event arrives, so
+        // a turn can last up to the limit and one more silent read.
+        $deadline = now()->addSeconds($timeout);
+        $late = fn () => now()->gte($deadline);
         $events = [];
 
         try {
@@ -120,11 +125,11 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
                 $events[] = $event;
 
                 if (! in_array($event['type'], ['response.completed', 'response.incomplete'], true) && $late()) {
-                    throw new PlanRefused('temporary');
+                    throw new ToolRequestTimedOut(__('ai.chatgpt_plan.errors.temporary'));
                 }
             }
         } catch (PlanRefused $e) {
-            // Without a status there was no answer at all
+            // No status: there was no answer at all. Incomplete and late: it went silent.
             $timedOut = ($e->reason === 'temporary' && $e->status === 0) || ($e->reason === 'incomplete' && $late());
 
             throw $timedOut ? new ToolRequestTimedOut($e->getMessage(), previous: $e) : $e;
