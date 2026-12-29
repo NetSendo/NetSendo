@@ -10,13 +10,16 @@ import StatusPill from "@/Components/Ui/StatusPill.vue";
 import Switch from "@/Components/Ui/Switch.vue";
 import Toast from "@/Components/Ui/Toast.vue";
 import { errorClass, fieldClass, hintClass, labelClass } from "@/Components/Ui/fieldClass";
+import { useDateTime } from "@/Composables/useDateTime";
 import { useToast } from "@/Composables/useToast";
 import GoldBadge from "@/Components/License/GoldBadge.vue";
 import GoldNotice from "@/Components/License/GoldNotice.vue";
 import { useLicense } from "@/Composables/useLicense";
 import { Head, useForm, router, usePage } from "@inertiajs/vue3";
-import { ref, computed } from "vue";
+import { ref, computed, onBeforeUnmount } from "vue";
 import { useI18n } from "vue-i18n";
+import ChatGptPlanDialog from "./ChatGptPlanDialog.vue";
+import { planFailure } from "./planFailure";
 
 const { t } = useI18n();
 const page = usePage();
@@ -41,6 +44,12 @@ const props = defineProps({
         default: () => ({}),
     },
     providers: {
+        type: Object,
+        default: () => ({}),
+    },
+    // { enabled, can_connect, page, in_use }. While it is not enabled, a plan connected earlier
+    // is still among the integrations, but not among the providers
+    chatgptPlan: {
         type: Object,
         default: () => ({}),
     },
@@ -86,6 +95,7 @@ const providerIcons = {
     ollama: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm0-14a6 6 0 1 0 6 6 6 6 0 0 0-6-6zm0 10a4 4 0 1 1 4-4 4 4 0 0 1-4 4z"/></svg>`,
     gemini: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.352 0 0 5.352 0 12s5.352 12 12 12 12-5.352 12-12S18.648 0 12 0zm0 3.6c4.632 0 8.4 3.768 8.4 8.4 0 .672-.096 1.32-.24 1.944l-3.864-2.232V9.6a4.2 4.2 0 0 0-8.4 0v2.112L4.032 13.8c-.144-.6-.24-1.248-.24-1.944A8.424 8.424 0 0 1 12 3.6zM8.4 12V9.6a3.6 3.6 0 0 1 7.2 0V12l-3.6 2.088zm3.6 8.4a8.352 8.352 0 0 1-7.296-4.296l3.696-2.136 3.6 2.088 3.6-2.088 3.696 2.136A8.352 8.352 0 0 1 12 20.4z"/></svg>`,
 };
+providerIcons.openai_chatgpt = providerIcons.openai;
 
 // Get integration for a provider
 const getIntegration = (providerKey) => {
@@ -104,11 +114,40 @@ const isConfigured = (providerKey) => {
     return integration.has_api_key === true;
 };
 
+// The ChatGPT plan: connected by signing in instead of a key, and only by an administrator
+const isPlan = (providerKey) => props.providers[providerKey]?.auth === "device_code";
+const canChange = (providerKey) => !isPlan(providerKey) || props.chatgptPlan.can_connect === true;
+
+const { formatDate, formatTime } = useDateTime();
+
+// An hour, with the day when it is not today: some limits last for days
+const limitEnd = (until) =>
+    formatDate(until) === formatDate(new Date())
+        ? formatTime(until)
+        : `${formatDate(until, null, { year: undefined, month: "short" })}, ${formatTime(until)}`;
+
+const planStatusOf = (plan) => {
+    if (plan.plan_status === "sign_in_required") return { tone: "warning", label: t("ai.plan.status.sign_in") };
+    if (!plan.is_active) return { tone: "neutral", label: t("ai.status.inactive") };
+
+    // A limit that is over stays in the row until the plan is used again
+    const until = plan.plan_limited_until;
+    if (plan.plan_status === "limited" && !(until && new Date(until) <= new Date())) {
+        return {
+            tone: "warning",
+            label: until ? t("ai.plan.status.limited_until", { time: limitEnd(until) }) : t("ai.plan.status.limited"),
+        };
+    }
+
+    return { tone: "success", label: t("ai.plan.status.connected") };
+};
+
 // Where a provider stands: not set up, missing its key, switched off, tested and fine,
 // failing, or set up and never tested
 const statusOf = (providerKey) => {
     const integration = getIntegration(providerKey);
     if (!integration) return { tone: "neutral", label: t("ai.status.not_configured") };
+    if (isPlan(providerKey)) return planStatusOf(integration);
     if (!isConfigured(providerKey)) return { tone: "warning", label: t("ai.status.no_api_key") };
     if (!integration.is_active) return { tone: "neutral", label: t("ai.status.inactive") };
     if (integration.last_test_status === "success") return { tone: "success", label: t("ai.status.active") };
@@ -138,6 +177,11 @@ const openModal = (providerKey) => {
     // one can still be edited or removed)
     if (!integration && providerLocked(providerKey)) {
         requireGold(provider?.required_feature);
+        return;
+    }
+
+    if (!integration && isPlan(providerKey)) {
+        openPlanLogin();
         return;
     }
 
@@ -249,7 +293,7 @@ const testConnection = async (integration) => {
         showToast(data.message, data.success);
 
         // Refresh the page to update integration status
-        router.reload({ only: ["integrations", "integrationsMap"] });
+        router.reload({ only: ["integrations", "integrationsMap", "chatgptPlan"] });
     } catch (error) {
         console.error("Test connection error:", error);
         showToast(
@@ -314,6 +358,45 @@ const deleteIntegration = () => {
             onFinish: () => closeDeleteModal(),
         },
     );
+};
+
+// Signing in to the ChatGPT plan, and disconnecting it
+const showPlanLogin = ref(false);
+const askingToDisconnect = ref(false);
+const disconnecting = ref(false);
+let mounted = true;
+onBeforeUnmount(() => (mounted = false));
+
+const reloadPlan = () => router.reload({ only: ["integrations", "integrationsMap", "chatgptPlan"] });
+
+const openPlanLogin = () => {
+    dismiss();
+    showPlanLogin.value = true;
+};
+
+// The answer may take half a minute: the dialog stays until it comes
+const closeDisconnect = () => {
+    if (!disconnecting.value) askingToDisconnect.value = false;
+};
+
+const disconnectPlan = async () => {
+    if (disconnecting.value) return;
+    disconnecting.value = true;
+
+    let failure = null;
+    try {
+        await window.axios.delete("/settings/chatgpt-plan");
+    } catch (error) {
+        failure = planFailure(error.response, t);
+    }
+
+    // The user may have moved on to another page, which has its own props
+    if (!mounted) return;
+
+    disconnecting.value = false;
+    askingToDisconnect.value = false;
+    showToast(failure ?? t("ai.plan.disconnect.done"), failure === null);
+    reloadPlan();
 };
 
 // The switch in the row
@@ -446,12 +529,19 @@ const currentProviderModels = computed(() => {
                                         <div class="min-w-0 flex-1">
                                             <div class="flex items-center gap-2">
                                                 <button
+                                                    v-if="canChange(key)"
                                                     type="button"
                                                     class="min-w-0 truncate text-left font-medium text-slate-900 hover:text-indigo-600 dark:text-white dark:hover:text-indigo-300"
                                                     @click="openModal(key)"
                                                 >
                                                     {{ provider.name }}
                                                 </button>
+                                                <span v-else class="min-w-0 truncate font-medium text-slate-900 dark:text-white">
+                                                    {{ provider.name }}
+                                                </span>
+                                                <StatusPill v-if="provider.experimental" class="shrink-0 max-sm:hidden">
+                                                    {{ $t("ai.plan.experimental") }}
+                                                </StatusPill>
                                                 <GoldBadge
                                                     v-if="provider.required_feature"
                                                     :locked="providerLocked(key)"
@@ -460,15 +550,37 @@ const currentProviderModels = computed(() => {
                                             </div>
                                             <p
                                                 class="truncate text-xs text-slate-600 dark:text-slate-400"
-                                                :title="provider.description"
+                                                :title="isPlan(key) ? $t('ai.plan.description') : provider.description"
                                             >
-                                                {{ provider.description }}
+                                                {{ isPlan(key) ? $t("ai.plan.description") : provider.description }}
                                             </p>
+                                            <!-- On a phone the name's column is too narrow for what the plan has to say:
+                                                 these lines run on under the switch and the menu -->
+                                            <template v-if="isPlan(key)">
+                                                <p
+                                                    v-if="!getIntegration(key) && !canChange(key)"
+                                                    class="mt-1 text-xs text-slate-900 max-sm:w-60 dark:text-slate-100"
+                                                >
+                                                    {{ $t("ai.plan.admin_connects") }}
+                                                </p>
+                                                <p
+                                                    v-if="getIntegration(key) && chatgptPlan.in_use"
+                                                    class="mt-1 wrap-anywhere text-xs text-slate-900 max-sm:w-60 dark:text-slate-100"
+                                                >
+                                                    {{ $t("ai.plan.in_use", { name: chatgptPlan.in_use }) }}
+                                                </p>
+                                            </template>
                                             <!-- On a phone the status has no column of its own and the badge
                                                  would squeeze the name: both sit under it -->
-                                            <div class="mt-1.5 flex flex-wrap items-center gap-1.5 sm:hidden">
-                                                <StatusPill :tone="statusOf(key).tone">
+                                            <div
+                                                class="mt-1.5 flex flex-wrap items-center gap-1.5 sm:hidden"
+                                                :class="{ 'w-60': isPlan(key) }"
+                                            >
+                                                <StatusPill :tone="statusOf(key).tone" :wrap="isPlan(key)">
                                                     {{ statusOf(key).label }}
+                                                </StatusPill>
+                                                <StatusPill v-if="provider.experimental">
+                                                    {{ $t("ai.plan.experimental") }}
                                                 </StatusPill>
                                                 <GoldBadge v-if="provider.required_feature" :locked="providerLocked(key)" />
                                             </div>
@@ -477,7 +589,7 @@ const currentProviderModels = computed(() => {
                                 </td>
 
                                 <td class="max-w-0 px-3 py-3 max-sm:hidden" style="width: 22%">
-                                    <StatusPill :tone="statusOf(key).tone">
+                                    <StatusPill :tone="statusOf(key).tone" :wrap="isPlan(key)">
                                         {{ statusOf(key).label }}
                                     </StatusPill>
                                     <p
@@ -500,19 +612,20 @@ const currentProviderModels = computed(() => {
                                     <span v-else class="text-slate-600 dark:text-slate-400">—</span>
                                 </td>
 
-                                <td class="px-3 py-3">
+                                <td class="px-3 py-3" :class="{ 'max-sm:align-top': isPlan(key) }">
                                     <Switch
                                         v-if="isConfigured(key)"
                                         :model-value="!!getIntegration(key).is_active"
                                         :label="$t('ai.switch_label', { name: provider.name })"
-                                        :disabled="toggling === getIntegration(key).id"
+                                        :disabled="toggling === getIntegration(key).id || !canChange(key)"
                                         @update:model-value="toggleActive(getIntegration(key))"
                                     />
                                 </td>
 
-                                <td class="py-3 pl-3 pr-5">
+                                <td class="py-3 pl-3 pr-5" :class="{ 'max-sm:align-top': isPlan(key) }">
                                     <div class="flex items-center justify-end gap-1">
                                         <button
+                                            v-if="canChange(key)"
                                             type="button"
                                             class="inline-flex min-h-9 items-center whitespace-nowrap rounded-lg px-2.5 text-sm font-medium transition-colors"
                                             :class="
@@ -522,14 +635,17 @@ const currentProviderModels = computed(() => {
                                             "
                                             @click="openModal(key)"
                                         >
-                                            {{ isConfigured(key) ? $t("ai.actions.edit") : $t("ai.actions.configure") }}
+                                            <template v-if="isConfigured(key)">{{ $t("ai.actions.edit") }}</template>
+                                            <template v-else>
+                                                {{ isPlan(key) ? $t("ai.plan.connect") : $t("ai.actions.configure") }}
+                                            </template>
                                         </button>
                                         <ActionMenu
                                             v-if="isConfigured(key)"
                                             :label="$t('ai.actions_for', { name: provider.name })"
                                         >
                                             <!-- On a phone the button beside the menu has no room: it is the first entry here -->
-                                            <ActionMenuItem class="sm:hidden" @click="openModal(key)">
+                                            <ActionMenuItem v-if="canChange(key)" class="sm:hidden" @click="openModal(key)">
                                                 {{ $t("ai.actions.edit") }}
                                             </ActionMenuItem>
                                             <ActionMenuItem
@@ -542,7 +658,15 @@ const currentProviderModels = computed(() => {
                                                         : $t("ai.actions.test_connection")
                                                 }}
                                             </ActionMenuItem>
-                                            <ActionMenuItem danger @click="confirmDelete(getIntegration(key))">
+                                            <template v-if="isPlan(key) && canChange(key)">
+                                                <ActionMenuItem @click="openPlanLogin">
+                                                    {{ $t("ai.plan.sign_in_again") }}
+                                                </ActionMenuItem>
+                                                <ActionMenuItem danger @click="askingToDisconnect = true">
+                                                    {{ $t("ai.plan.disconnect.button") }}
+                                                </ActionMenuItem>
+                                            </template>
+                                            <ActionMenuItem v-else-if="!isPlan(key)" danger @click="confirmDelete(getIntegration(key))">
                                                 {{ $t("ai.actions.delete") }}
                                             </ActionMenuItem>
                                         </ActionMenu>
@@ -572,6 +696,7 @@ const currentProviderModels = computed(() => {
                             <template v-else-if="key === 'ollama'">
                                 {{ $t("ai.info.ollama", { url: "ollama.ai" }) }}
                             </template>
+                            <template v-else-if="isPlan(key)">{{ $t("ai.plan.no_key") }}</template>
                             <template v-else>—</template>
                         </dd>
                     </div>
@@ -769,6 +894,24 @@ const currentProviderModels = computed(() => {
             :confirm-text="$t('ai.actions.delete')"
             @close="closeDeleteModal"
             @confirm="deleteIntegration"
+        />
+
+        <ChatGptPlanDialog
+            :open="showPlanLogin"
+            :page="chatgptPlan.page"
+            @close="showPlanLogin = false"
+            @connected="reloadPlan"
+        />
+
+        <ConfirmModal
+            :show="askingToDisconnect"
+            type="danger"
+            :title="$t('ai.plan.disconnect.title')"
+            :message="disconnecting ? $t('ai.plan.disconnect.wait') : $t('ai.plan.disconnect.text')"
+            :confirm-text="$t('ai.plan.disconnect.button')"
+            :processing="disconnecting"
+            @close="closeDisconnect"
+            @confirm="disconnectPlan"
         />
 
         <!-- In the corner of the page; an open dialog shows the same message in its footer -->

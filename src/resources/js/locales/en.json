@@ -4335,6 +4335,57 @@
         "api_key_missing": "MCP API key missing"
     },
     "ai": {
+        "plan": {
+            "description": "Brain works on your ChatGPT plan, without an API key.",
+            "experimental": "Experimental",
+            "connect": "Connect",
+            "sign_in_again": "Sign in again",
+            "admin_connects": "An administrator connects the plan.",
+            "in_use": "Brain is now using: {name}",
+            "no_key": "No key needed: you sign in with your ChatGPT account.",
+            "status": {
+                "connected": "Connected",
+                "sign_in": "Sign in again",
+                "limited": "Plan limit reached",
+                "limited_until": "Plan limit until {time}"
+            },
+            "login": {
+                "title": "Connect a ChatGPT plan",
+                "starting": "Getting a code…",
+                "step_page": "Open the OpenAI page and sign in",
+                "open_page": "Open the page",
+                "step_code": "Type this code there",
+                "waiting": "Waiting for you to sign in…",
+                "unanswered": "We cannot check the sign-in right now. Trying again…",
+                "valid_for": "The code is valid for another {time}.",
+                "refused_hint": "Does the page refuse the code? Switch on sign-in with a code in the security settings of your ChatGPT account.",
+                "privacy": "What Brain sends goes to your ChatGPT account and follows that account's settings, including the one that decides whether conversations may be used to improve the models.",
+                "limits": "Brain's work counts towards the same limits as your own conversations in ChatGPT.",
+                "connected_title": "Connected",
+                "connected_text": "Brain now uses the ChatGPT plan. To choose a model, press “Edit” next to the plan.",
+                "expired_title": "The code has expired",
+                "expired_text": "Get a new code and type it on the OpenAI page.",
+                "failed_title": "Could not sign in",
+                "failed_text": "OpenAI did not confirm the sign-in. Get a new code and try again.",
+                "new_code": "Issue a new code",
+                "done": "Done"
+            },
+            "disconnect": {
+                "button": "Disconnect",
+                "title": "Disconnect the ChatGPT plan?",
+                "text": "We will delete the saved sign-in. Brain will move to another connected AI provider; without one it will stop answering. You can connect the plan again later.",
+                "wait": "Disconnecting. This may take up to half a minute…",
+                "done": "The ChatGPT plan has been disconnected"
+            },
+            "errors": {
+                "network": "Could not reach NetSendo. Check your internet connection and try again.",
+                "session": "Your session has expired. Reload the page and sign in again.",
+                "admin_only": "Only an administrator can connect or disconnect the ChatGPT plan.",
+                "switched_off": "Connecting a ChatGPT plan is switched off in this NetSendo.",
+                "too_many": "Too many attempts. Wait a minute and try again.",
+                "general": "Something went wrong. Try again in a moment."
+            }
+        },
         "title": "AI Integrations",
         "subtitle": "Configure AI provider integrations to use content generation features.",
         "status": {
