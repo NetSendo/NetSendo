@@ -17,6 +17,7 @@ import ComposerFiles from "@/Components/Brain/Attachments/ComposerFiles.vue";
 import MessageFiles from "@/Components/Brain/Attachments/MessageFiles.vue";
 import { useAttachments } from "@/Components/Brain/Attachments/useAttachments";
 import ProjectFilter from "@/Components/Brain/Projects/ProjectFilter.vue";
+import PlanProject from "@/Components/Brain/Projects/PlanProject.vue";
 import ProjectNotice from "@/Components/Brain/Projects/ProjectNotice.vue";
 import ProjectSwitch from "@/Components/Brain/Projects/ProjectSwitch.vue";
 import { useChatProject } from "@/Components/Brain/Projects/useChatProject";
@@ -1599,6 +1600,10 @@ const getLastMessage = (conversation) => {
                                             step.description || step.action
                                         }}</span>
                                     </div>
+                                    <PlanProject
+                                        :plan="msg.plan"
+                                        class="mt-3 text-amber-700 dark:text-amber-300/80"
+                                    />
                                     <div class="mt-3 flex gap-2">
                                         <button
                                             @click="decidePlan(msg, true)"

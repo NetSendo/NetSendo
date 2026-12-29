@@ -3,6 +3,7 @@
 namespace App\Services\Brain;
 
 use App\Models\AiActionPlan;
+use App\Models\AiActionPlanStep;
 use App\Models\AiBrainActivityLog;
 use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
@@ -1265,6 +1266,8 @@ PROMPT;
                 $plan->markCompleted($summary);
             }
 
+            $aboutProject = $this->reportAboutProject($plan, $user);
+
             // Log agent completion event
             AiBrainActivityLog::logEvent($user->id, 'agent_complete', $planFailed ? 'failed' : 'completed', $agentName, [
                 'plan_id' => $plan->id,
@@ -1291,7 +1294,7 @@ PROMPT;
 
                 return [
                     'type' => 'execution_result',
-                    'message' => ($result['message'] ?? __('brain.plan_execution_error', ['error' => ''])) . $failureMessage,
+                    'message' => ($result['message'] ?? __('brain.plan_execution_error', ['error' => ''])) . $aboutProject . $failureMessage,
                     'plan_id' => $plan->id,
                     'failed' => true,
                 ];
@@ -1317,7 +1320,7 @@ PROMPT;
 
             return [
                 'type' => 'execution_result',
-                'message' => ($result['message'] ?? __('brain.plan_executed')) . $continuationMessage,
+                'message' => ($result['message'] ?? __('brain.plan_executed')) . $aboutProject . $continuationMessage,
                 'plan_id' => $plan->id,
                 'tokens_input' => $result['tokens_input'] ?? 0,
                 'tokens_output' => $result['tokens_output'] ?? 0,
@@ -1416,15 +1419,79 @@ PROMPT;
      */
     public static function planCard(AiActionPlan $plan): array
     {
+        $steps = $plan->steps()->orderBy('step_order')->get();
+
         return [
             'id' => $plan->id,
             'title' => $plan->title,
-            'steps' => $plan->steps()->orderBy('step_order')->get()->map(fn ($step) => [
+            ...self::planProject($plan, $steps),
+            'steps' => $steps->map(fn ($step) => [
                 'action' => $step->action_type,
                 'description' => $step->title,
                 'tier' => \App\Services\Brain\Tools\ToolRegistry::tierOf($step->action_type),
             ])->values()->all(),
         ];
+    }
+
+    /**
+     * What a plan shows about projects: its own, also an archived one, the mailbox its mail goes
+     * out from when Brain chose it, and the lists beyond the project.
+     *
+     * @param  iterable<AiActionPlanStep>  $steps  the plan's steps; a caller with many plans has them loaded
+     * @return array{project: ?string, sender: ?string, outside_project: list<string>}
+     */
+    public static function planProject(AiActionPlan $plan, iterable $steps): array
+    {
+        return [
+            'project' => $plan->project?->name,
+            // What a run has really written wins over what the plan expected
+            'sender' => self::writtenSender($steps) ?? $plan->plan_data['sender'] ?? null,
+            'outside_project' => array_map(fn (string $label) => ProjectLists::ownerLabel($label), self::outsideLabels($plan, $steps)),
+        ];
+    }
+
+    /** @param  iterable<AiActionPlanStep>  $steps */
+    private static function writtenSender(iterable $steps): ?string
+    {
+        return collect($steps)->map(fn ($step) => $step->result['sender'] ?? null)->filter()->unique()->implode(', ') ?: null;
+    }
+
+    /**
+     * @param  iterable<AiActionPlanStep>  $steps
+     * @return list<string> as stored
+     */
+    private static function outsideLabels(AiActionPlan $plan, iterable $steps): array
+    {
+        return collect($plan->plan_data['outside_project'] ?? [])
+            ->concat(collect($steps)->flatMap(fn ($step) => $step->result['outside_project'] ?? []))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /** What the approval and the report say about it; empty when there is nothing to say. */
+    private static function projectLines(?string $sender, array $outside, ?string $locale = null): string
+    {
+        return implode("\n", array_filter([
+            $sender ? __('brain.projects.sender', ['address' => $sender], $locale) : null,
+            $outside ? __('brain.projects.outside', ['lists' => implode(', ', $outside)], $locale) : null,
+        ]));
+    }
+
+    /** The end of the report of a plan that has run, in the owner's language also on the queue. */
+    private function reportAboutProject(AiActionPlan $plan, User $user): string
+    {
+        $steps = $plan->steps()->get();
+        $sender = self::writtenSender($steps);
+        $labels = self::outsideLabels($plan, $steps);
+
+        if (!$sender && !$labels) {
+            return '';
+        }
+
+        $language = AiBrainSettings::getForUser($user->id)->resolveLanguage($user);
+
+        return "\n\n" . self::projectLines($sender, array_map(fn (string $label) => ProjectLists::ownerLabel($label, $language), $labels), $language);
     }
 
     /**
@@ -2168,6 +2235,11 @@ PROMPT;
             if ($step->description) {
                 $text .= "     ↳ {$step->description}\n";
             }
+        }
+
+        $about = self::planProject($plan, $steps);
+        if ($lines = self::projectLines($about['sender'], $about['outside_project'])) {
+            $text .= "\n{$lines}\n";
         }
 
         $text .= "\n" . __('brain.mode_label', ['mode' => __($this->modeController->getModeLabel($plan->work_mode))]);

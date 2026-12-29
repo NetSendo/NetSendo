@@ -10486,6 +10486,10 @@
                 "suggested_note": "Zaznaczyliśmy to, co pasuje do nazwy projektu. Odznacz, co do niego nie należy, i zapisz.",
                 "suggested_offer": "Pasujące produkty są zaznaczone w części „Oferta”.",
                 "saved": "Zapisano."
+            },
+            "plan": {
+                "sender": "Nadawca",
+                "outside": "Poza projektem"
             }
         }
     },

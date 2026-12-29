@@ -7,6 +7,7 @@ import axios from "axios";
 import GoldNotice from "@/Components/License/GoldNotice.vue";
 import { useLicense } from "@/Composables/useLicense";
 import CallLog from "@/Components/Brain/Operator/CallLog.vue";
+import PlanProject from "@/Components/Brain/Projects/PlanProject.vue";
 import { useOperatorState } from "@/Components/Brain/Operator/useOperatorState";
 
 const { t } = useI18n();
@@ -2305,6 +2306,12 @@ function trendClass(trend, higherIsBetter = true) {
                                 </p>
                             </div>
                         </div>
+
+                        <PlanProject
+                            v-if="approval.plan"
+                            :plan="approval.plan"
+                            class="mt-3 text-gray-500 dark:text-gray-400"
+                        />
 
                         <!-- Plan steps with tier badges -->
                         <div

@@ -19,6 +19,8 @@ use Illuminate\Support\Collection;
  *
  * suffix() and moreLine() are for text only a model reads; the owner gets the translated forms.
  *
+ * outside() says which lists a request took from beyond the project. It is information only.
+ *
  * Bound as scoped. What follows a list's line is kept here and not on the model, where a later
  * save() would try to write it as a column.
  */
@@ -96,6 +98,76 @@ final class ProjectLists
         $shown = $this->labels[$list->id] ?? null;
 
         return $shown ? __('brain.projects.lists.suffix', ['project' => $shown['label']]) : '';
+    }
+
+    /**
+     * The names of the lists a step took, as the owner reads them. A task of no project may take
+     * lists of several businesses, so each one says whose it is.
+     *
+     * @param  Collection<int, ContactList>  $lists
+     * @return Collection<int, string>
+     */
+    public function namesTaken(Collection $lists, User $user): Collection
+    {
+        if ($this->pickingFor($user)) {
+            return $lists->pluck('name');
+        }
+
+        return $this->arrange($lists, $user)->map(function (ContactList $list) {
+            $shown = $this->labels[$list->id] ?? null;
+
+            return $list->name.($shown ? __('brain.projects.lists.taken', ['project' => $shown['label']]) : '');
+        });
+    }
+
+    /**
+     * Those of the lists that are not the current project's, as a plan keeps them. A list of an
+     * archived project belongs to none; an id that is no list of the user is left out.
+     *
+     * @param  int[]  $listIds
+     * @return list<string> in English, whatever the locale: ownerLabel() translates them
+     */
+    public function outside(User $user, array $listIds): array
+    {
+        $project = $listIds === [] ? null : $this->pickingFor($user);
+
+        if (! $project) {
+            return [];
+        }
+
+        $others = array_values(array_diff($listIds, $this->resources->ids($project, 'list')));
+
+        if ($others === []) {
+            return [];
+        }
+
+        $holders = $this->resources->projectsOf($user->id, 'list', $others);
+
+        return ContactList::where('user_id', $user->id)
+            ->whereIn('id', $others)
+            ->orderBy('id')
+            ->get(['id', 'name'])
+            ->map(fn (ContactList $list) => $list->name.(isset($holders[$list->id])
+                ? ' (project '.ProjectContext::printedName($holders[$list->id]).')'
+                : ' (no project)'))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /** A label of outside() in the owner's language. */
+    public static function ownerLabel(string $label, ?string $locale = null): string
+    {
+        // The last bracket is ours; the list's name before it may hold a similar one
+        if (preg_match('/^(.*) \(project (.+)\)$/su', $label, $parts)) {
+            return __('brain.projects.outside_label.project', ['list' => $parts[1], 'project' => $parts[2]], $locale);
+        }
+
+        if (preg_match('/^(.*) \(no project\)$/su', $label, $parts)) {
+            return __('brain.projects.outside_label.none', ['list' => $parts[1]], $locale);
+        }
+
+        return $label;
     }
 
     /** How many lists of the current project the last arrange() could not show. */

@@ -10491,6 +10491,10 @@
                 "suggested_note": "We ticked what matches the name of the project. Untick what does not belong to it, then save.",
                 "suggested_offer": "Matching products are ticked in the “Offer” part.",
                 "saved": "Saved."
+            },
+            "plan": {
+                "sender": "Sender",
+                "outside": "Outside the project"
             }
         }
     },

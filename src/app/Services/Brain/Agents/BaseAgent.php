@@ -6,12 +6,18 @@ use App\Models\AiActionPlan;
 use App\Models\AiActionPlanStep;
 use App\Models\AiBrainSettings;
 use App\Models\AiExecutionLog;
+use App\Models\Funnel;
+use App\Models\Mailbox;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\AI\ChatGptPlan\PlanException;
 use App\Services\AI\ChatGptPlan\PlanState;
 use App\Services\Brain\KnowledgeBaseService;
+use App\Services\Brain\PlaybookService;
+use App\Services\Brain\Projects\ProjectLists;
+use App\Services\Brain\Projects\ProjectSender;
 use App\Services\Brain\WebResearchService;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 
 abstract class BaseAgent
@@ -337,7 +343,7 @@ abstract class BaseAgent
             'intent' => mb_strcut($intent, 0, 60_000, 'UTF-8'),
             'title' => $title,
             'description' => $description,
-            'plan_data' => ['steps' => $steps],
+            'plan_data' => ['steps' => $steps, ...$this->aboutProjects($user, $steps)],
             'work_mode' => $settings->work_mode,
             'status' => 'draft',
             'total_steps' => count($steps),
@@ -355,6 +361,53 @@ abstract class BaseAgent
         }
 
         return $plan;
+    }
+
+    /**
+     * What the owner should know about the lists a plan names: which are not of its project, and
+     * whose mailbox Brain is going to write on the message. Nothing is decided by it.
+     *
+     * @return array{outside_project?: list<string>, sender?: string}
+     */
+    private function aboutProjects(User $user, array $steps): array
+    {
+        // The configs come from a model, so they can hold anything
+        $configs = array_filter(array_column($steps, 'config'), is_array(...));
+        $listIds = collect($configs)
+            ->flatMap(fn (array $config) => [...array_values(Arr::wrap($config['list_ids'] ?? [])), $config['list_id'] ?? null])
+            ->filter(fn ($id) => is_numeric($id))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($listIds === []) {
+            return [];
+        }
+
+        // A text message has no mailbox
+        $mailboxId = collect($steps)->contains($this->writesMailbox(...)) && ! in_array('sms', array_column($configs, 'type'), true)
+            ? app(ProjectSender::class)->mailboxId($user, $listIds)
+            : null;
+
+        return array_filter([
+            'outside_project' => app(ProjectLists::class)->outside($user, $listIds),
+            'sender' => $mailboxId ? Mailbox::find($mailboxId)->from_email : null,
+        ]);
+    }
+
+    /** The steps that write the mailbox of the lists' project on a message. */
+    private function writesMailbox(array $step): bool
+    {
+        $playbook = $step['config']['playbook'] ?? null;
+
+        return match ($step['action_type']) {
+            'schedule_send' => true,
+            // A playbook that starts from a tag has no list to follow
+            'create_funnel_from_playbook' => is_string($playbook)
+                && (PlaybookService::PLAYBOOKS[$playbook]['trigger_type'] ?? null) === Funnel::TRIGGER_LIST_SIGNUP,
+            default => false,
+        };
     }
 
     /**

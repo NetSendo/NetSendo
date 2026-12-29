@@ -9720,6 +9720,10 @@
                 "suggested_note": "Ausgewählt ist, was zum Namen des Projekts passt. Wählen Sie ab, was nicht dazugehört, und speichern Sie.",
                 "suggested_offer": "Passende Produkte sind im Bereich „Angebot“ ausgewählt.",
                 "saved": "Gespeichert."
+            },
+            "plan": {
+                "sender": "Absender",
+                "outside": "Außerhalb des Projekts"
             }
         }
     },

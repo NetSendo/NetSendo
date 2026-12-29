@@ -739,6 +739,8 @@ return [
         ],
         'lists' => [
             'suffix' => ' (proyecto: :project)',
+            // After the name of a list that a task of no project took
+            'taken' => ' [proyecto: :project]',
             'more' => '(+ :count lista más de este proyecto sin mostrar)|(+ :count listas más de este proyecto sin mostrar)',
         ],
         'no_lists' => 'El proyecto :name no tiene listas de contactos, así que no se ha enviado nada. Añade listas al proyecto o indica las listas en la petición.',
@@ -746,6 +748,13 @@ return [
         'suggested' => [
             'of_project' => 'El proyecto :name tiene :lists listas con :count suscriptores y ninguna campaña en los últimos 7 días.',
             'general' => 'Fuera de los proyectos en los que Brain trabaja por su cuenta hay :lists listas con :count suscriptores y ninguna campaña en los últimos 7 días.',
+        ],
+        // Lines of a plan, its approval and its report
+        'sender' => 'Remitente: :address',
+        'outside' => 'Fuera del proyecto: :lists',
+        'outside_label' => [
+            'project' => ':list (proyecto :project)',
+            'none' => ':list (sin proyecto)',
         ],
     ],
 ];

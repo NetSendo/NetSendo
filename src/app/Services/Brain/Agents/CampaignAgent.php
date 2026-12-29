@@ -425,7 +425,7 @@ PROMPT;
         }
 
         if ($selectedLists->isNotEmpty()) {
-            $listsNames = $selectedLists->pluck('name')->join(', ');
+            $listsNames = app(ProjectLists::class)->namesTaken($selectedLists, $user)->join(', ');
             $messages[] = __('brain.campaign.audience_selected', [
                 'count' => $selectedLists->count(),
                 'subscribers' => $selectedLists->sum('subscribers_count'),
@@ -479,9 +479,12 @@ PROMPT;
             ->values()
             ->toArray();
 
+        $outside = app(ProjectLists::class)->outside($user, $selectedLists->pluck('id')->all());
+
         return [
             'status' => 'completed',
             'selected_lists' => $selectedLists->pluck('id')->toArray(),
+            ...($outside ? ['outside_project' => $outside] : []),
             'total_subscribers' => $selectedLists->sum('subscribers_count') + count($crmSubscriberIds),
             'crm_contact_ids' => $crmContacts->pluck('id')->toArray(),
             'crm_subscriber_ids' => $crmSubscriberIds,

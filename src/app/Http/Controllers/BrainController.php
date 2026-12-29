@@ -32,6 +32,7 @@ use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Skills\ResearchSkill;
 use App\Services\LicenseService;
 use Closure;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -646,7 +647,7 @@ class BrainController extends Controller
      * Get action plans.
      * GET /api/brain/plans
      */
-    public function plans(Request $request): JsonResponse
+    public function plans(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $user = $request->user();
         $status = $request->query('status');
@@ -659,20 +660,43 @@ class BrainController extends Controller
             $query->withStatus($status);
         }
 
-        return response()->json($query->paginate(20));
+        $plans = $query->paginate(20);
+        $this->showPlanProjects($request, $projects, $plans->getCollection());
+
+        return response()->json($plans);
     }
 
     /**
      * Get a specific action plan.
      * GET /api/brain/plans/{id}
      */
-    public function plan(Request $request, int $id): JsonResponse
+    public function plan(Request $request, ProjectDirectory $projects, int $id): JsonResponse
     {
         $plan = AiActionPlan::forUser($request->user()->id)
             ->with(['steps', 'pendingApproval', 'executionLogs'])
             ->findOrFail($id);
+        $this->showPlanProjects($request, $projects, $plan->newCollection([$plan]));
 
         return response()->json($plan);
+    }
+
+    /**
+     * Adds each plan's project, sender and lists outside the project. The public API of an account
+     * without projects stays as it was. The plans are not saved afterwards.
+     *
+     * @param  EloquentCollection<int, AiActionPlan>  $plans  with their steps
+     */
+    private function showPlanProjects(Request $request, ProjectDirectory $projects, EloquentCollection $plans): void
+    {
+        if (! $this->showsProjects($request, $projects)) {
+            return;
+        }
+
+        foreach ($plans->load('project') as $plan) {
+            $about = AgentOrchestrator::planProject($plan, $plan->steps);
+            // The loaded relation would win over the name
+            $plan->unsetRelation('project')->forceFill($about);
+        }
     }
 
     /**
@@ -720,7 +744,7 @@ class BrainController extends Controller
         $approvals = AiPendingApproval::where('user_id', $userId)
             ->where('status', 'pending')
             ->where('expires_at', '>', now())
-            ->with('plan.steps')
+            ->with(['plan.steps', 'plan.project'])
             ->orderByDesc('created_at')
             ->get()
             ->map(function (AiPendingApproval $approval) {
@@ -748,6 +772,7 @@ class BrainController extends Controller
                         'title' => $plan->title,
                         'description' => $plan->description,
                         'agent_type' => $plan->agent_type,
+                        ...AgentOrchestrator::planProject($plan, $plan->steps),
                         'steps' => $plan->steps->sortBy('step_order')->values()->map(fn ($step) => [
                             'order' => $step->step_order,
                             'title' => $step->title,

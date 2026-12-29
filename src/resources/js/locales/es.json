@@ -10071,6 +10071,10 @@
                 "suggested_note": "Hemos marcado lo que coincide con el nombre del proyecto. Desmarca lo que no le pertenece y guarda.",
                 "suggested_offer": "Los productos que coinciden están marcados en la parte «Oferta».",
                 "saved": "Guardado."
+            },
+            "plan": {
+                "sender": "Remitente",
+                "outside": "Fuera del proyecto"
             }
         }
     },
