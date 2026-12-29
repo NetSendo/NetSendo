@@ -312,6 +312,17 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::patch('/api/goals/{id}', [\App\Http\Controllers\BrainController::class, 'updateGoal'])->name('api.goals.update')->middleware('licensed:brain_autonomy');
         Route::get('/api/goals/{id}/plans', [\App\Http\Controllers\BrainController::class, 'goalPlans'])->name('api.goals.plans');
 
+        // Projects: the pages, and the JSON the public API serves too
+        Route::controller(\App\Http\Controllers\BrainProjectController::class)->group(function () {
+            Route::get('/projects', 'page')->name('projects.index');
+            Route::get('/projects/{id}', 'show')->name('projects.show')->whereNumber('id');
+            Route::get('/api/projects', 'index')->name('api.projects.index');
+            Route::post('/api/projects', 'store')->name('api.projects.store');
+            Route::put('/api/projects/{id}', 'update')->name('api.projects.update')->whereNumber('id');
+            Route::post('/api/projects/{id}/archive', 'archive')->name('api.projects.archive')->whereNumber('id');
+            Route::delete('/api/projects/{id}', 'destroy')->name('api.projects.destroy')->whereNumber('id');
+        });
+
         // Digest
         Route::get('/api/digest', [\App\Http\Controllers\BrainController::class, 'digest'])->name('api.digest')->middleware('licensed:brain_autonomy');
         Route::post('/api/digest/send', [\App\Http\Controllers\BrainController::class, 'sendDigest'])->name('api.digest.send')->middleware('licensed:brain_autonomy');

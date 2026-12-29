@@ -502,6 +502,10 @@ Route::prefix('v1/brain')->middleware(['api.key:brain:read', 'throttle:api'])->g
     Route::get('knowledge', [\App\Http\Controllers\BrainController::class, 'knowledge'])
         ->name('api.v1.brain.knowledge.index');
 
+    // Projects
+    Route::get('projects', [\App\Http\Controllers\BrainProjectController::class, 'index'])
+        ->name('api.v1.brain.projects.index');
+
     // Action Plans
     Route::get('plans', [\App\Http\Controllers\BrainController::class, 'plans'])
         ->name('api.v1.brain.plans.index');
@@ -534,6 +538,19 @@ Route::prefix('v1/brain')->middleware(['api.key:brain:write', 'throttle:api'])->
         ->name('api.v1.brain.knowledge.update');
     Route::delete('knowledge/{id}', [\App\Http\Controllers\BrainController::class, 'deleteKnowledge'])
         ->name('api.v1.brain.knowledge.destroy');
+
+    // Projects
+    Route::post('projects', [\App\Http\Controllers\BrainProjectController::class, 'store'])
+        ->name('api.v1.brain.projects.store');
+    Route::put('projects/{id}', [\App\Http\Controllers\BrainProjectController::class, 'update'])
+        ->whereNumber('id')
+        ->name('api.v1.brain.projects.update');
+    Route::post('projects/{id}/archive', [\App\Http\Controllers\BrainProjectController::class, 'archive'])
+        ->whereNumber('id')
+        ->name('api.v1.brain.projects.archive');
+    Route::delete('projects/{id}', [\App\Http\Controllers\BrainProjectController::class, 'destroy'])
+        ->whereNumber('id')
+        ->name('api.v1.brain.projects.destroy');
 
     // Action Plans
     Route::post('plans/{id}/approve', [\App\Http\Controllers\BrainController::class, 'approvePlan'])
