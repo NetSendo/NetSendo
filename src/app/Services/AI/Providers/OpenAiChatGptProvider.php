@@ -1,0 +1,170 @@
+<?php
+
+namespace App\Services\AI\Providers;
+
+use App\Services\AI\BaseProvider;
+use App\Services\AI\ChatGptPlan\PlanClient;
+use App\Services\AI\ChatGptPlan\PlanException;
+use App\Services\AI\ChatGptPlan\PlanRefused;
+use App\Services\AI\Contracts\CallsTools;
+use App\Services\AI\Tools\ResponsesToolFormat;
+use App\Services\AI\Tools\ToolRequestTimedOut;
+use App\Services\AI\Tools\ToolSpec;
+use App\Services\AI\Tools\ToolTurn;
+
+/**
+ * OpenAI's models on a ChatGPT plan. What goes wrong comes out as a PlanException, whose message
+ * is meant for the user. The plan takes no token limit and no sampling, so those options are
+ * left aside.
+ */
+final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
+{
+    protected function getDefaultModel(): string
+    {
+        return config('netsendo.ai.chatgpt_plan.models.0.model_id');
+    }
+
+    /**
+     * Only a model known for the plan: Brain can ask for one that was chosen for another provider.
+     */
+    protected function getModel(?string $model): string
+    {
+        $default = $this->integration->default_model ?: $this->getDefaultModel();
+        $known = [
+            $default,
+            ...array_column(config('netsendo.ai.chatgpt_plan.models'), 'model_id'),
+            ...$this->integration->models()->pluck('model_id'),
+        ];
+
+        return in_array($model, $known, true) ? $model : $default;
+    }
+
+    public function supportsFetchModels(): bool
+    {
+        return true;
+    }
+
+    /** Reads the model list, which uses nothing of the plan's limit. */
+    public function testConnection(): array
+    {
+        $works = $this->fetchAvailableModels() !== [];
+
+        return [
+            'success' => $works,
+            'message' => $works ? __('ai.chatgpt_plan.test.ok') : __('ai.chatgpt_plan.test.failed'),
+        ];
+    }
+
+    public function fetchAvailableModels(): array
+    {
+        return $this->client()->models($this->integration);
+    }
+
+    /** @throws PlanException */
+    public function generateText(string $prompt, ?string $model = null, array $options = []): string
+    {
+        return $this->generateTextWithUsage($prompt, $model, $options)['text'];
+    }
+
+    /**
+     * @return array{text: string, tokens_input: int, tokens_output: int, model: string} the model as usage records name it
+     *
+     * @throws PlanException
+     */
+    public function generateTextWithUsage(string $prompt, ?string $model = null, array $options = []): array
+    {
+        $model = $this->getModel($model);
+        $events = iterator_to_array($this->events($model, ...$this->prompt($prompt)), false);
+        $this->ensureWhole($events[array_key_last($events)]);
+        $turn = ResponsesToolFormat::read($events, $this->integration->usageModel($model));
+
+        return [
+            'text' => $turn->text ?? '',
+            'tokens_input' => $turn->tokensInput,
+            'tokens_output' => $turn->tokensOutput,
+            'model' => $turn->model,
+        ];
+    }
+
+    /**
+     * Yields the text as it arrives. An answer that fails or is cut off ends with an exception,
+     * after the pieces that came before it.
+     *
+     * @return \Generator<string>
+     *
+     * @throws PlanException
+     */
+    public function generateTextStream(string $prompt, ?string $model = null, array $options = []): \Generator
+    {
+        foreach ($this->events($this->getModel($model), ...$this->prompt($prompt)) as $event) {
+            $this->ensureWhole($event);
+
+            if ($event['type'] === 'response.output_text.delta' && ($event['delta'] ?? '') !== '') {
+                yield $event['delta'];
+            }
+        }
+    }
+
+    /** @throws PlanException */
+    public function generateWithTools(string $system, array $messages, array $tools, array $options = []): ToolTurn
+    {
+        $model = $this->getModel($options['model'] ?? null);
+        $timeout = isset($options['timeout']) ? (int) $options['timeout'] : null;
+        $started = hrtime(true);
+        // The limit of the connection starts again with every piece of the answer
+        $late = fn () => $timeout !== null && hrtime(true) - $started >= $timeout * 1_000_000_000;
+        $events = [];
+
+        try {
+            foreach ($this->events($model, $system, ResponsesToolFormat::input($messages), $tools, $timeout) as $event) {
+                $events[] = $event;
+
+                if (! in_array($event['type'], ['response.completed', 'response.incomplete'], true) && $late()) {
+                    throw new PlanRefused('temporary');
+                }
+            }
+        } catch (PlanRefused $e) {
+            // Without a status there was no answer at all
+            $timedOut = ($e->reason === 'temporary' && $e->status === 0) || ($e->reason === 'incomplete' && $late());
+
+            throw $timedOut ? new ToolRequestTimedOut($e->getMessage(), previous: $e) : $e;
+        }
+
+        return ResponsesToolFormat::read($events, $this->integration->usageModel($model));
+    }
+
+    /**
+     * @param  list<array<string, mixed>|\stdClass>  $input
+     * @param  ToolSpec[]  $tools
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function events(string $model, string $instructions, array $input, array $tools = [], ?int $timeout = null): \Generator
+    {
+        $session = ResponsesToolFormat::session($this->integration, $instructions, $input);
+        $body = ResponsesToolFormat::request($model, $instructions, $input, $tools) + ['prompt_cache_key' => $session];
+
+        return $this->client()->events($this->integration, $body, $session, $timeout);
+    }
+
+    /** @return array{string, list<array<string, mixed>>} instructions and input for a plain prompt */
+    private function prompt(string $prompt): array
+    {
+        return [
+            (string) config('netsendo.ai.chatgpt_plan.instructions'),
+            ResponsesToolFormat::input([['role' => 'user', 'text' => $prompt]]),
+        ];
+    }
+
+    /** Plain text has no way to say that it was cut off, so it must not pass for a whole answer. */
+    private function ensureWhole(array $event): void
+    {
+        if ($event['type'] === 'response.incomplete') {
+            throw new PlanRefused('incomplete', 200);
+        }
+    }
+
+    private function client(): PlanClient
+    {
+        return app(PlanClient::class);
+    }
+}

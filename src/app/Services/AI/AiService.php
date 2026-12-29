@@ -8,6 +8,7 @@ use App\Services\AI\Providers\AnthropicProvider;
 use App\Services\AI\Providers\GeminiProvider;
 use App\Services\AI\Providers\GrokProvider;
 use App\Services\AI\Providers\OllamaProvider;
+use App\Services\AI\Providers\OpenAiChatGptProvider;
 use App\Services\AI\Providers\OpenAiProvider;
 use App\Services\AI\Providers\OpenrouterProvider;
 use App\Services\AI\Tools\ToolCallingUnsupported;
@@ -18,6 +19,7 @@ class AiService
 {
     private const PROVIDERS = [
         'openai' => OpenAiProvider::class,
+        AiIntegration::CHATGPT_PLAN => OpenAiChatGptProvider::class,
         'anthropic' => AnthropicProvider::class,
         'grok' => GrokProvider::class,
         'openrouter' => OpenrouterProvider::class,
@@ -139,7 +141,8 @@ class AiService
             'text' => $result['text'] ?? '',
             'tokens_input' => (int) ($result['tokens_input'] ?? 0),
             'tokens_output' => (int) ($result['tokens_output'] ?? 0),
-            'model' => $model,
+            // A provider may have used another model, or name it differently in usage records
+            'model' => $result['model'] ?? $model,
         ];
     }
 
