@@ -193,7 +193,7 @@ PROMPT;
             ->whereIn('status', ['bounced', 'complained']);
 
         if (isset($config['list_id'])) {
-            $query->where('contact_list_id', $config['list_id']);
+            $this->onlyMembersOf($query, $config['list_id']);
         }
 
         $count = $query->count();
@@ -218,15 +218,17 @@ PROMPT;
 
         $query = Subscriber::where('user_id', $user->id);
         if (isset($config['list_id'])) {
-            $query->where('contact_list_id', $config['list_id']);
+            $this->onlyMembersOf($query, $config['list_id']);
         }
 
         $subscribers = $query->limit(1000)->get();
         $tagged = 0;
 
         foreach ($subscribers as $subscriber) {
-            if (!$subscriber->tags->contains($tag->id)) {
-                $subscriber->tags()->attach($tag->id);
+            // Asked of the pivot table: `$subscriber->tags` is the legacy JSON column of the
+            // same name (null), not the relation
+            $changes = $subscriber->tags()->syncWithoutDetaching([$tag->id]);
+            if (!empty($changes['attached'])) {
                 $tagged++;
             }
         }
@@ -271,6 +273,15 @@ PROMPT;
             ],
             'message' => __('brain.list.stats_total', ['lists' => $lists->count(), 'subscribers' => $total]),
         ];
+    }
+
+    /**
+     * Narrow a subscriber query to the members of one list. A subscriber belongs to a list
+     * through `contact_list_subscriber`; the `subscribers` table has no list column.
+     */
+    protected function onlyMembersOf($query, $listId): void
+    {
+        $query->whereHas('contactLists', fn ($lists) => $lists->where('contact_lists.id', $listId));
     }
 
     /**
