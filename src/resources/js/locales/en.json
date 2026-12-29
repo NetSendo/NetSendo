@@ -4348,8 +4348,8 @@
                 "sign_in": "Sign in again",
                 "limited": "Plan limit reached",
                 "limited_until": "Plan limit until {time}",
-                    "not_included": "This account has no access",
-                    "blocked": "OpenAI does not accept this server"
+                "not_included": "This account has no access",
+                "blocked": "OpenAI does not accept this server"
             },
             "login": {
                 "title": "Connect a ChatGPT plan",

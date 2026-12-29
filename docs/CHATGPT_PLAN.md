@@ -29,7 +29,7 @@ The first connection makes the plan Brain's model for the administrator who made
 
 The AI assistants in the message, subject, SMS and template editors let you pick a provider. While the plan works it is preselected there. A provider you chose in the settings of a particular feature also stays.
 
-The models offered are those of your ChatGPT account, plus any you add yourself; until the account's list has been read, NetSendo offers a built-in one. **Test connection** in the menu of the row reads the list again. If the row's default model is no longer on it, another one takes its place and the test says so. Choose one with **Edit** in the row, or in Brain's settings. When Brain or an assistant asks for a model the plan does not know, the row's default model is used. The plan takes no limit on the length of an answer and no creativity setting.
+The models offered are those of your ChatGPT account; until the account's list has been read, NetSendo offers a built-in one. **Test connection** in the menu of the row reads the list again. If the row's default model is no longer on it, another one takes its place and the test says so. Choose one with **Edit** in the row, or in Brain's settings. When Brain or an assistant asks for a model the plan does not know, the row's default model is used. The plan takes no limit on the length of an answer and no creativity setting.
 
 ## What stays on an API key
 
@@ -50,7 +50,7 @@ When the limit of the plan is reached, or the sign-in is no longer valid, the pl
 - **With another AI provider connected,** that provider answers at once, the request that ran into the limit included, and does the AI work until the plan works again. Only an answer that was already being written stops where it is; ask again.
 - **With no other provider connected,** Brain and the assistants answer with a sentence saying what is wrong with the plan and, for a limit, usually when the plan will be tried again.
 - **A running task with connected tools** ends and says the same sentence. It does not move to another provider; what it has already done stays done. Ask again to start a new task.
-- The administrator who connected the plan gets one notification in the panel, and another when the plan works again after a limit.
+- The administrator who connected the plan gets one notification in the panel, and another when the plan works again by itself. If that account no longer exists, every administrator gets it.
 
 **A provider with an API key is paid by use, and it takes over without asking. If you do not want that, keep no API key connected.** Voice, image reading and search, listed above, then have no key to work with.
 

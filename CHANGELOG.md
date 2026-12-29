@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Brain's settings** no longer list an inactive Ollama integration in the model picker.
 - **A model assigned to a Brain task together with an AI integration** is no longer carried over to another integration when that integration cannot be used; the task then runs on Brain's own integration with that integration's model.
+- **An AI assistant in the editors** whose chosen AI integration was switched off while the page was open is now answered by the default integration, with that integration's model, instead of an error.
+- **Answers of Brain's agents in the chat** are now shown and counted in Brain's AI usage under the model the agent last used, not under the model set for the conversation.
 
 ## [2.15.0] – Brain uses connected tools - 2026-12-29
 

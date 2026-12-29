@@ -114,6 +114,10 @@ class PlanLoginTest extends TestCase
     #[DataProvider('refusedStarts')]
     public function test_a_start_that_is_refused_says_why(mixed $body, int $status, string $reason): void
     {
+        $logged = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $log) use (&$logged) {
+            $logged[] = [$log->message, $log->context];
+        });
         Http::fake([self::CODE => Http::response($body, $status)]);
 
         try {
@@ -126,6 +130,9 @@ class PlanLoginTest extends TestCase
                 ? __('ai.chatgpt_plan.errors.refused_code', ['code' => $status])
                 : __("ai.chatgpt_plan.errors.{$reason}"), $e->getMessage());
         }
+
+        $problem = $status === 200 ? 'answer without a code' : "status {$status}";
+        $this->assertSame([['ChatGPT plan: the sign-in failed.', ['step' => 'code', 'problem' => $problem]]], $logged);
     }
 
     public static function refusedStarts(): array
@@ -134,6 +141,7 @@ class PlanLoginTest extends TestCase
             'too many codes' => [[], 429, 'throttled'],
             'outage' => [[], 503, 'temporary'],
             'not JSON' => ['<html>', 200, 'temporary'],
+            'no code' => [['device_auth_id' => 'device-secret'], 200, 'temporary'],
             'refusal' => [['error' => 'nope'], 400, 'refused'],
         ];
     }

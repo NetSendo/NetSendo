@@ -12,6 +12,7 @@ use App\Services\AI\ChatGptPlan\PlanModels;
 use App\Services\AI\ChatGptPlan\PlanRefused;
 use App\Services\AI\ChatGptPlan\PlanSignInRequired;
 use App\Services\AI\ChatGptPlan\PlanTokens;
+use App\Services\AI\ChatGptPlan\SlicedStreamFactory;
 use GuzzleHttp\Psr7\Exception\TimeoutException;
 use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\PumpStream;
@@ -502,6 +503,35 @@ class PlanClientTest extends TestCase
                 $this->assertEquals($seconds, $start->diffInSeconds(now()));
             }
         }
+    }
+
+    /** The same on a real socket: what a timed-out read does there is decided by PHP and Guzzle. */
+    public function test_a_pause_on_a_real_socket_is_not_the_end_of_an_answer(): void
+    {
+        [$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        fwrite($theirs, $this->sse(self::DELTA));
+
+        $stream = (new SlicedStreamFactory(1))->createStreamFromResource($ours);
+        $pauses = 0;
+        $body = FnStream::decorate($stream, ['read' => function (int $length) use ($stream, $theirs, &$pauses) {
+            try {
+                return $stream->read($length);
+            } catch (TimeoutException $e) {
+                // The other side goes on only after a whole slice without a word, and hangs up
+                $pauses++;
+                fwrite($theirs, $this->sse(self::DELTA, self::COMPLETED));
+                fclose($theirs);
+
+                throw $e;
+            }
+        }]);
+        Http::fake([self::RESPONSES => Http::response($body)]);
+
+        $events = iterator_to_array($this->client()->events($this->plan(), [], 'session-1', 10, 20), false);
+
+        $this->assertSame([self::DELTA, self::DELTA, self::COMPLETED], $events);
+        $this->assertSame(1, $pauses);
+        $this->assertTrue($stream->eof());
     }
 
     public function test_a_line_may_be_long_but_not_endless(): void

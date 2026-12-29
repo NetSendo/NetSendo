@@ -3277,8 +3277,8 @@
                 "sign_in": "Inicie sesión de nuevo",
                 "limited": "Límite del plan alcanzado",
                 "limited_until": "Límite del plan hasta {time}",
-                    "not_included": "Esta cuenta no tiene acceso",
-                    "blocked": "OpenAI no acepta este servidor"
+                "not_included": "Esta cuenta no tiene acceso",
+                "blocked": "OpenAI no acepta este servidor"
             },
             "login": {
                 "title": "Conectar un plan de ChatGPT",

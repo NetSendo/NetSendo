@@ -72,6 +72,8 @@ final class PlanLogin
         $code = $response->json('user_code') ?? $response->json('usercode');
 
         if (! is_string($device) || ! is_string($code) || $device === '' || $code === '') {
+            $this->log('code', 'answer without a code');
+
             throw new PlanRefused('temporary', $response->status());
         }
 

@@ -3277,8 +3277,8 @@
                 "sign_in": "Neu anmelden",
                 "limited": "Abo-Limit erreicht",
                 "limited_until": "Abo-Limit bis {time}",
-                    "not_included": "Dieses Konto hat keinen Zugang",
-                    "blocked": "OpenAI akzeptiert diesen Server nicht"
+                "not_included": "Dieses Konto hat keinen Zugang",
+                "blocked": "OpenAI akzeptiert diesen Server nicht"
             },
             "login": {
                 "title": "ChatGPT-Abo verbinden",
