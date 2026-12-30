@@ -1728,6 +1728,59 @@
             "button": "Erstellen",
             "email": "Neue E-Mail-Nachricht",
             "sms": "Neue SMS-Nachricht"
+        },
+        "sales": {
+            "title": "Verkäufe",
+            "see_all": "Alle Verkäufe",
+            "marketing": "Marketing",
+            "tiles": {
+                "label": "Verkaufszahlen",
+                "revenue": "Umsatz",
+                "count": "Verkäufe",
+                "average": "Durchschnittlicher Verkauf",
+                "refunds": "Erstattungen",
+                "previously": "zuvor {value}",
+                "refunds_count": "Gebuchte Erstattungen: {count}",
+                "no_refunds": "Keine Erstattungen",
+                "average_hint": "Summe der Verkäufe geteilt durch ihre Anzahl",
+                "open": "Die Einträge hinter dieser Zahl anzeigen",
+                "other": "Umsatz {revenue} · Verkäufe: {count} · Erstattungen: {refunds}"
+            },
+            "sources": {
+                "title": "Woher die Verkäufe kamen",
+                "attributed": "Kampagnen und Funnels",
+                "attributed_hint": "Der Käufer hat vor dem Kauf einen Link in deiner E-Mail angeklickt oder in einem Funnel gekauft.",
+                "unattributed": "Nicht zugeordnet",
+                "unattributed_hint": "Vor dem Kauf gab es keinen Klick in einer E-Mail aus NetSendo.",
+                "share": "{percent} des Umsatzes",
+                "declared": "Angegeben, außerhalb des Umsatzes",
+                "deals": "Gewonnene Deals im CRM: {amount}",
+                "goals": "Kaufziele der Funnels: {amount}"
+            },
+            "recent": {
+                "title": "Letzte Zahlungen",
+                "empty": "In diesem Zeitraum gab es keine Zahlungen.",
+                "columns": {
+                    "buyer": "Käufer",
+                    "product": "Produkt",
+                    "thanks_to": "Dank",
+                    "amount": "Betrag",
+                    "when": "Wann"
+                },
+                "refund": "Erstattung",
+                "unknown_buyer": "Käufer unbekannt",
+                "campaign": "Kampagne",
+                "funnel": "Funnel"
+            },
+            "invite": {
+                "title": "Sieh, was deine Liste einbringt",
+                "description": "Verbinde Zahlungen, und diese Seite beginnt mit Geld: Umsatz, Anzahl der Verkäufe, Erstattungen und die Kampagne, die jeden Verkauf gebracht hat. Gezählt werden Zahlungen für Produkte, die über NetSendo verkauft werden, und Bestellungen aus einem verbundenen Shop.",
+                "connect_stripe": "Stripe verbinden",
+                "other": "Weitere Quellen:",
+                "connected_title": "Zahlungen sind verbunden",
+                "connected_description": "Die erste Zahlung erscheint hier gleich nach dem Bezahlen.",
+                "hide": "Ausblenden"
+            }
         }
     },
     "mailing_lists": {
@@ -11139,6 +11192,80 @@
             "label": "Segment",
             "none": "Kein Segment — alle auf den gewählten Listen",
             "help": "Die Nachricht geht nur an Personen auf den gewählten Listen, die im Segment sind. Das Segment wird im Moment des Versands gezählt."
+        }
+    },
+    "sales": {
+        "title": "Verkäufe",
+        "subtitle": "Die Einträge hinter den Zahlen des Dashboards.",
+        "export": "CSV-Export",
+        "search": "Käufer, E-Mail oder Produkt",
+        "filters": {
+            "label": "Filter der Verkaufsliste",
+            "period": "Zeitraum",
+            "kind": "Art",
+            "source": "Quelle",
+            "attribution": "Zuordnung",
+            "currency": "Währung",
+            "all_sources": "Alle Quellen",
+            "any_attribution": "Jede Zuordnung",
+            "all_currencies": "Alle Währungen"
+        },
+        "periods": {
+            "d7": "Letzte 7 Tage",
+            "d30": "Letzte 30 Tage",
+            "d90": "Letzte 90 Tage",
+            "d365": "Letzte 365 Tage",
+            "all": "Gesamter Zeitraum"
+        },
+        "kinds": {
+            "money": "Verkäufe und Erstattungen",
+            "sale": "Verkäufe",
+            "refund": "Erstattungen",
+            "declared": "Angegebene Werte"
+        },
+        "kind": {
+            "sale": "Verkauf",
+            "refund": "Erstattung",
+            "declared": "Angegeben"
+        },
+        "attribution": {
+            "attributed": "Kampagnen und Funnels",
+            "none": "Nicht zugeordnet"
+        },
+        "sources": {
+            "stripe": "Stripe",
+            "polar": "Polar",
+            "tpay": "Tpay",
+            "woocommerce": "WooCommerce",
+            "shopify": "Shopify",
+            "purchase_webhook": "Kauf-Webhook",
+            "funnel_goal": "Funnel-Ziel"
+        },
+        "payment": {
+            "one_time": "Einmalige Zahlung",
+            "subscription_first": "Abonnement, erste Zahlung",
+            "subscription_renewal": "Abonnement-Verlängerung"
+        },
+        "columns": {
+            "date": "Datum",
+            "buyer": "Käufer",
+            "product": "Produkt",
+            "source": "Quelle",
+            "thanks_to": "Zugeordnet zu",
+            "amount": "Betrag"
+        },
+        "sum": "Summe der Liste",
+        "sum_line": "{amount} · Einträge: {count}",
+        "unknown_buyer": "Käufer unbekannt",
+        "campaign": "Kampagne",
+        "funnel": "Funnel",
+        "provider": "Beim Zahlungsanbieter öffnen",
+        "empty": {
+            "title": "Kein Eintrag passt",
+            "description": "Ändere den Zeitraum oder die Filter.",
+            "clear": "Filter zurücksetzen",
+            "none_title": "Noch keine Verkäufe",
+            "none_description": "Zahlungen für Produkte, die über NetSendo verkauft werden, und Bestellungen aus einem verbundenen Shop erscheinen hier gleich nach dem Bezahlen."
         }
     }
 }

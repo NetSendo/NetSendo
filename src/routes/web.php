@@ -585,6 +585,10 @@ Route::middleware(['auth', '2fa'])->group(function () {
     // Dashboard Stats API
     Route::get('/api/dashboard/stats', [\App\Http\Controllers\GlobalStatsController::class, 'getDashboardStats'])->name('api.dashboard.stats');
 
+    // Sales: the ledger entries behind the dashboard's figures
+    Route::get('/sales', [\App\Http\Controllers\SalesController::class, 'index'])->name('sales.index');
+    Route::get('/sales/export', [\App\Http\Controllers\SalesController::class, 'export'])->name('sales.export');
+
     // Notifications API
     Route::prefix('api/notifications')->name('api.notifications.')->group(function () {
         Route::get('/', [\App\Http\Controllers\NotificationController::class, 'index'])->name('index');

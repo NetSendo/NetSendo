@@ -124,6 +124,7 @@ export function buildNavigation(t, { isAdmin = false, counts = {}, brainTools = 
             key: "sales",
             label: t("navigation.groups.sales"),
             items: [
+                { label: t("sales.title"), href: route("sales.index"), match: ["sales.*"], isNew: true },
                 { label: t("navigation.webinars"), href: route("webinars.index"), match: ["webinars.*"], isNew: true },
                 { label: t("stripe.products"), href: route("settings.stripe-products.index"), match: ["settings.stripe-products.*"] },
                 { label: t("polar.products_title"), href: route("settings.polar-products.index"), match: ["settings.polar-products.*"] },

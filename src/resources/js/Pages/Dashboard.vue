@@ -7,6 +7,10 @@ import CreateMenu from "@/Components/CreateMenu.vue";
 import SegmentedControl from "@/Components/Ui/SegmentedControl.vue";
 import AttentionStrip from "@/Components/Dashboard/AttentionStrip.vue";
 import KpiStrip from "@/Components/Dashboard/KpiStrip.vue";
+import SalesStrip from "@/Components/Dashboard/SalesStrip.vue";
+import SalesSourcesPanel from "@/Components/Dashboard/SalesSourcesPanel.vue";
+import RecentSalesPanel from "@/Components/Dashboard/RecentSalesPanel.vue";
+import SalesInvite from "@/Components/Dashboard/SalesInvite.vue";
 import ActivityPanel from "@/Components/Dashboard/ActivityPanel.vue";
 import BrainPanel from "@/Components/Dashboard/BrainPanel.vue";
 import CampaignsTable from "@/Components/Dashboard/CampaignsTable.vue";
@@ -17,8 +21,9 @@ import TelemetryNotice from "@/Components/Dashboard/TelemetryNotice.vue";
 import { useDateTime } from "@/Composables/useDateTime";
 
 /**
- * The dashboard answers three questions, top to bottom: does anything need my reaction,
- * how is sending going, and what should I do next.
+ * The dashboard answers four questions, top to bottom: does anything need my reaction, what
+ * did the account earn, how is sending going, and what should I do next. An account that
+ * has not sold anything is shown what to connect instead of a row of zeros.
  */
 const { t } = useI18n();
 const page = usePage();
@@ -38,12 +43,47 @@ const storedPeriod = () => {
     }
 };
 
+// Both remembered for this user in this browser
+const SELLS_KEY = `netsendo.dashboard.sells.${page.props.auth.user.id}`;
+const INVITE_KEY = `netsendo.dashboard.sales_invite_hidden.${page.props.auth.user.id}`;
+
+const remembered = (key) => {
+    try {
+        return localStorage.getItem(key) === "1";
+    } catch {
+        return false;
+    }
+};
+
+const remember = (key, on) => {
+    try {
+        on ? localStorage.setItem(key, "1") : localStorage.removeItem(key);
+    } catch {
+        // Private mode: it simply lasts for this visit
+    }
+};
+
 const period = ref(storedPeriod());
 const stats = ref(null);
 const loadingStats = ref(true);
 const cron = ref(null);
 const audit = ref(null);
 const loadingAudit = ref(true);
+const soldBefore = ref(remembered(SELLS_KEY));
+const inviteHidden = ref(remembered(INVITE_KEY));
+
+const sales = computed(() => stats.value?.sales ?? null);
+// Until the figures arrive, an account that sold at the last visit keeps the place of its tiles
+const sells = computed(() => (sales.value ? sales.value.has_any : soldBefore.value));
+// Connecting payments is the owner's to do
+const invited = computed(
+    () => sales.value && !sales.value.has_any && !inviteHidden.value && page.props.auth?.isAdmin,
+);
+
+const hideInvite = () => {
+    inviteHidden.value = true;
+    remember(INVITE_KEY, true);
+};
 
 const getJson = async (url) => {
     const response = await fetch(url, { headers: { Accept: "application/json" } });
@@ -91,6 +131,10 @@ watch(period, (value) => {
         // Private mode: the choice simply lasts for this visit
     }
     loadStats();
+});
+
+watch(sales, (value) => {
+    if (value) remember(SELLS_KEY, value.has_any);
 });
 
 onMounted(() => {
@@ -247,6 +291,30 @@ const attention = computed(() => {
                     :label="$t('dashboard.period.label')"
                 />
             </div>
+
+            <template v-if="sells">
+                <SalesStrip :sales="sales" :period="period" :loading="loadingStats" />
+                <div v-if="sales" class="grid grid-cols-1 gap-5 xl:grid-cols-3">
+                    <RecentSalesPanel
+                        class="xl:col-span-2"
+                        :entries="sales.recent"
+                        :period="period"
+                        :timezone="stats.period.timezone"
+                        :loading="loadingStats"
+                    />
+                    <SalesSourcesPanel :sales="sales" :period="period" />
+                </div>
+                <h2 class="pt-1 text-base font-semibold text-slate-900 dark:text-white">
+                    {{ $t("dashboard.sales.marketing") }}
+                </h2>
+            </template>
+            <SalesInvite
+                v-else-if="invited"
+                :connected="sales.connected"
+                :declared="sales.declared"
+                :period="period"
+                @hide="hideInvite"
+            />
 
             <KpiStrip :stats="stats" :loading="loadingStats" />
 

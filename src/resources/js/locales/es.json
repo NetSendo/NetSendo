@@ -1673,6 +1673,59 @@
             "button": "Crear",
             "email": "Nuevo mensaje de correo",
             "sms": "Nuevo mensaje SMS"
+        },
+        "sales": {
+            "title": "Ventas",
+            "see_all": "Todas las ventas",
+            "marketing": "Marketing",
+            "tiles": {
+                "label": "Cifras de ventas",
+                "revenue": "Ingresos",
+                "count": "Ventas",
+                "average": "Venta media",
+                "refunds": "Reembolsos",
+                "previously": "antes {value}",
+                "refunds_count": "Reembolsos registrados: {count}",
+                "no_refunds": "Sin reembolsos",
+                "average_hint": "La suma de las ventas dividida por su número",
+                "open": "Mostrar las entradas detrás de esta cifra",
+                "other": "ingresos {revenue} · ventas: {count} · reembolsos: {refunds}"
+            },
+            "sources": {
+                "title": "De dónde vinieron las ventas",
+                "attributed": "Campañas y embudos",
+                "attributed_hint": "El comprador hizo clic en un enlace de tu correo antes de comprar o compró en un embudo.",
+                "unattributed": "Sin atribuir",
+                "unattributed_hint": "Antes de la compra no hubo ningún clic en un correo de NetSendo.",
+                "share": "{percent} de los ingresos",
+                "declared": "Declarado, fuera de los ingresos",
+                "deals": "Oportunidades ganadas en el CRM: {amount}",
+                "goals": "Objetivos de compra de los embudos: {amount}"
+            },
+            "recent": {
+                "title": "Últimos pagos",
+                "empty": "No hubo pagos en este periodo.",
+                "columns": {
+                    "buyer": "Comprador",
+                    "product": "Producto",
+                    "thanks_to": "Gracias a",
+                    "amount": "Importe",
+                    "when": "Cuándo"
+                },
+                "refund": "Reembolso",
+                "unknown_buyer": "Comprador desconocido",
+                "campaign": "Campaña",
+                "funnel": "Embudo"
+            },
+            "invite": {
+                "title": "Mira cuánto gana tu lista",
+                "description": "Conecta los pagos y esta página empezará por el dinero: ingresos, número de ventas, reembolsos y la campaña que trajo cada venta. Se cuentan los pagos de los productos vendidos a través de NetSendo y los pedidos de una tienda conectada.",
+                "connect_stripe": "Conectar Stripe",
+                "other": "Otras fuentes:",
+                "connected_title": "Los pagos están conectados",
+                "connected_description": "El primer pago aparecerá aquí justo después de pagarse.",
+                "hide": "Ocultar"
+            }
         }
     },
     "mailing_lists": {
@@ -11139,6 +11192,80 @@
             "label": "Segmento",
             "none": "Sin segmento: todos los de las listas elegidas",
             "help": "El mensaje llega solo a las personas de las listas elegidas que están en el segmento. El segmento se cuenta en el momento del envío."
+        }
+    },
+    "sales": {
+        "title": "Ventas",
+        "subtitle": "Las entradas detrás de las cifras del panel.",
+        "export": "Exportar CSV",
+        "search": "Comprador, correo o producto",
+        "filters": {
+            "label": "Filtros de la lista de ventas",
+            "period": "Periodo",
+            "kind": "Tipo",
+            "source": "Origen",
+            "attribution": "Atribución",
+            "currency": "Moneda",
+            "all_sources": "Todos los orígenes",
+            "any_attribution": "Cualquier atribución",
+            "all_currencies": "Todas las monedas"
+        },
+        "periods": {
+            "d7": "Últimos 7 días",
+            "d30": "Últimos 30 días",
+            "d90": "Últimos 90 días",
+            "d365": "Últimos 365 días",
+            "all": "Todo el tiempo"
+        },
+        "kinds": {
+            "money": "Ventas y reembolsos",
+            "sale": "Ventas",
+            "refund": "Reembolsos",
+            "declared": "Valores declarados"
+        },
+        "kind": {
+            "sale": "Venta",
+            "refund": "Reembolso",
+            "declared": "Declarado"
+        },
+        "attribution": {
+            "attributed": "Campañas y embudos",
+            "none": "Sin atribuir"
+        },
+        "sources": {
+            "stripe": "Stripe",
+            "polar": "Polar",
+            "tpay": "Tpay",
+            "woocommerce": "WooCommerce",
+            "shopify": "Shopify",
+            "purchase_webhook": "Webhook de compra",
+            "funnel_goal": "Objetivo de embudo"
+        },
+        "payment": {
+            "one_time": "Pago único",
+            "subscription_first": "Suscripción, primer pago",
+            "subscription_renewal": "Renovación de suscripción"
+        },
+        "columns": {
+            "date": "Fecha",
+            "buyer": "Comprador",
+            "product": "Producto",
+            "source": "Origen",
+            "thanks_to": "Atribuido a",
+            "amount": "Importe"
+        },
+        "sum": "Suma de la lista",
+        "sum_line": "{amount} · entradas: {count}",
+        "unknown_buyer": "Comprador desconocido",
+        "campaign": "Campaña",
+        "funnel": "Embudo",
+        "provider": "Abrir en el proveedor de pagos",
+        "empty": {
+            "title": "Ninguna entrada coincide",
+            "description": "Cambia el periodo o los filtros.",
+            "clear": "Borrar los filtros",
+            "none_title": "Aún no hay ventas",
+            "none_description": "Los pagos de los productos vendidos a través de NetSendo y los pedidos de una tienda conectada aparecen aquí justo después de pagarse."
         }
     }
 }

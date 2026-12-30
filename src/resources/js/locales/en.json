@@ -1070,6 +1070,59 @@
             "button": "Create",
             "email": "New e-mail message",
             "sms": "New SMS message"
+        },
+        "sales": {
+            "title": "Sales",
+            "see_all": "All sales",
+            "marketing": "Marketing",
+            "tiles": {
+                "label": "Sales figures",
+                "revenue": "Revenue",
+                "count": "Sales",
+                "average": "Average sale",
+                "refunds": "Refunds",
+                "previously": "previously {value}",
+                "refunds_count": "Refunds booked: {count}",
+                "no_refunds": "No refunds",
+                "average_hint": "The sum of sales divided by their number",
+                "open": "Show the entries behind this figure",
+                "other": "revenue {revenue} · sales: {count} · refunds: {refunds}"
+            },
+            "sources": {
+                "title": "Where sales came from",
+                "attributed": "Campaigns and funnels",
+                "attributed_hint": "The buyer clicked a link in your e-mail before buying, or bought in a funnel.",
+                "unattributed": "Not attributed",
+                "unattributed_hint": "No click in an e-mail from NetSendo before the purchase.",
+                "share": "{percent} of revenue",
+                "declared": "Declared, outside revenue",
+                "deals": "Won deals in the CRM: {amount}",
+                "goals": "Purchase goals of funnels: {amount}"
+            },
+            "recent": {
+                "title": "Latest payments",
+                "empty": "No payments in this period.",
+                "columns": {
+                    "buyer": "Buyer",
+                    "product": "Product",
+                    "thanks_to": "Thanks to",
+                    "amount": "Amount",
+                    "when": "When"
+                },
+                "refund": "Refund",
+                "unknown_buyer": "Buyer unknown",
+                "campaign": "Campaign",
+                "funnel": "Funnel"
+            },
+            "invite": {
+                "title": "See what your list earns",
+                "description": "Connect payments and this page starts with money: revenue, the number of sales, refunds and the campaign that brought each sale. Payments for products sold through NetSendo and orders from a connected shop are counted.",
+                "connect_stripe": "Connect Stripe",
+                "other": "Other sources:",
+                "connected_title": "Payments are connected",
+                "connected_description": "The first payment will show up here right after it is paid.",
+                "hide": "Hide"
+            }
         }
     },
     "mailing_lists": {
@@ -11139,6 +11192,80 @@
             "label": "Segment",
             "none": "No segment — everyone on the selected lists",
             "help": "The message goes only to people on the selected lists who are in the segment. The segment is counted at the moment of sending."
+        }
+    },
+    "sales": {
+        "title": "Sales",
+        "subtitle": "The entries behind the figures of the dashboard.",
+        "export": "Export CSV",
+        "search": "Buyer, e-mail or product",
+        "filters": {
+            "label": "Filters of the sales list",
+            "period": "Period",
+            "kind": "Kind",
+            "source": "Source",
+            "attribution": "Attribution",
+            "currency": "Currency",
+            "all_sources": "All sources",
+            "any_attribution": "Any attribution",
+            "all_currencies": "All currencies"
+        },
+        "periods": {
+            "d7": "Last 7 days",
+            "d30": "Last 30 days",
+            "d90": "Last 90 days",
+            "d365": "Last 365 days",
+            "all": "All time"
+        },
+        "kinds": {
+            "money": "Sales and refunds",
+            "sale": "Sales",
+            "refund": "Refunds",
+            "declared": "Declared values"
+        },
+        "kind": {
+            "sale": "Sale",
+            "refund": "Refund",
+            "declared": "Declared"
+        },
+        "attribution": {
+            "attributed": "Campaigns and funnels",
+            "none": "Not attributed"
+        },
+        "sources": {
+            "stripe": "Stripe",
+            "polar": "Polar",
+            "tpay": "Tpay",
+            "woocommerce": "WooCommerce",
+            "shopify": "Shopify",
+            "purchase_webhook": "Purchase webhook",
+            "funnel_goal": "Funnel goal"
+        },
+        "payment": {
+            "one_time": "One-time payment",
+            "subscription_first": "Subscription, first payment",
+            "subscription_renewal": "Subscription renewal"
+        },
+        "columns": {
+            "date": "Date",
+            "buyer": "Buyer",
+            "product": "Product",
+            "source": "Source",
+            "thanks_to": "Attributed to",
+            "amount": "Amount"
+        },
+        "sum": "Sum of the list",
+        "sum_line": "{amount} · entries: {count}",
+        "unknown_buyer": "Buyer unknown",
+        "campaign": "Campaign",
+        "funnel": "Funnel",
+        "provider": "Open at the payment provider",
+        "empty": {
+            "title": "No entry matches",
+            "description": "Change the period or the filters.",
+            "clear": "Clear the filters",
+            "none_title": "No sales yet",
+            "none_description": "Payments for products sold through NetSendo and orders from a connected shop appear here right after they are paid."
         }
     }
 }

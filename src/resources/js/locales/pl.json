@@ -1070,6 +1070,59 @@
             "button": "Utwórz",
             "email": "Nowa wiadomość e-mail",
             "sms": "Nowa wiadomość SMS"
+        },
+        "sales": {
+            "title": "Sprzedaż",
+            "see_all": "Wszystkie sprzedaże",
+            "marketing": "Marketing",
+            "tiles": {
+                "label": "Wyniki sprzedaży",
+                "revenue": "Przychód",
+                "count": "Sprzedaże",
+                "average": "Średnia wartość sprzedaży",
+                "refunds": "Zwroty",
+                "previously": "poprzednio {value}",
+                "refunds_count": "Liczba zwrotów: {count}",
+                "no_refunds": "Bez zwrotów",
+                "average_hint": "Suma sprzedaży podzielona przez ich liczbę",
+                "open": "Pokaż wpisy, z których powstała ta liczba",
+                "other": "przychód {revenue} · sprzedaże: {count} · zwroty: {refunds}"
+            },
+            "sources": {
+                "title": "Skąd przyszła sprzedaż",
+                "attributed": "Kampanie i lejki",
+                "attributed_hint": "Kupujący kliknął link w Twoim mailu przed zakupem albo kupił w lejku.",
+                "unattributed": "Bez przypisania",
+                "unattributed_hint": "Przed zakupem nie było kliknięcia w mailu z NetSendo.",
+                "share": "{percent} przychodu",
+                "declared": "Zadeklarowane, poza przychodem",
+                "deals": "Wygrane szanse w CRM: {amount}",
+                "goals": "Cele zakupowe lejków: {amount}"
+            },
+            "recent": {
+                "title": "Ostatnie wpłaty",
+                "empty": "W tym okresie nie było wpłat.",
+                "columns": {
+                    "buyer": "Kupujący",
+                    "product": "Produkt",
+                    "thanks_to": "Dzięki czemu",
+                    "amount": "Kwota",
+                    "when": "Kiedy"
+                },
+                "refund": "Zwrot",
+                "unknown_buyer": "Kupujący nieznany",
+                "campaign": "Kampania",
+                "funnel": "Lejek"
+            },
+            "invite": {
+                "title": "Zobacz, ile zarabia Twoja baza",
+                "description": "Podłącz płatności, a ten ekran zacznie się od pieniędzy: przychód, liczba sprzedaży, zwroty i kampania, która przyniosła każdą sprzedaż. Liczone są płatności za produkty sprzedawane przez NetSendo i zamówienia z podłączonego sklepu.",
+                "connect_stripe": "Podłącz Stripe",
+                "other": "Inne źródła:",
+                "connected_title": "Płatności są podłączone",
+                "connected_description": "Pierwsza wpłata pojawi się tutaj zaraz po zapłacie.",
+                "hide": "Ukryj"
+            }
         }
     },
     "mailing_lists": {
@@ -11139,6 +11192,80 @@
             "label": "Segment",
             "none": "Bez segmentu — wszyscy z wybranych list",
             "help": "Wiadomość trafi tylko do osób z wybranych list, które są w segmencie. Segment liczy się w chwili wysyłki."
+        }
+    },
+    "sales": {
+        "title": "Sprzedaże",
+        "subtitle": "Wpisy, z których powstają liczby na pulpicie.",
+        "export": "Eksport CSV",
+        "search": "Kupujący, e-mail albo produkt",
+        "filters": {
+            "label": "Filtry listy sprzedaży",
+            "period": "Okres",
+            "kind": "Rodzaj",
+            "source": "Źródło",
+            "attribution": "Przypisanie",
+            "currency": "Waluta",
+            "all_sources": "Wszystkie źródła",
+            "any_attribution": "Dowolne przypisanie",
+            "all_currencies": "Wszystkie waluty"
+        },
+        "periods": {
+            "d7": "Ostatnie 7 dni",
+            "d30": "Ostatnie 30 dni",
+            "d90": "Ostatnie 90 dni",
+            "d365": "Ostatnie 365 dni",
+            "all": "Cały czas"
+        },
+        "kinds": {
+            "money": "Sprzedaże i zwroty",
+            "sale": "Sprzedaże",
+            "refund": "Zwroty",
+            "declared": "Wartości zadeklarowane"
+        },
+        "kind": {
+            "sale": "Sprzedaż",
+            "refund": "Zwrot",
+            "declared": "Zadeklarowane"
+        },
+        "attribution": {
+            "attributed": "Kampanie i lejki",
+            "none": "Bez przypisania"
+        },
+        "sources": {
+            "stripe": "Stripe",
+            "polar": "Polar",
+            "tpay": "Tpay",
+            "woocommerce": "WooCommerce",
+            "shopify": "Shopify",
+            "purchase_webhook": "Webhook zakupu",
+            "funnel_goal": "Cel lejka"
+        },
+        "payment": {
+            "one_time": "Płatność jednorazowa",
+            "subscription_first": "Subskrypcja, pierwsza płatność",
+            "subscription_renewal": "Odnowienie subskrypcji"
+        },
+        "columns": {
+            "date": "Data",
+            "buyer": "Kupujący",
+            "product": "Produkt",
+            "source": "Źródło",
+            "thanks_to": "Przypisano do",
+            "amount": "Kwota"
+        },
+        "sum": "Suma listy",
+        "sum_line": "{amount} · wpisy: {count}",
+        "unknown_buyer": "Kupujący nieznany",
+        "campaign": "Kampania",
+        "funnel": "Lejek",
+        "provider": "Otwórz u operatora płatności",
+        "empty": {
+            "title": "Żaden wpis nie pasuje",
+            "description": "Zmień okres albo filtry.",
+            "clear": "Wyczyść filtry",
+            "none_title": "Nie ma jeszcze sprzedaży",
+            "none_description": "Płatności za produkty sprzedawane przez NetSendo i zamówienia z podłączonego sklepu pojawiają się tutaj zaraz po zapłacie."
         }
     }
 }
