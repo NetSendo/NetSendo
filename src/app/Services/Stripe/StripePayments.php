@@ -177,15 +177,26 @@ class StripePayments
         return $transaction;
     }
 
+    /** Whether a payment of that time, first seen now, was not reported as it happened. */
+    public function isPast(CarbonInterface $paidAt): bool
+    {
+        return $paidAt->lt(now()->subDays(self::HISTORY_AFTER_DAYS));
+    }
+
     /**
      * Store a completed checkout of a NetSendo product. The payment may be known
      * already from its charge: the session then names the product and the buyer.
      *
+     * @param bool $fromList read from a list and not reported by an event: a payment first seen
+     *                       here is dated at the checkout, and may be one from history
      * @return StripeTransaction|null firstSeenSession is true on the first delivery only; null when
      *                                the session is not a paid order of a product of this connection
      */
-    public function recordCheckoutSession(StripeConnection $connection, StripeObject $session): ?StripeTransaction
-    {
+    public function recordCheckoutSession(
+        StripeConnection $connection,
+        StripeObject $session,
+        bool $fromList = false
+    ): ?StripeTransaction {
         $this->skipReason = null;
 
         if (($session->payment_status ?? null) === 'unpaid') {
@@ -234,8 +245,13 @@ class StripePayments
             ],
         ];
 
+        $begunAt = Carbon::createFromTimestamp($session->created ?? time())->setTimezone(config('app.timezone'));
+        if ($fromList) {
+            $values['from_history'] = $this->isPast($begunAt);
+        }
+
         $accountOwnerId = User::accountUserIdsOf($connection->user_id)[0];
-        $transaction = DB::transaction(function () use ($connection, $session, $identifiers, $values, $accountOwnerId) {
+        $transaction = DB::transaction(function () use ($connection, $session, $fromList, $begunAt, $identifiers, $values, $accountOwnerId) {
             $this->ledger->lockAccount($accountOwnerId);
             $transaction = $this->findOfSession($connection, $session->id, $identifiers);
             $fromCharge = $transaction && $transaction->stripe_session_id === null;
@@ -252,6 +268,10 @@ class StripePayments
             if ($transaction->stripe_connection_id !== $connection->id) {
                 return null;
             }
+            if ($fromList && $transaction->wasRecentlyCreated) {
+                // Until its charge is known, a payment is dated by its row
+                $transaction->forceFill(['created_at' => $begunAt])->save();
+            }
 
             $this->ledger->syncTransaction($transaction);
             if ($fromCharge) {
@@ -266,7 +286,7 @@ class StripePayments
                     $transaction,
                     (int) ($session->amount_total ?? 0),
                     $session->currency ?? 'PLN',
-                    Carbon::createFromTimestamp($session->created ?? time())
+                    $begunAt
                 );
             }
 
@@ -524,7 +544,7 @@ class StripePayments
                 $invoice ? $invoice->description : ($charge->description ?? null),
                 self::DESCRIPTION_LENGTH
             ),
-            'from_history' => $fromHistory || $paidAt->lt(now()->subDays(self::HISTORY_AFTER_DAYS)),
+            'from_history' => $fromHistory || $this->isPast($paidAt),
             'metadata' => ['livemode' => $charge->livemode ?? null],
         ];
     }

@@ -395,6 +395,22 @@ Schedule::command('stripe:prune')
     ->dailyAt('04:10')
     ->withoutOverlapping();
 
+// What no Stripe event brought is added, and the sums are compared with Stripe (every
+// licence). A connection whose event delivery NetSendo did not set up is read every hour.
+// The lock lasts an hour: a killed run must not stop the net for a day, and two runs at
+// once do no harm
+Schedule::command('stripe:reconcile')
+    ->dailyAt('03:40')
+    ->withoutOverlapping(60)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/cron-stripe-reconcile.log'));
+
+Schedule::command('stripe:reconcile --days=1 --without-events')
+    ->hourly()
+    ->withoutOverlapping(60)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/cron-stripe-reconcile.log'));
+
 // A sleeping Cloud instance (NETSENDO_DORMANT) runs no scheduled work: nothing is sent,
 // synced or checked until the owner resumes it (App\Http\Middleware\DormantMode)
 if (config('netsendo.dormant')) {

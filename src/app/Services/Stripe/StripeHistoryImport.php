@@ -11,7 +11,6 @@ use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Sleep;
 use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\InvalidRequestException;
 use Stripe\StripeObject;
@@ -35,12 +34,6 @@ class StripeHistoryImport
     /** Together with the last payment begun, a run has to end before the queue gives its job to another worker. */
     private const SECONDS_PER_RUN = 45;
 
-    /** Work goes on for less than a second before the events of the connection get their turn. */
-    private const MILLISECONDS_OF_WORK = 700;
-
-    /** Longer than what a waiting event leaves between two tries for the lock. */
-    private const MILLISECONDS_OF_GAP = 300;
-
     private const CHARGES = 'charges';
 
     private const SUBSCRIPTIONS = 'subscriptions';
@@ -51,15 +44,14 @@ class StripeHistoryImport
 
     private CarbonInterface $stopAt;
 
-    private CarbonInterface $gapAt;
-
     public function __construct(
         private StripeConnections $connections,
         private StripeEventJournal $journal,
         private StripePayments $payments,
         private StripeDisputes $disputes,
         private StripeSubscriptions $subscriptions,
-        private SalesLedger $ledger
+        private SalesLedger $ledger,
+        private RoomForEvents $room
     ) {}
 
     /**
@@ -86,7 +78,7 @@ class StripeHistoryImport
         ]);
         $this->pagesLeft = $maxPages;
         $this->stopAt = now()->addSeconds(self::SECONDS_PER_RUN);
-        $this->startWork();
+        $this->room->startWork();
 
         $finished = match ($this->stepOf($connection->history_cursor)) {
             self::CHARGES => $this->completeSessions($connection, $this->stopAt)
@@ -128,7 +120,7 @@ class StripeHistoryImport
      */
     public function completeSessions(StripeConnection $connection, ?CarbonInterface $stopAt = null): bool
     {
-        $this->startWork();
+        $this->room->startWork();
         $payments = $this->payments->knownBySessionOnly($connection)->lazyById(self::PAGE_SIZE);
 
         foreach ($payments as $payment) {
@@ -317,7 +309,7 @@ class StripeHistoryImport
      */
     private function locked(StripeConnection $connection, Closure $work, bool $ofImport = false): bool
     {
-        $this->leaveGap();
+        $this->room->leaveGap();
 
         return $this->journal->locked($connection, function () use ($connection, $work, $ofImport) {
             // As it is now: it may have been handed over or disconnected since the page was read
@@ -335,20 +327,6 @@ class StripeHistoryImport
     {
         return $current->history_state !== StripeConnection::HISTORY_DONE
             && $current->getRawOriginal('history_from') === $connection->getRawOriginal('history_from');
-    }
-
-    /** Stay away from the lock for a moment, so that an event waiting for it gets it. */
-    private function leaveGap(): void
-    {
-        if (now()->gte($this->gapAt)) {
-            Sleep::for(self::MILLISECONDS_OF_GAP)->milliseconds();
-            $this->startWork();
-        }
-    }
-
-    private function startWork(): void
-    {
-        $this->gapAt = now()->addMilliseconds(self::MILLISECONDS_OF_WORK);
     }
 
     /** When the import of the connection was started. */
