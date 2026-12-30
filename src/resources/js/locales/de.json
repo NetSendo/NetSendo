@@ -9185,17 +9185,17 @@
             "cta_settings": "Brain konfigurieren",
             "cta_monitor": "Monitor öffnen",
             "projects_title": "Projekte",
-            "projects_intro": "Ein Projekt ist eines deiner getrennten Geschäfte: eigene Beschreibung und Regeln, eigenes Wissen neben dem gemeinsamen, eigene Kontaktlisten, Postfächer und Produkte sowie die verbundenen Tools, die es nutzt. Ein Projekt gibt Brain die Richtung vor, sperrt es aber nicht ein: Nennst du eine Liste eines anderen Geschäfts, nutzt Brain sie, und der Plan zeigt das. Projekte gibt es in jedem Lizenzplan, ohne Begrenzung der Anzahl.",
+            "projects_intro": "Ein Projekt ist eines deiner getrennten Geschäfte: eigene Beschreibung und Regeln, eigenes Wissen neben dem gemeinsamen, eigene Kontaktlisten, Postfächer und Produkte sowie die verbundenen Tools, die es nutzt (GOLD). Ein Projekt gibt Brain die Richtung vor, sperrt es aber nicht ein: Nennst du eine Liste eines anderen Geschäfts, nutzt Brain sie, und der Plan zeigt das. Projekte gibt es in jedem Lizenzplan, ohne Begrenzung der Anzahl.",
             "projects_state_title": "In welchem Projekt ein Gespräch ist",
             "projects_state_text": "Automatisch: Brain erkennt das Projekt an deiner Anfrage, wechselt, wenn eine Nachricht eindeutig ein anderes betrifft, und sagt dir das. Gewähltes Projekt: Es bleibt, bis du es änderst; Brain bietet nur den Wechsel an. Ohne Projekt: Brain arbeitet für das gesamte Konto. Der Chat zeigt den Zustand und lässt ihn ändern; in Telegram (GOLD) mit /project.",
             "projects_defaults_title": "Was Brain in einem Projekt nimmt",
             "projects_defaults_text": "Es liest Beschreibung und Regeln des Projekts, dessen Wissen und das gemeinsame, und das Wissen eines anderen Projekts, wenn deine Nachricht dieses nennt. Nennst du keine Empfänger, wählt es nur aus den Listen des Projekts; ein Projekt ohne Listen bekommt keinen Versand, und Brain sagt das. Die Zahlen sind die des Projekts. CRM-Zahlen bleiben die des gesamten Kontos und sind so gekennzeichnet.",
             "projects_sender_title": "Von welchem Postfach die E-Mail kommt",
-            "projects_sender_text": "Der Absender richtet sich nach den Empfängern, nicht nach dem Gespräch. Hat eine Empfängerliste ein eigenes Postfach, legt Brain keines fest, und der Versand wählt wie bisher aus den Postfächern der Listen. Sonst nimmt Brain, wenn alle Empfängerlisten zu einem Projekt gehören, dessen Standardpostfach, sofern es diese Nachricht heute senden kann. In allen anderen Fällen wird das Postfach wie bisher gewählt. Das gilt für Nachrichten, die Brain schreibt; deine eigenen Kampagnen ändern sich nicht.",
+            "projects_sender_text": "Der Absender richtet sich nach den Empfängern, nicht nach dem Gespräch. Hat eine Empfängerliste ein eigenes Postfach, legt Brain keines fest, und der Versand wählt wie bisher aus den Postfächern der Listen. Sonst nimmt Brain, wenn alle Empfängerlisten zu einem Projekt gehören, dessen Standardpostfach, sofern es diese Nachricht heute senden kann. In allen anderen Fällen wird das Postfach wie bisher gewählt. Das gilt für Nachrichten, die Brain schreibt; Kampagnen, die du selbst erstellst und versendest, ändern sich nicht.",
             "projects_limit_title": "Das wöchentliche Versandlimit",
             "projects_limit_text": "Die eine Zahl aus den Brain-Einstellungen zählt getrennt für die Listen jedes Projekts und getrennt für die Listen ohne Projekt. Selbst versendete Kampagnen zählen mit. Eine Kampagne an Listen zweier Projekte zählt in beiden, und Brain versendet sie nicht, wenn eines voll ist.",
             "projects_work_title": "Arbeit im Hintergrund (GOLD)",
-            "projects_work_text": "Ist die Hintergrundarbeit im Monitor eingeschaltet, bestimmen Schalter, was Brain selbst tut. „Allgemeine Arbeit für das gesamte Konto“ betrifft alles außerhalb deiner Projekte. „Brain arbeitet selbstständig“ an einem Projekt betrifft dieses Projekt; er ist zunächst aus, und jeder eingeschaltete erhöht die KI-Kosten. Ziele, die du in einem Projekt setzt, und dafür bereits geplante Kampagnen laufen auch bei ausgeschaltetem Schalter weiter. Ein Bericht enthält einen Teil je Projekt.",
+            "projects_work_text": "Ist die Hintergrundarbeit im Monitor eingeschaltet, bestimmen Schalter, was Brain selbst tut. „Allgemeine Arbeit für das gesamte Konto“ umfasst das gesamte Konto außer den Listen der Projekte, in denen Brain selbstständig arbeitet; sie kann also auch an die Listen eines Projekts mit ausgeschaltetem Schalter schreiben. „Brain arbeitet selbstständig“ an einem Projekt lässt Brain selbst nach Aufgaben für dieses Projekt suchen; der Schalter ist zunächst aus, und jeder eingeschaltete erhöht die KI-Kosten. Ist der Schalter eines Projekts aus, laufen seine Ziele und die dafür bereits geplanten Kampagnen weiter. Sind beide aus, tut Brain, worum du bittest, und führt Ziele und geplante Kampagnen fort. Ein Bericht enthält einen Teil für jedes Projekt, in dem Brain selbstständig arbeitet.",
             "projects_results_title": "Wo die Ergebnisse stehen",
             "projects_results_text": "Karte und Seite eines Projekts zeigen den Umsatz der letzten 30 Tage und die Sendungen dieser Woche im Verhältnis zum Limit; die Seite zeigt außerdem die Zahl der Verkäufe, die Ziele und die letzten Pläne. Der Monitor lässt sich auf ein Projekt eingrenzen. Ein Verkauf gehört zum Projekt des verkauften Produkts, sonst zu dem der Listen der Kampagne. Änderst du Listen oder Produkte eines Projekts, werden frühere Verkäufe im Hintergrund neu zugeordnet; das Löschen einer Liste oder eines Produkts verschiebt sie nicht.",
             "projects_link": "Zu den Projekten"
@@ -9639,7 +9639,7 @@
             "autonomous": {
                 "title": "Arbeit im Hintergrund",
                 "label": "Brain arbeitet selbstständig",
-                "hint": "Ist dies eingeschaltet, sucht Brain selbst nach Aufgaben für dieses Projekt. Ist es ausgeschaltet, tut es nur, worum Sie bitten.",
+                "hint": "Ist dies eingeschaltet, sucht Brain selbst nach Aufgaben für dieses Projekt. Ist es ausgeschaltet, laufen Ziele und geplante Kampagnen des Projekts weiter, und solange „Allgemeine Arbeit für das gesamte Konto“ eingeschaltet ist, kann Brain an seine Listen schreiben.",
                 "locked": "Das selbstständige Arbeiten von Brain ist Teil von GOLD. Alles andere in den Projekten funktioniert ohne GOLD."
             },
             "archived": {
@@ -9772,7 +9772,7 @@
                 "of_none": "Die Zahlen gelten für das gesamte Konto. Aufgaben, Ziele, Freigaben und Protokoll zeigen nur, was zu keinem Projekt gehört.",
                 "whole_account": "gesamtes Konto",
                 "general_work": "Allgemeine Arbeit für das gesamte Konto",
-                "general_work_hint": "Ist dies ausgeschaltet, sucht Brain außerhalb Ihrer Projekte nicht selbst nach Aufgaben. Ziele, die Sie selbst setzen, laufen in beiden Fällen weiter."
+                "general_work_hint": "Dies umfasst das gesamte Konto außer den Listen der Projekte, in denen Brain selbstständig arbeitet; Brain kann also auch an die Listen eines Projekts mit ausgeschaltetem Schalter schreiben. Ist es ausgeschaltet, sucht Brain nur für selbstständig arbeitende Projekte nach Aufgaben; Ziele und geplante Kampagnen laufen weiter."
             }
         }
     },

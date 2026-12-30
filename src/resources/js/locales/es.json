@@ -9536,17 +9536,17 @@
             "cta_settings": "Configurar Brain",
             "cta_monitor": "Abrir Monitor",
             "projects_title": "Proyectos",
-            "projects_intro": "Un proyecto es uno de tus negocios: su propia descripción y sus reglas, su propio conocimiento junto al común, sus listas de contactos, buzones y productos, y las herramientas conectadas que usa. Un proyecto orienta a Brain, pero no lo encierra: si nombras una lista de otro negocio, Brain la usa y el plan lo indica. Todos los planes de licencia tienen proyectos, sin límite de cantidad.",
+            "projects_intro": "Un proyecto es uno de tus negocios: su propia descripción y sus reglas, su propio conocimiento junto al común, sus listas de contactos, buzones y productos, y las herramientas conectadas que usa (GOLD). Un proyecto orienta a Brain, pero no lo encierra: si nombras una lista de otro negocio, Brain la usa y el plan lo indica. Todos los planes de licencia tienen proyectos, sin límite de cantidad.",
             "projects_state_title": "En qué proyecto está una conversación",
             "projects_state_text": "Automático: Brain reconoce el proyecto por lo que pides, pasa a otro cuando un mensaje trata claramente de él y te lo dice. Proyecto elegido: se mantiene hasta que lo cambies, y Brain solo propone cambiar. Sin proyecto: Brain trabaja en toda la cuenta. El chat muestra el estado y permite cambiarlo; en Telegram (GOLD) con /project.",
             "projects_defaults_title": "Qué toma Brain dentro de un proyecto",
             "projects_defaults_text": "Lee la descripción y las reglas del proyecto, su conocimiento y el común, y el de otro proyecto cuando tu mensaje lo nombra. Si no indicas destinatarios, elige solo entre las listas del proyecto; un proyecto sin listas no tiene envío, y Brain lo dice. Las cifras son las del proyecto. Las del CRM siguen siendo de toda la cuenta y así se marcan.",
             "projects_sender_title": "Desde qué buzón sale el correo",
-            "projects_sender_text": "El remitente depende de los destinatarios, no de la conversación. Cuando una lista de destinatarios tiene buzón propio, Brain no fija ninguno y el envío elige entre los buzones de las listas, como siempre. Si no, cuando todas las listas de destinatarios son de un mismo proyecto, Brain toma el buzón predeterminado de ese proyecto, si hoy puede enviar ese mensaje. En cualquier otro caso el buzón se elige como siempre. Esto vale para los mensajes que escribe Brain; tus propias campañas no cambian.",
+            "projects_sender_text": "El remitente depende de los destinatarios, no de la conversación. Cuando una lista de destinatarios tiene buzón propio, Brain no fija ninguno y el envío elige entre los buzones de las listas, como siempre. Si no, cuando todas las listas de destinatarios son de un mismo proyecto, Brain toma el buzón predeterminado de ese proyecto, si hoy puede enviar ese mensaje. En cualquier otro caso el buzón se elige como siempre. Esto vale para los mensajes que escribe Brain; las campañas que creas y envías tú no cambian.",
             "projects_limit_title": "El límite semanal de envíos",
             "projects_limit_text": "El único número de los ajustes de Brain se cuenta por separado para las listas de cada proyecto y para las listas sin proyecto. Las campañas que envías tú también cuentan. Una campaña a listas de dos proyectos cuenta en ambos, y Brain no la envía si alguno está lleno.",
             "projects_work_title": "Trabajo en segundo plano (GOLD)",
-            "projects_work_text": "Con el trabajo en segundo plano activado en el Monitor, unos interruptores deciden qué hace Brain por su cuenta. «Trabajo general en toda la cuenta» se ocupa de lo que está fuera de tus proyectos. «Brain trabaja solo» en un proyecto se ocupa de ese proyecto; al principio está desactivado y cada uno activado suma coste de IA. Los objetivos que fijas en un proyecto y las campañas ya planificadas para él siguen aunque su interruptor esté apagado. Un solo informe tiene una parte por proyecto.",
+            "projects_work_text": "Con el trabajo en segundo plano activado en el Monitor, unos interruptores deciden qué hace Brain por su cuenta. «Trabajo general en toda la cuenta» abarca toda la cuenta salvo las listas de los proyectos en los que Brain trabaja solo, así que también puede escribir a las listas de un proyecto con el interruptor apagado. «Brain trabaja solo» en un proyecto hace que Brain busque por su cuenta qué hacer para ese proyecto; al principio está desactivado y cada uno activado suma coste de IA. Con el interruptor de un proyecto apagado, sus objetivos y las campañas ya planificadas para él siguen en marcha. Con ambos apagados, Brain hace lo que le pides y continúa los objetivos y las campañas planificadas. Un solo informe tiene una parte por cada proyecto en el que Brain trabaja solo.",
             "projects_results_title": "Dónde se ven los resultados",
             "projects_results_text": "La tarjeta y la página de un proyecto muestran sus ingresos de los últimos 30 días y los envíos de esta semana frente al límite; la página muestra además el número de ventas, los objetivos y los últimos planes. El Monitor se puede limitar a un proyecto. Una venta va al proyecto del producto vendido y, si no, al de las listas de la campaña. Al cambiar las listas o los productos de un proyecto, las ventas pasadas se vuelven a calcular en segundo plano; borrar una lista o un producto no las mueve.",
             "projects_link": "Ir a Proyectos"
@@ -9990,7 +9990,7 @@
             "autonomous": {
                 "title": "Trabajo en segundo plano",
                 "label": "Brain trabaja solo",
-                "hint": "Si está activado, Brain busca por su cuenta qué hacer para este proyecto. Si está desactivado, solo hace lo que le pides.",
+                "hint": "Si está activado, Brain busca por su cuenta qué hacer para este proyecto. Si está desactivado, los objetivos y las campañas planificadas del proyecto siguen en marcha, y mientras «Trabajo general en toda la cuenta» esté activado, Brain puede escribir a sus listas.",
                 "locked": "Que Brain trabaje solo forma parte de GOLD. Todo lo demás de los proyectos funciona sin GOLD."
             },
             "archived": {
@@ -10123,7 +10123,7 @@
                 "of_none": "Las cifras son de toda la cuenta. Las tareas, los objetivos, las aprobaciones y el registro muestran solo lo que no tiene proyecto.",
                 "whole_account": "toda la cuenta",
                 "general_work": "Trabajo general en toda la cuenta",
-                "general_work_hint": "Si está desactivado, Brain no busca por su cuenta qué hacer fuera de tus proyectos. Los objetivos que fijas tú siguen en marcha en ambos casos."
+                "general_work_hint": "Abarca toda la cuenta salvo las listas de los proyectos en los que Brain trabaja solo, así que Brain también puede escribir a las listas de un proyecto con el interruptor apagado. Si lo desactivas, Brain solo busca tareas para los proyectos en los que trabaja solo; los objetivos y las campañas planificadas siguen en marcha."
             }
         }
     },

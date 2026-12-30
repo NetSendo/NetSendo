@@ -9953,17 +9953,17 @@
             "cta_settings": "Skonfiguruj Brain",
             "cta_monitor": "Otwórz Monitor",
             "projects_title": "Projekty",
-            "projects_intro": "Projekt to jeden z Twoich osobnych biznesów: własny opis i zasady, własna wiedza obok wspólnej, własne listy kontaktów, skrzynki i produkty oraz podłączone narzędzia, z których korzysta. Projekt nadaje Brainowi kierunek, ale go nie zamyka: gdy wskażesz listę innego biznesu, Brain jej użyje, a plan to pokaże. Projekty są w każdym planie, bez limitu liczby.",
+            "projects_intro": "Projekt to jeden z Twoich osobnych biznesów: własny opis i zasady, własna wiedza obok wspólnej, własne listy kontaktów, skrzynki i produkty oraz podłączone narzędzia, z których korzysta (GOLD). Projekt nadaje Brainowi kierunek, ale go nie zamyka: gdy wskażesz listę innego biznesu, Brain jej użyje, a plan to pokaże. Projekty są w każdym planie, bez limitu liczby.",
             "projects_state_title": "W którym projekcie jest rozmowa",
             "projects_state_text": "Automatycznie: Brain rozpoznaje projekt z tego, o co prosisz, przechodzi do innego, gdy wiadomość wyraźnie go dotyczy, i mówi o tym. Wybrany projekt: zostaje, dopóki go nie zmienisz, a Brain tylko proponuje przełączenie. Bez projektu: Brain pracuje na całym koncie. Czat pokazuje, który to stan, i pozwala go zmienić; na Telegramie (GOLD) służy do tego /project.",
             "projects_defaults_title": "Co Brain bierze w projekcie",
             "projects_defaults_text": "Czyta opis i zasady projektu, jego wiedzę i wspólną, a wiedzę innego projektu wtedy, gdy Twoja wiadomość go wymienia. Gdy nie wskażesz odbiorców, wybiera tylko z list projektu; projekt bez list nie dostaje wysyłki i Brain o tym mówi. Liczby są liczbami projektu. Liczby z CRM zostają liczbami całego konta i są tak podpisane.",
             "projects_sender_title": "Z której skrzynki wychodzi poczta",
-            "projects_sender_text": "Nadawca zależy od odbiorców, nie od rozmowy. Gdy któraś lista odbiorców ma własną skrzynkę, Brain żadnej nie ustawia i wysyłka wybiera ze skrzynek list, tak jak dotąd. W innym razie, gdy wszystkie listy odbiorców należą do jednego projektu, Brain bierze domyślną skrzynkę tego projektu, o ile może dziś wysłać taką wiadomość. W pozostałych przypadkach skrzynka jest wybierana tak jak dotąd. Dotyczy to wiadomości, które pisze Brain; Twoje własne kampanie się nie zmieniają.",
+            "projects_sender_text": "Nadawca zależy od odbiorców, nie od rozmowy. Gdy któraś lista odbiorców ma własną skrzynkę, Brain żadnej nie ustawia i wysyłka wybiera ze skrzynek list, tak jak dotąd. W innym razie, gdy wszystkie listy odbiorców należą do jednego projektu, Brain bierze domyślną skrzynkę tego projektu, o ile może dziś wysłać taką wiadomość. W pozostałych przypadkach skrzynka jest wybierana tak jak dotąd. Dotyczy to wiadomości, które pisze Brain; kampanie, które tworzysz i wysyłasz samodzielnie, się nie zmieniają.",
             "projects_limit_title": "Tygodniowy limit wysyłek",
             "projects_limit_text": "Jedna liczba z ustawień Braina liczy się osobno dla list każdego projektu i osobno dla list bez projektu. Kampanie, które wysyłasz samodzielnie, też się liczą. Kampania do list dwóch projektów liczy się w obu i Brain jej nie wyśle, gdy którykolwiek jest pełny.",
             "projects_work_title": "Praca w tle (GOLD)",
-            "projects_work_text": "Gdy w Monitorze włączona jest praca w tle, o tym, co Brain robi sam, decydują przełączniki. „Praca ogólna na całym koncie” dotyczy tego, co jest poza projektami. „Brain pracuje sam” przy projekcie dotyczy tego projektu; na początku jest wyłączony, a każdy włączony zwiększa koszt AI. Cele, które ustawisz w projekcie, i zaplanowane już dla niego kampanie są realizowane także przy wyłączonym przełączniku. Jeden raport ma osobną część dla każdego projektu.",
+            "projects_work_text": "Gdy w Monitorze włączona jest praca w tle, o tym, co Brain robi sam, decydują przełączniki. „Praca ogólna na całym koncie” obejmuje całe konto poza listami projektów, w których Brain pracuje sam, więc może też pisać do list projektu z wyłączonym przełącznikiem. „Brain pracuje sam” przy projekcie sprawia, że Brain sam szuka, co zrobić dla tego projektu; na początku jest wyłączony, a każdy włączony zwiększa koszt AI. Przy wyłączonym przełączniku projektu jego cele i zaplanowane już dla niego kampanie są nadal realizowane. Gdy oba są wyłączone, Brain robi to, o co poprosisz, i realizuje dalej cele oraz zaplanowane kampanie. Jeden raport ma osobną część dla każdego projektu, w którym Brain pracuje sam.",
             "projects_results_title": "Gdzie widać wyniki",
             "projects_results_text": "Karta i strona projektu pokazują przychód z ostatnich 30 dni i wysyłki z tego tygodnia w zestawieniu z limitem; strona pokazuje też liczbę sprzedaży, cele i ostatnie plany. Monitor można zawęzić do jednego projektu. Sprzedaż trafia do projektu sprzedanego produktu, a w innym razie do projektu list kampanii. Po zmianie list albo produktów projektu dawne sprzedaże są przeliczane w tle; usunięcie listy albo produktu ich nie przenosi.",
             "projects_link": "Przejdź do projektów"
@@ -10407,7 +10407,7 @@
             "autonomous": {
                 "title": "Praca w tle",
                 "label": "Brain pracuje sam",
-                "hint": "Gdy to włączysz, Brain sam szuka, co zrobić dla tego projektu. Gdy jest wyłączone, robi tylko to, o co poprosisz.",
+                "hint": "Gdy to włączysz, Brain sam szuka, co zrobić dla tego projektu. Gdy jest wyłączone, cele i zaplanowane kampanie projektu są nadal realizowane, a przy włączonej „Pracy ogólnej na całym koncie” Brain może pisać do jego list.",
                 "locked": "Samodzielna praca Braina jest w planie GOLD. Wszystko inne w projektach działa bez GOLD."
             },
             "archived": {
@@ -10540,7 +10540,7 @@
                 "of_none": "Liczby dotyczą całego konta. Zadania, cele, zatwierdzenia i dziennik pokazują tylko to, co nie ma projektu.",
                 "whole_account": "całe konto",
                 "general_work": "Praca ogólna na całym koncie",
-                "general_work_hint": "Gdy to wyłączysz, Brain nie szuka sam zadań poza Twoimi projektami. Cele, które sam ustawisz, realizuje dalej."
+                "general_work_hint": "Obejmuje całe konto poza listami projektów, w których Brain pracuje sam, więc Brain może też pisać do list projektu z wyłączonym przełącznikiem. Gdy to wyłączysz, Brain sam szuka zadań tylko dla projektów, w których pracuje sam; cele i zaplanowane kampanie realizuje dalej."
             }
         }
     },
