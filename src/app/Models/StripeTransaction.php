@@ -213,12 +213,21 @@ class StripeTransaction extends Model implements LedgerTransaction, TwinsWithOrd
         return ($this->metadata['refund_to_announce'] ?? false) === true;
     }
 
-    /** The caller saves. */
-    public function keepRefundToAnnounce(bool $keep): void
+    /**
+     * The time is kept apart from the one of the last return, which a lost dispute changes too.
+     * The caller saves.
+     *
+     * @param CarbonInterface|null $madeAt when the refund was made; null when nothing is owed any more
+     */
+    public function keepRefundToAnnounce(?CarbonInterface $madeAt): void
     {
         $metadata = $this->metadata ?? [];
-        unset($metadata['refund_to_announce']);
-        $this->metadata = $keep ? $metadata + ['refund_to_announce' => true] : $metadata;
+        unset($metadata['refund_to_announce'], $metadata['refund_to_announce_made_at']);
+        $this->metadata = $metadata + ($madeAt ? [
+            'refund_to_announce' => true,
+            // Always in UTC and of one length, so that a query can compare it as text
+            'refund_to_announce_made_at' => $madeAt->toISOString(),
+        ] : []);
     }
 
     public function markCountedIn(?RevenueEvent $order): void

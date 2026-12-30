@@ -302,7 +302,8 @@ class AffiliateConversionService
     }
 
     /**
-     * Record a refund (reverses commissions).
+     * Record a refund (reverses commissions). A conversion is refunded once: asked for
+     * again, the refund recorded before is returned.
      */
     public function recordRefund(
         int|string $originalConversionIdOrSessionId,
@@ -320,6 +321,14 @@ class AffiliateConversionService
 
         if (!$originalConversion) {
             return null;
+        }
+
+        $recorded = AffiliateConversion::refunds()
+            ->where('affiliate_id', $originalConversion->affiliate_id)
+            ->where('meta->original_conversion_id', $originalConversion->id)
+            ->first();
+        if ($recorded) {
+            return $recorded;
         }
 
         // Create refund conversion

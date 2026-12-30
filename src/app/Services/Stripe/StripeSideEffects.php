@@ -22,6 +22,10 @@ class StripeSideEffects
     ) {}
 
     /**
+     * The refund of a payment can be known before its purchase. When it was announced already,
+     * the commission that is made only here is taken back here as well; when it still has to be,
+     * that follows with the announcement.
+     *
      * @param StripeObject $session the checkout session the payment was made in
      */
     public function afterPurchase(StripeTransaction $transaction, StripeObject $session): void
@@ -46,6 +50,10 @@ class StripeSideEffects
         $this->attempt('affiliate conversion', $transaction, function () use ($transaction, $session) {
             $this->affiliateConversionService->processStripeCheckoutSession($session, $transaction->user_id);
         });
+
+        if ($transaction->isRefunded() && !$transaction->hasRefundToAnnounce()) {
+            $this->takeCommissionBack($transaction);
+        }
     }
 
     /**
@@ -67,11 +75,21 @@ class StripeSideEffects
 
         // The commission is taken back once, when the whole payment is returned
         $nowInFull ??= $transaction->wasChanged('status') && $transaction->isRefunded();
-        if ($nowInFull && $transaction->stripe_session_id !== null) {
-            $this->attempt('affiliate refund', $transaction, function () use ($transaction) {
-                $this->affiliateConversionService->recordRefund($transaction->stripe_session_id, $transaction->amount);
-            });
+        if ($nowInFull) {
+            $this->takeCommissionBack($transaction);
         }
+    }
+
+    /** A commission is found by the checkout session of its purchase. */
+    private function takeCommissionBack(StripeTransaction $transaction): void
+    {
+        if ($transaction->stripe_session_id === null) {
+            return;
+        }
+
+        $this->attempt('affiliate refund', $transaction, function () use ($transaction) {
+            $this->affiliateConversionService->recordRefund($transaction->stripe_session_id, $transaction->amount);
+        });
     }
 
     /**

@@ -315,23 +315,24 @@ class StripePayments
             return false;
         }
 
-        $transaction->keepRefundToAnnounce(false);
+        $transaction->keepRefundToAnnounce(null);
         $transaction->save();
 
         return true;
     }
 
     /**
-     * The recent payments of a connection with a refund still to be announced. One without a
-     * product is left out: its checkout may name it later, and nothing would be announced now.
+     * The payments of a connection with a recent refund still to be announced, however old the
+     * payment is. One without a product is left out: its checkout may name it later, and nothing
+     * would be announced now.
      */
     public function refundsToAnnounce(StripeConnection $connection): Builder
     {
         return StripeTransaction::where('stripe_connection_id', $connection->id)
             ->where('from_history', false)
-            ->where('paid_at', '>=', now()->subDays(self::HISTORY_AFTER_DAYS))
             ->whereNotNull('stripe_product_id')
             ->where('metadata->refund_to_announce', true)
+            ->where('metadata->refund_to_announce_made_at', '>=', now()->subDays(self::HISTORY_AFTER_DAYS)->toISOString())
             ->orderBy('id');
     }
 
@@ -593,12 +594,9 @@ class StripePayments
         $transaction->metadata = array_merge($transaction->metadata ?? [], [
             'refund_id' => $charge->refunds->data[0]->id ?? null,
         ]);
-        $madeAt = $this->lastRefundAt($charge);
-        $transaction->noteReturn(
-            $madeAt ?? ($fromHistory ? $transaction->paid_at : now()),
-            $fromHistory || ($madeAt && $this->isPast($madeAt))
-        );
-        $transaction->keepRefundToAnnounce(!$announced);
+        $madeAt = $this->lastRefundAt($charge) ?? ($fromHistory ? $transaction->paid_at : now());
+        $transaction->noteReturn($madeAt, $fromHistory || $this->isPast($madeAt));
+        $transaction->keepRefundToAnnounce($announced ? null : $madeAt);
     }
 
     /** When the newest refund of the charge was made; null when the charge comes without the list of them. */

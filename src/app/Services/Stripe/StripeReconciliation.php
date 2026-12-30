@@ -18,8 +18,8 @@ use Throwable;
  * Reads the payments of a period from Stripe again: stores what no event brought,
  * as its event would have, and compares what both sides hold per currency.
  *
- * What follows a purchase or a refund is done for recent payments only, so that
- * reading an old period sends nothing to anybody.
+ * What follows a purchase or a refund is done for recent ones only, so that reading
+ * an old period sends nothing to anybody.
  */
 class StripeReconciliation
 {
@@ -109,7 +109,7 @@ class StripeReconciliation
 
     /**
      * Take the charges of the period, and those of the refunds made in it: a payment may
-     * be much older than its refund. Only the charges of the period are counted.
+     * be much older than its refund. Only the charges of the period are counted, also as new.
      *
      * @return array{int, array<string, array{paid: int, refunded: int}>} new payments, and the sums per currency
      */
@@ -129,10 +129,11 @@ class StripeReconciliation
                 continue;
             }
 
-            $added += (int) $payment->wasRecentlyCreated;
             if ($charge->created < $period['created']['gte'] || $charge->created >= $period['created']['lt']) {
                 continue;
             }
+
+            $added += (int) $payment->wasRecentlyCreated;
             $currency = strtoupper($charge->currency);
             $sums[$currency] ??= ['paid' => 0, 'refunded' => 0];
             $sums[$currency]['paid'] += (int) $charge->amount_captured;
