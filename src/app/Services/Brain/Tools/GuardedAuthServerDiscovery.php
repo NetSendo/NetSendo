@@ -12,6 +12,7 @@ use InvalidArgumentException;
 use Laravel\Mcp\Client\Exceptions\OAuthException;
 use Laravel\Mcp\Client\OAuth\AuthServerDiscovery;
 use Laravel\Mcp\Client\OAuth\AuthServerMetadata;
+use Laravel\Mcp\Client\OAuth\DiscoveryResult;
 use Psr\Http\Message\ResponseInterface;
 use TypeError;
 
@@ -38,6 +39,13 @@ class GuardedAuthServerDiscovery extends AuthServerDiscovery
 
     /** @var array<string, mixed> */
     private array $serverDocument = [];
+
+    private ?string $namedDocument = null;
+
+    private bool $describesAnotherAddress = false;
+
+    /** Set while the document at the standard place is read in place of a named one. */
+    private bool $mustNameResource = false;
 
     /**
      * Runs an exchange with the login side and sorts its failures in two. The original
@@ -68,6 +76,47 @@ class GuardedAuthServerDiscovery extends AuthServerDiscovery
         }
 
         throw new OAuthException('The login server refused, or its answer was not usable.');
+    }
+
+    /**
+     * Some servers name, in their refusal, the document of their whole site, and keep the one
+     * of the tool server at the standard place for its address. That one is then read instead,
+     * and counts only when it names this address itself: nothing of the other one is followed.
+     */
+    public function discover(string $resourceUrl, ?string $resourceMetadataUrl = null): DiscoveryResult
+    {
+        $this->namedDocument = $resourceMetadataUrl;
+        $this->describesAnotherAddress = false;
+
+        try {
+            return parent::discover($resourceUrl, $resourceMetadataUrl);
+        } catch (OAuthException $e) {
+            $elsewhere = $this->describesAnotherAddress
+                && $resourceMetadataUrl !== null
+                && $resourceMetadataUrl !== $this->wellKnown($resourceUrl, 'oauth-protected-resource');
+
+            if (! $elsewhere) {
+                throw $e;
+            }
+        }
+
+        $this->namedDocument = null;
+        $this->mustNameResource = true;
+
+        try {
+            return parent::discover($resourceUrl);
+        } finally {
+            $this->mustNameResource = false;
+        }
+    }
+
+    /**
+     * The address the tool server named for its document, when discover() used it; null when
+     * the document came from the standard place. Later steps must read the same one.
+     */
+    public function namedDocument(): ?string
+    {
+        return $this->namedDocument;
     }
 
     /** A request to an address that has passed requireFetchable(), sent to what was checked. */
@@ -169,6 +218,21 @@ class GuardedAuthServerDiscovery extends AuthServerDiscovery
         $metadata = parent::fetchResourceMetadata($metadataUrl, $explicit);
 
         return ['scopes_supported' => self::scopes($metadata['scopes_supported'] ?? null)] + $metadata;
+    }
+
+    protected function requireResourceMatches(array $resourceMetadata, string $resourceUrl): void
+    {
+        if ($this->mustNameResource && ($resourceMetadata['resource'] ?? null) !== $resourceUrl) {
+            throw new OAuthException('The document at the standard place does not describe this address.');
+        }
+
+        try {
+            parent::requireResourceMatches($resourceMetadata, $resourceUrl);
+        } catch (OAuthException $e) {
+            $this->describesAnotherAddress = true;
+
+            throw $e;
+        }
     }
 
     protected function issuerFrom(array $resourceMetadata): ?string
