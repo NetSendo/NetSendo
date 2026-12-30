@@ -9,16 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
-### Added
-
-- **The knowledge base has its own page.** *NetSendo Brain → Knowledge base* is a new entry in the Brain menu, right after *Projects*. It opens on a table of contents: one card for every project with the number of its entries, the newest titles and the categories, and one card for the shared knowledge that belongs to no project. A search box finds an entry by the words of its title or content in all projects at once and opens it where it belongs. Choosing a card shows the knowledge of that project, and that is where entries are added, edited, switched off and moved.
-- **A goal can be added on the page of a project.** The tab *Work and results* of a project has an *Add goal* button. The goal belongs to that project, so Brain works on it with the project's lists and knowledge. Adding a goal needs GOLD, as before.
-
-### Changed
-
-- **The knowledge base left the settings of Brain.** The settings page keeps a short card with a link to the new page. Nothing was deleted or moved between projects: entries that had no project are listed as *Shared knowledge* and can be moved to a project from there. The settings of semantic search (GOLD) moved to the new page too.
-- An account without Brain projects sees the whole knowledge base on the new page at once, with a hint that projects can keep the knowledge of separate businesses apart.
-
 ## [2.18.0] – Sales on the dashboard and integrations with one button - 2026-12-30
 
 **Release date:** 2026-12-30
@@ -38,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - A service is asked for every permission it announces, so that its own sign-in page can offer all of them. What a connection may do is chosen there and by the level of each tool.
   - Stripe here is Brain's access to Stripe's tool server, separate from *Settings → Stripe* (payments and sales). Stripe ends such a sign-in after 14 days; the connection then asks to be connected again.
   - Guide: [`docs/BRAIN_TOOL_CONNECTIONS.md`](docs/BRAIN_TOOL_CONNECTIONS.md).
+- **The knowledge base has its own page.** *NetSendo Brain → Knowledge base* is a new entry in the Brain menu, right after *Projects*. It opens on a table of contents: one card for every project with the number of its entries, the newest titles and the categories, and one card for the shared knowledge that belongs to no project. A search box finds an entry by the words of its title or content in all projects at once and opens it where it belongs. Choosing a card shows the knowledge of that project, and that is where entries are added, edited, switched off and moved.
+- **A goal can be added on the page of a project.** The tab *Work and results* of a project has an *Add goal* button. The goal belongs to that project, so Brain works on it with the project's lists and knowledge. Adding a goal needs GOLD, as before.
 
 ### Changed
 
@@ -45,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **The README describes NetSendo as an autonomous sales system** and names NetSendo Cloud for those who do not want to run a server; the installer names it too, when Docker is missing and at the end.
 - **After signing in to a tool server you land on its tool list.** The return from a server's sign-in page opens the tools of the new connection, where each tool gets its level.
 - **The Marketplace pages of Aderlo Cloud, Telofia and Voxiora no longer open *Add connection* with an address filled in.** A link of the form `/brain/tools?add=<key>` now opens the tools page without a dialog.
+- **The knowledge base left the settings of Brain.** The settings page keeps a short card with a link to the new page. Nothing was deleted or moved between projects: entries that had no project are listed as *Shared knowledge* and can be moved to a project from there. The settings of semantic search (GOLD) moved to the new page too.
+- An account without Brain projects sees the whole knowledge base on the new page at once, with a hint that projects can keep the knowledge of separate businesses apart.
 
 ### Fixed
 
