@@ -60,6 +60,14 @@ class StripeConnectionController extends Controller
             'webhook_secret' => $validated['webhook_secret'] ?? null,
             'disconnected_at' => null,
         ]);
+
+        // A connection that comes back with a typed secret forgets the delivery it
+        // had. If NetSendo's delivery is still at Stripe, the setup below replaces
+        // it, and the secret of the new one takes the place of the typed one.
+        if ($known && !empty($validated['webhook_secret'])) {
+            $this->leaveDeliveryToOwner($connection);
+        }
+
         $this->save($connection);
         $events = $setup->ensure($connection);
 
@@ -106,6 +114,7 @@ class StripeConnectionController extends Controller
         }
         if (!empty($validated['webhook_secret'])) {
             $connection->webhook_secret = $validated['webhook_secret'];
+            $this->leaveDeliveryToOwner($connection);
         }
         if (!empty($validated['secret_key'])) {
             $this->replaceKey($connection, $validated['secret_key'], $connections);
@@ -251,6 +260,12 @@ class StripeConnectionController extends Controller
         } catch (ApiErrorException $e) {
             throw ValidationException::withMessages(['secret_key' => $this->describe($e)]);
         }
+    }
+
+    /** Who types a secret manages the delivery: NetSendo's knowledge of its own no longer holds. */
+    private function leaveDeliveryToOwner(StripeConnection $connection): void
+    {
+        $connection->fill(['webhook_endpoint_id' => null, 'webhook_api_version' => null]);
     }
 
     private function requireReadable(string $key, StripeConnections $connections): void

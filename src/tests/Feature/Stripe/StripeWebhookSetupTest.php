@@ -9,8 +9,10 @@ use App\Models\User;
 use App\Services\Stripe\StripeEventTypes;
 use App\Services\Stripe\StripeWebhookSetup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -301,16 +303,120 @@ class StripeWebhookSetupTest extends TestCase
         $this->assertSame('whsec_test', $connection->webhook_secret);
     }
 
-    public function test_delivery_netsendo_made_and_lost_the_secret_of_is_replaced(): void
+    public static function storedSecrets(): array
     {
-        $connection = $this->connection(['webhook_secret' => null]);
+        return [
+            'no secret' => [null],
+            // As on a connection moved over from the old settings, after an answer that never arrived
+            'a secret of something else' => ['whsec_test'],
+        ];
+    }
+
+    #[DataProvider('storedSecrets')]
+    public function test_delivery_netsendo_made_and_does_not_know_is_replaced(?string $secret): void
+    {
+        $connection = $this->connection(['webhook_secret' => $secret]);
         $this->endpoint('we_lost', $connection);
         $this->stripe();
 
         $this->assertReady($connection);
 
-        $this->assertSame('we_1', $connection->refresh()->webhook_endpoint_id);
+        $connection->refresh();
+        $this->assertSame('we_1', $connection->webhook_endpoint_id);
+        $this->assertSame('whsec_made_1', $connection->webhook_secret);
+        $this->assertSame(ApiVersion::CURRENT, $connection->webhook_api_version);
         $this->assertSame(['we_1'], array_keys($this->endpoints));
+        $this->deliver($this->chargeEvent('evt_1', 'ch_1'), $connection)->assertOk();
+    }
+
+    public function test_lost_answer_of_a_creation_is_repaired_and_the_old_address_keeps_working(): void
+    {
+        $this->stripe();
+        $connection = $this->connection(['answers_legacy_url' => true, 'webhook_secret' => 'whsec_copied']);
+        $this->endpoint('we_lost', $connection);
+
+        $this->assertReady($connection);
+
+        $connection->refresh();
+        $this->assertSame('whsec_copied', $connection->legacy_webhook_secret);
+        $this->assertSame('whsec_made_1', $connection->webhook_secret);
+        $this->deliver($this->chargeEvent('evt_1', 'ch_1'), secret: 'whsec_copied')->assertOk();
+    }
+
+    public function test_delivery_made_by_hand_decides_over_one_netsendo_left_there(): void
+    {
+        $connection = $this->connection();
+        $this->endpoint('we_lost', $connection);
+        $this->endpoint('we_hand', $connection, ['description' => null, 'enabled_events' => ['charge.succeeded']]);
+        $this->stripe();
+
+        $this->assertReady($connection);
+
+        $this->assertCount(1, $this->sent('post', '/v1/webhook_endpoints/we_hand'));
+        $this->assertSame([], $this->sent('post', '/v1/webhook_endpoints'));
+        $this->assertSame(['we_lost', 'we_hand'], array_keys($this->endpoints));
+        $this->assertSame('whsec_test', $connection->refresh()->webhook_secret);
+    }
+
+    public function test_secret_typed_over_netsendos_delivery_is_put_right_by_the_next_setup(): void
+    {
+        $this->stripe();
+        $connection = $this->connection();
+        $this->assertReady($connection);
+
+        $this->actingAs($this->owner)
+            ->put(route('settings.stripe.connections.update', $connection), [
+                'name' => 'Stripe',
+                'webhook_secret' => 'whsec_typed',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $connection->refresh();
+        $this->assertNull($connection->webhook_endpoint_id);
+        $this->assertNull($connection->webhook_api_version);
+        $this->assertSame('whsec_typed', $connection->webhook_secret);
+        // Saving only stores it
+        $this->assertCount(1, $this->sent('post', '/v1/webhook_endpoints'));
+
+        $this->assertReady($connection);
+
+        $connection->refresh();
+        $this->assertSame('we_2', $connection->webhook_endpoint_id);
+        $this->assertSame(['we_2'], array_keys($this->endpoints));
+        $this->deliver($this->chargeEvent('evt_1', 'ch_1'), $connection)->assertOk();
+        $this->deliver($this->chargeEvent('evt_2', 'ch_2'), $connection, 'whsec_typed')->assertStatus(400);
+    }
+
+    public function test_revival_with_a_typed_secret_replaces_the_delivery_left_at_stripe(): void
+    {
+        $this->stripe();
+        $this->add()->assertSessionHasNoErrors();
+        $connection = StripeConnection::sole();
+        $this->refusals['delete /v1/webhook_endpoints/we_1'] = $this->stripeError(500);
+        $this->disconnect($connection)->assertSessionHasNoErrors();
+        $this->assertSame('we_1', $connection->refresh()->webhook_endpoint_id);
+        $this->refusals = [];
+
+        $this->add(['webhook_secret' => 'whsec_typed'])
+            ->assertSessionHas('success', __('stripe.connection_added') . ' ' . __('stripe.events_ready'));
+
+        $connection->refresh();
+        $this->assertTrue($connection->isActive());
+        $this->assertSame('we_2', $connection->webhook_endpoint_id);
+        $this->assertSame('whsec_made_2', $connection->webhook_secret);
+        $this->assertSame(['we_2'], array_keys($this->endpoints));
+        $this->deliver($this->chargeEvent('evt_1', 'ch_1'), $connection)->assertOk();
+    }
+
+    public function test_setup_waits_for_one_that_is_already_running(): void
+    {
+        $connection = $this->connection();
+        $this->freezeTime();
+        Sleep::fake(syncWithCarbon: true);
+        Cache::lock("stripe:setup:{$connection->id}", 60)->get();
+
+        $this->assertSame(['state' => 'manual', 'reason' => 'error'], $this->ensure($connection));
+        $this->assertSame([], $this->stripeRequests);
     }
 
     public function test_old_address_keeps_working_after_the_setup(): void
@@ -529,10 +635,12 @@ class StripeWebhookSetupTest extends TestCase
         $this->assertSame(['state' => 'ready', 'reason' => null], $this->ensure($connection));
     }
 
-    private function add(): TestResponse
+    private function add(array $values = []): TestResponse
     {
-        return $this->actingAs($this->owner)
-            ->post(route('settings.stripe.connections.store'), ['name' => 'Stripe', 'secret_key' => 'sk_test_A']);
+        return $this->actingAs($this->owner)->post(
+            route('settings.stripe.connections.store'),
+            $values + ['name' => 'Stripe', 'secret_key' => 'sk_test_A']
+        );
     }
 
     private function disconnect(StripeConnection $connection): TestResponse

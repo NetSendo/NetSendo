@@ -122,32 +122,33 @@ class StripeWebhookSetup
     }
 
     /**
-     * NetSendo knows of no delivery of its own, but Stripe may have one at the
-     * address already.
+     * NetSendo knows of no delivery of its own, but Stripe may have some at the
+     * address already. One made by hand is the owner's to manage, and decides.
+     * One NetSendo made without keeping its id is one whose secret it never got,
+     * or one the owner has typed another secret over, so it is made anew.
      */
     private function adoptOrCreate(StripeClient $client, StripeConnection $connection): array
     {
         $url = $connection->webhookUrl();
         $there = collect($client->webhookEndpoints->all(['limit' => 100])->data)
-            ->first(fn (WebhookEndpoint $endpoint) => $endpoint->url === $url);
+            ->filter(fn (WebhookEndpoint $endpoint) => $endpoint->url === $url);
+        $byHand = $there->first(fn (WebhookEndpoint $endpoint) => ($endpoint->description ?? null) !== self::DESCRIPTION);
 
-        if (!$there) {
-            return $this->create($client, $connection);
-        }
+        if ($byHand) {
+            if ($this->secretOf($connection) === null) {
+                return $this->manual(self::REASON_EXISTING);
+            }
 
-        if ($this->secretOf($connection) !== null) {
-            $this->complete($client, $there, $url);
+            $this->complete($client, $byHand, $url);
 
             return $this->ready();
         }
 
-        if (($there->description ?? null) !== self::DESCRIPTION) {
-            return $this->manual(self::REASON_EXISTING);
-        }
-
-        // Made here, but its secret never arrived or is gone
         $answer = $this->create($client, $connection);
-        $this->delete($client, $connection, $there->id);
+
+        foreach ($there as $endpoint) {
+            $this->delete($client, $connection, $endpoint->id);
+        }
 
         return $answer;
     }
