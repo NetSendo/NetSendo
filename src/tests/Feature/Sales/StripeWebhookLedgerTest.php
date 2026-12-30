@@ -442,6 +442,7 @@ class StripeWebhookLedgerTest extends TestCase
         return [
             'no connection' => [ApiConnectionException::class],
             'key to be replaced' => [401],
+            'key without the permission' => [403],
             'too many requests' => [429],
             'failure at Stripe' => [503],
         ];
@@ -463,7 +464,7 @@ class StripeWebhookLedgerTest extends TestCase
 
     public static function lastingLookupErrors(): array
     {
-        return ['no permission' => [403], 'unknown payment' => [404]];
+        return ['question not understood' => [400], 'unknown payment' => [404]];
     }
 
     public function test_refund_waits_for_a_key_to_ask_stripe_with(): void

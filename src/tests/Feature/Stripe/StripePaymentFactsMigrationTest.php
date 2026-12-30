@@ -70,6 +70,7 @@ class StripePaymentFactsMigrationTest extends TestCase
     public function test_interrupted_run_can_be_repeated(): void
     {
         $complete = $this->shape();
+        $this->assertTrue(Schema::hasIndex('stripe_transactions', ['stripe_subscription_id']));
 
         $this->migration->up();
         $this->assertEquals($complete, $this->shape());

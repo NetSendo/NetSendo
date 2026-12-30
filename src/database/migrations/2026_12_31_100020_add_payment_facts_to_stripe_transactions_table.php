@@ -44,6 +44,11 @@ return new class extends Migration
         });
         $this->addOrderKey();
 
+        // Every renewal looks for the first payment of its subscription
+        if (!Schema::hasIndex(self::TABLE, ['stripe_subscription_id'])) {
+            Schema::table(self::TABLE, fn (Blueprint $table) => $table->index('stripe_subscription_id'));
+        }
+
         if (!Schema::hasColumn('revenue_events', 'from_history')) {
             Schema::table('revenue_events', function (Blueprint $table) {
                 $table->boolean('from_history')->default(false);
@@ -77,6 +82,10 @@ return new class extends Migration
         }
         if (Schema::hasIndex(self::TABLE, [self::ORDER_KEY])) {
             Schema::table(self::TABLE, fn (Blueprint $table) => $table->dropIndex([self::ORDER_KEY]));
+        }
+
+        if (Schema::hasIndex(self::TABLE, ['stripe_subscription_id'])) {
+            Schema::table(self::TABLE, fn (Blueprint $table) => $table->dropIndex(['stripe_subscription_id']));
         }
 
         $added = ['paid_at', 'payment_kind', 'description', 'from_history', 'dispute_lost_amount', self::ORDER_KEY];

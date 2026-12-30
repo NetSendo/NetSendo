@@ -376,6 +376,31 @@ class SalesLedgerTest extends TestCase
         $this->assertSame('subscription_first', RevenueEvent::sales()->sole()->payment_kind);
     }
 
+    public function test_corrected_sale_of_another_buyer_loses_the_old_contact(): void
+    {
+        $owner = User::factory()->create();
+        $contact = $this->contact($owner, 'anna@example.com');
+        $this->click($owner, $contact);
+        $transaction = $this->stripe($owner, ['customer_email' => 'anna@example.com', 'amount_refunded' => 300]);
+        $this->ledger()->syncTransaction($transaction);
+        $this->assertSame($contact->id, RevenueEvent::sales()->sole()->subscriber_id);
+
+        // The same buyer without a match keeps the contact
+        $contact->update(['email' => 'new@example.com']);
+        $this->ledger()->correctSale($transaction);
+        $this->assertSame($contact->id, RevenueEvent::sales()->sole()->subscriber_id);
+
+        $transaction->update(['customer_email' => 'jan@example.com', 'subscriber_id' => null]);
+        $this->ledger()->correctSale($transaction);
+
+        foreach (RevenueEvent::all() as $entry) {
+            $this->assertSame('jan@example.com', $entry->customer_email);
+            $this->assertNull($entry->subscriber_id);
+            $this->assertNull($entry->attributed_message_id);
+            $this->assertSame(RevenueEvent::ATTRIBUTION_NONE, $entry->attribution_type);
+        }
+    }
+
     public function test_correction_without_a_change_keeps_the_entry_and_its_credit(): void
     {
         $owner = User::factory()->create();

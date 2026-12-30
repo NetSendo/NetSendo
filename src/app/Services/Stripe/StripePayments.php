@@ -13,7 +13,7 @@ use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Stripe\Exception\ApiConnectionException;
+use RuntimeException;
 use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\RateLimitException;
 use Stripe\StripeClient;
@@ -31,6 +31,12 @@ class StripePayments
 {
     /** A payment that reaches NetSendo later than this was not reported as it happened. */
     private const HISTORY_AFTER_DAYS = 3;
+
+    /** Older versions of Stripe's API count the part of a charge that was not captured as refunded. */
+    private const RELEASE_IS_NO_REFUND_SINCE = '2025-03-31';
+
+    /** Refusals nobody can repair: the question itself is wrong for this payment. */
+    private const LASTING_REFUSALS = [400, 404];
 
     private const NAME_LENGTH = 255;
 
@@ -55,6 +61,7 @@ class StripePayments
     /**
      * Store a charge, or bring its stored payment up to date.
      *
+     * @param string|null $apiVersion the version of Stripe's API the charge is written in, null for the current one
      * @return StripeTransaction|null null when the charge is not a sale of this connection.
      *                                wasRecentlyCreated says whether it is new, and
      *                                wasChanged('amount_refunded') whether more was returned
@@ -62,8 +69,12 @@ class StripePayments
      * @throws ApiErrorException when Stripe cannot be asked now
      * @throws StripeConnectionUnusable when Stripe has to be asked and there is no key
      */
-    public function recordCharge(StripeConnection $connection, StripeObject $charge, bool $fromHistory = false): ?StripeTransaction
-    {
+    public function recordCharge(
+        StripeConnection $connection,
+        StripeObject $charge,
+        bool $fromHistory = false,
+        ?string $apiVersion = null
+    ): ?StripeTransaction {
         $this->skipReason = null;
 
         if (($charge->status ?? null) !== 'succeeded' || ($charge->captured ?? null) !== true) {
@@ -80,10 +91,7 @@ class StripePayments
 
         $paymentIntentId = $this->id($charge->payment_intent ?? null);
         $invoice = null;
-        $found = $this->find($connection, 'stripe_charge_id', $charge->id)
-            ?? $this->find($connection, 'stripe_payment_intent_id', $paymentIntentId, without: 'stripe_charge_id')
-            // Only older versions of Stripe's API name the invoice in the charge
-            ?? $this->find($connection, 'stripe_invoice_id', $this->id($charge->invoice ?? null), without: 'stripe_charge_id');
+        $found = $this->findOfCharge($connection, $charge);
 
         if (!$found && $this->isStoredElsewhere($connection, 'stripe_payment_intent_id', $paymentIntentId)) {
             return $this->skip(StripeEvent::REASON_OTHER_CONNECTION);
@@ -92,7 +100,7 @@ class StripePayments
         if (!$found && $paymentIntentId) {
             // The checkout session of a subscription names its invoice, not the payment
             $invoice = $this->invoiceOf($connection, $paymentIntentId);
-            $found = $this->find($connection, 'stripe_invoice_id', $invoice?->invoiceId, without: 'stripe_charge_id');
+            $found = $this->findOfCharge($connection, $charge, $invoice);
         }
 
         $identifiers = [
@@ -104,15 +112,17 @@ class StripePayments
             'paid_at' => Carbon::createFromTimestamp($charge->created ?? time())->setTimezone(config('app.timezone')),
         ];
         $values = $found
-            ? []
+            ? null
             : $identifiers + $this->describeCharge($connection, $charge, $invoice, $identifiers['paid_at'], $fromHistory);
 
-        $transaction = DB::transaction(function () use ($connection, $charge, $found, $identifiers, $values) {
-            // Nothing may be read before the insert: on MySQL the transaction would then not see
-            // a row stored in the meantime. A known row is read under lock, for the same reason.
-            $transaction = $found
-                ? StripeTransaction::whereKey($found->id)->lockForUpdate()->firstOrFail()
-                : StripeTransaction::createOrFirst(['stripe_charge_id' => $charge->id], $values);
+        $transaction = DB::transaction(function () use ($connection, $charge, $apiVersion, $invoice, $identifiers, $values) {
+            // Searched again: Stripe may have answered so slowly that the checkout session of
+            // the payment was stored in the meantime
+            $transaction = $this->findOfCharge($connection, $charge, $invoice, lock: true);
+            if (!$transaction && $values === null) {
+                throw new RuntimeException('The Stripe transaction of a charge changed while it was read.');
+            }
+            $transaction ??= StripeTransaction::createOrFirst(['stripe_charge_id' => $charge->id], $values);
 
             if ($transaction->stripe_connection_id !== $connection->id) {
                 return null;
@@ -121,7 +131,7 @@ class StripePayments
             foreach ($identifiers as $column => $value) {
                 $transaction->$column ??= $value;
             }
-            $this->raiseRefund($transaction, $charge);
+            $this->raiseRefund($transaction, $charge, $apiVersion);
             $transaction->save();
             $this->ledger->syncTransaction($transaction);
 
@@ -199,34 +209,24 @@ class StripePayments
             ],
         ];
 
-        $found = $this->find($connection, 'stripe_session_id', $session->id);
-        $fromCharge = $found ? null
-            : $this->find($connection, 'stripe_payment_intent_id', $identifiers['stripe_payment_intent_id'], without: 'stripe_session_id')
-            ?? $this->find($connection, 'stripe_invoice_id', $identifiers['stripe_invoice_id'], without: 'stripe_session_id');
+        $transaction = DB::transaction(function () use ($connection, $session, $identifiers, $values) {
+            $transaction = $this->findOfSession($connection, $session->id, $identifiers);
+            $fromCharge = $transaction && $transaction->stripe_session_id === null;
 
-        $transaction = DB::transaction(function () use ($connection, $session, $identifiers, $values, $fromCharge) {
             if ($fromCharge) {
-                $transaction = StripeTransaction::whereKey($fromCharge->id)->lockForUpdate()->firstOrFail();
-                $firstSeen = $transaction->stripe_session_id === null;
-                if ($firstSeen) {
-                    $this->attachSession($transaction, $session->id, $identifiers, $values);
-                }
-            } else {
-                // Nothing may be read before the insert: on MySQL the transaction would then
-                // not see a row that another delivery stores in the meantime
-                $transaction = StripeTransaction::createOrFirst(['stripe_session_id' => $session->id], $values);
-                $firstSeen = $transaction->wasRecentlyCreated;
+                $this->attachSession($transaction, $session->id, $identifiers, $values);
             }
+            $transaction ??= StripeTransaction::createOrFirst(['stripe_session_id' => $session->id], $values);
 
             if ($transaction->stripe_connection_id !== $connection->id) {
                 return null;
             }
 
             $this->ledger->syncTransaction($transaction);
-            if ($fromCharge && $firstSeen) {
+            if ($fromCharge) {
                 $this->ledger->correctSale($transaction);
             }
-            $transaction->firstSeenSession = $firstSeen;
+            $transaction->firstSeenSession = $fromCharge || $transaction->wasRecentlyCreated;
 
             return $transaction;
         }, 3);
@@ -247,7 +247,9 @@ class StripePayments
      * Any state of the payment counts: "paid" may not be set yet when its charge
      * is reported, and a failed payment belongs to its invoice too.
      *
-     * @throws ApiErrorException when the same question may be answered later
+     * @throws ApiErrorException when the same question may be answered later, also by a key
+     *                           that gets the permission: without the invoice, the first
+     *                           payment of a subscription does not find its checkout session
      * @throws StripeConnectionUnusable
      */
     public function invoiceOf(StripeConnection $connection, string $paymentIntentId): ?InvoiceFacts
@@ -347,9 +349,15 @@ class StripePayments
      * Stripe gives the sum of all refunds of the charge so far. An older event
      * may come later, so the stored sum only grows.
      */
-    private function raiseRefund(StripeTransaction $transaction, StripeObject $charge): void
+    private function raiseRefund(StripeTransaction $transaction, StripeObject $charge, ?string $apiVersion): void
     {
-        $refunded = min((int) ($charge->amount_refunded ?? 0), $transaction->amount);
+        $refunded = (int) ($charge->amount_refunded ?? 0);
+        if ($apiVersion !== null && substr($apiVersion, 0, 10) < self::RELEASE_IS_NO_REFUND_SINCE) {
+            // What was authorised and not captured was never paid, so it was not given back either
+            $refunded = max(0, $refunded - ((int) $charge->amount - (int) $charge->amount_captured));
+        }
+
+        $refunded = min($refunded, $transaction->amount);
         if ($refunded <= $transaction->amount_refunded) {
             return;
         }
@@ -366,7 +374,8 @@ class StripePayments
 
     /**
      * The address and the name of who paid. Stripe is asked for the customer
-     * only when the charge has no address.
+     * only when the charge has no address; a key that may not read customers leaves
+     * the payment without one.
      *
      * @return array{?string, ?string}
      */
@@ -378,7 +387,7 @@ class StripePayments
 
         if (is_string($customer)) {
             $customer = $email === null
-                ? $this->ask($connection, 'customer', $customer, fn (StripeClient $stripe) => $stripe->customers->retrieve($customer))
+                ? $this->ask($connection, 'customer', $customer, fn (StripeClient $stripe) => $stripe->customers->retrieve($customer), [403, ...self::LASTING_REFUSALS])
                 : null;
         }
 
@@ -409,17 +418,58 @@ class StripePayments
     }
 
     /**
+     * The stored payment of a charge: its own row, or one of the same payment that has no charge yet.
+     */
+    private function findOfCharge(
+        StripeConnection $connection,
+        StripeObject $charge,
+        ?InvoiceFacts $invoice = null,
+        bool $lock = false
+    ): ?StripeTransaction {
+        $search = fn (string $column, ?string $stripeId) => $this->find($connection, $column, $stripeId, 'stripe_charge_id', $lock);
+
+        return $this->find($connection, 'stripe_charge_id', $charge->id, lock: $lock)
+            ?? $search('stripe_payment_intent_id', $this->id($charge->payment_intent ?? null))
+            // Only older versions of Stripe's API name the invoice in the charge
+            ?? $search('stripe_invoice_id', $this->id($charge->invoice ?? null))
+            ?? $search('stripe_invoice_id', $invoice?->invoiceId);
+    }
+
+    /**
+     * The stored payment of a checkout session, under lock: its own row, or one of the same payment
+     * that has no session yet.
+     *
+     * @param array<string, ?string> $identifiers the ones of the session
+     */
+    private function findOfSession(StripeConnection $connection, string $sessionId, array $identifiers): ?StripeTransaction
+    {
+        $search = fn (string $column) => $this->find($connection, $column, $identifiers[$column], 'stripe_session_id', true);
+
+        return $this->find($connection, 'stripe_session_id', $sessionId, lock: true)
+            ?? $search('stripe_payment_intent_id')
+            ?? $search('stripe_invoice_id');
+    }
+
+    /**
      * A missing ID finds nothing. As a condition it would find any payment without one.
      *
      * @param string|null $without a column that has to be empty: one payment does not
      *                             take the row of another that shares its invoice
+     * @param bool $lock for a search before an insert. A plain read would fix what the
+     *                   transaction sees on MySQL, and hide a row stored in the meantime
      */
-    private function find(StripeConnection $connection, string $column, ?string $stripeId, ?string $without = null): ?StripeTransaction
-    {
+    private function find(
+        StripeConnection $connection,
+        string $column,
+        ?string $stripeId,
+        ?string $without = null,
+        bool $lock = false
+    ): ?StripeTransaction {
         return $stripeId
             ? StripeTransaction::where('stripe_connection_id', $connection->id)
                 ->where($column, $stripeId)
                 ->when($without, fn ($query) => $query->whereNull($without))
+                ->when($lock, fn ($query) => $query->lockForUpdate())
                 ->orderBy('id')
                 ->first()
             : null;
@@ -435,24 +485,29 @@ class StripePayments
     }
 
     /**
-     * Ask Stripe about something a payment can do without. A refusal would come
-     * back every time, so it counts as "nothing known"; an error that may pass,
-     * also a key that has to be replaced, is thrown.
+     * Ask Stripe about something a payment can do without. A lasting refusal would come
+     * back every time, so it counts as "nothing known"; any other error is thrown: it may
+     * pass, or the owner can repair the key.
      *
      * @template T
      *
      * @param Closure(StripeClient): T $question
+     * @param list<int> $lastingRefusals HTTP statuses
      * @return T|null
      */
-    private function ask(StripeConnection $connection, string $about, string $stripeId, Closure $question): mixed
-    {
+    private function ask(
+        StripeConnection $connection,
+        string $about,
+        string $stripeId,
+        Closure $question,
+        array $lastingRefusals = self::LASTING_REFUSALS
+    ): mixed {
         $stripe = $this->connections->client($connection);
 
         try {
             return $question($stripe);
         } catch (ApiErrorException $e) {
-            if ($e instanceof ApiConnectionException || $e instanceof RateLimitException
-                || $e->getHttpStatus() === 401 || $e->getHttpStatus() >= 500) {
+            if ($e instanceof RateLimitException || !in_array($e->getHttpStatus(), $lastingRefusals, true)) {
                 throw $e;
             }
 

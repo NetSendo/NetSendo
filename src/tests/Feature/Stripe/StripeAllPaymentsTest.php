@@ -18,17 +18,23 @@ use App\Services\AffiliateConversionService;
 use App\Services\CampaignAuditorService;
 use App\Services\SalesFunnelService;
 use App\Services\Stripe\InvoiceFacts;
+use App\Services\Stripe\StripeConnections;
 use App\Services\Stripe\StripePayments;
 use Closure;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Stripe\Charge;
+use Stripe\Checkout\Session;
 use Stripe\Exception\ApiConnectionException;
+use Stripe\HttpClient\CurlClient;
 use Stripe\Invoice;
+use Stripe\Stripe;
 use Tests\Feature\Stripe\Concerns\TalksToStripe;
 use Tests\TestCase;
 
@@ -210,6 +216,37 @@ class StripeAllPaymentsTest extends TestCase
         $this->assertSame(3000, RevenueEvent::sole()->amount);
     }
 
+    /** Older versions of Stripe's API report the part that was not captured as refunded. */
+    #[DataProvider('partialCaptures')]
+    public function test_part_that_was_not_captured_is_no_refund(?string $version, int $reported, int $refunded): void
+    {
+        $this->stripeAnswers(fn () => $this->stripeList([]));
+
+        $this->deliver(['api_version' => $version] + $this->event('evt_1', 'charge.captured', $this->charge([
+            'amount' => 5000,
+            'amount_captured' => 3000,
+            'amount_refunded' => $reported,
+        ])), $this->connection)->assertOk();
+
+        $this->assertSame($refunded, StripeTransaction::sole()->amount_refunded);
+        $this->assertSame($refunded === 3000 ? 'refunded' : 'completed', StripeTransaction::sole()->status);
+        $this->assertSame(3000 - $refunded, (int) RevenueEvent::sum('amount'));
+        $this->assertSame($refunded ? 2 : 1, RevenueEvent::count());
+    }
+
+    public static function partialCaptures(): array
+    {
+        return [
+            'old version, nothing refunded' => ['2024-06-20', 2000, 0],
+            'old version, a part refunded' => ['2024-06-20', 2500, 500],
+            'old version, all refunded' => ['2024-06-20', 5000, 3000],
+            'last version before the change' => ['2025-02-24.acacia', 2000, 0],
+            'first version of the change' => ['2025-03-31.basil', 2000, 2000],
+            'current version' => ['2026-02-25.clover', 500, 500],
+            'version not named' => [null, 500, 500],
+        ];
+    }
+
     public function test_failed_and_pending_charges_are_skipped(): void
     {
         foreach (['failed', 'pending'] as $status) {
@@ -318,6 +355,82 @@ class StripeAllPaymentsTest extends TestCase
         $this->assertTrue($stored);
         $this->assertSame(1, StripeTransaction::count());
         $this->assertSame(1, RevenueEvent::count());
+    }
+
+    /** An answer may take longer than the lock of the connection lasts. */
+    #[DataProvider('slowQuestions')]
+    public function test_session_stored_while_stripe_was_answering_is_the_same_payment(string $slow, bool $subscription): void
+    {
+        $session = $subscription ? $this->subscriptionSession() : $this->checkout();
+        $this->stripeAnswers(function (string $method, string $url) use ($slow, $subscription, $session) {
+            if (str_contains($url, $slow)) {
+                app(StripePayments::class)->recordCheckoutSession($this->connection, Session::constructFrom($session));
+            }
+
+            return match (true) {
+                str_contains($url, '/customers/') => $this->stripeObject(['id' => 'cus_1', 'object' => 'customer', 'email' => 'jan@example.com']),
+                $subscription => $this->invoicePayment($this->invoice()),
+                default => $this->stripeList([]),
+            };
+        });
+
+        $this->send('charge.succeeded', $this->charge([
+            'billing_details' => ['email' => null, 'name' => null],
+            'customer' => 'cus_1',
+        ]))->assertOk();
+
+        $this->assertSame('cs_1', StripeTransaction::sole()->stripe_session_id);
+        $this->assertSame('ch_1', StripeTransaction::sole()->stripe_charge_id);
+        $this->assertSame('anna@example.com', StripeTransaction::sole()->customer_email);
+        $this->assertNotNull(StripeTransaction::sole()->paid_at);
+        $this->assertSame(1, RevenueEvent::count());
+    }
+
+    public static function slowQuestions(): array
+    {
+        return [
+            'invoice of a payment' => ['/invoice_payments', false],
+            'customer of a payment' => ['/customers/', false],
+            'invoice of a subscription' => ['/invoice_payments', true],
+            'customer of a subscription' => ['/customers/', true],
+        ];
+    }
+
+    public function test_charge_stored_while_its_session_is_being_stored_is_the_same_payment(): void
+    {
+        $stored = false;
+        Event::listen(function (TransactionBeginning $event) use (&$stored) {
+            if (!$stored) {
+                $stored = true;
+                DB::table('stripe_transactions')->insert([
+                    'user_id' => $this->owner->id,
+                    'stripe_connection_id' => $this->connection->id,
+                    'stripe_charge_id' => 'ch_1',
+                    'stripe_payment_intent_id' => 'pi_1',
+                    'amount' => 5000,
+                    'status' => 'completed',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        });
+
+        $transaction = app(StripePayments::class)->recordCheckoutSession($this->connection, Session::constructFrom($this->checkout()));
+
+        $this->assertTrue($stored);
+        $this->assertTrue($transaction->firstSeenSession);
+        $this->assertSame('ch_1', StripeTransaction::sole()->stripe_charge_id);
+        $this->assertSame('cs_1', StripeTransaction::sole()->stripe_session_id);
+        $this->assertSame(1, RevenueEvent::count());
+    }
+
+    public function test_questions_to_stripe_end_before_the_lock_does(): void
+    {
+        app(StripeConnections::class)->client($this->connection);
+
+        $this->assertSame(5, CurlClient::instance()->getConnectTimeout());
+        $this->assertSame(10, CurlClient::instance()->getTimeout());
+        $this->assertSame(0, Stripe::getMaxNetworkRetries());
     }
 
     public function test_delayed_payment_is_booked_when_the_money_arrives(): void
@@ -518,11 +631,69 @@ class StripeAllPaymentsTest extends TestCase
 
     public function test_invoice_lookup_refused_books_a_one_time_payment(): void
     {
-        $this->stripeAnswers(fn () => $this->stripeError(403));
+        $this->stripeAnswers(fn () => $this->stripeError(404));
 
         $this->send('charge.succeeded', $this->charge())->assertOk();
 
         $this->assertSame(RevenueEvent::PAYMENT_ONE_TIME, StripeTransaction::sole()->payment_kind);
+        $this->assertSame(1, RevenueEvent::count());
+    }
+
+    public function test_payment_waits_for_a_key_that_may_read_its_invoice(): void
+    {
+        $event = $this->event('evt_1', 'charge.succeeded', $this->charge());
+        $this->stripeAnswers(fn () => $this->stripeError(403));
+
+        $this->deliver($event, $this->connection)->assertStatus(500);
+
+        $this->assertJournal(StripeEvent::STATE_ERROR, 'PermissionException');
+        $this->assertSame(0, StripeTransaction::count());
+        $this->assertSame(0, RevenueEvent::count());
+
+        $this->stripeAnswers(fn () => $this->stripeList([]));
+        $this->deliver($event, $this->connection)->assertOk();
+        $this->deliver($event, $this->connection)->assertOk();
+
+        $this->assertJournal(StripeEvent::STATE_ACCEPTED);
+        $this->assertSame(1, StripeTransaction::count());
+        $this->assertSame(1, RevenueEvent::count());
+    }
+
+    #[DataProvider('bothOrders')]
+    public function test_first_subscription_payment_is_never_two_sales_without_the_permission(bool $sessionFirst): void
+    {
+        $this->stripeAnswers(fn () => $this->stripeError(403));
+        $charge = $this->event('evt_charge', 'charge.succeeded', $this->charge(['payment_intent' => 'pi_9']));
+        $deliveries = [
+            fn () => $this->send('checkout.session.completed', $this->subscriptionSession())->assertOk(),
+            fn () => $this->deliver($charge, $this->connection)->assertStatus(500),
+        ];
+
+        foreach ($sessionFirst ? $deliveries : array_reverse($deliveries) as $deliver) {
+            $deliver();
+        }
+        $this->assertSame(1, RevenueEvent::count());
+
+        $this->stripeAnswers(fn () => $this->invoicePayment($this->invoice()));
+        $this->deliver($charge, $this->connection)->assertOk();
+
+        $this->assertSame('ch_1', StripeTransaction::sole()->stripe_charge_id);
+        $this->assertSame('cs_1', StripeTransaction::sole()->stripe_session_id);
+        $this->assertSame(1, RevenueEvent::count());
+    }
+
+    public function test_customer_that_may_not_be_read_leaves_the_payment_without_an_address(): void
+    {
+        $this->stripeAnswers(fn (string $method, string $url) => str_contains($url, '/customers/')
+            ? $this->stripeError(403)
+            : $this->stripeList([]));
+
+        $this->send('charge.succeeded', $this->charge([
+            'billing_details' => ['email' => null, 'name' => null],
+            'customer' => 'cus_1',
+        ]))->assertOk();
+
+        $this->assertNull(StripeTransaction::sole()->customer_email);
         $this->assertSame(1, RevenueEvent::count());
     }
 

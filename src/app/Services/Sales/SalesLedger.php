@@ -484,8 +484,9 @@ class SalesLedger
                 'product_name' => $this->fit($facts->productName),
                 'payment_kind' => $facts->paymentKind,
             ]);
-            // A contact found later than the payment stays, unless the entry moves to another owner
-            $sale->subscriber_id = $this->buyer($facts) ?? ($sale->isDirty('user_id') ? null : $sale->subscriber_id);
+            // A contact found later than the payment stays, unless the owner or the buyer is another one
+            $sale->subscriber_id = $this->buyer($facts)
+                ?? ($sale->isDirty(['user_id', 'customer_email']) ? null : $sale->subscriber_id);
 
             if ($sale->isDirty(['user_id', 'subscriber_id']) || $facts->attributionFromSourceId !== null) {
                 $sale->fill(array_fill_keys(self::CREDIT, null));

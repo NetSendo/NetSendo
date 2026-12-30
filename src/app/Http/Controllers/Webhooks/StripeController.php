@@ -163,7 +163,7 @@ class StripeController extends Controller
             case 'charge.succeeded':
             case 'charge.captured':
             case 'charge.refunded':
-                $transaction = $payments->recordCharge($connection, $object);
+                $transaction = $payments->recordCharge($connection, $object, apiVersion: $event->api_version ?? null);
                 if ($transaction?->wasChanged('amount_refunded')) {
                     app(StripeSideEffects::class)->afterRefund($transaction);
                 }

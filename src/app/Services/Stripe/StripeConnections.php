@@ -9,6 +9,7 @@ use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Crypt;
 use Stripe\Exception\PermissionException;
+use Stripe\HttpClient\CurlClient;
 use Stripe\StripeClient;
 use Stripe\Util\ApiVersion;
 
@@ -19,6 +20,9 @@ class StripeConnections
 {
     public const PLATFORM_KEY_SETTING = 'stripe_platform_secret_key';
     public const CLIENT_ID_SETTING = 'stripe_client_id';
+
+    private const CONNECT_TIMEOUT_SECONDS = 5;
+    private const REQUEST_TIMEOUT_SECONDS = 10;
 
     /**
      * The active connections of the user's account, oldest first.
@@ -114,7 +118,7 @@ class StripeConnections
     /** A client for a key that does not belong to a stored connection. */
     public function clientWithKey(string $key): StripeClient
     {
-        return new StripeClient(['api_key' => $key, 'stripe_version' => ApiVersion::CURRENT]);
+        return $this->buildClient(['api_key' => $key]);
     }
 
     /**
@@ -126,7 +130,7 @@ class StripeConnections
             throw new StripeConnectionUnusable("Stripe connection {$connection->id} is disconnected.");
         }
 
-        $config = ['stripe_version' => ApiVersion::CURRENT];
+        $config = [];
         $platformKey = $connection->mode === StripeConnection::MODE_OAUTH && $connection->stripe_account_id
             ? $this->platformSecret()
             : null;
@@ -146,7 +150,20 @@ class StripeConnections
             throw new StripeConnectionUnusable("Stripe connection {$connection->id} has no key.");
         }
 
-        return new StripeClient($config);
+        return $this->buildClient($config);
+    }
+
+    /**
+     * Stripe is asked while the connection is locked for 30 seconds, by a payment up
+     * to two times. The library has one HTTP client for all, and waits 80 seconds by itself.
+     */
+    private function buildClient(array $config): StripeClient
+    {
+        CurlClient::instance()
+            ->setConnectTimeout(self::CONNECT_TIMEOUT_SECONDS)
+            ->setTimeout(self::REQUEST_TIMEOUT_SECONDS);
+
+        return new StripeClient($config + ['stripe_version' => ApiVersion::CURRENT]);
     }
 
     /**
