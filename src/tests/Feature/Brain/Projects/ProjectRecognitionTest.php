@@ -115,6 +115,45 @@ class ProjectRecognitionTest extends TestCase
         ];
     }
 
+    public function test_the_answer_in_a_project_is_written_from_its_description_rules_and_knowledge(): void
+    {
+        $gapli = $this->project('GAPLI', ['description' => 'Dropshipping for small shops', 'rules' => 'Always formal']);
+        $netsendo = $this->project('NetSendo', ['rules' => 'Never formal']);
+        $this->entry('Gapli offer', $gapli, 'products');
+        $this->entry('Shared address', null);
+        $this->entry('NetSendo pricing', $netsendo, 'products');
+        $this->fakeModel([self::CLASSIFICATION => $this->intent($gapli->id)]);
+
+        $this->chat('write a mail to our customers', ['conversation_id' => $this->conversation(['brain_project_id' => $gapli->id])->id])
+            ->assertOk()->assertJsonPath('project.id', $gapli->id);
+
+        $answers = array_values(array_diff($this->promptsWith('--- PROJECT: GAPLI ---'), $this->promptsWith(self::CLASSIFICATION)));
+        $this->assertNotEmpty($answers);
+        foreach (['What it sells and to whom: Dropshipping for small shops', 'Always formal', '[project: GAPLI] Gapli offer', '[shared] Shared address'] as $part) {
+            $this->assertStringContainsString($part, $answers[0]);
+        }
+        // Nothing of the other project reaches any request of this message
+        $this->assertSame([], $this->promptsWith('NetSendo pricing'));
+        $this->assertSame([], $this->promptsWith('Never formal'));
+    }
+
+    public function test_a_conversation_chosen_by_hand_reads_a_named_project_with_its_label(): void
+    {
+        [$gapli, $netsendo] = [$this->project('GAPLI'), $this->project('NetSendo')];
+        $this->entry('Gapli offer', $gapli, 'products');
+        $this->entry('Pricing of the mailer', $netsendo, 'products');
+        $this->fakeModel([self::CLASSIFICATION => $this->intent($netsendo->id)]);
+        $conversation = $this->conversation(['brain_project_id' => $gapli->id, 'project_choice' => 'manual']);
+
+        $this->chat('write the offer for NetSendo', ['conversation_id' => $conversation->id])
+            ->assertJsonPath('project.notice', 'hint')->assertJsonPath('project.id', $gapli->id)
+            ->assertJsonPath('project.other', ['id' => $netsendo->id, 'name' => 'NetSendo']);
+
+        $this->assertSame($gapli->id, $conversation->fresh()->brain_project_id);
+        $answers = array_values(array_diff($this->promptsWith('--- PROJECT: GAPLI ---'), $this->promptsWith(self::CLASSIFICATION)));
+        $this->assertStringContainsString('[project: NetSendo] Pricing of the mailer', $answers[0] ?? '');
+    }
+
     #[DataProvider('wrongIds')]
     public function test_a_wrong_project_id_from_the_model_is_ignored(mixed $id): void
     {
@@ -600,6 +639,31 @@ class ProjectRecognitionTest extends TestCase
         $sent = $this->streamed('situation analysis', ['force_new' => true]);
         $this->assertSame([$a->id, 'adopted'], [end($sent)['project']['id'], end($sent)['project']['notice']]);
         $this->assertCount(2, $this->promptsWith(self::CLASSIFICATION));
+    }
+
+    public function test_a_stream_ends_in_its_project_when_the_conversation_has_moved_on(): void
+    {
+        $this->fakeStreams();
+        $this->fakeModel([], 'A long enough answer');
+        [$a, $b] = [$this->project('A'), $this->project('B')];
+        $conversation = $this->conversation(['brain_project_id' => $a->id]);
+
+        CurrentProject::run($b, function () use ($b, $conversation) {
+            $stream = app(AgentOrchestrator::class)->streamConversation('hello', $this->user, 'web', $conversation->id);
+            $this->assertSame('A long', $stream->current());
+
+            // Moved in another tab while the answer is still coming
+            $conversation->fresh()->update(['brain_project_id' => $b->id]);
+            while ($stream->valid()) {
+                $stream->next();
+            }
+
+            $this->assertSame($b->id, CurrentProject::id());
+        });
+
+        $this->assertSame($a->id, AiExecutionLog::where('action', 'stream_message')->sole()->brain_project_id);
+        $this->assertSame([$a->id], AiExecutionLog::where('user_id', $this->user->id)->pluck('brain_project_id')->unique()->values()->all());
+        $this->assertSame($b->id, $conversation->fresh()->brain_project_id);
     }
 
     public function test_a_stream_the_reader_leaves_is_kept_in_the_project(): void

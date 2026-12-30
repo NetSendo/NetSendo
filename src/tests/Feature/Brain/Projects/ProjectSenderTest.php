@@ -193,6 +193,25 @@ class ProjectSenderTest extends TestCase
         $this->assertSame('hello@netsendo.example', $this->sendStep()->result['sender']);
     }
 
+    public function test_a_campaign_with_no_project_in_the_chat_writes_the_mailbox_only_where_one_project_answers_for_the_lists(): void
+    {
+        [, $boxA, $inA] = $this->business('A', 'a@a.example');
+        [, , $inB] = $this->business('B', 'b@b.example');
+        [, , $own] = $this->business('C', 'c@c.example', ['default_mailbox_id' => $this->mailbox('own@c.example')->id]);
+        $written = function (array $lists): ?int {
+            $this->runCampaignIn(null, ['list_ids' => $lists]);
+            $this->assertSame('completed', $this->sendStep()->status);
+            $this->assertEqualsCanonicalizing($lists, $this->written()->contactLists()->pluck('contact_lists.id')->all());
+
+            return $this->written()->mailbox_id;
+        };
+
+        $this->assertSame($boxA->id, $written([$inA->id]));
+        // A list with a mailbox of its own, and lists of two projects: Brain writes nothing
+        $this->assertNull($written([$own->id]));
+        $this->assertNull($written([$inA->id, $inB->id]));
+    }
+
     public function test_a_task_of_one_project_writing_to_anothers_lists_sends_from_their_mailbox(): void
     {
         [$a] = $this->business('A', 'a@a.example');

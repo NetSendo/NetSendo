@@ -3,6 +3,7 @@
 namespace Tests\Feature\Brain\Projects;
 
 use App\Jobs\ContinueBrainGoalJob;
+use App\Jobs\ContinueOperatorTask;
 use App\Jobs\ExecuteBrainPlanJob;
 use App\Models\AiActionPlan;
 use App\Models\AiActionPlanStep;
@@ -317,6 +318,21 @@ class EntryPointsTest extends TestCase
         ], $this->activityProjects());
     }
 
+    public function test_a_queued_plan_runs_in_its_project_after_its_conversation_has_moved(): void
+    {
+        [$a, $b] = [$this->project('A'), $this->project('B')];
+        $conversation = $this->conversation(['brain_project_id' => $a->id]);
+        $plan = $this->analyticsPlan(['brain_project_id' => $a->id, 'ai_conversation_id' => $conversation->id]);
+        $conversation->update(['brain_project_id' => $b->id]);
+
+        $this->app->call([new ExecuteBrainPlanJob($plan->id, $this->user->id), 'handle']);
+
+        $this->assertSame('completed', $plan->fresh()->status);
+        $this->assertSame([$a->id], array_values(array_unique($this->activityProjects())));
+        $this->assertSame([$a->id], AiExecutionLog::where('ai_action_plan_id', $plan->id)->pluck('brain_project_id')->unique()->values()->all());
+        $this->assertSame($b->id, $conversation->fresh()->brain_project_id);
+    }
+
     public function test_the_plan_job_writes_no_project_for_a_plan_without_one(): void
     {
         $plan = $this->analyticsPlan();
@@ -422,6 +438,23 @@ class EntryPointsTest extends TestCase
         $this->assertBreaks($b, fn () => $this->advance($task));
 
         $this->assertSame($a->id, $seen);
+    }
+
+    public function test_a_tool_task_resumed_from_the_queue_stays_in_its_project_after_its_conversation_has_moved(): void
+    {
+        $this->useOperator();
+        // The real model records its usage; the provider behind it is the fake of setUp()
+        $this->app->forgetInstance(ToolModel::class);
+        [$a, $b] = [$this->project('A'), $this->project('B')];
+        $this->conversation->update(['brain_project_id' => $a->id]);
+        $task = CurrentProject::run($a, fn () => $this->start());
+        $this->conversation->update(['brain_project_id' => $b->id]);
+
+        $this->app->call([new ContinueOperatorTask($task->id), 'handle']);
+
+        $this->assertSame(TaskStatus::Completed, $task->fresh()->status);
+        $this->assertSame([$a->id], AiExecutionLog::where('action', 'operator_turn')->pluck('brain_project_id')->all());
+        $this->assertNull(CurrentProject::id());
     }
 
     public function test_an_approved_call_is_made_in_the_project_of_its_task(): void

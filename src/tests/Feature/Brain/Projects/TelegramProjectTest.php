@@ -120,6 +120,30 @@ class TelegramProjectTest extends TestCase
         $this->assertSame("Brain took this as project GAPLI.\nBrain answer", $this->lastTelegramText());
     }
 
+    public function test_a_goal_from_telegram_takes_its_project_with_no_extra_model_call(): void
+    {
+        $goal = fn (string $more = '') => [
+            'HIGH-LEVEL GOAL' => '{"is_goal": true, "title": "Grow", "confidence": 0.9'.$more.'}',
+            'Decompose this goal' => '{"plans": []}',
+        ];
+        $this->fakeModel($goal());
+        $this->telegram('grow the GAPLI list to 1000 people');
+        $callsWithoutProjects = count($this->prompts);
+        $this->assertSame(1, AiGoal::count());
+        AiConversation::query()->delete();
+        AiGoal::query()->delete();
+
+        $gapli = $this->project('GAPLI');
+        $this->prompts = [];
+        $this->fakeModel($goal(', "project_id": '.$gapli->id));
+        $this->telegram('grow the GAPLI list to 1000 people');
+
+        $this->assertCount($callsWithoutProjects, $this->prompts);
+        $this->assertSame([$gapli->id, 'auto'], [$this->current()->brain_project_id, $this->current()->project_choice ?? 'auto']);
+        $this->assertSame($gapli->id, AiGoal::sole()->brain_project_id);
+        $this->assertStringStartsWith("Brain took this as project GAPLI.\n", $this->lastTelegramText());
+    }
+
     public function test_the_first_line_speaks_the_language_of_the_user_and_does_not_break_the_formatting(): void
     {
         AiBrainSettings::getForUser($this->user->id)->update(['preferred_language' => 'pl']);

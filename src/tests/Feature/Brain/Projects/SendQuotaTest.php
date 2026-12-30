@@ -241,6 +241,19 @@ class SendQuotaTest extends TestCase
         $this->assertSame([$listB->id], $sent->contactLists()->pluck('contact_lists.id')->all());
     }
 
+    public function test_a_full_project_refuses_a_campaign_of_no_project_to_its_lists(): void
+    {
+        $listA = $this->listIn($this->project('A'), 'A', 1);
+        foreach (range(1, 5) as $i) {
+            $this->broadcast([$listA->id], 'sent');
+        }
+
+        $refused = $this->runCampaignIn(null, ['list_ids' => [$listA->id]]);
+
+        $this->assertStringContainsString('Weekly send limit of project A reached (5 of 5).', json_encode($refused));
+        $this->assertSame(5, Message::whereIn('status', ['scheduled', 'sent'])->count());
+    }
+
     public function test_an_account_without_projects_counts_as_before(): void
     {
         BrainProject::query()->delete();
