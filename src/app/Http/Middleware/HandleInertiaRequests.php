@@ -94,6 +94,13 @@ class HandleInertiaRequests extends Middleware
                     report: false
                 ),
             ],
+            // The country a phone number without a country code is read with, and its dial
+            // code: where the phone field starts. Both null while the account has none.
+            'phoneCountry' => fn () => rescue(
+                fn () => \App\Services\Phone\PhoneCountry::describe($request->user()),
+                ['code' => null, 'dial' => null],
+                report: false
+            ),
             // Erasure requests (GDPR) that wait for the account owner: the number in the menu
             'erasureRequests' => fn () => [
                 'open' => $request->user()?->isAdmin() ? rescue(

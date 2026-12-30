@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Added
+
+- **Default country for phone numbers** (every licence plan). *Profile → Profile Information* has a new field for the account owner: the country of phone numbers that are saved without a country code. Team members use the owner's country and do not see the field. With *Automatic* chosen the country of the owner's time zone is used; when the time zone names no country (UTC, for example), the profile says that texts to numbers without a country code will not be sent until a country is chosen. Translations: en, pl, de, es.
+  - An account created on the sign-up page takes the country of the browser's time zone. The account's time zone itself is not changed by this.
+  - **For hosted installations:** `php artisan netsendo:bootstrap` takes `--phone-country=PL` (two letters). Without it `--locale=pl` means Poland; every other language leaves the country to the administrator's time zone and profile.
+
+### Fixed
+
+- **Phone numbers are no longer treated as Polish by default.** A number saved without a country code was read as a Polish one or not read at all, whatever the account: Twilio put `+48` in front of any nine digits and a bare `+` in front of everything else, SMSAPI.pl put `48` in front of nine digits, the card scanner wrote `+48` on nine-digit numbers, and SMSAPI.com, Vonage, MessageBird and Plivo sent the digits as they were. An account in Brazil or Germany therefore texted numbers that do not exist or belong to somebody else. All six SMS providers (Twilio, SMSAPI.pl, SMSAPI.com, Vonage, MessageBird, Plivo) and the card scanner now read a number in one place, `App\Services\Phone\PhoneNumberNormalizer`, with the country of the account:
+  - A number that starts with `+` or `00` goes to the country it names, whatever the account's country. Spaces, dashes and brackets are left out, and so are the zero in `+49 (0) 151…` and the home dialling prefix typed behind a country code (`+49 0151…`).
+  - A number without a country code is read as a number of the account's country: `600 100 200` in a Polish account is `+48600100200` as before, `(11) 91234-5678` in a Brazilian account is `+5511912345678`, `0151 23456789` in a German one is `+4915123456789`.
+  - **A number without a country code is not sent when the account's country is not known, or when it is not a valid number of that country.** Nothing goes to the provider: the message fails with the code `INVALID_NUMBER` and a sentence that says what to do, the way a number refused by the provider fails (webhook `sms.failed`). Before, such a number was sent with a made-up country code. In a batch the other recipients are still sent.
+  - This is stricter than before for Polish accounts too: nine digits in a range the Polish numbering plan does not list, or a number written with a leading zero (`0600 100 200`), were sent to the provider and are now refused before that. Written with `+48` such a number is sent as written.
+  - The card scanner keeps a number it cannot read this way as it is printed on the card, and the AI model is no longer told to add a country code of its own.
+- **The phone field of a contact no longer rewrites a saved number.** Opening a contact whose number had no country code, or the code of a country missing from the field's list, cut up to three leading digits off and put `+48` in front; saving the contact stored that. The field now shows such a number whole with no country chosen (*No country code*) and saves only what you change. An empty field starts on the account's country instead of Poland, and that country is added to the list when it is not one of the 49 the field offers.
+- **For self-hosters (phone numbers):**
+  - **Accounts that exist keep Poland** (migration `2026_12_31_100000`), with one exception: an account whose time zone lies in another country and whose contacts hold no nine-digit number without a country code takes the country of its time zone. Check *Profile → Default country for phone numbers* after the update if you send texts. An account abroad that sends nine-digit Polish numbers only over the API, with no such contact saved, must choose Poland there itself.
+  - New PHP package `giggsey/libphonenumber-for-php-lite` (Apache-2.0), the numbering plans of all countries. The Docker image installs it; an installation from source needs `composer install`.
+  - The setting `sms.default_country_code` (`SMS_DEFAULT_COUNTRY_CODE`) is removed. Nothing read it.
+  - API: `POST /api/v1/sms/send` and `/sms/batch` accept numbers as before; what happens to a number without a country code is described in [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md).
+  - **Not tried yet:** no text was sent through a real provider account; every provider was checked against simulated answers. The migration and the new feature tests ran on SQLite and on MySQL 8.0, the rest of the suite on SQLite only. The pages were tried in a browser on a local copy with an SQLite database.
+  - Covered by `tests/Unit/PhoneNumberNormalizerTest.php`, `tests/Feature/PhoneCountryTest.php`, `tests/Feature/SmsRecipientNumberTest.php`, `tests/Feature/CardIntelPhoneCountryTest.php` and `tests/Feature/PhoneCountrySettingTest.php`.
+
 ## [2.17.0] – Files in the Brain chat and projects in Brain - 2026-12-30
 
 **Release date:** 2026-12-30

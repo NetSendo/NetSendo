@@ -162,6 +162,7 @@
     },
     "common": {
         "continue": "Continuar",
+        "phone_no_country_code": "Sin prefijo de país",
         "save": "Guardar",
         "saved": "Guardado",
         "documentation": "Documentación",
@@ -3516,7 +3517,12 @@
             "default_currency": "Moneda predeterminada",
             "default_currency_description": "Moneda utilizada para mostrar totales e informes en CRM",
             "time_format": "Formato de hora",
-            "time_format_description": "Elija su formato de visualización de hora preferido"
+            "time_format_description": "Elija su formato de visualización de hora preferido",
+            "phone_country": "País predeterminado de los números de teléfono",
+            "phone_country_description": "Un número de teléfono guardado sin prefijo de país se trata como un número de este país. Los números que empiezan por + o 00 van al país que ellos mismos indican.",
+            "phone_country_auto": "Automático: según la zona horaria ({country})",
+            "phone_country_auto_unknown": "Automático: según la zona horaria (no indica ningún país)",
+            "phone_country_missing": "No hay ningún país definido. Los SMS a números sin prefijo de país no se enviarán hasta que elija uno."
         },
         "password": {
             "title": "Actualizar contraseña",

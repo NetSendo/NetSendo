@@ -50,13 +50,4 @@ return [
 
     // Delay between batches (in seconds) to avoid rate limiting
     'batch_delay' => 1,
-
-    /*
-    |--------------------------------------------------------------------------
-    | Phone Number Defaults
-    |--------------------------------------------------------------------------
-    */
-
-    // Default country code to prepend if number doesn't have one
-    'default_country_code' => env('SMS_DEFAULT_COUNTRY_CODE', '48'),
 ];

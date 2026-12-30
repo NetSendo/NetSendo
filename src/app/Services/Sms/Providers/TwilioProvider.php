@@ -4,6 +4,7 @@ namespace App\Services\Sms\Providers;
 
 use App\Services\Erasure\PhoneMatcher;
 use App\Services\Sms\SmsProviderInterface;
+use App\Services\Sms\SmsRecipient;
 use App\Services\Sms\SmsResult;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -21,18 +22,25 @@ class TwilioProvider implements SmsProviderInterface
     public function __construct(
         private string $accountSid,
         private string $authToken,
-        private string $fromNumber
+        private string $fromNumber,
+        private ?string $defaultCountry = null
     ) {}
 
     public function send(string $to, string $content, ?string $from = null): SmsResult
     {
+        $recipient = SmsRecipient::e164($to, $this->defaultCountry);
+
+        if ($recipient === null) {
+            return SmsRecipient::refusal($to, $this->defaultCountry);
+        }
+
         try {
             $url = self::API_BASE_URL . "/Accounts/{$this->accountSid}/Messages.json";
 
             $response = Http::withBasicAuth($this->accountSid, $this->authToken)
                 ->asForm()
                 ->post($url, [
-                    'To' => $this->normalizePhoneNumber($to),
+                    'To' => $recipient,
                     'From' => $from ?? $this->fromNumber,
                     'Body' => $content,
                 ]);
@@ -138,26 +146,5 @@ class TwilioProvider implements SmsProviderInterface
     public function getProviderName(): string
     {
         return 'Twilio';
-    }
-
-    /**
-     * Normalize phone number to E.164 format.
-     */
-    private function normalizePhoneNumber(string $phone): string
-    {
-        // Remove all non-digit characters except leading +
-        $phone = preg_replace('/[^\d+]/', '', $phone);
-
-        // Ensure it starts with +
-        if (!str_starts_with($phone, '+')) {
-            // Assume Polish number if 9 digits
-            if (strlen($phone) === 9) {
-                $phone = '+48' . $phone;
-            } else {
-                $phone = '+' . $phone;
-            }
-        }
-
-        return $phone;
     }
 }

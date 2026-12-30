@@ -162,6 +162,7 @@
     },
     "common": {
         "continue": "Kontynuuj",
+        "phone_no_country_code": "Bez prefiksu kraju",
         "save": "Zapisz",
         "saved": "Zapisano",
         "documentation": "Dokumentacja",
@@ -4057,7 +4058,12 @@
             "default_currency": "Domyślna waluta",
             "default_currency_description": "Waluta używana do wyświetlania sum i raportów w CRM",
             "time_format": "Format godziny",
-            "time_format_description": "Wybierz preferowany format wyświetlania godzin"
+            "time_format_description": "Wybierz preferowany format wyświetlania godzin",
+            "phone_country": "Domyślny kraj numerów telefonów",
+            "phone_country_description": "Numer telefonu zapisany bez prefiksu kraju jest traktowany jako numer z tego kraju. Numery zaczynające się od + lub 00 trafiają do kraju, który same podają.",
+            "phone_country_auto": "Automatycznie: według strefy czasowej ({country})",
+            "phone_country_auto_unknown": "Automatycznie: według strefy czasowej (nie wskazuje kraju)",
+            "phone_country_missing": "Kraj nie jest ustawiony. SMS-y na numery bez prefiksu kraju nie będą wysyłane, dopóki go nie wybierzesz."
         },
         "password": {
             "title": "Aktualizacja hasła",

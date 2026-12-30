@@ -1,21 +1,25 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { usePage } from '@inertiajs/vue3';
+import { useI18n } from 'vue-i18n';
+import { joinPhone, splitPhone, withAccountCountry } from '@/utils/phoneField';
 
 const props = defineProps({
     modelValue: {
         type: String,
         default: ''
     },
+    // A country code to start an empty field on instead of the account's own country
     defaultCountry: {
         type: String,
-        default: 'PL'
+        default: null
     }
 });
 
 const emit = defineEmits(['update:modelValue']);
 
 // Common countries with dial codes and emoji flags
-const countries = [
+const commonCountries = [
     { code: 'PL', name: 'Polska', dial: '+48', flag: '🇵🇱' },
     { code: 'DE', name: 'Deutschland', dial: '+49', flag: '🇩🇪' },
     { code: 'GB', name: 'United Kingdom', dial: '+44', flag: '🇬🇧' },
@@ -67,77 +71,85 @@ const countries = [
     { code: 'CO', name: 'Colombia', dial: '+57', flag: '🇨🇴' },
 ];
 
+const page = usePage();
+const { t, locale } = useI18n();
+
+const countryName = (code) => {
+    try {
+        return new Intl.DisplayNames([locale.value], { type: 'region' }).of(code) || code;
+    } catch {
+        return code;
+    }
+};
+
+// The account's country (shared with every page) is where an empty field starts. It is
+// added to the list when it is not one of the common countries above.
+const accountCountry = computed(() => page.props.phoneCountry ?? null);
+const countries = computed(() => withAccountCountry(commonCountries, accountCountry.value, countryName));
+const startOn = computed(() => {
+    const code = props.defaultCountry ?? accountCountry.value?.code;
+
+    return countries.value.find((country) => country.code === code) ?? null;
+});
+
 const selectedCountry = ref(null);
 const phoneNumber = ref('');
 const isOpen = ref(false);
 const searchQuery = ref('');
 const dropdownRef = ref(null);
 
-// Parse initial value and set country/number
-const parsePhoneNumber = (value) => {
-    if (!value) {
-        selectedCountry.value = countries.find(c => c.code === props.defaultCountry) || countries[0];
-        phoneNumber.value = '';
-        return;
-    }
+// Show a saved number: the country it names and the rest, or the whole number with no
+// country when it names none
+const show = (value) => {
+    const { country, number } = splitPhone(value, countries.value, startOn.value);
 
-    // Try to match country dial code from the start
-    let matched = null;
-    let remaining = value;
-
-    // Sort by dial code length descending for proper matching
-    const sortedCountries = [...countries].sort((a, b) => b.dial.length - a.dial.length);
-
-    for (const country of sortedCountries) {
-        if (value.startsWith(country.dial)) {
-            matched = country;
-            remaining = value.slice(country.dial.length).trim();
-            break;
-        }
-    }
-
-    if (matched) {
-        selectedCountry.value = matched;
-        phoneNumber.value = remaining;
-    } else {
-        selectedCountry.value = countries.find(c => c.code === props.defaultCountry) || countries[0];
-        phoneNumber.value = value.replace(/^\+?\d{1,3}\s*/, ''); // Try to strip any prefix
-    }
+    selectedCountry.value = country;
+    phoneNumber.value = number;
 };
 
 // Filter countries based on search
 const filteredCountries = computed(() => {
-    if (!searchQuery.value) return countries;
+    if (!searchQuery.value) return countries.value;
     const q = searchQuery.value.toLowerCase();
-    return countries.filter(c =>
+    return countries.value.filter(c =>
         c.name.toLowerCase().includes(q) ||
         c.code.toLowerCase().includes(q) ||
         c.dial.includes(q)
     );
 });
 
-// Combined phone value to emit
-const fullPhone = computed(() => {
-    if (!phoneNumber.value) return '';
-    return `${selectedCountry.value?.dial || ''} ${phoneNumber.value}`.trim();
-});
+// What is saved for the country and the number now in the field
+const fullPhone = computed(() => joinPhone(selectedCountry.value, phoneNumber.value));
 
-// Emit whenever country or number changes
-watch([selectedCountry, phoneNumber], () => {
+// Only what the user does is saved. Showing a saved number never rewrites it.
+const store = () => {
     emit('update:modelValue', fullPhone.value);
-});
+};
+
+const onInput = (event) => {
+    phoneNumber.value = event.target.value;
+    store();
+};
+
+// A number typed with its own country code moves to that country once typing is done
+const tidy = () => {
+    show(fullPhone.value);
+};
+
+show(props.modelValue);
 
 // Watch for external changes to modelValue
 watch(() => props.modelValue, (newVal) => {
-    if (newVal !== fullPhone.value) {
-        parsePhoneNumber(newVal);
+    if ((newVal ?? '') !== fullPhone.value) {
+        show(newVal);
     }
-}, { immediate: true });
+});
 
 const selectCountry = (country) => {
     selectedCountry.value = country;
     isOpen.value = false;
     searchQuery.value = '';
+    store();
 };
 
 const toggleDropdown = () => {
@@ -156,7 +168,6 @@ const handleClickOutside = (event) => {
 
 onMounted(() => {
     document.addEventListener('click', handleClickOutside);
-    parsePhoneNumber(props.modelValue);
 });
 
 onUnmounted(() => {
@@ -173,8 +184,8 @@ onUnmounted(() => {
                 @click="toggleDropdown"
                 class="flex items-center gap-1.5 rounded-l-xl border border-r-0 border-slate-200 bg-slate-100 px-3 py-3 text-slate-700 hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600"
             >
-                <span class="text-lg">{{ selectedCountry?.flag }}</span>
-                <span class="text-sm font-medium">{{ selectedCountry?.dial }}</span>
+                <span class="text-lg">{{ selectedCountry?.flag ?? '🌐' }}</span>
+                <span v-if="selectedCountry" class="text-sm font-medium">{{ selectedCountry.dial }}</span>
                 <svg class="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
                 </svg>
@@ -182,9 +193,11 @@ onUnmounted(() => {
 
             <!-- Phone number input -->
             <input
-                v-model="phoneNumber"
+                :value="phoneNumber"
+                @input="onInput"
+                @blur="tidy"
                 type="tel"
-                inputmode="numeric"
+                inputmode="tel"
                 class="block w-full rounded-r-xl border-slate-200 bg-slate-50 px-4 py-3 placeholder-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder-slate-500 dark:focus:border-indigo-400 dark:focus:bg-slate-800"
                 placeholder="123 456 789"
             >
@@ -216,6 +229,18 @@ onUnmounted(() => {
 
                 <!-- Countries list -->
                 <div class="max-h-48 overflow-y-auto">
+                    <!-- The number as written, with no country code in front -->
+                    <button
+                        v-if="!searchQuery"
+                        type="button"
+                        @click="selectCountry(null)"
+                        class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700"
+                        :class="{ 'bg-indigo-50 dark:bg-indigo-900/30': !selectedCountry }"
+                    >
+                        <span class="text-xl">🌐</span>
+                        <span class="flex-1">{{ t('common.phone_no_country_code') }}</span>
+                    </button>
+
                     <button
                         v-for="country in filteredCountries"
                         :key="country.code"

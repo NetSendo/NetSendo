@@ -250,7 +250,7 @@ Check the dump before relying on it: `head -n 5 backup.sql` should show `-- MySQ
 Hosted installations (NetSendo Cloud) also use:
 
 - `NETSENDO_DORMANT=true` puts a sleeping instance to sleep: only unsubscribe links work, nothing is sent, every other page shows "instance asleep" (503). Stop the `queue` and `scheduler` services too.
-- `php artisan netsendo:bootstrap --admin-email=… [--locale=pl] [--license=…]` creates the administrator right after installing (password by email), so the first visitor cannot register as administrator.
+- `php artisan netsendo:bootstrap --admin-email=… [--locale=pl] [--phone-country=PL] [--license=…]` creates the administrator right after installing (password by email), so the first visitor cannot register as administrator. `--phone-country` is the country of phone numbers written without a country code (two letters, e.g. `PL`, `DE`, `BR`); without it `--locale=pl` means Poland and any other language leaves it to the administrator's time zone and profile.
 
 ### Production with Reverse Proxy
 

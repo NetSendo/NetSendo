@@ -22,12 +22,22 @@ const props = defineProps({
     },
 });
 
+function browserTimezone() {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch {
+        return "";
+    }
+}
+
 const form = useForm({
     name: "",
     email: "",
     password: "",
     password_confirmation: "",
     referral_code: props.referralCode || "",
+    // Tells the server which country the owner's phone numbers are from
+    timezone: browserTimezone(),
 });
 
 const hasReferral = computed(
