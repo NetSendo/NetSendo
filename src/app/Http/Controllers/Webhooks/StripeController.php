@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Webhooks;
 
 use App\Http\Controllers\Controller;
 use App\Models\StripeConnection;
+use App\Models\StripeEvent;
 use App\Models\StripeTransaction;
 use App\Services\AffiliateConversionService;
 use App\Services\SalesFunnelService;
+use App\Services\Stripe\EventOutcome;
 use App\Services\Stripe\StripeConnections;
+use App\Services\Stripe\StripeEventJournal;
 use App\Services\Stripe\StripeServices;
-use App\Services\StripeService;
 use App\Services\WebhookDispatcher;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -75,7 +78,9 @@ class StripeController extends Controller
         $sigHeader = $request->header('Stripe-Signature');
 
         if (!$sigHeader) {
-            Log::warning('Stripe webhook: missing signature header');
+            Log::warning('Stripe webhook: missing signature header', [
+                'connection_id' => $connection->id,
+            ]);
             return response('Missing signature', 400);
         }
 
@@ -83,6 +88,7 @@ class StripeController extends Controller
             $event = $stripe->verifyWebhookSignature($payload, $sigHeader, $secret());
         } catch (\Stripe\Exception\SignatureVerificationException $e) {
             Log::warning('Stripe webhook: invalid signature', [
+                'connection_id' => $connection->id,
                 'error' => $e->getMessage(),
             ]);
             return response('Invalid signature', 400);
@@ -95,21 +101,36 @@ class StripeController extends Controller
         }
 
         Log::info('Stripe webhook received', [
+            'connection_id' => $connection->id,
             'type' => $event->type,
             'id' => $event->id,
         ]);
 
         try {
             $this->noteEvent($connection);
-            $this->processEvent($stripe, $event);
+            app(StripeEventJournal::class)->run(
+                $connection,
+                $event,
+                fn () => $this->processEvent($connection, $event)
+            );
+        } catch (LockTimeoutException) {
+            Log::warning('Stripe webhook: connection is busy', [
+                'connection_id' => $connection->id,
+                'type' => $event->type,
+                'id' => $event->id,
+            ]);
+
+            // Stripe delivers the event again later
+            return response('Busy', 503);
         } catch (\Throwable $e) {
             Log::error('Stripe webhook: processing failed', [
+                'connection_id' => $connection->id,
                 'type' => $event->type,
                 'id' => $event->id,
                 ...$this->describe($e),
             ]);
 
-            // Nothing was stored: an error makes Stripe deliver the event again
+            // Not done: an error makes Stripe deliver the event again
             return response('Processing failed', 500);
         }
 
@@ -130,37 +151,52 @@ class StripeController extends Controller
     }
 
     /**
-     * Process the Stripe event.
+     * Process the Stripe event of a connection and say what became of it.
      */
-    private function processEvent(StripeService $stripe, \Stripe\Event $event): void
+    private function processEvent(StripeConnection $connection, \Stripe\Event $event): EventOutcome
     {
+        $stripe = app(StripeServices::class)->for($connection);
+        $object = $event->data->object;
+        $objectId = $object->id ?? null;
+
         switch ($event->type) {
             case 'checkout.session.completed':
                 $transaction = $stripe->handleCheckoutCompleted($event);
-                if ($transaction?->wasRecentlyCreated) {
-                    $this->afterPurchase($transaction, $event->data->object);
+                if (!$transaction) {
+                    return EventOutcome::skipped(
+                        ($object->payment_status ?? null) === 'unpaid'
+                            ? StripeEvent::REASON_NOT_PAID
+                            : StripeEvent::REASON_NOT_HANDLED,
+                        $objectId
+                    );
                 }
-                break;
+                if ($transaction->wasRecentlyCreated) {
+                    $this->afterPurchase($transaction, $object);
+                }
+                return EventOutcome::accepted($objectId);
 
             case 'charge.refunded':
                 $transaction = $stripe->handleChargeRefunded($event);
-                if ($transaction) {
-                    $this->afterRefund($transaction);
+                if (!$transaction) {
+                    return EventOutcome::skipped(StripeEvent::REASON_NOT_HANDLED, $objectId);
                 }
-                break;
+                $this->afterRefund($transaction);
+                return EventOutcome::accepted($objectId);
 
             case 'payment_intent.succeeded':
                 // Handled by checkout.session.completed
                 Log::info('Stripe payment_intent.succeeded (handled via checkout)', [
-                    'payment_intent' => $event->data->object->id,
+                    'connection_id' => $connection->id,
+                    'payment_intent' => $objectId,
                 ]);
-                break;
+                return EventOutcome::skipped(StripeEvent::REASON_NOT_HANDLED, $objectId);
 
             default:
                 Log::info('Stripe webhook: unhandled event type', [
+                    'connection_id' => $connection->id,
                     'type' => $event->type,
                 ]);
-                break;
+                return EventOutcome::skipped(StripeEvent::REASON_NOT_HANDLED, $objectId);
         }
     }
 
@@ -213,6 +249,7 @@ class StripeController extends Controller
             $callback();
         } catch (\Throwable $e) {
             Log::warning('Stripe webhook: side action failed', [
+                'connection_id' => $transaction->stripe_connection_id,
                 'action' => $action,
                 'transaction_id' => $transaction->id,
                 ...$this->describe($e),

@@ -389,6 +389,11 @@ Schedule::command('sales:sync-ledger')
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/cron-sales-ledger.log'));
 
+// Stripe events older than 90 days leave the journal (every licence)
+Schedule::command('stripe:prune')
+    ->dailyAt('04:10')
+    ->withoutOverlapping();
+
 // A sleeping Cloud instance (NETSENDO_DORMANT) runs no scheduled work: nothing is sent,
 // synced or checked until the owner resumes it (App\Http\Middleware\DormantMode)
 if (config('netsendo.dormant')) {

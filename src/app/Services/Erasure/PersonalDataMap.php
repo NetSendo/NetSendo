@@ -172,5 +172,6 @@ final class PersonalDataMap
         'segments', 'settings', 'stripe_products', 'subscription_forms', 'system_emails', 'system_pages',
         'taggables', 'tags', 'template_blocks', 'template_categories', 'templates', 'tpay_products', 'webhooks',
         'webinar_ctas', 'webinar_products', 'webinar_sessions', 'webinars', 'woocommerce_settings',
+        'stripe_events',
     ];
 }

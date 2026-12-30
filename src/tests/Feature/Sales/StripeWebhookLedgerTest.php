@@ -144,7 +144,11 @@ class StripeWebhookLedgerTest extends TestCase
         $before = StripeTransaction::sole()->getAttributes();
         $this->product->update(['user_id' => User::factory()->create()->id]);
 
-        $this->deliver($this->checkout(['customer_details' => ['email' => 'other@example.com', 'name' => 'Other']]))->assertOk();
+        // Another event about the same session: the first one is not handled again
+        $this->deliver($this->checkout(
+            ['customer_details' => ['email' => 'other@example.com', 'name' => 'Other']],
+            'evt_checkout_again'
+        ))->assertOk();
 
         $this->assertSame($before, StripeTransaction::sole()->getAttributes());
         $this->assertSame($this->owner->id, RevenueEvent::sole()->user_id);
@@ -532,6 +536,9 @@ class StripeWebhookLedgerTest extends TestCase
         $this->assertSame(2, substr_count($log, 'QueryException'));
         $this->assertStringContainsString('evt_checkout', $log);
         $this->assertStringNotContainsString('anna@example.com', $log);
+        foreach (preg_grep('/^Stripe webhook/', $lines) as $line) {
+            $this->assertStringContainsString('"connection_id":' . $this->connection->id, $line);
+        }
     }
 
     // --- Sums that read the transactions ---
@@ -562,9 +569,9 @@ class StripeWebhookLedgerTest extends TestCase
 
     // --- Helpers ---
 
-    private function checkout(array $session = []): array
+    private function checkout(array $session = [], ?string $eventId = null): array
     {
-        return $this->event('evt_checkout', 'checkout.session.completed', array_replace([
+        $object = array_replace([
             'id' => 'cs_1',
             'object' => 'checkout.session',
             'amount_total' => 49700,
@@ -582,7 +589,15 @@ class StripeWebhookLedgerTest extends TestCase
             'payment_intent' => 'pi_1',
             'payment_status' => 'paid',
             'subscription' => null,
-        ], $session));
+        ], $session);
+
+        return $this->event($eventId ?? $this->eventId('evt_checkout', $object), 'checkout.session.completed', $object);
+    }
+
+    /** The same content is the same event delivered again, other content another event. */
+    private function eventId(string $prefix, array $object): string
+    {
+        return $prefix . '_' . substr(md5(json_encode($object)), 0, 12);
     }
 
     /** The first payment of a subscription: the session names the invoice, not the payment. */
@@ -599,7 +614,7 @@ class StripeWebhookLedgerTest extends TestCase
     /** Current versions of Stripe's API send the charge without "invoice" and "refunds". */
     private function refund(int $amountRefunded, array $charge = []): array
     {
-        return $this->event('evt_refund', 'charge.refunded', array_replace([
+        $object = array_replace([
             'id' => 'ch_1',
             'object' => 'charge',
             'amount' => 49700,
@@ -607,7 +622,9 @@ class StripeWebhookLedgerTest extends TestCase
             'currency' => 'pln',
             'payment_intent' => 'pi_1',
             'refunded' => false,
-        ], $charge));
+        ], $charge);
+
+        return $this->event($this->eventId('evt_refund', $object), 'charge.refunded', $object);
     }
 
     private function breakLedger(\Throwable $error): void
