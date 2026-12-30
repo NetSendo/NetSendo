@@ -158,13 +158,14 @@ final class ProjectLists
     /** A label of outside() in the owner's language. */
     public static function ownerLabel(string $label, ?string $locale = null): string
     {
-        // The last bracket is ours; the list's name before it may hold a similar one
-        if (preg_match('/^(.*) \(project (.+)\)$/su', $label, $parts)) {
-            return __('brain.projects.outside_label.project', ['list' => $parts[1], 'project' => $parts[2]], $locale);
-        }
-
+        // The last bracket is ours; the list's name before it may hold a similar one. This check comes
+        // first: the other pattern would take "X (project Y) (no project)" for a list X
         if (preg_match('/^(.*) \(no project\)$/su', $label, $parts)) {
             return __('brain.projects.outside_label.none', ['list' => $parts[1]], $locale);
+        }
+
+        if (preg_match('/^(.*) \(project (.+)\)$/su', $label, $parts)) {
+            return __('brain.projects.outside_label.project', ['list' => $parts[1], 'project' => $parts[2]], $locale);
         }
 
         return $label;

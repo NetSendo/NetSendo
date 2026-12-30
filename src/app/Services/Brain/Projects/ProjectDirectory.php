@@ -3,6 +3,7 @@
 namespace App\Services\Brain\Projects;
 
 use App\Models\BrainProject;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -32,6 +33,12 @@ final class ProjectDirectory
     public function hasAny(int $userId): bool
     {
         return $this->active($userId)->isNotEmpty();
+    }
+
+    /** Whether an answer may name projects: the public API of an account without them stays as it was. */
+    public function shownIn(Request $request, int $userId): bool
+    {
+        return ! $request->routeIs('api.v1.*') || $this->hasAny($userId);
     }
 
     /** The id comes from a request or a model answer, so it can be anything. */

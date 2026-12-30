@@ -593,7 +593,7 @@ class BrainController extends Controller
 
     private function showsProjects(Request $request, ProjectDirectory $projects): bool
     {
-        return ! $request->routeIs('api.v1.*') || $projects->hasAny($request->user()->id);
+        return $projects->shownIn($request, $request->user()->id);
     }
 
     /**

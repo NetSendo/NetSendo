@@ -264,6 +264,20 @@ class OutsideProjectTest extends TestCase
         $this->assertSame('Something else', ProjectLists::ownerLabel('Something else', 'pl'));
     }
 
+    public function test_a_list_without_a_project_keeps_a_name_that_looks_like_a_label(): void
+    {
+        $loose = $this->listIn(null, 'X (project Y)', 1);
+
+        $this->assertSame(
+            ['X (project Y) (no project)'],
+            CurrentProject::run($this->project('GAPLI'), fn () => app(ProjectLists::class)->outside($this->user, [$loose->id])),
+        );
+        $this->assertSame(
+            __('brain.projects.outside_label.none', ['list' => 'X (project Y)'], 'pl'),
+            ProjectLists::ownerLabel('X (project Y) (no project)', 'pl'),
+        );
+    }
+
     public function test_a_list_of_an_archived_project_counts_as_a_list_of_none(): void
     {
         $gapli = $this->project('GAPLI');
@@ -563,6 +577,48 @@ class OutsideProjectTest extends TestCase
             $this->assertSame([], $body['outside_project']);
             $this->assertArrayHasKey('project', $body);
             $this->assertArrayHasKey('sender', $body);
+        }
+    }
+
+    public function test_the_plan_card_in_the_public_api_has_the_fields_only_for_an_account_with_projects(): void
+    {
+        $this->mode('semi_auto');
+        $this->modelPlans($this->campaign(['list_ids' => [$this->listIn(null, 'Loose', 1)->id]]));
+        $key = ApiKey::generate($this->user->id, 'Integration', ['brain:read', 'brain:write'])['key'];
+        $cards = function () use ($key) {
+            $answer = $this->withToken($key)
+                ->postJson('/api/v1/brain/chat', ['message' => 'Send the news to them', 'force_new' => true])
+                ->assertOk()->assertJsonPath('type', 'approval_request')->json();
+            $messages = $this->withToken($key)
+                ->getJson("/api/v1/brain/conversations/{$answer['conversation_id']}")->assertOk()->json('messages');
+
+            return [$answer['plan'], collect($messages)->pluck('plan')->filter()->sole()];
+        };
+
+        foreach ($cards() as $card) {
+            $this->assertSame(['id', 'title', 'steps'], array_keys($card));
+        }
+
+        $project = $this->project('GAPLI');
+
+        foreach ($cards() as $card) {
+            $this->assertSame(['id', 'title', 'project', 'sender', 'outside_project', 'steps'], array_keys($card));
+        }
+
+        $project->update(['archived_at' => now()]);
+
+        foreach ($cards() as $card) {
+            $this->assertSame(['id', 'title', 'steps'], array_keys($card));
+        }
+    }
+
+    public function test_the_plan_card_in_the_panel_always_has_the_fields(): void
+    {
+        $answer = $this->ask(null, $this->campaign(['list_ids' => [$this->listIn(null, 'Loose', 1)->id]]));
+        $messages = $this->getJson(route('brain.api.conversations.show', $answer->json('conversation_id')))->assertOk()->json('messages');
+
+        foreach ([$answer->json('plan'), collect($messages)->pluck('plan')->filter()->sole()] as $card) {
+            $this->assertSame(['id', 'title', 'project', 'sender', 'outside_project', 'steps'], array_keys($card));
         }
     }
 

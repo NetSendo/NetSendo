@@ -1415,7 +1415,8 @@ PROMPT;
     }
 
     /**
-     * The plan as the chat shows it with approve/reject buttons.
+     * The plan as the chat shows it with approve/reject buttons. Every answer that carries the card
+     * gets it here, so the public API of an account without projects never sees their fields.
      */
     public static function planCard(AiActionPlan $plan): array
     {
@@ -1424,7 +1425,7 @@ PROMPT;
         return [
             'id' => $plan->id,
             'title' => $plan->title,
-            ...self::planProject($plan, $steps),
+            ...app(ProjectDirectory::class)->shownIn(request(), $plan->user_id) ? self::planProject($plan, $steps) : [],
             'steps' => $steps->map(fn ($step) => [
                 'action' => $step->action_type,
                 'description' => $step->title,
