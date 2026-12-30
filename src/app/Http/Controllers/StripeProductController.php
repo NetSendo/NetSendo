@@ -199,11 +199,13 @@ class StripeProductController extends Controller
     }
 
     /**
-     * Get all transactions for the user.
+     * Get all payments for the user's products. The other payments of a
+     * connected account are in the sales ledger only.
      */
     public function allTransactions(Request $request)
     {
         $transactions = StripeTransaction::forUser(Auth::id())
+            ->whereNotNull('stripe_product_id')
             ->with(['product:id,name', 'subscriber:id,email,first_name,last_name'])
             ->orderBy('created_at', 'desc')
             ->paginate(20);

@@ -38,6 +38,7 @@ class RevenueEvent extends Model
     // The column default is only applied by the database; a new model needs it too
     protected $attributes = [
         'kind' => self::KIND_SALE,
+        'from_history' => false,
     ];
 
     protected $fillable = [
@@ -61,6 +62,7 @@ class RevenueEvent extends Model
         'payment_kind',
         'provider_url',
         'buyer_checked_at',
+        'from_history',
     ];
 
     protected $casts = [
@@ -69,6 +71,7 @@ class RevenueEvent extends Model
         'attributed_at' => 'datetime',
         'buyer_checked_at' => 'datetime',
         'metadata' => 'array',
+        'from_history' => 'boolean',
     ];
 
     public function user(): BelongsTo

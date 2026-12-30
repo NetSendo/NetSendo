@@ -126,8 +126,6 @@ class StripeConnectionWebhookTest extends TestCase
     {
         $this->deliver($this->checkout($this->productOfB), $this->b)->assertOk();
         $before = StripeTransaction::sole()->getAttributes();
-        // A looks for the invoice of the payment it does not know
-        $this->stripeAnswers(fn () => $this->stripeList([]));
 
         $this->deliver($this->refund(), $this->a)->assertOk();
 
@@ -193,9 +191,13 @@ class StripeConnectionWebhookTest extends TestCase
             'id' => 'ch_1',
             'object' => 'charge',
             'amount' => 1000,
+            'amount_captured' => 1000,
             'amount_refunded' => 1000,
+            'captured' => true,
+            'currency' => 'pln',
             'payment_intent' => 'pi_1',
             'refunded' => true,
+            'status' => 'succeeded',
         ]);
     }
 }

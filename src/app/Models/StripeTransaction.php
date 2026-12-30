@@ -4,11 +4,15 @@ namespace App\Models;
 
 use App\Services\Sales\LedgerFacts;
 use App\Services\Sales\LedgerTransaction;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class StripeTransaction extends Model implements LedgerTransaction
 {
+    /** True on the instance whose row got its checkout session in this very call; not a column. */
+    public bool $firstSeenSession = false;
+
     protected $fillable = [
         'user_id',
         'stripe_product_id',
@@ -27,17 +31,28 @@ class StripeTransaction extends Model implements LedgerTransaction
         'stripe_subscription_id',
         'stripe_customer_id',
         'stripe_connection_id',
+        'paid_at',
+        'payment_kind',
+        'description',
+        'from_history',
+        'dispute_lost_amount',
+        'counted_in_revenue_event_id',
     ];
 
-    // The column default is not read back after create().
+    // The column defaults are not read back after create().
     protected $attributes = [
         'amount_refunded' => 0,
+        'from_history' => false,
+        'dispute_lost_amount' => 0,
     ];
 
     protected $casts = [
         'amount' => 'integer',
         'amount_refunded' => 'integer',
         'metadata' => 'array',
+        'paid_at' => 'datetime',
+        'from_history' => 'boolean',
+        'dispute_lost_amount' => 'integer',
     ];
 
     /**
@@ -107,6 +122,15 @@ class StripeTransaction extends Model implements LedgerTransaction
     }
 
     /**
+     * By the day of the payment, which for one read from history is long before
+     * the row. A payment known only from its checkout was stored when it was made.
+     */
+    public function scopePaidSince($query, CarbonInterface $since)
+    {
+        return $query->whereRaw('COALESCE(paid_at, created_at) >= ?', [$since->format('Y-m-d H:i:s')]);
+    }
+
+    /**
      * Check if transaction is completed.
      */
     public function isCompleted(): bool
@@ -129,30 +153,76 @@ class StripeTransaction extends Model implements LedgerTransaction
 
     public function ledgerFacts(): LedgerFacts
     {
-        $refunded = (int) $this->amount_refunded;
-        $dashboard = 'https://dashboard.stripe.com/' . (($this->metadata['livemode'] ?? null) === false ? 'test/' : '');
+        // A lost dispute takes the money back like a refund does
+        $returned = min((int) $this->amount, (int) $this->amount_refunded + (int) $this->dispute_lost_amount);
+        $paymentKind = $this->payment_kind ?? (($this->metadata['mode'] ?? null) === 'subscription'
+            ? RevenueEvent::PAYMENT_SUBSCRIPTION_FIRST
+            : RevenueEvent::PAYMENT_ONE_TIME);
 
         return new LedgerFacts(
             ownerUserId: $this->user_id,
             paid: in_array($this->status, ['completed', 'refunded'], true),
             amountMinor: (int) $this->amount,
             currency: (string) $this->currency,
-            refundedMinor: $refunded,
+            refundedMinor: $returned,
             gatewayStatus: (string) $this->status,
             customerEmail: $this->customer_email,
             customerName: $this->customer_name,
             subscriberId: $this->subscriber_id,
-            productName: $this->product?->name,
-            paymentKind: ($this->metadata['mode'] ?? null) === 'subscription'
-                ? RevenueEvent::PAYMENT_SUBSCRIPTION_FIRST
-                : RevenueEvent::PAYMENT_ONE_TIME,
-            providerUrl: $this->stripe_payment_intent_id
-                ? $dashboard . 'payments/' . $this->stripe_payment_intent_id
-                : null,
-            paidAt: $this->created_at,
-            refundedAt: $refunded > 0
+            productName: $this->product?->name ?? $this->description,
+            paymentKind: $paymentKind,
+            providerUrl: $this->dashboardUrl(),
+            paidAt: $this->paid_at ?? $this->created_at,
+            refundedAt: $returned > 0
                 ? LedgerFacts::time($this->metadata['refunded_at'] ?? null) ?? $this->updated_at
                 : null,
+            fromHistory: (bool) $this->from_history,
+            attributionFromSourceId: $paymentKind === RevenueEvent::PAYMENT_SUBSCRIPTION_RENEWAL
+                ? $this->earlierPaymentId()
+                : null,
+            countedElsewhere: $this->counted_in_revenue_event_id !== null,
+            mayTwinWithOrder: $this->stripe_product_id === null,
         );
+    }
+
+    /**
+     * The oldest payment of the subscription in the connection; null when that
+     * is this one. By the time of payment: history is stored newest first.
+     */
+    public function earlierPaymentOfSubscription(): ?self
+    {
+        if ($this->stripe_subscription_id === null) {
+            return null;
+        }
+
+        $oldest = self::where('stripe_connection_id', $this->stripe_connection_id)
+            ->where('stripe_subscription_id', $this->stripe_subscription_id)
+            ->orderByRaw('COALESCE(paid_at, created_at)')
+            ->orderBy('id')
+            ->first();
+
+        return $oldest?->is($this) ? null : $oldest;
+    }
+
+    private function earlierPaymentId(): ?string
+    {
+        $earlier = $this->earlierPaymentOfSubscription();
+
+        return $earlier ? (string) $earlier->getKey() : null;
+    }
+
+    /** The payment in the Stripe dashboard. */
+    private function dashboardUrl(): ?string
+    {
+        $id = $this->stripe_payment_intent_id ?? $this->stripe_charge_id;
+        if ($id === null) {
+            return null;
+        }
+
+        // A payment without a connection still says in which mode it was made
+        $connection = $this->stripeConnection
+            ?? new StripeConnection(['livemode' => ($this->metadata['livemode'] ?? null) !== false]);
+
+        return $connection->dashboardUrl("payments/{$id}");
     }
 }

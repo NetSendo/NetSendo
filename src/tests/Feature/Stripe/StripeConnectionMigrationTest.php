@@ -45,6 +45,9 @@ class StripeConnectionMigrationTest extends TestCase
 
     private Migration $data;
 
+    /** @var Migration[] what later migrations build on the connections, oldest first */
+    private array $later;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -53,6 +56,10 @@ class StripeConnectionMigrationTest extends TestCase
 
         $this->table = require database_path('migrations/2026_12_31_100000_create_stripe_connections_table.php');
         $this->data = require database_path('migrations/2026_12_31_100001_add_stripe_connection_to_stripe_tables.php');
+        $this->later = [
+            require database_path('migrations/2026_12_31_100010_create_stripe_events_table.php'),
+            require database_path('migrations/2026_12_31_100020_add_payment_facts_to_stripe_transactions_table.php'),
+        ];
     }
 
     public function test_old_settings_become_the_first_connection(): void
@@ -428,10 +435,17 @@ class StripeConnectionMigrationTest extends TestCase
     {
         $this->table->up();
         $this->data->up();
+        foreach ($this->later as $migration) {
+            $migration->up();
+        }
     }
 
     private function rollBack(): void
     {
+        // The latest first, as a rollback does: MySQL keeps a table others refer to
+        foreach (array_reverse($this->later) as $migration) {
+            $migration->down();
+        }
         $this->data->down();
         $this->table->down();
     }

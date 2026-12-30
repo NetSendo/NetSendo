@@ -45,6 +45,14 @@ class SalesLedger
         'attributed_at',
     ];
 
+    /** What a sale is credited to. */
+    private const CREDIT = [
+        'attribution_type',
+        'attributed_message_id',
+        'attributed_funnel_id',
+        'attributed_at',
+    ];
+
     public function __construct(
         private BuyerMatcher $buyers,
         private SaleAttribution $attribution,
@@ -59,7 +67,7 @@ class SalesLedger
     public function syncTransaction(LedgerTransaction $transaction): array
     {
         $facts = $transaction->ledgerFacts();
-        if (!$facts->paid || $facts->amountMinor <= 0) {
+        if (!$facts->paid || $facts->amountMinor <= 0 || $facts->countedElsewhere) {
             return [];
         }
 
@@ -100,7 +108,7 @@ class SalesLedger
 
         foreach ([StripeTransaction::class, PolarTransaction::class, TpayTransaction::class] as $model) {
             $model::query()
-                ->with('product')
+                ->with($model === StripeTransaction::class ? ['product', 'stripeConnection'] : 'product')
                 ->when($since !== null, fn ($q) => $q->where('updated_at', '>=', $since))
                 ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
                 ->chunkById(500, function (Collection $transactions) use (&$created, &$failed) {
@@ -331,6 +339,7 @@ class SalesLedger
                 'provider_url' => mb_strlen((string) $facts->providerUrl) <= self::URL_LENGTH ? $facts->providerUrl : null,
                 'occurred_at' => $this->local($facts->paidAt),
                 'metadata' => $metadata,
+                'from_history' => $facts->fromHistory,
             ]);
         } catch (UniqueConstraintViolationException) {
             // Booked by another process after a surrounding transaction took its
@@ -339,7 +348,7 @@ class SalesLedger
         }
 
         // Also an older entry nobody attributed yet: its refunds copy the result
-        $this->attribution->attribute($sale);
+        $this->credit($sale, $facts);
 
         return $sale;
     }
@@ -444,5 +453,70 @@ class SalesLedger
     private function fit(?string $text): ?string
     {
         return $text === null ? null : mb_substr($text, 0, self::TEXT_LENGTH);
+    }
+
+    /**
+     * Bring the entry of a transaction, and its refunds, in line with what is
+     * known about the payment now: its owner, buyer, product and kind. Without
+     * an entry nothing happens.
+     *
+     * The credit is worked out again when the owner or the contact changes, and
+     * when it comes from another sale.
+     */
+    public function correctSale(LedgerTransaction $transaction): void
+    {
+        $facts = $transaction->ledgerFacts();
+
+        DB::transaction(function () use ($transaction, $facts) {
+            $sale = RevenueEvent::sales()
+                ->where('source', $transaction->ledgerSource())
+                ->where('source_id', (string) $transaction->getKey())
+                ->lockForUpdate()
+                ->first();
+            if (!$sale) {
+                return;
+            }
+
+            $sale->fill([
+                'user_id' => $facts->ownerUserId,
+                'customer_email' => $facts->customerEmail ? strtolower($facts->customerEmail) : $sale->customer_email,
+                'customer_name' => $this->fit($facts->customerName) ?? $sale->customer_name,
+                'product_name' => $this->fit($facts->productName),
+                'payment_kind' => $facts->paymentKind,
+            ]);
+            // A contact found later than the payment stays, unless the entry moves to another owner
+            $sale->subscriber_id = $this->buyer($facts) ?? ($sale->isDirty('user_id') ? null : $sale->subscriber_id);
+
+            if ($sale->isDirty(['user_id', 'subscriber_id']) || $facts->attributionFromSourceId !== null) {
+                $sale->fill(array_fill_keys(self::CREDIT, null));
+                $this->credit($sale, $facts);
+            }
+            $sale->save();
+
+            $sale->refunds()->update($sale->only(self::COPIED_TO_REFUND));
+        }, 3);
+    }
+
+    /**
+     * Find out what led to a sale: the renewal of a subscription is credited
+     * like the sale named in the facts, any other like the last click before it.
+     */
+    private function credit(RevenueEvent $sale, LedgerFacts $facts): void
+    {
+        if ($sale->attribution_type === null && $facts->attributionFromSourceId !== null) {
+            $named = RevenueEvent::sales()
+                ->where('source', $sale->source)
+                ->where('source_id', $facts->attributionFromSourceId)
+                ->first();
+
+            if ($named && !$named->is($sale)) {
+                $this->attribution->attribute($named);
+                $sale->fill($named->only(self::CREDIT))->save();
+
+                return;
+            }
+        }
+
+        $this->attribution->attribute($sale);
     }
 }

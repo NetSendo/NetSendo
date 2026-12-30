@@ -6,6 +6,7 @@ use App\Jobs\DispatchWebhookJob;
 use App\Models\RevenueEvent;
 use App\Models\SalesFunnel;
 use App\Models\StripeConnection;
+use App\Models\StripeEvent;
 use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
 use App\Models\Subscriber;
@@ -375,7 +376,7 @@ class StripeWebhookLedgerTest extends TestCase
         $this->assertSame([[
             'get',
             '/v1/invoice_payments',
-            ['payment' => ['type' => 'payment_intent', 'payment_intent' => 'pi_9'], 'limit' => 1],
+            ['payment' => ['type' => 'payment_intent', 'payment_intent' => 'pi_9'], 'limit' => 1, 'expand' => ['data.invoice']],
         ]], $asked);
         $this->assertSame([-10000], $this->refundEntries());
     }
@@ -393,15 +394,17 @@ class StripeWebhookLedgerTest extends TestCase
         $this->assertSame('in_1', $transaction->stripe_invoice_id);
     }
 
-    public function test_refund_of_an_unknown_payment_is_skipped(): void
+    public function test_refund_of_an_unknown_payment_is_a_payment_of_its_own(): void
     {
         $this->stripeAnswers(fn () => $this->stripeList([]));
         $this->deliver($this->checkout());
 
         $this->deliver($this->refund(10000, ['id' => 'ch_9', 'payment_intent' => 'pi_9']))->assertOk();
 
-        $this->assertSame(0, StripeTransaction::sole()->amount_refunded);
-        $this->assertSame([], $this->refundEntries());
+        $this->assertSame(0, StripeTransaction::where('stripe_session_id', 'cs_1')->sole()->amount_refunded);
+        $this->assertSame(10000, StripeTransaction::where('stripe_charge_id', 'ch_9')->sole()->amount_refunded);
+        $this->assertSame(2, RevenueEvent::query()->sales()->count());
+        $this->assertSame([-10000], $this->refundEntries());
         $this->assertWebhooks('stripe.payment_refunded', []);
     }
 
@@ -411,9 +414,13 @@ class StripeWebhookLedgerTest extends TestCase
 
         $this->deliver($this->refund(49700, ['payment_intent' => null, 'refunded' => true]))->assertOk();
 
-        $this->assertSame('completed', StripeTransaction::sole()->status);
-        $this->assertSame(0, StripeTransaction::sole()->amount_refunded);
-        $this->assertSame([], $this->refundEntries());
+        $subscription = StripeTransaction::where('stripe_session_id', 'cs_1')->sole();
+        $this->assertSame('completed', $subscription->status);
+        $this->assertSame(0, $subscription->amount_refunded);
+        $this->assertSame(
+            (string) StripeTransaction::where('stripe_charge_id', 'ch_1')->sole()->id,
+            RevenueEvent::query()->refunds()->sole()->refundOf->source_id
+        );
     }
 
     #[DataProvider('passingLookupErrors')]
@@ -434,35 +441,47 @@ class StripeWebhookLedgerTest extends TestCase
     {
         return [
             'no connection' => [ApiConnectionException::class],
+            'key to be replaced' => [401],
             'too many requests' => [429],
             'failure at Stripe' => [503],
         ];
     }
 
     #[DataProvider('lastingLookupErrors')]
-    public function test_refund_is_skipped_when_stripe_refuses_the_question(int $status): void
+    public function test_refund_is_of_a_one_time_payment_when_stripe_refuses_the_question(int $status): void
     {
         $this->deliver($this->subscriptionCheckout());
         $this->stripeAnswers(fn () => $this->stripeError($status));
 
         $this->deliver($this->refund(10000, ['payment_intent' => 'pi_9']))->assertOk();
 
-        $this->assertSame([], $this->refundEntries());
+        $this->assertSame(0, StripeTransaction::where('stripe_session_id', 'cs_1')->sole()->amount_refunded);
+        $unnamed = StripeTransaction::where('stripe_charge_id', 'ch_1')->sole();
+        $this->assertSame(RevenueEvent::PAYMENT_ONE_TIME, $unnamed->payment_kind);
+        $this->assertSame([-10000], $this->refundEntries());
     }
 
     public static function lastingLookupErrors(): array
     {
-        return ['bad key' => [401], 'no permission' => [403], 'unknown payment' => [404]];
+        return ['no permission' => [403], 'unknown payment' => [404]];
     }
 
-    public function test_refund_is_skipped_when_there_is_no_key_to_ask_stripe(): void
+    public function test_refund_waits_for_a_key_to_ask_stripe_with(): void
     {
         $this->connection->update(['secret_key' => null]);
         $this->deliver($this->subscriptionCheckout());
 
-        $this->deliver($this->refund(10000, ['payment_intent' => 'pi_9']))->assertOk();
+        $this->deliver($this->refund(10000, ['payment_intent' => 'pi_9']))->assertStatus(500);
 
         $this->assertSame([], $this->refundEntries());
+        $entry = StripeEvent::where('type', 'charge.refunded')->sole();
+        $this->assertSame(StripeEvent::STATE_ERROR, $entry->state);
+        $this->assertSame('StripeConnectionUnusable', $entry->reason);
+
+        $this->connection->update(['secret_key' => 'sk_test_1']);
+        $this->stripeAnswers(fn () => $this->stripeList([['id' => 'inpay_1', 'invoice' => 'in_1']]));
+        $this->deliver($this->refund(10000, ['payment_intent' => 'pi_9']))->assertOk();
+        $this->assertSame([-10000], $this->refundEntries());
     }
 
     // --- Failures ---
@@ -618,10 +637,13 @@ class StripeWebhookLedgerTest extends TestCase
             'id' => 'ch_1',
             'object' => 'charge',
             'amount' => 49700,
+            'amount_captured' => 49700,
             'amount_refunded' => $amountRefunded,
+            'captured' => true,
             'currency' => 'pln',
             'payment_intent' => 'pi_1',
             'refunded' => false,
+            'status' => 'succeeded',
         ], $charge);
 
         return $this->event($this->eventId('evt_refund', $object), 'charge.refunded', $object);

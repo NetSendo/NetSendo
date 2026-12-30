@@ -281,6 +281,116 @@ class SalesLedgerTest extends TestCase
         $this->assertSame(2, RevenueEvent::count());
     }
 
+    public function test_renewal_copies_the_credit_of_the_named_sale(): void
+    {
+        $owner = User::factory()->create();
+        $contact = $this->contact($owner, 'anna@example.com');
+        $message = $this->click($owner, $contact);
+        $subscription = ['stripe_subscription_id' => 'sub_1', 'customer_email' => 'anna@example.com'];
+        $first = $this->stripe($owner, $subscription + ['payment_kind' => 'subscription_first', 'paid_at' => now()]);
+        $this->ledger()->syncTransaction($first);
+        $renewal = ['payment_kind' => 'subscription_renewal', 'paid_at' => now()->addDays(30)] + $subscription;
+
+        [$sale] = $this->ledger()->syncTransaction($this->stripe($owner, $renewal));
+
+        // The click is outside the window of the renewal itself
+        $credit = ['attribution_type', 'attributed_message_id', 'attributed_funnel_id', 'attributed_at'];
+        $this->assertSame($message->id, $sale->refresh()->attributed_message_id);
+        $this->assertEquals(RevenueEvent::where('source_id', $first->id)->sole()->only($credit), $sale->only($credit));
+
+        // Without the sale it names, a renewal is credited like any other
+        [$alone] = $this->ledger()->syncTransaction($this->stripe($owner, ['stripe_subscription_id' => 'sub_2'] + $renewal));
+        $this->assertSame(RevenueEvent::ATTRIBUTION_NONE, $alone->refresh()->attribution_type);
+    }
+
+    public function test_renewal_stored_before_the_first_payment_still_names_the_oldest_one(): void
+    {
+        $owner = User::factory()->create();
+        $renewal = $this->stripe($owner, [
+            'stripe_subscription_id' => 'sub_1', 'payment_kind' => 'subscription_renewal', 'paid_at' => now(),
+        ]);
+        $this->assertNull($renewal->ledgerFacts()->attributionFromSourceId);
+
+        $first = $this->stripe($owner, [
+            'stripe_subscription_id' => 'sub_1', 'payment_kind' => 'subscription_first', 'paid_at' => now()->subDays(30),
+        ]);
+        $this->assertSame((string) $first->id, $renewal->ledgerFacts()->attributionFromSourceId);
+        $this->assertNull($first->ledgerFacts()->attributionFromSourceId);
+    }
+
+    public function test_entry_from_history_is_flagged(): void
+    {
+        $owner = User::factory()->create();
+
+        [$past] = $this->ledger()->syncTransaction($this->stripe($owner, ['from_history' => true]));
+        [$present] = $this->ledger()->syncTransaction($this->stripe($owner));
+
+        $this->assertTrue($past->refresh()->from_history);
+        $this->assertFalse($present->refresh()->from_history);
+    }
+
+    public function test_transaction_counted_elsewhere_books_nothing(): void
+    {
+        $owner = User::factory()->create();
+        $order = $this->ledger()->recordOrder($owner, 'woocommerce', '1', 1000, 'PLN');
+        $transaction = $this->stripe($owner, ['counted_in_revenue_event_id' => $order->id, 'amount_refunded' => 300]);
+
+        $this->assertSame([], $this->ledger()->syncTransaction($transaction));
+        $this->ledger()->correctSale($transaction);
+        $this->assertTrue(RevenueEvent::sole()->is($order));
+    }
+
+    public function test_lost_dispute_takes_money_back_but_never_more_than_was_paid(): void
+    {
+        $transaction = $this->stripe(User::factory()->create(), ['amount_refunded' => 300, 'dispute_lost_amount' => 900]);
+
+        $this->ledger()->syncTransaction($transaction);
+
+        $this->assertSame([1000, -1000], RevenueEvent::orderBy('id')->pluck('amount')->all());
+    }
+
+    public function test_corrected_sale_moves_to_the_new_owner_with_its_refunds(): void
+    {
+        $before = User::factory()->create();
+        $this->click($before, $this->contact($before, 'anna@example.com'));
+        $after = User::factory()->create();
+        $contact = $this->contact($after, 'anna@example.com');
+        $message = $this->click($after, $contact);
+        $transaction = $this->stripe($before, ['customer_email' => 'anna@example.com', 'amount_refunded' => 300]);
+        $this->ledger()->syncTransaction($transaction);
+
+        $transaction->update([
+            'user_id' => $after->id,
+            'stripe_product_id' => $this->stripeProduct($after, 'Course')->id,
+            'payment_kind' => 'subscription_first',
+        ]);
+        $this->ledger()->correctSale($transaction->fresh());
+
+        $this->assertSame([1000, -300], RevenueEvent::orderBy('id')->pluck('amount')->all());
+        foreach (RevenueEvent::all() as $entry) {
+            $this->assertSame($after->id, $entry->user_id);
+            $this->assertSame($contact->id, $entry->subscriber_id);
+            $this->assertSame($message->id, $entry->attributed_message_id);
+            $this->assertSame('Course', $entry->product_name);
+        }
+        $this->assertSame('subscription_first', RevenueEvent::sales()->sole()->payment_kind);
+    }
+
+    public function test_correction_without_a_change_keeps_the_entry_and_its_credit(): void
+    {
+        $owner = User::factory()->create();
+        $transaction = $this->stripe($owner, ['customer_email' => 'anna@example.com']);
+        $this->ledger()->correctSale($transaction);
+        $this->assertSame(0, RevenueEvent::count());
+
+        [$sale] = $this->ledger()->syncTransaction($transaction);
+        $sale->update(['attribution_type' => RevenueEvent::ATTRIBUTION_FUNNEL, 'attributed_funnel_id' => 7]);
+        $before = $sale->fresh()->getAttributes();
+        $this->ledger()->correctSale($transaction);
+
+        $this->assertSame($before, $sale->fresh()->getAttributes());
+    }
+
     // --- What each gateway reports ---
 
     public function test_stripe_link_follows_the_mode_of_the_account(): void

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Events\TagAdded;
 use App\Models\PolarProduct;
 use App\Models\SalesFunnel;
+use App\Models\StripeConnection;
 use App\Models\StripeProduct;
 use App\Models\Subscriber;
 use App\Models\Tag;
@@ -12,11 +13,11 @@ use App\Models\TpayTransaction;
 use App\Models\User;
 use App\Services\PolarService;
 use App\Services\SalesFunnelService;
-use App\Services\StripeService;
+use App\Services\Stripe\StripePayments;
 use App\Services\TpayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
-use Stripe\Event as StripeEvent;
+use Stripe\Checkout\Session;
 use Tests\TestCase;
 
 /**
@@ -51,13 +52,15 @@ class PaymentSubscriberAccountScopeTest extends TestCase
 
     public function test_stripe_links_the_buyer_of_the_products_account(): void
     {
+        $connection = StripeConnection::create(['user_id' => $this->accountA->id, 'name' => 'Stripe']);
         $product = StripeProduct::create([
             'user_id' => $this->accountA->id,
+            'stripe_connection_id' => $connection->id,
             'name' => 'Course',
             'price' => 1000,
         ]);
 
-        $event = StripeEvent::constructFrom(['type' => 'checkout.session.completed', 'data' => ['object' => [
+        $session = Session::constructFrom([
             'id' => 'cs_test_1',
             'payment_intent' => 'pi_1',
             'amount_total' => 1000,
@@ -69,9 +72,9 @@ class PaymentSubscriberAccountScopeTest extends TestCase
                 'netsendo_user_id' => $this->accountA->id,
             ],
             'customer_details' => ['email' => 'same@example.com', 'name' => 'X'],
-        ]]]);
+        ]);
 
-        $transaction = app(StripeService::class)->handleCheckoutCompleted($event);
+        $transaction = app(StripePayments::class)->recordCheckoutSession($connection, $session);
 
         $this->assertSame($this->subscriberA->id, $transaction->subscriber_id);
     }
