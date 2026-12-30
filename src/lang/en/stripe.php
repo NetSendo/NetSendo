@@ -2,7 +2,7 @@
 
 return [
     'api_key_missing' => 'This connection has no key that can be used. Enter one with "Change".',
-    'check_started' => 'The check of this Stripe account has been started. Refresh the page in a moment to see the result.',
+    'check_started' => 'The check is queued. If one is already running, it carries on. Refresh the page in a moment to see the result.',
     'connection_added' => 'The Stripe account has been connected.',
     'connection_disconnected' => 'The Stripe account has been disconnected. Its products and payments are still here.',
     'connection_duplicate' => 'This Stripe account is already connected to this NetSendo installation.',
@@ -26,6 +26,8 @@ return [
         'ApiConnectionException' => 'Stripe could not be reached',
         'RateLimitException' => 'Stripe asked to slow down',
         'StripeConnectionUnusable' => 'The connection has no key that can be used',
+        'TimeoutExceededException' => 'It took too long',
+        'SessionsNotCompleted' => 'Not all payments could be read in the time given',
         'LockTimeoutException' => 'The connection was busy',
     ],
     'event_types' => [
@@ -56,7 +58,7 @@ return [
     'events_manual_permission' => 'This key may not set up event deliveries. Give it write access to "Webhook Endpoints", or add the delivery yourself at Stripe.',
     'events_ready' => 'Stripe will send the events of this account to NetSendo.',
     'history_done' => 'The payments of this Stripe account from before it was connected are already here.',
-    'history_started' => 'The earlier payments of this Stripe account are being read. For a large account this can take a while.',
+    'history_started' => 'Reading the earlier payments is queued. If it is already running, it carries on. For a large account this can take a while.',
     'invalid_api_key' => 'Stripe does not accept this key. Check that it was copied in full and has not been revoked.',
     'key_account_unreadable' => 'To replace the key, NetSendo has to confirm that the new one belongs to this Stripe account. Allow the key to read the account\'s data, or use a standard key (sk_).',
     'key_cannot_read' => 'This key may not read :what. Without that, payments would wait without being booked. Allow it, or use a standard key (sk_).',

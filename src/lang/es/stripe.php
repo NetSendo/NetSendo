@@ -2,7 +2,7 @@
 
 return [
     'api_key_missing' => 'Esta conexión no tiene una clave que se pueda usar. Introdúcela con «Cambiar».',
-    'check_started' => 'Se ha iniciado la comprobación con esta cuenta de Stripe. Recarga la página en un momento para ver el resultado.',
+    'check_started' => 'La comprobación está en cola. Si ya hay una en marcha, continúa. Recarga la página en un momento para ver el resultado.',
     'connection_added' => 'La cuenta de Stripe se ha conectado.',
     'connection_disconnected' => 'La cuenta de Stripe se ha desconectado. Los productos y los pagos se conservan.',
     'connection_duplicate' => 'Esta cuenta de Stripe ya está conectada a esta instalación de NetSendo.',
@@ -26,6 +26,8 @@ return [
         'ApiConnectionException' => 'No se pudo contactar con Stripe',
         'RateLimitException' => 'Stripe pidió hacer menos solicitudes',
         'StripeConnectionUnusable' => 'La conexión no tiene una clave utilizable',
+        'TimeoutExceededException' => 'Tardó demasiado',
+        'SessionsNotCompleted' => 'No se pudieron leer todos los pagos en el tiempo previsto',
         'LockTimeoutException' => 'La conexión estaba ocupada',
     ],
     'event_types' => [
@@ -56,7 +58,7 @@ return [
     'events_manual_permission' => 'Esta clave no puede configurar la recepción de eventos. Dale acceso de escritura a «Webhook Endpoints» o añade la recepción tú en Stripe.',
     'events_ready' => 'Stripe enviará a NetSendo los eventos de esta cuenta.',
     'history_done' => 'Los pagos anteriores de esta cuenta de Stripe ya están importados.',
-    'history_started' => 'Se están importando los pagos anteriores de esta cuenta de Stripe. Con una cuenta grande puede tardar un rato.',
+    'history_started' => 'La lectura de los pagos anteriores está en cola. Si ya está en marcha, continúa. Con una cuenta grande puede tardar un rato.',
     'invalid_api_key' => 'Stripe no acepta esta clave. Comprueba que esté copiada entera y que no se haya revocado.',
     'key_account_unreadable' => 'Para cambiar la clave, NetSendo tiene que confirmar que la nueva es de esta cuenta de Stripe. Permite que la clave lea los datos de la cuenta o usa una clave estándar (sk_).',
     'key_cannot_read' => 'Esta clave no puede leer: :what. Sin ello los pagos quedarían sin registrar. Concédele el permiso o usa una clave estándar (sk_).',

@@ -224,12 +224,46 @@ class StripeConnectionStatusTest extends TestCase
             ['ch_1', 'payments/ch_1'],
             ['py_1', 'payments/py_1'],
             ['pi_1', 'payments/pi_1'],
-            ['cs_live_1', 'checkout/sessions/cs_live_1'],
+            // Stripe documents no page of its own for a session
+            ['cs_live_1', 'search?query=cs_live_1'],
             ['in_1', 'invoices/in_1'],
             ['sub_1', 'subscriptions/sub_1'],
             ['dp_1', 'disputes/dp_1'],
             ['du_1', 'disputes/du_1'],
             ['cus_1', 'customers/cus_1'],
+        ];
+    }
+
+    public function test_journal_searches_for_a_session_in_test_mode(): void
+    {
+        $connection = $this->connection();
+        $this->entry($connection, 'evt_1', ['object_id' => 'cs_test_1']);
+
+        $this->journal($connection)
+            ->assertJsonPath('events.0.object_url', 'https://dashboard.stripe.com/test/search?query=cs_test_1');
+    }
+
+    #[DataProvider('failedRuns')]
+    public function test_a_failed_run_is_named_in_words_when_there_are_any(string $error, ?string $words): void
+    {
+        $this->connection([
+            'history_state' => StripeConnection::HISTORY_FAILED,
+            'history_error' => $error,
+            'reconcile_result' => ['error' => $error, 'failed_at' => '2026-12-29T05:00:00.000000Z'],
+        ]);
+
+        $this->page()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('connections.0.history.error_label', $words)
+            ->where('connections.0.reconciliation.error_label', $words));
+    }
+
+    public static function failedRuns(): array
+    {
+        return [
+            ['RateLimitException', 'Stripe asked to slow down'],
+            ['TimeoutExceededException', 'It took too long'],
+            ['SessionsNotCompleted', 'Not all payments could be read in the time given'],
+            ['SomethingUnheardOfException', null],
         ];
     }
 

@@ -7,7 +7,7 @@ import FormDialog from "@/Components/Ui/FormDialog.vue";
 import Notice from "@/Components/Ui/Notice.vue";
 import SecretField from "@/Components/Ui/SecretField.vue";
 import SegmentedControl from "@/Components/Ui/SegmentedControl.vue";
-import { errorClass, fieldClass, hintClass, labelClass } from "@/Components/Ui/fieldClass";
+import { errorClass, fieldClass, hintClass, labelClass, linkClass } from "@/Components/Ui/fieldClass";
 
 /**
  * Connects a Stripe account, with a key or by signing in at Stripe, or changes the name and
@@ -30,7 +30,7 @@ const { t } = useI18n();
 
 // As Stripe's own dashboard names them, whatever the language of this panel
 const READ_PERMISSIONS =
-    "Charges and Refunds, Invoices, Subscriptions, Customers, Disputes, Checkout Sessions, PaymentIntents, Events, Balance";
+    "Charges and Refunds, Invoices, Subscriptions, Customers, Disputes, Checkout Sessions, PaymentIntents, Balance";
 const WRITE_PERMISSIONS = "Checkout Sessions, Products, Prices, Webhook Endpoints";
 
 const form = useForm({ name: "", publishable_key: "", secret_key: "", webhook_secret: "" });
@@ -102,9 +102,6 @@ const submit = () => {
     if (isNew.value) form.post(route("settings.stripe.connections.store"), options);
     else form.put(route("settings.stripe.connections.update", props.connection.id), options);
 };
-
-const linkClass =
-    "text-sm font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300";
 </script>
 
 <template>
@@ -157,7 +154,7 @@ const linkClass =
                             v-if="connection?.has_secret_key"
                             type="button"
                             :aria-expanded="open.secret_key"
-                            :class="linkClass"
+                            :class="[linkClass, 'text-sm']"
                             @click="toggle('secret_key')"
                         >
                             {{ open.secret_key ? t("stripe.keep_secret_key") : t("stripe.replace_secret_key") }}
@@ -195,7 +192,7 @@ const linkClass =
                             target="_blank"
                             rel="noopener noreferrer"
                             class="mt-3 inline-block"
-                            :class="linkClass"
+                            :class="[linkClass, 'text-sm']"
                         >
                             {{ t("stripe.open_api_keys") }}
                         </a>
@@ -224,7 +221,7 @@ const linkClass =
                         v-if="isNew || connection.has_webhook_secret"
                         type="button"
                         :aria-expanded="open.webhook_secret"
-                        :class="linkClass"
+                        :class="[linkClass, 'text-sm']"
                         @click="toggle('webhook_secret')"
                     >
                         {{

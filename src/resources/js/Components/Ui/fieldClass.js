@@ -11,3 +11,6 @@ export const labelClass = "block text-sm font-medium text-slate-800 dark:text-sl
 export const hintClass = "mt-1 text-xs text-slate-600 dark:text-slate-400";
 
 export const errorClass = "mt-1 text-sm text-rose-700 dark:text-rose-300";
+
+// A link, or a button that reads as one; the size is the caller's
+export const linkClass = "font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300";

@@ -27,7 +27,6 @@ class StripeConnection extends Model
         'ch_' => 'payments',
         'py_' => 'payments',
         'pi_' => 'payments',
-        'cs_' => 'checkout/sessions',
         'in_' => 'invoices',
         'sub_' => 'subscriptions',
         'dp_' => 'disputes',
@@ -180,6 +179,11 @@ class StripeConnection extends Model
     /** The dashboard page of a Stripe object, told by its ID; null for one of an unknown kind. */
     public function objectUrl(?string $id): ?string
     {
+        // Stripe documents no page of its own for a checkout session
+        if (str_starts_with((string) $id, 'cs_')) {
+            return $this->dashboardUrl('search?query=' . rawurlencode($id));
+        }
+
         foreach (self::DASHBOARD_PAGES as $prefix => $page) {
             if (str_starts_with((string) $id, $prefix)) {
                 return $this->dashboardUrl("{$page}/{$id}");

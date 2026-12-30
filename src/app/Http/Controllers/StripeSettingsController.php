@@ -113,6 +113,7 @@ class StripeSettingsController extends Controller
                 'from' => $connection->history_from?->toISOString(),
                 'done_at' => $connection->history_done_at?->toISOString(),
                 'error' => $connection->history_error,
+                'error_label' => $this->errorLabel($connection->history_error),
             ],
             'reconciliation' => $this->reconciliation($connection),
         ];
@@ -156,8 +157,15 @@ class StripeSettingsController extends Controller
             'differences' => $failed ? null : $result['differences'] ?? null,
             'currencies' => $failed ? [] : $result['currencies'] ?? [],
             'error' => $result['error'] ?? null,
+            'error_label' => $this->errorLabel($result['error'] ?? null),
             'failed_at' => $result['failed_at'] ?? null,
         ];
+    }
+
+    /** What a failed run stored, in words; null when there are none for it. */
+    private function errorLabel(?string $error): ?string
+    {
+        return $error === null ? null : trans('stripe.event_reasons')[$error] ?? null;
     }
 
     private function saveSetting(string $key, ?string $value): void

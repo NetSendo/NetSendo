@@ -2,7 +2,7 @@
 
 return [
     'api_key_missing' => 'Diese Verbindung hat keinen verwendbaren Schlüssel. Geben Sie ihn über „Ändern“ ein.',
-    'check_started' => 'Der Abgleich mit diesem Stripe-Konto wurde gestartet. Laden Sie die Seite gleich neu, um das Ergebnis zu sehen.',
+    'check_started' => 'Der Abgleich ist eingereiht. Läuft bereits einer, wird er fortgesetzt. Laden Sie die Seite gleich neu, um das Ergebnis zu sehen.',
     'connection_added' => 'Das Stripe-Konto wurde verbunden.',
     'connection_disconnected' => 'Das Stripe-Konto wurde getrennt. Produkte und Zahlungen bleiben erhalten.',
     'connection_duplicate' => 'Dieses Stripe-Konto ist bereits mit dieser NetSendo-Installation verbunden.',
@@ -26,6 +26,8 @@ return [
         'ApiConnectionException' => 'Stripe war nicht erreichbar',
         'RateLimitException' => 'Stripe verlangte langsamere Anfragen',
         'StripeConnectionUnusable' => 'Die Verbindung hat keinen verwendbaren Schlüssel',
+        'TimeoutExceededException' => 'Es hat zu lange gedauert',
+        'SessionsNotCompleted' => 'Nicht alle Zahlungen konnten in der vorgesehenen Zeit gelesen werden',
         'LockTimeoutException' => 'Die Verbindung war belegt',
     ],
     'event_types' => [
@@ -56,7 +58,7 @@ return [
     'events_manual_permission' => 'Dieser Schlüssel darf keinen Ereignisempfang einrichten. Geben Sie ihm Schreibzugriff auf „Webhook Endpoints“ oder legen Sie den Empfang selbst bei Stripe an.',
     'events_ready' => 'Stripe sendet die Ereignisse dieses Kontos an NetSendo.',
     'history_done' => 'Die früheren Zahlungen dieses Stripe-Kontos sind bereits übernommen.',
-    'history_started' => 'Die früheren Zahlungen dieses Stripe-Kontos werden abgerufen. Bei einem großen Konto kann das eine Weile dauern.',
+    'history_started' => 'Der Abruf der früheren Zahlungen ist eingereiht. Läuft er bereits, wird er fortgesetzt. Bei einem großen Konto kann das eine Weile dauern.',
     'invalid_api_key' => 'Stripe akzeptiert diesen Schlüssel nicht. Prüfen Sie, ob er vollständig kopiert und nicht widerrufen wurde.',
     'key_account_unreadable' => 'Um den Schlüssel zu ersetzen, muss NetSendo bestätigen können, dass der neue zu diesem Stripe-Konto gehört. Erlauben Sie dem Schlüssel, die Kontodaten zu lesen, oder verwenden Sie einen Standardschlüssel (sk_).',
     'key_cannot_read' => 'Dieser Schlüssel darf Folgendes nicht lesen: :what. Ohne diese Berechtigung blieben Zahlungen ungebucht liegen. Erlauben Sie es oder verwenden Sie einen Standardschlüssel (sk_).',

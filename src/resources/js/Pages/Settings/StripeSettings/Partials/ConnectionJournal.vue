@@ -5,6 +5,7 @@ import SecondaryButton from "@/Components/SecondaryButton.vue";
 import Notice from "@/Components/Ui/Notice.vue";
 import SegmentedControl from "@/Components/Ui/SegmentedControl.vue";
 import StatusPill from "@/Components/Ui/StatusPill.vue";
+import { linkClass } from "@/Components/Ui/fieldClass";
 
 /**
  * What came from Stripe for one connection and what became of it, the newest first.
@@ -99,7 +100,8 @@ const show = (state) => {
                 />
                 <button
                     type="button"
-                    class="text-sm font-medium text-indigo-600 hover:text-indigo-500 disabled:opacity-50 dark:text-indigo-400 dark:hover:text-indigo-300"
+                    class="text-sm disabled:opacity-50"
+                    :class="linkClass"
                     :disabled="loading"
                     @click="load(pagination?.current_page ?? 1)"
                 >
@@ -138,7 +140,7 @@ const show = (state) => {
                             :href="event.object_url"
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
+                            :class="linkClass"
                             >{{ t("stripe.journal_open") }}</a
                         >
                         <span v-if="event.object_id" class="min-w-0 break-all font-mono">{{ event.object_id }}</span>

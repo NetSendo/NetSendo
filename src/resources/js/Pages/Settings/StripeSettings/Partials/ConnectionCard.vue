@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import ConfirmModal from "@/Components/ConfirmModal.vue";
@@ -11,7 +11,7 @@ import CodeBlock from "@/Components/Ui/CodeBlock.vue";
 import Panel from "@/Components/Ui/Panel.vue";
 import SecretField from "@/Components/Ui/SecretField.vue";
 import StatusPill from "@/Components/Ui/StatusPill.vue";
-import { errorClass, fieldClass, labelClass } from "@/Components/Ui/fieldClass";
+import { errorClass, fieldClass, labelClass, linkClass } from "@/Components/Ui/fieldClass";
 import ConnectionJournal from "./ConnectionJournal.vue";
 
 /**
@@ -41,8 +41,6 @@ const addedOn = computed(() => new Date(props.connection.created_at).toLocaleDat
 const newWebhookUrl = computed(
     () => `https://dashboard.stripe.com/${props.connection.livemode ? "" : "test/"}webhooks/create`,
 );
-
-const linkClass = "font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300";
 
 // --- Status ---
 
@@ -134,10 +132,19 @@ const differences = computed(() =>
         })),
 );
 
-// What to say about the key after something could not be read from Stripe
-const keyHint = computed(() =>
-    props.connection.mode === "oauth" ? t("stripe.failed_hint_sign_in") : t("stripe.failed_hint_key"),
-);
+// The errors a key or a sign-in can be the cause of
+const ACCESS_ERRORS = ["PermissionException", "AuthenticationException", "StripeConnectionUnusable"];
+
+// What to do after something could not be read; only the owner is told how
+const advice = (error) => {
+    if (!props.connection.can_manage) return t("stripe.failed_hint_owner");
+    if (!ACCESS_ERRORS.includes(error)) return t("stripe.failed_try_again");
+
+    return props.connection.mode === "oauth" ? t("stripe.failed_hint_sign_in") : t("stripe.failed_hint_key");
+};
+
+// The plain words for the error, when there are any, then the advice
+const failureHint = ({ error, error_label: label }) => (label ? `${label}. ${advice(error)}` : advice(error));
 
 // --- Event delivery, history and the check with Stripe ---
 
@@ -152,15 +159,15 @@ const offersSetup = computed(
     () => !signsIn.value && (eventsSetup.value.state !== "ready" || !eventsSetup.value.api_version_current),
 );
 
-// The action that is under way
-const starting = ref(null);
+// The actions that are under way, each with its own flag
+const starting = reactive({});
 
 const start = (action) => {
-    starting.value = action;
+    starting[action] = true;
     router.post(
         route(`settings.stripe.connections.${action}`, props.connection.id),
         {},
-        { preserveScroll: true, onFinish: () => (starting.value = null) },
+        { preserveScroll: true, onFinish: () => (starting[action] = false) },
     );
 };
 
@@ -287,7 +294,7 @@ const disconnect = () => {
                 <p v-if="reconciliation.at" class="text-slate-600 dark:text-slate-400">
                     {{ t("stripe.check_last_finished", { when: ago(reconciliation.at) }) }}
                 </p>
-                <p class="text-slate-600 dark:text-slate-400">{{ keyHint }}</p>
+                <p class="text-slate-600 dark:text-slate-400">{{ failureHint(reconciliation) }}</p>
                 <p class="break-all text-xs text-slate-500 dark:text-slate-400">
                     {{ t("stripe.technical_detail", { error: reconciliation.error }) }}
                 </p>
@@ -311,7 +318,7 @@ const disconnect = () => {
             <SecondaryButton
                 v-if="connection.can_manage"
                 type="button"
-                :disabled="starting === 'reconcile'"
+                :disabled="starting.reconcile"
                 @click="start('reconcile')"
             >
                 {{ t("stripe.check_now") }}
@@ -345,7 +352,8 @@ const disconnect = () => {
                 <dd v-if="connection.can_manage" class="mt-1">
                     <button
                         type="button"
-                        class="text-sm font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
+                        class="text-sm"
+                        :class="linkClass"
                         @click="openHandOver"
                     >
                         {{ t("stripe.hand_over") }}
@@ -366,6 +374,7 @@ const disconnect = () => {
                 class="text-slate-600 dark:text-slate-400"
             >
                 {{ t("stripe.events_outdated") }}
+                <template v-if="connection.can_manage">{{ t("stripe.events_outdated_fix") }}</template>
             </p>
             <p
                 v-if="eventsSetup.state === 'ready' && connection.has_legacy_delivery"
@@ -376,7 +385,7 @@ const disconnect = () => {
 
             <template v-if="connection.can_manage">
                 <div v-if="offersSetup">
-                    <SecondaryButton type="button" :disabled="starting === 'events-setup'" @click="start('events-setup')">
+                    <SecondaryButton type="button" :disabled="starting['events-setup']" @click="start('events-setup')">
                         {{ t("stripe.events_set_up") }}
                     </SecondaryButton>
                     <p v-if="eventsSetup.state === 'manual'" class="mt-1 text-xs text-slate-600 dark:text-slate-400">
@@ -416,6 +425,9 @@ const disconnect = () => {
                     </div>
 
                     <form class="space-y-3" @submit.prevent="saveSecret">
+                        <p v-if="eventsSetup.state === 'ready'" class="text-slate-600 dark:text-slate-400">
+                            {{ t("stripe.events_secret_takes_over") }}
+                        </p>
                         <SecretField
                             :id="`stripe-webhook-secret-${connection.id}`"
                             v-model="secretForm.webhook_secret"
@@ -458,7 +470,7 @@ const disconnect = () => {
                 <template v-else>{{ t("stripe.history_state_none") }}</template>
             </p>
             <template v-if="connection.history.state === 'failed'">
-                <p class="text-slate-600 dark:text-slate-400">{{ keyHint }}</p>
+                <p class="text-slate-600 dark:text-slate-400">{{ failureHint(connection.history) }}</p>
                 <p v-if="connection.history.error" class="break-all text-xs text-slate-500 dark:text-slate-400">
                     {{ t("stripe.technical_detail", { error: connection.history.error }) }}
                 </p>
@@ -472,7 +484,7 @@ const disconnect = () => {
             <SecondaryButton
                 v-if="connection.can_manage && connection.history.state !== 'done'"
                 type="button"
-                :disabled="starting === 'history'"
+                :disabled="starting.history"
                 @click="start('history')"
             >
                 {{ connection.history.state ? t("stripe.history_continue") : t("stripe.history_import") }}
