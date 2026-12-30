@@ -7,7 +7,13 @@ import axios from "axios";
 import GoldNotice from "@/Components/License/GoldNotice.vue";
 import { useLicense } from "@/Composables/useLicense";
 import CallLog from "@/Components/Brain/Operator/CallLog.vue";
+import GeneralWorkSwitch from "@/Components/Brain/Projects/GeneralWorkSwitch.vue";
+import GoalProjectField from "@/Components/Brain/Projects/GoalProjectField.vue";
+import MonitorProjectNote from "@/Components/Brain/Projects/MonitorProjectNote.vue";
 import PlanProject from "@/Components/Brain/Projects/PlanProject.vue";
+import ProjectFilter from "@/Components/Brain/Projects/ProjectFilter.vue";
+import ProjectTag from "@/Components/Brain/Projects/ProjectTag.vue";
+import { useMonitorProject } from "@/Components/Brain/Projects/useMonitorProject";
 import { useOperatorState } from "@/Components/Brain/Operator/useOperatorState";
 
 const { t } = useI18n();
@@ -17,7 +23,18 @@ const autonomyLocked = computed(() => !can("brain_autonomy"));
 
 const props = defineProps({
     settings: Object,
+    // The active projects of Brain: [{ id, name }]. With none the page shows nothing about projects
+    projects: { type: Array, default: () => [] },
 });
+
+// Every load of the page asks for the chosen project
+const {
+    filter: projectFilter,
+    chosen: chosenProject,
+    params: projectParams,
+    choose: chooseProject,
+    get: getOfProject,
+} = useMonitorProject(() => props.projects, reloadForProject);
 
 // --- State ---
 const loading = ref(true);
@@ -32,6 +49,7 @@ let refreshInterval = null;
 const cronForm = reactive({
     enabled: props.settings?.cron_enabled || false,
     interval: props.settings?.cron_interval_minutes || 60,
+    generalWork: props.settings?.general_work_enabled ?? true,
 });
 const isSavingCron = ref(false);
 const cronSaved = ref(false);
@@ -47,7 +65,7 @@ const currentPage = ref(1);
 const activeTab = ref("overview"); // 'overview', 'tasks', 'logs', 'tools', 'goals', 'approvals'
 
 // Brain's own use of the connected tools: only the account owner has it, under GOLD
-const { state: operatorState, load: loadOperatorState } = useOperatorState();
+const { state: operatorState, load: loadOperatorState } = useOperatorState(() => projectParams.value);
 const callLog = ref(null);
 const brainTools = usePage().props.brainTools;
 
@@ -74,6 +92,7 @@ const addGoalForm = reactive({
     title: "",
     description: "",
     priority: "medium",
+    project: null,
 });
 const editGoalForm = reactive({
     id: null,
@@ -94,7 +113,7 @@ const pendingApprovalsCount = computed(() => approvalsData.value.length);
 async function fetchApprovals() {
     approvalsLoading.value = true;
     try {
-        const { data } = await axios.get("/brain/api/approvals");
+        const data = await getOfProject("/brain/api/approvals");
         approvalsData.value = data.approvals || [];
     } catch (e) {
         console.warn("Approvals fetch failed", e);
@@ -146,7 +165,7 @@ const CRON_INTERVALS = [
 // --- Fetch Data ---
 async function fetchMonitorData() {
     try {
-        const { data } = await axios.get("/brain/api/monitor");
+        const data = await getOfProject("/brain/api/monitor");
         monitorData.value = data;
         lastUpdated.value = new Date();
     } catch (e) {
@@ -162,9 +181,7 @@ async function fetchLogs() {
         const params = { page: currentPage.value };
         if (logFilters.agent) params.agent = logFilters.agent;
         if (logFilters.status) params.status = logFilters.status;
-        const { data } = await axios.get("/brain/api/monitor/logs", {
-            params,
-        });
+        const data = await getOfProject("/brain/api/monitor/logs", params);
         logsData.value = data;
     } catch (e) {
         console.error("Logs fetch failed:", e);
@@ -179,6 +196,9 @@ async function saveCronSettings() {
         await axios.put("/brain/api/monitor/cron", {
             cron_enabled: cronForm.enabled,
             cron_interval_minutes: cronForm.interval,
+            ...(props.projects.length
+                ? { general_work_enabled: cronForm.generalWork }
+                : {}),
         });
         cronSaved.value = true;
         setTimeout(() => (cronSaved.value = false), 2000);
@@ -193,7 +213,7 @@ async function saveCronSettings() {
 async function fetchGoals() {
     goalsLoading.value = true;
     try {
-        const { data } = await axios.get("/brain/api/goals");
+        const data = await getOfProject("/brain/api/goals");
         goalsData.value = data;
     } catch (e) {
         console.error("Goals fetch failed:", e);
@@ -211,6 +231,11 @@ async function updateGoalStatus(goalId, newStatus) {
     }
 }
 
+function openAddGoal() {
+    addGoalForm.project = chosenProject.value?.id ?? null;
+    showAddGoalModal.value = true;
+}
+
 async function createGoal() {
     goalSaving.value = true;
     try {
@@ -218,6 +243,9 @@ async function createGoal() {
             title: addGoalForm.title,
             description: addGoalForm.description || null,
             priority: addGoalForm.priority,
+            ...(props.projects.length
+                ? { project_id: addGoalForm.project }
+                : {}),
         });
         showAddGoalModal.value = false;
         addGoalForm.title = "";
@@ -355,12 +383,29 @@ function formatDate(dateStr) {
 }
 
 // --- Lifecycle ---
-onMounted(() => {
+function loadAll() {
     fetchMonitorData();
     fetchLogs();
     fetchKpiData();
     fetchApprovals();
     fetchOperatorState();
+}
+
+// Nothing of the earlier choice may stand under the name of the new one
+function reloadForProject() {
+    loading.value = true;
+    monitorData.value = null;
+    logsData.value = null;
+    goalsData.value = null;
+    kpiData.value = null;
+    approvalsData.value = [];
+    currentPage.value = 1;
+    loadAll();
+    if (activeTab.value === "goals") fetchGoals();
+}
+
+onMounted(() => {
+    loadAll();
     refreshInterval = setInterval(() => {
         if (autoRefresh.value) {
             fetchMonitorData();
@@ -395,7 +440,7 @@ function goToPage(page) {
 
 async function fetchKpiData() {
     try {
-        const { data } = await axios.get("/brain/api/kpi");
+        const data = await getOfProject("/brain/api/kpi");
         if (data.success) {
             kpiData.value = data.data;
         }
@@ -463,6 +508,16 @@ function trendClass(trend, higherIsBetter = true) {
                                 )
                             }}
                         </p>
+                        <div v-if="projects.length" class="mt-2 max-w-52">
+                            <ProjectFilter
+                                class="w-full"
+                                :projects="projects"
+                                :model-value="projectFilter"
+                                :all-label="t('brain.projects.knowledge.all')"
+                                :none-label="t('brain.projects.chat.none')"
+                                @update:model-value="chooseProject"
+                            />
+                        </div>
                     </div>
                 </div>
                 <!-- Live indicator + Auto-refresh toggle -->
@@ -550,6 +605,11 @@ function trendClass(trend, higherIsBetter = true) {
             </div>
 
             <template v-else>
+                <MonitorProjectNote
+                    :filter="projectFilter"
+                    :project="chosenProject"
+                />
+
                 <!-- ============ TOP STATS ROW ============ -->
                 <div
                     class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
@@ -1069,6 +1129,13 @@ function trendClass(trend, higherIsBetter = true) {
                                         ·
                                         {{ kpiData.crm.conversion_rate }}%</span
                                     >
+                                    <span v-if="chosenProject" class="block">
+                                        {{
+                                            t(
+                                                "brain.projects.monitor.whole_account",
+                                            )
+                                        }}
+                                    </span>
                                 </div>
                             </div>
                             <!-- Revenue 30d (Brain 2.0) -->
@@ -1426,6 +1493,12 @@ function trendClass(trend, higherIsBetter = true) {
                                     </select>
                                 </div>
 
+                                <GeneralWorkSwitch
+                                    v-if="projects.length"
+                                    v-model="cronForm.generalWork"
+                                    class="basis-full"
+                                />
+
                                 <!-- Save button -->
                                 <button
                                     @click="saveCronSettings"
@@ -1593,6 +1666,10 @@ function trendClass(trend, higherIsBetter = true) {
                                             >
                                                 {{ snap.campaign_title }}
                                             </h4>
+                                            <ProjectTag
+                                                v-if="projectFilter === 'all'"
+                                                :name="snap.project"
+                                            />
                                             <p
                                                 class="text-xs text-gray-500 dark:text-gray-400"
                                             >
@@ -1957,6 +2034,10 @@ function trendClass(trend, higherIsBetter = true) {
                                             >({{ activityBy(activity) }})</span
                                         >
                                     </p>
+                                    <ProjectTag
+                                        v-if="projectFilter === 'all'"
+                                        :name="activity.project"
+                                    />
                                     <p
                                         v-if="
                                             activity.metadata?.error ||
@@ -2117,6 +2198,10 @@ function trendClass(trend, higherIsBetter = true) {
                                                 {{ log.action }}
                                             </span>
                                         </div>
+                                        <ProjectTag
+                                            v-if="projectFilter === 'all'"
+                                            :name="log.project"
+                                        />
                                         <p
                                             v-if="log.error_message"
                                             class="mt-0.5 truncate text-xs text-red-500"
@@ -2210,6 +2295,8 @@ function trendClass(trend, higherIsBetter = true) {
                 <CallLog
                     v-if="activeTab === 'tools' && showsToolCalls"
                     ref="callLog"
+                    :key="projectFilter"
+                    :project="projectParams"
                     :pending="operatorState.pending"
                     :stopped="operatorState.stopped"
                     @changed="fetchOperatorState"
@@ -2307,9 +2394,9 @@ function trendClass(trend, higherIsBetter = true) {
                             </div>
                         </div>
 
+                        <!-- A proposed goal has no plan, only its project -->
                         <PlanProject
-                            v-if="approval.plan"
-                            :plan="approval.plan"
+                            :plan="approval.plan ?? approval"
                             class="mt-3 text-gray-500 dark:text-gray-400"
                         />
 
@@ -2393,7 +2480,7 @@ function trendClass(trend, higherIsBetter = true) {
                             🎯 {{ t("brain.goals.title", "Cele") }}
                         </h3>
                         <button
-                            @click="showAddGoalModal = true"
+                            @click="openAddGoal"
                             class="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-violet-700"
                         >
                             <svg
@@ -2448,7 +2535,7 @@ function trendClass(trend, higherIsBetter = true) {
                             {{ t("brain.goals.no_goals", "No active goals") }}
                         </p>
                         <button
-                            @click="showAddGoalModal = true"
+                            @click="openAddGoal"
                             class="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-violet-700"
                         >
                             {{ t("brain.goals.add_goal", "Add Goal") }}
@@ -2517,6 +2604,10 @@ function trendClass(trend, higherIsBetter = true) {
                                                 >{{ goal.priority }}</span
                                             >
                                         </div>
+                                        <ProjectTag
+                                            v-if="projectFilter === 'all'"
+                                            :name="goal.project"
+                                        />
                                         <p
                                             v-if="goal.description"
                                             class="mt-1 text-xs text-gray-500 dark:text-gray-400"
@@ -2763,6 +2854,11 @@ function trendClass(trend, higherIsBetter = true) {
                                             </option>
                                         </select>
                                     </div>
+                                    <GoalProjectField
+                                        v-if="projects.length"
+                                        v-model="addGoalForm.project"
+                                        :projects="projects"
+                                    />
                                 </div>
                                 <div class="mt-6 flex justify-end gap-3">
                                     <button

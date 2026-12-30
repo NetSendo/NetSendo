@@ -5,7 +5,7 @@ namespace App\Services\Brain\Skills;
 use App\Models\AiBrainSettings;
 use App\Models\CrmContact;
 use App\Models\User;
-use App\Services\Brain\Projects\ProjectContext;
+use App\Services\Brain\Projects\ProjectLists;
 
 /**
  * ResearchSkill — Provides research-awareness to the Brain orchestrator.
@@ -136,12 +136,11 @@ PROMPT;
         }
 
         $tasks = [];
-        // The CRM belongs to no project
-        $ofCrm = ProjectContext::wholeAccount($user);
-        $ofCrmForOwner = ProjectContext::ownerWholeAccount($user);
+        // The CRM belongs to no project, so only general work takes these tasks (as in MarketingSalesSkill)
+        $project = app(ProjectLists::class)->pickingFor($user);
 
         // Check if user has companies without enriched data
-        $emptyCompanies = \App\Models\CrmCompany::forUser($user->id)
+        $emptyCompanies = $project ? 0 : \App\Models\CrmCompany::forUser($user->id)
             ->whereNull('website')
             ->limit(5)
             ->count();
@@ -149,24 +148,24 @@ PROMPT;
         if ($emptyCompanies > 0) {
             $tasks[] = [
                 'id' => 'research_enrich_companies',
-                'title' => trans_choice('brain.research.task_enrich_companies', $emptyCompanies, ['count' => $emptyCompanies]) . $ofCrmForOwner,
+                'title' => trans_choice('brain.research.task_enrich_companies', $emptyCompanies, ['count' => $emptyCompanies]),
                 'category' => 'company_research',
                 'priority' => 'medium',
                 'agent' => 'research',
-                'action' => "Research and enrich {$emptyCompanies} companies in CRM{$ofCrm} that are missing website and industry data",
+                'action' => "Research and enrich {$emptyCompanies} companies in CRM that are missing website and industry data",
             ];
         }
 
         // Check if there are hot leads worth researching
-        $hotLeads = CrmContact::forUser($user->id)->hotLeads()->count();
+        $hotLeads = $project ? 0 : CrmContact::forUser($user->id)->hotLeads()->count();
         if ($hotLeads > 0) {
             $tasks[] = [
                 'id' => 'research_hot_leads',
-                'title' => __('brain.research.task_research_leads', ['count' => $hotLeads]) . $ofCrmForOwner,
+                'title' => __('brain.research.task_research_leads', ['count' => $hotLeads]),
                 'category' => 'company_research',
                 'priority' => 'medium',
                 'agent' => 'research',
-                'action' => "Research the companies of {$hotLeads} hot leads{$ofCrm} to prepare for sales outreach",
+                'action' => "Research the companies of {$hotLeads} hot leads to prepare for sales outreach",
             ];
         }
 

@@ -10495,6 +10495,13 @@
             "plan": {
                 "sender": "Sender",
                 "outside": "Outside the project"
+            },
+            "monitor": {
+                "of_project": "Numbers and lists of project {name}. The CRM always counts for the whole account.",
+                "of_none": "The numbers are those of the whole account. The lists show only what has no project.",
+                "whole_account": "whole account",
+                "general_work": "General work on the whole account",
+                "general_work_hint": "When this is off, Brain does not look for things to do outside your projects on its own. Goals you set yourself keep running either way."
             }
         }
     },

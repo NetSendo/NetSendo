@@ -23,6 +23,21 @@ final class ProjectLabels
     }
 
     /**
+     * The name alone, as `project`; null for a row with none.
+     *
+     * @param  iterable<Model>  $rows  rows of this user with a brain_project_id, not saved afterwards
+     */
+    public function name(int $userId, iterable $rows): void
+    {
+        $rows = Collection::make($rows);
+        $names = $this->names($userId, $rows);
+
+        foreach ($rows as $row) {
+            $row->setAttribute('project', $names->get($row->brain_project_id));
+        }
+    }
+
+    /**
      * Prepares conversations for an answer or a page: without the flags Brain keeps in the context,
      * and with their project unless the reader must not see any.
      *

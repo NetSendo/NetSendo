@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\FiltersByBrainProject;
 use App\Licensing\Feature;
 use App\Models\AiActionPlan;
 use App\Models\AiBrainActivityLog;
@@ -35,6 +36,7 @@ use App\Services\Brain\Skills\ResearchSkill;
 use App\Services\LicenseService;
 use Closure;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -42,6 +44,8 @@ use Illuminate\Support\Facades\Log;
 
 class BrainController extends Controller
 {
+    use FiltersByBrainProject;
+
     public function __construct(
         protected AgentOrchestrator $orchestrator,
         protected KnowledgeBaseService $knowledgeBase,
@@ -544,23 +548,6 @@ class BrainController extends Controller
         return response()->json(['moved' => $moved]);
     }
 
-    /**
-     * Only an active project of the user can receive an entry. $current is the one an entry is
-     * in already: a form may send it back, also after that project was archived.
-     */
-    private function activeProject(Request $request, ProjectDirectory $projects, ?int $current = null): Closure
-    {
-        return function (string $attribute, mixed $value, Closure $fail) use ($request, $projects, $current) {
-            if ($current !== null && ($value === $current || $value === (string) $current)) {
-                return;
-            }
-
-            if ($projects->find($request->user()->id, $value) === null) {
-                $fail('validation.exists')->translate();
-            }
-        };
-    }
-
     /** The `project` parameter of a list: what belongs to an archived project must stay reachable. */
     private function projectFilter(Request $request): ?int
     {
@@ -596,6 +583,24 @@ class BrainController extends Controller
     private function showsProjects(Request $request, ProjectDirectory $projects): bool
     {
         return $projects->shownIn($request, $request->user()->id);
+    }
+
+    /**
+     * Lets the rows of the Monitor name their project. For an account without active projects
+     * nothing is added.
+     *
+     * @param  iterable<Model>  $rows  not saved afterwards
+     * @return bool whether the rows have a `project` now
+     */
+    private function nameProjects(Request $request, ProjectDirectory $projects, iterable $rows): bool
+    {
+        if (! $projects->hasAny($request->user()->id)) {
+            return false;
+        }
+
+        app(ProjectLabels::class)->name($request->user()->id, $rows);
+
+        return true;
     }
 
     /**
@@ -647,14 +652,17 @@ class BrainController extends Controller
 
     /**
      * Get action plans.
-     * GET /api/brain/plans
+     * GET /api/brain/plans?project=<id>|none
+     *
+     * In the public API of an account without projects the parameter means nothing, as before.
      */
     public function plans(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $user = $request->user();
         $status = $request->query('status');
+        $chosen = $this->showsProjects($request, $projects) ? $this->chosenProject($request, $projects) : null;
 
-        $query = AiActionPlan::forUser($user->id)
+        $query = $this->ofChosenProject(AiActionPlan::forUser($user->id), $chosen)
             ->with(['steps', 'pendingApproval'])
             ->orderByDesc('created_at');
 
@@ -737,19 +745,22 @@ class BrainController extends Controller
 
     /**
      * Approval Center: list pending approvals (plans + goal proposals).
-     * GET /brain/api/approvals
+     * GET /brain/api/approvals?project=<id>|none
      */
-    public function approvals(Request $request): JsonResponse
+    public function approvals(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $userId = $request->user()->id;
 
-        $approvals = AiPendingApproval::where('user_id', $userId)
+        $waiting = $this->ofChosenProject(AiPendingApproval::where('user_id', $userId), $this->chosenProject($request, $projects))
             ->where('status', 'pending')
             ->where('expires_at', '>', now())
             ->with(['plan.steps', 'plan.project'])
             ->orderByDesc('created_at')
-            ->get()
-            ->map(function (AiPendingApproval $approval) {
+            ->get();
+        $named = $this->nameProjects($request, $projects, $waiting);
+
+        $approvals = $waiting
+            ->map(function (AiPendingApproval $approval) use ($named) {
                 // Goal proposals store a JSON payload in `summary` and have no plan
                 $goalData = null;
                 if (!$approval->ai_action_plan_id) {
@@ -767,6 +778,7 @@ class BrainController extends Controller
                     'channel' => $approval->channel,
                     'created_at' => $approval->created_at,
                     'expires_at' => $approval->expires_at,
+                    ...$named ? ['project' => $approval->project] : [],
                     'summary' => $goalData ? null : $approval->summary,
                     'goal' => $goalData,
                     'plan' => $plan ? [
@@ -865,15 +877,16 @@ class BrainController extends Controller
 
     /**
      * Get user's goals.
-     * GET /brain/api/goals
+     * GET /brain/api/goals?project=<id>|none
      */
-    public function goals(Request $request): JsonResponse
+    public function goals(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $user = $request->user();
         $status = $request->query('status');
+        $chosen = $this->chosenProject($request, $projects);
 
         try {
-            $query = AiGoal::forUser($user->id)
+            $query = $this->ofChosenProject(AiGoal::forUser($user->id), $chosen)
                 ->withCount('plans')
                 ->orderByDesc('created_at');
 
@@ -882,6 +895,7 @@ class BrainController extends Controller
             }
 
             $goals = $query->paginate(20);
+            $this->nameProjects($request, $projects, $goals->items());
 
             return response()->json($goals);
         } catch (\Exception $e) {
@@ -1291,21 +1305,33 @@ class BrainController extends Controller
 
     /**
      * Get Orchestration Monitor data — live status of Brain and agents.
-     * GET /brain/api/monitor
+     * GET /brain/api/monitor?project=<id>|none
+     *
+     * The lists show the rows of the project, or those of none. The numbers are the project's; with
+     * `none`, as without the parameter, they are the account's, like those of kpi().
      */
-    public function orchestrationMonitor(Request $request): JsonResponse
+    public function orchestrationMonitor(Request $request, ProjectDirectory $projects): JsonResponse
+    {
+        $chosen = $this->chosenProject($request, $projects);
+
+        // NO_PROJECT is no id
+        return CurrentProject::runId($chosen ?: null, fn () => $this->monitorData($request, $projects, $chosen));
+    }
+
+    /** @param  ?int  $chosen  as chosenProject() gives it, for the lists; the numbers follow the current project */
+    private function monitorData(Request $request, ProjectDirectory $projects, ?int $chosen): JsonResponse
     {
         $user = $request->user();
         $settings = AiBrainSettings::getForUser($user->id);
 
         // Agent registry info
         $agents = collect($this->orchestrator->getAgents())->map(function ($agent, $name) use ($user) {
-            $lastLog = AiExecutionLog::forUser($user->id)
+            $lastLog = AiExecutionLog::forUser($user->id)->ofCurrentProject()
                 ->forAgent($name)
                 ->orderByDesc('created_at')
                 ->first();
 
-            $todayLogs = AiExecutionLog::forUser($user->id)
+            $todayLogs = AiExecutionLog::forUser($user->id)->ofCurrentProject()
                 ->forAgent($name)
                 ->whereDate('created_at', today())
                 ->get();
@@ -1327,25 +1353,25 @@ class BrainController extends Controller
 
         // Plan stats
         $planStats = [
-            'total' => AiActionPlan::forUser($user->id)->count(),
-            'today' => AiActionPlan::forUser($user->id)->whereDate('created_at', today())->count(),
-            'active' => AiActionPlan::forUser($user->id)->active()->count(),
-            'completed' => AiActionPlan::forUser($user->id)->withStatus('completed')->count(),
-            'failed' => AiActionPlan::forUser($user->id)->withStatus('failed')->count(),
-            'pending' => AiActionPlan::forUser($user->id)->pending()->count(),
+            'total' => AiActionPlan::forUser($user->id)->ofCurrentProject()->count(),
+            'today' => AiActionPlan::forUser($user->id)->ofCurrentProject()->whereDate('created_at', today())->count(),
+            'active' => AiActionPlan::forUser($user->id)->ofCurrentProject()->active()->count(),
+            'completed' => AiActionPlan::forUser($user->id)->ofCurrentProject()->withStatus('completed')->count(),
+            'failed' => AiActionPlan::forUser($user->id)->ofCurrentProject()->withStatus('failed')->count(),
+            'pending' => AiActionPlan::forUser($user->id)->ofCurrentProject()->pending()->count(),
             // The "Plans today" card shows today's split, not the all-time totals under today's count
-            'completed_today' => AiActionPlan::forUser($user->id)->withStatus('completed')->whereDate('created_at', today())->count(),
-            'failed_today' => AiActionPlan::forUser($user->id)->withStatus('failed')->whereDate('created_at', today())->count(),
+            'completed_today' => AiActionPlan::forUser($user->id)->ofCurrentProject()->withStatus('completed')->whereDate('created_at', today())->count(),
+            'failed_today' => AiActionPlan::forUser($user->id)->ofCurrentProject()->withStatus('failed')->whereDate('created_at', today())->count(),
         ];
 
         // Today's token usage — real values with cost estimation
-        $tokensToday = AiExecutionLog::forUser($user->id)
+        $tokensToday = AiExecutionLog::forUser($user->id)->ofCurrentProject()
             ->whereDate('created_at', today())
             ->selectRaw('COALESCE(SUM(tokens_input), 0) as input, COALESCE(SUM(tokens_output), 0) as output')
             ->first();
 
         // Per-model token breakdown with cost estimation
-        $tokensByModel = AiExecutionLog::forUser($user->id)
+        $tokensByModel = AiExecutionLog::forUser($user->id)->ofCurrentProject()
             ->whereDate('created_at', today())
             ->whereNotNull('model_used')
             ->selectRaw('model_used, COALESCE(SUM(tokens_input), 0) as input, COALESCE(SUM(tokens_output), 0) as output')
@@ -1369,13 +1395,17 @@ class BrainController extends Controller
         $totalCostUsd = $tokensByModel->sum('cost_usd');
 
         // Recent activity logs (last 20)
-        $recentActivity = AiBrainActivityLog::forUser($user->id)
+        $recentActivity = $this->ofChosenProject(AiBrainActivityLog::forUser($user->id), $chosen)
+            // Brain logs the start of an answer before it knows the project, and its end with the
+            // project: under a filter a start would stand there as work that never ended
+            ->when($chosen !== null, fn ($query) => $query->where('event_type', '!=', 'brain_start'))
             ->orderByDesc('created_at')
             ->limit(20)
             ->get();
+        $named = $this->nameProjects($request, $projects, $recentActivity);
 
         // Last Brain activity
-        $lastActivity = AiExecutionLog::forUser($user->id)
+        $lastActivity = AiExecutionLog::forUser($user->id)->ofCurrentProject()
             ->orderByDesc('created_at')
             ->first();
 
@@ -1388,7 +1418,7 @@ class BrainController extends Controller
 
         // Currently executing plan? One that stopped moving hours ago is no current work
         // (brain:close-stale-plans marks it failed)
-        $executingPlan = AiActionPlan::forUser($user->id)
+        $executingPlan = AiActionPlan::forUser($user->id)->ofCurrentProject()
             ->running()
             ->with('steps')
             ->latest('started_at')
@@ -1411,11 +1441,13 @@ class BrainController extends Controller
         }
 
         // Recent execution logs for dashboard feed (last 5)
-        $recentLogs = AiExecutionLog::forUser($user->id)
+        $recentLogs = $this->ofChosenProject(AiExecutionLog::forUser($user->id), $chosen)
             ->with('plan')
             ->orderByDesc('created_at')
             ->limit(5)
-            ->get()
+            ->get();
+        $this->nameProjects($request, $projects, $recentLogs);
+        $recentLogs = $recentLogs
             ->map(fn($log) => [
                 'id'         => $log->id,
                 'agent'      => $log->agent_type,
@@ -1423,14 +1455,21 @@ class BrainController extends Controller
                 'status'     => $log->status,
                 'created_at' => $log->created_at,
                 'plan_desc'  => $log->plan?->description ?? $log->plan?->intent,
+                ...$named ? ['project' => $log->project] : [],
             ]);
 
         // Last situation analysis
-        $lastAnalysis = AiBrainActivityLog::forUser($user->id)
+        $lastAnalysis = $this->ofChosenProject(AiBrainActivityLog::forUser($user->id), $chosen)
             ->where('event_type', 'situation_analysis')
             ->where('status', 'completed')
             ->orderByDesc('created_at')
             ->first();
+
+        $snapshots = $this->ofChosenProject(AiPerformanceSnapshot::forUser($user->id), $chosen)
+            ->orderByDesc('captured_at')
+            ->limit(10)
+            ->get();
+        $this->nameProjects($request, $projects, $snapshots);
 
         return response()->json([
             'brain' => [
@@ -1442,8 +1481,8 @@ class BrainController extends Controller
                 'effective_mode' => $settings->effectiveMode(),
                 'dry_run_mode' => (bool) (($settings->preferences ?? [])['dry_run_mode'] ?? false),
                 // The latest of the stored timestamp (cron runs) and the latest logged AI work
-                // (the chat does not update the stored one)
-                'last_activity_at' => collect([$settings->last_activity_at, $lastActivity?->created_at])->filter()->max(),
+                // (the chat does not update the stored one). The stored one is the account's
+                'last_activity_at' => collect([CurrentProject::get() ? null : $settings->last_activity_at, $lastActivity?->created_at])->filter()->max(),
                 'is_active_flag' => $settings->is_active,
             ],
             'current_task' => $currentTask,
@@ -1473,10 +1512,7 @@ class BrainController extends Controller
                 ResearchSkill::getSuggestedTasks($user),
             ),
             'task_categories' => MarketingSalesSkill::getTaskCategories(),
-            'performance_snapshots' => AiPerformanceSnapshot::forUser($user->id)
-                ->orderByDesc('captured_at')
-                ->limit(10)
-                ->get()
+            'performance_snapshots' => $snapshots
                 ->map(fn($s) => [
                     'id' => $s->id,
                     'campaign_title' => $s->campaign_title,
@@ -1491,6 +1527,7 @@ class BrainController extends Controller
                     'what_to_improve' => $s->what_to_improve,
                     'campaign_sent_at' => $s->campaign_sent_at,
                     'captured_at' => $s->captured_at,
+                    ...$named ? ['project' => $s->project] : [],
                 ]),
             'timestamp' => now()->toISOString(),
         ]);
@@ -1498,13 +1535,13 @@ class BrainController extends Controller
 
     /**
      * Get paginated execution logs for the Orchestration Monitor.
-     * GET /brain/api/monitor/logs
+     * GET /brain/api/monitor/logs?project=<id>|none
      */
-    public function orchestrationLogs(Request $request): JsonResponse
+    public function orchestrationLogs(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $user = $request->user();
 
-        $query = AiExecutionLog::forUser($user->id)
+        $query = $this->ofChosenProject(AiExecutionLog::forUser($user->id), $this->chosenProject($request, $projects))
             ->with(['plan:id,title,agent_type,status', 'step:id,title,action_type,status'])
             ->orderByDesc('created_at');
 
@@ -1522,7 +1559,10 @@ class BrainController extends Controller
             $query->where('created_at', '<=', $to);
         }
 
-        return response()->json($query->paginate(30));
+        $logs = $query->paginate(30);
+        $this->nameProjects($request, $projects, $logs->items());
+
+        return response()->json($logs);
     }
 
     /**
@@ -1607,14 +1647,9 @@ class BrainController extends Controller
      */
     public function kpi(Request $request, ProjectDirectory $projects): JsonResponse
     {
-        $project = $request->query('project');
-
-        if ($project !== 'none') {
-            $request->validate(['project' => ['nullable', $this->activeProject($request, $projects)]]);
-        }
-
+        // NO_PROJECT is no id
         return CurrentProject::runId(
-            $project === null || $project === 'none' ? null : (int) $project,
+            $this->chosenProject($request, $projects) ?: null,
             fn () => $this->kpiFigures($request->user()),
         );
     }

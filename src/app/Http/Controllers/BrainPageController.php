@@ -152,10 +152,13 @@ class BrainPageController extends Controller
         $settings = AiBrainSettings::getForUser($user->id);
 
         return Inertia::render('Brain/Monitor', [
+            // What the page can be narrowed to; none means it shows nothing about projects
+            'projects' => app(ProjectDirectory::class)->active($user->id)->map->only(['id', 'name'])->values(),
             'settings' => [
                 'work_mode' => $settings->work_mode ?? 'semi_auto',
                 'cron_enabled' => (bool) $settings->cron_enabled,
                 'cron_interval_minutes' => (int) ($settings->cron_interval_minutes ?? 60),
+                'general_work_enabled' => $settings->general_work_enabled,
                 'is_active' => (bool) $settings->is_active,
                 'task_token_limit' => $settings->taskTokenLimit(),
                 'tokens_used_today' => $settings->tokensUsedToday(),

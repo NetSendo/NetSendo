@@ -10075,6 +10075,13 @@
             "plan": {
                 "sender": "Remitente",
                 "outside": "Fuera del proyecto"
+            },
+            "monitor": {
+                "of_project": "Cifras y listas del proyecto {name}. El CRM cuenta siempre para toda la cuenta.",
+                "of_none": "Las cifras son de toda la cuenta. Las listas muestran solo lo que no tiene proyecto.",
+                "whole_account": "toda la cuenta",
+                "general_work": "Trabajo general en toda la cuenta",
+                "general_work_hint": "Si está desactivado, Brain no busca por su cuenta qué hacer fuera de tus proyectos. Los objetivos que fijas tú siguen en marcha en ambos casos."
             }
         }
     },

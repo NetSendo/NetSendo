@@ -6,8 +6,10 @@ import { askOperator } from "./requests";
  * How Brain may use the connected tools now: the mode, the switch that stops everything, the
  * limits with today's use and the calls that wait for the owner. The server's answer is the only
  * copy: what a save answers is always shown, and a read that overlaps a save is dropped.
+ *
+ * @param {() => object} params  `{ project }` narrows the waiting calls to one project of Brain, or to "none"
  */
-export function useOperatorState() {
+export function useOperatorState(params = () => ({})) {
     const { t } = useI18n();
     const state = ref(null);
     // Why the state could not be read
@@ -21,7 +23,7 @@ export function useOperatorState() {
     const load = async () => {
         const mine = ++reads;
         const before = writes;
-        const { answer, failure: refused } = await askOperator(t, "get", "state");
+        const { answer, failure: refused } = await askOperator(t, "get", "state", { params: params() });
 
         if (mine !== reads) return;
         // Read while something was being saved: it may tell how things were before

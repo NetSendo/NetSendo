@@ -9724,6 +9724,13 @@
             "plan": {
                 "sender": "Absender",
                 "outside": "Außerhalb des Projekts"
+            },
+            "monitor": {
+                "of_project": "Zahlen und Listen des Projekts {name}. Das CRM zählt immer für das gesamte Konto.",
+                "of_none": "Die Zahlen gelten für das gesamte Konto. Die Listen zeigen nur, was zu keinem Projekt gehört.",
+                "whole_account": "gesamtes Konto",
+                "general_work": "Allgemeine Arbeit für das gesamte Konto",
+                "general_work_hint": "Ist dies ausgeschaltet, sucht Brain außerhalb Ihrer Projekte nicht selbst nach Aufgaben. Ziele, die Sie selbst setzen, laufen in beiden Fällen weiter."
             }
         }
     },

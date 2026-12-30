@@ -13,7 +13,6 @@ use App\Models\AiIntegration;
 use App\Models\AiPerformanceSnapshot;
 use App\Models\BrainProject;
 use App\Models\ContactList;
-use App\Models\CrmCompany;
 use App\Models\CrmContact;
 use App\Models\CrmDeal;
 use App\Models\CrmPipeline;
@@ -42,7 +41,6 @@ use App\Services\Brain\PerformanceTracker;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Brain\SituationAnalyzer;
-use App\Services\Brain\Skills\ResearchSkill;
 use App\Services\Brain\TaskScorer;
 use App\Services\Brain\Telegram\TelegramBotService;
 use App\Services\Brain\WeeklyDigestService;
@@ -891,22 +889,6 @@ class ProjectNumbersTest extends TestCase
             ])),
             json_encode($this->autoContext(null, 'analytics')),
         );
-    }
-
-    public function test_research_tasks_say_that_the_crm_is_the_whole_accounts(): void
-    {
-        $gapli = $this->project('GAPLI');
-        $this->crm();
-        CrmCompany::create(['user_id' => $this->user->id, 'name' => 'Company']);
-        AiBrainSettings::getForUser($this->user->id)->update(['serpapi_api_key' => 'test', 'perplexity_api_key' => 'test']);
-        $tasks = fn (?BrainProject $project) => CurrentProject::run($project, fn () => ResearchSkill::getSuggestedTasks($this->user));
-
-        [$companies, $leads] = $tasks($gapli);
-        $this->assertStringContainsString('1 companies in CRM (whole account) that are', $companies['action']);
-        $this->assertStringContainsString('1 hot leads (whole account) to', $leads['action']);
-        $this->assertStringEndsWith(' (whole account)', $companies['title']);
-        $this->assertStringEndsWith(' (whole account)', $leads['title']);
-        $this->assertStringNotContainsString('whole account', json_encode($tasks(null)));
     }
 
     // --- Goals in an answer ---
