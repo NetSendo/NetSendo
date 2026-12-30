@@ -37,10 +37,10 @@ class CampaignCalendarService
         $weekStart = now()->startOfWeek(Carbon::MONDAY)->addWeek();
 
         // Check if we already have a plan for this week
-        // A project's run asks only about its own entries; without one every entry counts
+        // Each project plans its own week, and general work the week of the entries of no project
         $existingCount = AiCampaignCalendar::forUser($user->id)
             ->forWeek($weekStart)
-            ->when(CurrentProject::id(), fn ($query, $projectId) => $query->inProject($projectId))
+            ->inProject(CurrentProject::id())
             ->count();
 
         if ($existingCount > 0) {

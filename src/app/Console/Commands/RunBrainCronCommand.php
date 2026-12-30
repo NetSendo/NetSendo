@@ -20,7 +20,6 @@ use App\Services\Brain\PerformanceTracker;
 use App\Services\Brain\TaskScorer;
 use App\Services\Brain\TaskTokenBudget;
 use App\Services\Brain\CampaignCalendarService;
-use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\WeeklyDigestService;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Telegram\TelegramBotService;
@@ -658,19 +657,18 @@ class RunBrainCronCommand extends Command
         $strategy = $settings->getStrategyForAgent('campaign');
         $maxPerWeek = $strategy['max_sends_per_week'] ?? 5;
 
-        // Count campaigns already executed this week. With projects each entry asks only the
-        // calendar of its own project (or of none), so a full one does not stop the others
+        // Count campaigns already executed this week. Each entry asks only the calendar of its
+        // own project (or of none), so a full one does not stop the others
         $weekStart = now()->startOfWeek(\Carbon\Carbon::MONDAY);
-        $perProject = app(ProjectDirectory::class)->hasAny($user->id);
         $remainingSlots = [];
         $skippedCount = 0;
 
         foreach ($dueEntries as $entry) {
-            $group = $perProject ? (int) $entry->brain_project_id : 0;
+            $group = (int) $entry->brain_project_id;
             $remainingSlots[$group] ??= max(0, $maxPerWeek - AiCampaignCalendar::forUser($user->id)
                 ->where('status', 'completed')
                 ->where('planned_date', '>=', $weekStart)
-                ->when($perProject, fn ($query) => $query->inProject($entry->brain_project_id))
+                ->inProject($entry->brain_project_id)
                 ->count());
 
             if ($remainingSlots[$group] === 0) {

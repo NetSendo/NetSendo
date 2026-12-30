@@ -333,9 +333,9 @@ class SendQuotaTest extends TestCase
         $this->assertSame('draft', $second->fresh()->status);
     }
 
-    public function test_the_calendar_of_an_account_without_projects_counts_every_entry(): void
+    public function test_an_entry_of_no_project_is_held_only_by_entries_of_no_project(): void
     {
-        // An archived project leaves the account without projects, and its old entries count as before
+        // Also when the only project is archived: its entries are not entries of no project
         $old = $this->project('Old');
         foreach (range(1, 5) as $i) {
             $this->calendarEntry($old, 'completed');
@@ -345,31 +345,78 @@ class SendQuotaTest extends TestCase
 
         $this->runDueEntries();
 
+        $this->assertSame('pending_approval', $due->fresh()->status);
+    }
+
+    public function test_the_calendar_of_an_account_without_projects_counts_as_before(): void
+    {
+        foreach (range(1, 5) as $i) {
+            $this->calendarEntry(null, 'completed');
+        }
+        $due = $this->calendarEntry(null, 'draft');
+
+        $this->runDueEntries();
+
         $this->assertSame('draft', $due->fresh()->status);
     }
 
-    public function test_next_week_is_planned_per_current_project(): void
+    private function plannedNextWeek(?BrainProject $project): AiCampaignCalendar
+    {
+        $nextWeek = now()->startOfWeek()->addWeek();
+
+        return $this->calendarEntry($project, 'draft', ['week_start' => $nextWeek, 'planned_date' => $nextWeek]);
+    }
+
+    private function plansNextWeek(?BrainProject $project): bool
+    {
+        return CurrentProject::run($project, fn () => app(CampaignCalendarService::class)->generateWeeklyPlan($this->user))['generated'];
+    }
+
+    public function test_a_week_a_project_planned_does_not_stop_general_work(): void
+    {
+        $this->plannedNextWeek($this->project('A'));
+
+        $this->assertTrue($this->plansNextWeek(null));
+        $this->assertSame(1, AiCampaignCalendar::whereNull('brain_project_id')->count());
+        $this->assertFalse($this->plansNextWeek(null));
+    }
+
+    public function test_general_work_counts_the_entries_of_no_project(): void
+    {
+        $this->project('A');
+        $this->plannedNextWeek(null);
+
+        $this->assertFalse($this->plansNextWeek(null));
+        $this->assertSame(1, AiCampaignCalendar::count());
+    }
+
+    public function test_a_project_counts_only_its_own_entries_of_the_week(): void
     {
         [$a, $b] = [$this->project('A'), $this->project('B')];
-        $nextWeek = now()->startOfWeek()->addWeek();
-        $this->calendarEntry($a, 'draft', ['week_start' => $nextWeek, 'planned_date' => $nextWeek]);
-        $calendar = app(CampaignCalendarService::class);
+        $this->plannedNextWeek(null);
+        $this->plannedNextWeek($b);
 
-        $this->assertFalse(CurrentProject::run($a, fn () => $calendar->generateWeeklyPlan($this->user))['generated']);
-        // Without a current project any entry of the week still counts
-        $this->assertFalse($calendar->generateWeeklyPlan($this->user)['generated']);
-        $this->assertSame(1, AiCampaignCalendar::count());
+        $this->assertTrue($this->plansNextWeek($a));
+        $this->assertSame(1, AiCampaignCalendar::inProject($a->id)->count());
+        $this->assertFalse($this->plansNextWeek($a));
+    }
 
-        $this->assertTrue(CurrentProject::run($b, fn () => $calendar->generateWeeklyPlan($this->user))['generated']);
-        $this->assertSame([$a->id, $b->id], AiCampaignCalendar::orderBy('id')->pluck('brain_project_id')->all());
+    public function test_an_account_without_projects_counts_the_planned_week_as_before(): void
+    {
+        $this->plannedNextWeek(null);
+        $this->plannedNextWeek(null);
+        $week = fn () => AiCampaignCalendar::forUser($this->user->id)->forWeek(now()->startOfWeek()->addWeek());
+
+        $this->assertSame(2, $week()->count());
+        $this->assertSame($week()->count(), $week()->inProject(CurrentProject::id())->count());
+        $this->assertFalse($this->plansNextWeek(null));
+        $this->assertSame(2, AiCampaignCalendar::count());
     }
 
     public function test_an_account_without_projects_plans_a_week_once(): void
     {
-        $calendar = app(CampaignCalendarService::class);
-
-        $this->assertTrue($calendar->generateWeeklyPlan($this->user)['generated']);
-        $this->assertFalse($calendar->generateWeeklyPlan($this->user)['generated']);
+        $this->assertTrue($this->plansNextWeek(null));
+        $this->assertFalse($this->plansNextWeek(null));
         $this->assertSame([null], AiCampaignCalendar::pluck('brain_project_id')->all());
     }
 }
