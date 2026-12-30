@@ -10,6 +10,7 @@ use App\Models\AiPendingApproval;
 use App\Models\ApiKey;
 use App\Models\BrainProject;
 use App\Models\ContactList;
+use App\Models\Message;
 use App\Models\User;
 use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Projects\CurrentProject;
@@ -359,6 +360,87 @@ class OutsideProjectTest extends TestCase
 
         $this->assertSame('new@netsendo.example', AgentOrchestrator::planCard($plan->fresh())['sender']);
         $this->assertStringEndsWith("\n\nSender: new@netsendo.example", $report);
+    }
+
+    public function test_a_plan_that_sends_an_existing_message_names_its_sender_only_after_the_run(): void
+    {
+        $netsendo = $this->project('NetSendo', ['default_mailbox_id' => $this->mailbox('hello@netsendo.example')->id]);
+        $list = $this->listIn($netsendo, 'Old licence', 1);
+        $draft = fn (array $attributes = []) => Message::create([
+            'user_id' => $this->user->id, 'subject' => 'Draft', 'content' => '<p>Our news of this week</p>',
+            'channel' => 'email', 'type' => 'broadcast', 'status' => 'draft', ...$attributes,
+        ])->id;
+        $messages = [
+            [$draft(), 'hello@netsendo.example'],
+            [$draft(['mailbox_id' => $this->mailbox('chosen@netsendo.example')->id]), null],
+        ];
+
+        foreach ($messages as [$message, $real]) {
+            $plan = $this->planned($netsendo, [['schedule_send', ['send_at' => 'immediate', 'list_ids' => [$list->id], 'message_id' => $message]]]);
+
+            $this->assertArrayNotHasKey('sender', $plan->plan_data);
+            $this->assertNull(AgentOrchestrator::planCard($plan)['sender']);
+
+            $this->runPlan($plan);
+
+            $this->assertSame('completed', $plan->fresh()->status);
+            $this->assertSame($real, AgentOrchestrator::planCard($plan->fresh())['sender']);
+        }
+    }
+
+    public function test_a_message_the_plan_writes_itself_keeps_its_expected_sender(): void
+    {
+        $netsendo = $this->project('NetSendo', ['default_mailbox_id' => $this->mailbox('hello@netsendo.example')->id]);
+        $steps = $this->campaign(['list_ids' => [$this->listIn($netsendo, 'Old licence', 1)->id]]);
+        // Planners put the number of the create_message step here; the run ignores it too
+        $steps[3][1]['message_id'] = 3;
+
+        $this->assertSame('hello@netsendo.example', $this->planned($netsendo, $steps)->plan_data['sender']);
+    }
+
+    public function test_after_a_run_that_wrote_no_mailbox_the_expected_sender_is_gone(): void
+    {
+        $box = $this->mailbox('hello@netsendo.example');
+        $netsendo = $this->project('NetSendo', ['default_mailbox_id' => $box->id]);
+        $list = $this->listIn($netsendo, 'Old licence', 1);
+        $plan = $this->planned($netsendo, $this->campaign(['list_ids' => [$list->id]]));
+        $this->assertSame('hello@netsendo.example', AgentOrchestrator::planCard($plan)['sender']);
+
+        // Reached its limit before the plan ran
+        $box->update(['daily_limit' => 5, 'sent_today' => 5, 'sent_today_date' => today()]);
+        $this->runPlan($plan);
+
+        $this->assertSame('completed', AiActionPlanStep::where('action_type', 'schedule_send')->firstOrFail()->status);
+        $this->assertSame('hello@netsendo.example', $plan->fresh()->plan_data['sender']);
+        $this->assertNull(AgentOrchestrator::planCard($plan->fresh())['sender']);
+        $this->actingAs($this->user)->getJson(route('brain.api.plans.show', $plan->id))->assertOk()->assertJsonPath('sender', null);
+        $this->getJson(route('brain.api.plans.index'))->assertOk()->assertJsonPath('data.0.sender', null);
+    }
+
+    public function test_the_expected_sender_stays_until_the_send_has_run(): void
+    {
+        $plan = $this->planIn(null, 'campaign', [['select_audience', []], ['schedule_send', []]]);
+        $plan->update(['plan_data' => ['steps' => [], 'sender' => 'hello@netsendo.example']]);
+        [$audience, $send] = $plan->steps()->get()->all();
+        $sender = fn () => AgentOrchestrator::planCard($plan)['sender'];
+
+        $audience->markCompleted([]);
+        $this->assertSame('hello@netsendo.example', $sender());
+
+        $send->markExecuting();
+        $this->assertSame('hello@netsendo.example', $sender());
+
+        // It ran and was refused
+        $send->markFailed('Blocked');
+        $this->assertNull($sender());
+
+        // Skipped because the step before it failed: stored as failed too, but it never ran
+        $audience->markFailed('No lists');
+        $this->assertSame('hello@netsendo.example', $sender());
+
+        // A model may answer with text where the settings belong
+        $send->update(['config' => 'send it now']);
+        $this->assertSame('hello@netsendo.example', $sender());
     }
 
     public function test_a_list_with_its_own_mailbox_leaves_the_sender_out(): void

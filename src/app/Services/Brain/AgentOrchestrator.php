@@ -1444,10 +1444,29 @@ PROMPT;
     {
         return [
             'project' => $plan->project?->name,
-            // What a run has really written wins over what the plan expected
-            'sender' => self::writtenSender($steps) ?? $plan->plan_data['sender'] ?? null,
+            // The plan's expectation counts only until a step could write the real one
+            'sender' => self::senderDecided($steps) ? self::writtenSender($steps) : $plan->plan_data['sender'] ?? null,
             'outside_project' => array_map(fn (string $label) => ProjectLists::ownerLabel($label), self::outsideLabels($plan, $steps)),
         ];
+    }
+
+    /**
+     * Whether a step that writes the mailbox has run to its end, also to a failure.
+     *
+     * @param  iterable<AiActionPlanStep>  $steps
+     */
+    private static function senderDecided(iterable $steps): bool
+    {
+        $steps = collect($steps);
+        $firstFailed = $steps->where('status', 'failed')->min('step_order');
+
+        return $steps->contains(fn ($step) => BaseAgent::writesMailbox($step->action_type, $step->config) && match ($step->status) {
+            'completed' => true,
+            // A send after a failed step is skipped (BaseAgent::executeStep) and stored as failed too
+            'failed' => $step->step_order === $firstFailed
+                || \App\Services\Brain\Tools\ToolRegistry::tierOf($step->action_type) !== \App\Services\Brain\Tools\ToolRegistry::TIER_SEND,
+            default => false,
+        });
     }
 
     /** @param  iterable<AiActionPlanStep>  $steps */

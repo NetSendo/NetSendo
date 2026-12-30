@@ -385,10 +385,7 @@ abstract class BaseAgent
             return [];
         }
 
-        // A text message has no mailbox
-        $mailboxId = collect($steps)->contains($this->writesMailbox(...)) && ! in_array('sms', array_column($configs, 'type'), true)
-            ? app(ProjectSender::class)->mailboxId($user, $listIds)
-            : null;
+        $mailboxId = $this->senderIsKnownBeforeTheRun($steps) ? app(ProjectSender::class)->mailboxId($user, $listIds) : null;
 
         return array_filter([
             'outside_project' => app(ProjectLists::class)->outside($user, $listIds),
@@ -396,12 +393,38 @@ abstract class BaseAgent
         ]);
     }
 
-    /** The steps that write the mailbox of the lists' project on a message. */
-    private function writesMailbox(array $step): bool
+    /** Whether the plan will write the mailbox of the lists' project on a message of its own. */
+    private function senderIsKnownBeforeTheRun(array $steps): bool
     {
-        $playbook = $step['config']['playbook'] ?? null;
+        $writes = $createsMessage = false;
 
-        return match ($step['action_type']) {
+        foreach ($steps as $step) {
+            $config = is_array($step['config'] ?? null) ? $step['config'] : [];
+
+            // A text message has no mailbox
+            if (($config['type'] ?? null) === 'sms') {
+                return false;
+            }
+
+            // An existing message may carry a mailbox of its own. One the plan has created before
+            // wins over the id: planners put the number of that step there
+            if ($step['action_type'] === 'schedule_send' && ! empty($config['message_id']) && ! $createsMessage) {
+                return false;
+            }
+
+            $createsMessage = $createsMessage || $step['action_type'] === 'create_message';
+            $writes = $writes || self::writesMailbox($step['action_type'], $config);
+        }
+
+        return $writes;
+    }
+
+    /** Whether a step writes the mailbox of the lists' project on a message. */
+    public static function writesMailbox(string $actionType, mixed $config): bool
+    {
+        $playbook = $config['playbook'] ?? null;
+
+        return match ($actionType) {
             'schedule_send' => true,
             // A playbook that starts from a tag has no list to follow
             'create_funnel_from_playbook' => is_string($playbook)
