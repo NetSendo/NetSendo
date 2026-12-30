@@ -9,7 +9,11 @@ use App\Models\AiPendingApproval;
 use App\Models\User;
 use App\Services\Brain\Telegram\TelegramBotService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Concerns\ActivatesGold;
@@ -281,6 +285,25 @@ class TelegramWebhookSecurityTest extends TestCase
         $this->sent = [];
         $this->artisan('brain:secure-telegram-webhooks')->assertSuccessful();
         $this->assertSame([], $this->sent);
+    }
+
+    public function test_a_failed_connection_test_does_not_give_the_token_away(): void
+    {
+        $logged = [];
+        Event::listen(function (MessageLogged $log) use (&$logged) {
+            $logged[] = $log->message.' '.json_encode($log->context);
+        });
+        Http::swap(new Factory);
+        Http::fake(fn (Request $request) => throw new ConnectionException("cURL error 28: timed out for {$request->url()}"));
+
+        // Without a bot of their own the account is tested with the shared one
+        $answer = $this->actingAs($this->alice)->postJson(route('brain.api.telegram.test'))
+            ->assertStatus(500)
+            ->assertExactJson(['success' => false, 'error' => __('brain.telegram_test_failed')]);
+
+        $this->assertStringNotContainsString('shared-bot-token', $answer->getContent().implode("\n", $logged));
+        $this->assertStringContainsString('ConnectionException', implode("\n", $logged));
+        $this->assertCount(4, array_unique(array_map(fn ($locale) => __('brain.telegram_test_failed', [], $locale), ['en', 'pl', 'de', 'es'])));
     }
 
     public function test_the_secure_command_is_scheduled(): void

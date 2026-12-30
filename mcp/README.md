@@ -420,13 +420,27 @@ Hold conversations with NetSendo Brain, the account's AI marketing assistant. Br
 
 | Tool                        | Description                                                                                         |
 | --------------------------- | --------------------------------------------------------------------------------------------------- |
-| `list_brain_conversations`  | Conversations, most recently active first; filter by `channel` (`web`, `api`, `telegram`) or title   |
+| `list_brain_conversations`  | Conversations, most recently active first; filter by `channel` (`web`, `api`, `telegram`), title or `project` |
 | `get_brain_conversation`    | One conversation with its messages (optionally only the `last` N) and plans awaiting a decision      |
 | `create_brain_conversation` | Start a conversation, optionally with a `title` and a first `message` (Brain's reply is returned)    |
 | `send_brain_message`        | Send a message (continue with `conversation_id`, or `new_conversation: true`) and get Brain's reply |
-| `update_brain_conversation` | Rename a conversation                                                                               |
+| `update_brain_conversation` | Rename a conversation, choose its project, or both                                                  |
 | `delete_brain_conversation` | Delete a conversation and its messages (plans and goals started in it are kept)                     |
 | `decide_brain_plan`         | Approve or reject a plan Brain proposed — only with the user's explicit decision                     |
+
+#### Projects
+
+A project is one of the owner's separate businesses, with its own description, rules and knowledge. It steers Brain and forbids nothing. `create_brain_conversation`, `send_brain_message` and `update_brain_conversation` take a `project`: `"auto"` (recognised from the message), `"none"` or a project id.
+
+| Tool                          | Description                                                                                   |
+| ----------------------------- | --------------------------------------------------------------------------------------------- |
+| `list_brain_projects`         | The account's projects, or only the `active` ones                                             |
+| `get_brain_project`           | One project                                                                                   |
+| `create_brain_project`        | Create a project: `name`, and optionally aliases, description, rules, mailbox, brand          |
+| `update_brain_project`        | Change the fields you pass; `archived` archives (keeps project and knowledge) or restores     |
+| `get_brain_project_resources` | Lists, mailboxes, products and tool connections of a project; with `brain:write` also what can be assigned |
+| `set_brain_project_resources` | Replace them by type; a list, mailbox or product moves from the project that held it          |
+| `delete_brain_project`        | Delete for good, only with the user's explicit decision; its `knowledge` is shared or deleted |
 
 ### Account
 
@@ -499,8 +513,8 @@ CLI arguments take priority over environment variables.
 | `messages:read/write` | Campaigns, autoresponders, test sends, previews, email templates     |
 | `funnels:read/write`  | Funnels and automation rules                                        |
 | `webhooks:read/write` | Webhook tools                                                       |
-| `brain:read`          | `list_brain_conversations`, `get_brain_conversation`                |
-| `brain:write`         | Starting, renaming and deleting Brain conversations, chatting, plan decisions (includes `brain:read`) |
+| `brain:read`          | `list_brain_conversations`, `get_brain_conversation`, `list_brain_projects`, `get_brain_project`, `get_brain_project_resources` |
+| `brain:write`         | Starting, renaming and deleting Brain conversations, chatting, plan decisions, creating, changing, archiving and deleting Brain projects and setting their resources (includes `brain:read`) |
 
 `lists:write` and `notifications:write` were added in 1.4.0. Keys created before the
 upgrade are migrated automatically **if** they already held `subscribers:write`;

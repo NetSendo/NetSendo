@@ -118,6 +118,11 @@ class StripeTransaction extends Model implements LedgerTransaction
         return RevenueEvent::SOURCE_STRIPE;
     }
 
+    public function ledgerProduct(): ?Model
+    {
+        return $this->product;
+    }
+
     public function ledgerFacts(): LedgerFacts
     {
         $refunded = (int) $this->amount_refunded;

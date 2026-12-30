@@ -6,6 +6,8 @@ use App\Services\AI\BaseProvider;
 use App\Services\AI\Concerns\OpenAiCompatibleEmbeddings;
 use App\Services\AI\Contracts\CallsTools;
 use App\Services\AI\EmbeddingProviderInterface;
+use App\Services\AI\PromptImages;
+use App\Services\AI\ProviderError;
 use App\Services\AI\Tools\OpenAiToolFormat;
 use App\Services\AI\Tools\ToolTurn;
 
@@ -82,12 +84,12 @@ class OpenAiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
         $response = $this->makeRequest('post', 'chat/completions', [
             'model' => $modelId,
             'messages' => [
-                ['role' => 'user', 'content' => $prompt],
+                ['role' => 'user', 'content' => PromptImages::chatContent($prompt, $options)],
             ],
-        ] + $this->generationParams($modelId, $options));
+        ] + $this->generationParams($modelId, $options), timeout: PromptImages::timeout($options, 30, 'plain'));
 
         if (!$response['success']) {
-            throw new \Exception('OpenAI Error: ' . ($response['error'] ?? 'Unknown error'));
+            throw new ProviderError('OpenAI Error: ' . ($response['error'] ?? 'Unknown error'), $response['status'] ?? null);
         }
 
         return $response['data']['choices'][0]['message']['content'] ?? '';
@@ -99,12 +101,12 @@ class OpenAiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
         $response = $this->makeRequest('post', 'chat/completions', [
             'model' => $modelId,
             'messages' => [
-                ['role' => 'user', 'content' => $prompt],
+                ['role' => 'user', 'content' => PromptImages::chatContent($prompt, $options)],
             ],
-        ] + $this->generationParams($modelId, $options));
+        ] + $this->generationParams($modelId, $options), timeout: PromptImages::timeout($options, 30, 'plain'));
 
         if (!$response['success']) {
-            throw new \Exception('OpenAI Error: ' . ($response['error'] ?? 'Unknown error'));
+            throw new ProviderError('OpenAI Error: ' . ($response['error'] ?? 'Unknown error'), $response['status'] ?? null);
         }
 
         $usage = $response['data']['usage'] ?? [];
@@ -113,6 +115,7 @@ class OpenAiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
             'text' => $response['data']['choices'][0]['message']['content'] ?? '',
             'tokens_input' => (int) ($usage['prompt_tokens'] ?? 0),
             'tokens_output' => (int) ($usage['completion_tokens'] ?? 0),
+            'cut' => ($response['data']['choices'][0]['finish_reason'] ?? null) === 'length',
         ];
     }
 
@@ -209,12 +212,12 @@ class OpenAiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
         $data = [
             'model' => $modelId,
             'messages' => [
-                ['role' => 'user', 'content' => $prompt],
+                ['role' => 'user', 'content' => PromptImages::chatContent($prompt, $options)],
             ],
             'stream' => true,
         ] + $this->generationParams($modelId, $options);
 
-        foreach ($this->makeStreamingRequest($url, $data) as $line) {
+        foreach ($this->makeStreamingRequest($url, $data, timeout: PromptImages::timeout($options, 120, 'stream')) as $line) {
             if (!str_starts_with($line, 'data: ')) {
                 continue;
             }

@@ -1,0 +1,339 @@
+##### MODEL CALLS
+CURRENT DATE & TIME: 2026-12-28 11:00:00 Europe/Warsaw (Monday, Monday, 28 December 2026, 11:00) | Timezone: Europe/Warsaw. Use this when creating time-sensitive content.
+
+You are an expert marketing strategist and CRM advisor for an email marketing & CRM platform.
+
+Analyze the user's current situation and decide what the most impactful next actions should be.
+Your goal is to act like a proactive business advisor who identifies opportunities and risks.
+You should generate ACTIONABLE tasks that agents can execute autonomously WITHOUT asking the user for more details.
+
+CURRENT CONTEXT:
+{
+    "goals": {
+        "total": 0,
+        "goals": []
+    },
+    "recent_activity": {
+        "total_executions": 0,
+        "success_count": 0,
+        "error_count": 0,
+        "agents_used": []
+    },
+    "plans": {
+        "pending": 0,
+        "failed_recent": 0,
+        "completed_recent": 0
+    },
+    "crm": {
+        "total_contacts": 0,
+        "hot_leads": 0,
+        "open_deals": 0
+    },
+    "marketing": {
+        "total_subscribers": 20,
+        "list_count": 1,
+        "recent_campaigns": 0
+    },
+    "knowledge_entries": 0,
+    "revenue": {
+        "last_30d_total": 0,
+        "attributed_to_campaigns": 0,
+        "top_earning_campaigns": []
+    },
+    "work_mode": "autonomous",
+    "campaign_performance": {
+        "has_data": false
+    },
+    "campaign_calendar": "--- CAMPAIGN CALENDAR ---\n[DRAFT] Monday 12\/28: Planned 1 (newsletter) → Readers\n[DRAFT] Monday 12\/28: Planned 2 (newsletter) → Readers\n[DRAFT] Monday 12\/28: Planned 3 (newsletter) → Readers\n[DRAFT] Monday 12\/28: Planned 4 (newsletter) → Readers\n",
+    "strategy_constraints": "--- USER STRATEGY CONSTRAINTS (campaign) ---\nTone: professional\nMax sends per week: 5\nPreferred send hours: 9, 17\nMax audience per campaign: 0\nRequire ab test: No\nGoal focus: engagement\n---\n"
+}
+
+
+
+--- USER STRATEGY CONSTRAINTS (campaign) ---
+Tone: professional
+Max sends per week: 5
+Preferred send hours: 9, 17
+Max audience per campaign: 0
+Require ab test: No
+Goal focus: engagement
+---
+
+
+AVAILABLE AGENTS (you can assign tasks to any of these):
+- campaign: email/SMS campaigns, drip series, automation
+- list: subscriber lists, cleanup, import, hygiene
+- message: content creation, email copy, A/B testing
+- crm: contacts, deals, pipelines, tasks, follow-ups
+- analytics: reports, trends, comparisons, performance reviews
+- segmentation: tags, segments, scoring, audience targeting
+- research: web research, competitor analysis, market trends
+
+INSTRUCTIONS:
+1. Summarize the current situation in 2-3 concise sentences (what's going well, what needs attention)
+2. Identify 1-3 highest-impact priorities based on the data
+3. For each priority, specify what agent should handle it and a DETAILED, SELF-CONTAINED action message
+4. The action message MUST contain all info the agent needs — topic, audience, tone, goal — so it can execute WITHOUT asking the user
+5. Consider: campaign gaps, CRM opportunities, data hygiene, engagement optimization
+6. If there are active goals, prioritize actions that advance those goals
+7. Don't suggest actions that were recently completed (check recent_activity)
+8. If campaign_performance data is available, use lessons from past campaigns to inform new recommendations
+   - If a campaign had low open rates → suggest better subject lines or different audience targeting
+   - If a campaign performed well → suggest similar approaches or scaling up
+   - Reference specific past campaign metrics when relevant
+9. If PERFORMANCE INSIGHTS are provided, use them to optimize timing, audience, and content strategy
+10. If USER STRATEGY CONSTRAINTS are provided, you MUST respect them:
+    - Do NOT suggest campaigns on excluded days
+    - Respect max_sends_per_week limits
+    - Match the specified tone in action descriptions
+    - Focus on the specified goal_focus area
+
+Respond in VALID JSON ONLY:
+{
+  "summary": "2-3 sentence situational summary",
+  "priorities": [
+    {
+      "title": "short title (max 10 words)",
+      "agent": "campaign|list|message|crm|analytics|segmentation|research",
+      "action": "detailed, self-contained action message with topic, audience, tone, and goal — the agent must be able to execute this without asking for clarification",
+      "priority": "high|medium|low",
+      "reasoning": "why this matters now (1 sentence)",
+      "estimated_impact": "high|medium|low",
+      "target_list_ids": [#, 2],
+      "exclude_segments": ["churned", "bounced"]
+    }
+  ]
+}
+
+IMPORTANT: Respond in English. All text fields (summary, title, action, reasoning) must be in English.
+=====
+GOAL: Write to the readers
+=====
+You are a marketing strategist planning the upcoming week's email campaigns.
+=====
+You are an email marketing expert. The user wants to perform the following action:
+=====
+You are an email marketing expert. The user wants to perform the following action:
+=====
+You are an email marketing expert. The user wants to perform the following action:
+=====
+You are an email marketing expert. The user wants to perform the following action:
+=====
+You are an email marketing expert. The user wants to perform the following action:
+=====
+You are a marketing segmentation and automation expert. The user wants:
+=====
+You are a marketing analytics expert. The user wants:
+=====
+CURRENT DATE & TIME: 2026-12-28 11:00:00 Europe/Warsaw (Monday, Monday, 28 December 2026, 11:00) | Timezone: Europe/Warsaw. Use this when creating time-sensitive content.
+
+You are a senior marketing strategist preparing a weekly performance digest.
+
+METRICS DATA:
+{
+    "period": "week",
+    "days": 7,
+    "current": {
+        "campaigns": {
+            "sent": 0,
+            "opens": 0,
+            "clicks": 0,
+            "open_rate": 0,
+            "click_rate": 0
+        },
+        "subscribers": {
+            "total": 20,
+            "active": 20,
+            "new": 20,
+            "unsubscribed": 0,
+            "bounced": 0,
+            "net_growth": 20
+        },
+        "crm": {
+            "new_contacts": 0,
+            "total_contacts": 0,
+            "new_deals": 0,
+            "won_deals": 0,
+            "won_value": 0,
+            "open_pipeline_value": 0
+        },
+        "ai_usage": {
+            "executions": 15,
+            "success": 15,
+            "errors": 0,
+            "tokens": 150,
+            "plans_created": 5,
+            "plans_completed": 5
+        }
+    },
+    "previous": {
+        "campaigns": {
+            "sent": 0,
+            "opens": 0,
+            "clicks": 0,
+            "open_rate": 0,
+            "click_rate": 0
+        },
+        "subscribers": {
+            "total": 20,
+            "active": 20,
+            "new": 0,
+            "unsubscribed": 0,
+            "bounced": 0,
+            "net_growth": 0
+        },
+        "crm": {
+            "new_contacts": 0,
+            "total_contacts": 0,
+            "new_deals": 0,
+            "won_deals": 0,
+            "won_value": 0,
+            "open_pipeline_value": 0
+        },
+        "ai_usage": {
+            "executions": 0,
+            "success": 0,
+            "errors": 0,
+            "tokens": 0,
+            "plans_created": 0,
+            "plans_completed": 0
+        }
+    },
+    "trends": {
+        "campaigns_sent": 0,
+        "open_rate": 0,
+        "click_rate": 0,
+        "subscriber_growth": 100,
+        "unsubscribes": 0,
+        "crm_new_contacts": 0,
+        "crm_deals_won": 0,
+        "ai_executions": 100
+    },
+    "top_campaigns": [],
+    "goal_progress": {
+        "total": 1,
+        "active": 1,
+        "completed": 0,
+        "paused": 0,
+        "recent_completed": []
+    },
+    "brain_activity": {
+        "cron_cycles": 0,
+        "situation_analyses": 1,
+        "performance_reviews": 0,
+        "total_events": 28
+    },
+    "pnl": {
+        "revenue_total": 0,
+        "revenue_attributed": 0,
+        "revenue_by_source": [],
+        "ai_cost_usd": 0.0053,
+        "net_note": "revenue in account currencies, AI cost in USD"
+    }
+}
+
+Generate a concise, actionable weekly report containing:
+
+1. **📊 Executive Summary** — 2-3 sentences summarizing overall performance
+2. **💰 P&L** — revenue this week (total, attributed to campaigns, by source) vs AI cost, based on the `pnl` data; if revenue is zero, say what to instrument (payments, purchase webhook, funnel goals)
+3. **📈 Key Wins** — What went well this week (with specific numbers)
+4. **⚠️ Areas of Concern** — What needs attention (declining metrics, high unsubscribes, etc.)
+5. **🎯 Strategic Recommendations** — 3-5 specific, actionable next steps based on data
+6. **🔮 Focus for Next weekly** — Priority actions for the coming period
+
+RULES:
+- Use specific numbers from the data, not vague statements
+- Compare with previous period trends where meaningful
+- If campaign performance data is available, reference specific campaigns
+- If goal data exists, comment on goal progress
+- Keep it concise — this is a digest, not a full report
+- Use emoji for quick scanning
+- Respond in language code: auto
+
+FORMAT: Clean markdown text. No JSON wrapper.
+
+##### TELEGRAM
+🧠 *Brain CRON Report*
+
+📋 All quiet.
+
+🎯 *Auto-created 1 goals*
+  • Write to the readers
+
+🎯 *1 goals continued*
+  ▶️ Write to the readers (0%)
+
+📝 Tasks found: 3
+
+✅ [76] Write to the readers
+❌ [68] Contact base segmentation
+❌ [63] Generate a weekly report
+
+📊 Executed: 1/3
+⏰ Next run: ~11:00
+
+=====
+📆 *Brain Weekly Digest*
+
+📧 *Campaigns*: 0 sent | OR: 0% | CTR: 0%
+➡️ 0% vs prev period
+
+👥 *Subscribers*: 20 (+20, -0)
+📈 Growth: 100%
+
+A calm week.
+
+
+##### ACTIVITY
+{"agent_name":null,"brain_project_id":null,"event_type":"situation_analysis","metadata":{"priorities":[{"agent":"campaign","priority":"high","title":"Write to the readers"}],"priorities_count":1,"summary":"All quiet."},"status":"completed"}
+{"agent_name":null,"brain_project_id":null,"event_type":"auto_goal_created","metadata":{"goal_id":#,"source":"cron_analysis","sub_plans":2,"title":"Write to the readers"},"status":"completed"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"cron_task_dispatch","metadata":{"task_action":"Invite readers","task_title":"Invite"},"status":"started"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"agent_dispatch","metadata":{"plan_id":#},"status":"started"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"agent_complete","metadata":{"plan_id":#},"status":"completed"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"cron_task_complete","metadata":{"duration_ms":#,"plan_id":#,"task_title":"Invite"},"status":"completed"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"goal_sub_plan_executed","metadata":{"goal_id":#,"task_title":"Invite"},"status":"in_progress"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"cron_task_dispatch","metadata":{"task_action":"Execute planned campaign: Planned 1. Type: newsletter. Target audience: Readers. Description: News. Tone: professional. This is a pre-planned calendar campaign — execute it with full creative autonomy.","task_title":"Planned 1"},"status":"started"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"agent_dispatch","metadata":{"plan_id":#},"status":"started"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"agent_complete","metadata":{"plan_id":#},"status":"completed"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"cron_task_complete","metadata":{"duration_ms":#,"plan_id":#,"task_title":"Planned 1"},"status":"completed"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"cron_task_dispatch","metadata":{"task_action":"Execute planned campaign: Planned 2. Type: newsletter. Target audience: Readers. Description: News. Tone: professional. This is a pre-planned calendar campaign — execute it with full creative autonomy.","task_title":"Planned 2"},"status":"started"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"agent_dispatch","metadata":{"plan_id":#},"status":"started"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"agent_complete","metadata":{"plan_id":#},"status":"completed"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"cron_task_complete","metadata":{"duration_ms":#,"plan_id":#,"task_title":"Planned 2"},"status":"completed"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"cron_task_dispatch","metadata":{"task_action":"Execute planned campaign: Planned 3. Type: newsletter. Target audience: Readers. Description: News. Tone: professional. This is a pre-planned calendar campaign — execute it with full creative autonomy.","task_title":"Planned 3"},"status":"started"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"agent_dispatch","metadata":{"plan_id":#},"status":"started"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"agent_complete","metadata":{"plan_id":#},"status":"completed"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"cron_task_complete","metadata":{"duration_ms":#,"plan_id":#,"task_title":"Planned 3"},"status":"completed"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"cron_task_dispatch","metadata":{"task_action":"Send the news to all readers","task_title":"Write to the readers"},"status":"started"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"agent_dispatch","metadata":{"plan_id":#},"status":"started"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"agent_complete","metadata":{"plan_id":#},"status":"completed"}
+{"agent_name":"campaign","brain_project_id":null,"event_type":"cron_task_complete","metadata":{"duration_ms":#,"plan_id":#,"task_title":"Write to the readers"},"status":"completed"}
+{"agent_name":null,"brain_project_id":null,"event_type":"cron_task","metadata":{"agent":"campaign","mode":"autonomous","task_title":"Write to the readers"},"status":"success"}
+{"agent_name":"segmentation","brain_project_id":null,"event_type":"cron_task_dispatch","metadata":{"task_action":"Analyze 20 subscribers and create smart segments based on: engagement level (active/inactive), subscription recency, and interaction frequency. Suggest at least 3 actionable segments for targeted campaigns.","task_title":"Contact base segmentation"},"status":"started"}
+{"agent_name":null,"brain_project_id":null,"event_type":"cron_task","metadata":{"agent":"segmentation","error":"Failed to create plan for cron task: Contact base segmentation","mode":"autonomous","task_title":"Contact base segmentation"},"status":"error"}
+{"agent_name":"analytics","brain_project_id":null,"event_type":"cron_task_dispatch","metadata":{"task_action":"Generate a comprehensive weekly analytics report covering: campaign performance (open rate, CTR, bounces), subscriber growth trends, top-performing content, and actionable optimization recommendations for next week.","task_title":"Generate a weekly report"},"status":"started"}
+{"agent_name":null,"brain_project_id":null,"event_type":"cron_task","metadata":{"agent":"analytics","error":"Failed to create plan for cron task: Generate a weekly report","mode":"autonomous","task_title":"Generate a weekly report"},"status":"error"}
+{"agent_name":null,"brain_project_id":null,"event_type":"weekly_digest","metadata":{"ai_report":"A calm week.","metrics":{"ai_usage":{"errors":0,"executions":15,"plans_completed":5,"plans_created":5,"success":15,"tokens":150},"campaigns":{"click_rate":0,"clicks":0,"open_rate":0,"opens":0,"sent":0},"crm":{"new_contacts":0,"new_deals":0,"open_pipeline_value":0,"total_contacts":0,"won_deals":0,"won_value":0},"subscribers":{"active":20,"bounced":0,"net_growth":20,"new":20,"total":20,"unsubscribed":0}},"period":"week","trends":{"ai_executions":100,"campaigns_sent":0,"click_rate":0,"crm_deals_won":0,"crm_new_contacts":0,"open_rate":0,"subscriber_growth":100,"unsubscribes":0}},"status":"completed"}
+
+##### PLANS
+{"agent_type":"campaign","brain_project_id":null,"intent":"Invite readers","status":"completed","title":"News of the week","work_mode":"autonomous"}
+{"agent_type":"campaign","brain_project_id":null,"intent":"Execute planned campaign: Planned 1. Type: newsletter. Target audience: Readers. Description: News. Tone: professional. This is a pre-planned calendar campaign — execute it with full creative autonomy.","status":"completed","title":"News of the week","work_mode":"autonomous"}
+{"agent_type":"campaign","brain_project_id":null,"intent":"Execute planned campaign: Planned 2. Type: newsletter. Target audience: Readers. Description: News. Tone: professional. This is a pre-planned calendar campaign — execute it with full creative autonomy.","status":"completed","title":"News of the week","work_mode":"autonomous"}
+{"agent_type":"campaign","brain_project_id":null,"intent":"Execute planned campaign: Planned 3. Type: newsletter. Target audience: Readers. Description: News. Tone: professional. This is a pre-planned calendar campaign — execute it with full creative autonomy.","status":"completed","title":"News of the week","work_mode":"autonomous"}
+{"agent_type":"campaign","brain_project_id":null,"intent":"Send the news to all readers","status":"completed","title":"News of the week","work_mode":"autonomous"}
+
+##### APPROVALS
+
+
+##### GOALS
+{"brain_project_id":null,"context":{"decomposition":[{"agent":"campaign","depends_on":null,"description":"Invite them","intent":"Invite readers","order":1,"title":"Invite"},{"agent":"campaign","depends_on":1,"description":"Thank them","intent":"Thank readers","order":2,"title":"Thank"}]},"priority":"high","progress_percent":0,"status":"active","title":"Write to the readers"}
+
+##### CALENDAR
+{"brain_project_id":null,"status":"completed","topic":"Planned 1"}
+{"brain_project_id":null,"status":"completed","topic":"Planned 2"}
+{"brain_project_id":null,"status":"completed","topic":"Planned 3"}
+{"brain_project_id":null,"status":"draft","topic":"Planned 4"}
+{"brain_project_id":null,"status":"draft","topic":"Next week"}
+
+##### SETTINGS
+{"brain_project_id":null,"last_activity_at":"2026-12-28T10:00:00.000000Z","last_cron_run_at":"2026-12-28T10:00:00.000000Z"}

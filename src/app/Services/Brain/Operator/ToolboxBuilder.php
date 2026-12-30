@@ -7,6 +7,7 @@ use App\Models\BrainConnectionTool;
 use App\Models\User;
 use App\Services\AI\Tools\ToolSpec;
 use App\Services\Brain\Operator\Internal\InternalTools;
+use Illuminate\Support\Collection;
 
 /** Puts together the tools of a new task. */
 final class ToolboxBuilder
@@ -24,17 +25,14 @@ final class ToolboxBuilder
         $tools = [];
 
         foreach ($this->internalTools->all() as $tool) {
-            $spec = $tool->spec();
+            $spec = $tool->spec($owner);
             $tools[$spec->name] = [
                 new ResolvedTool($spec->name, ResolvedTool::INTERNAL, null, $tool->key(), $tool->level(), 'NetSendo · '.$tool->key()),
                 $spec,
             ];
         }
 
-        $connections = BrainConnection::forOwner($owner->id)->with('tools')->orderBy('id')->get()
-            ->filter(fn (BrainConnection $connection) => $connection->isUsable() && ! $connection->isPaused());
-
-        foreach ($connections as $connection) {
+        foreach (self::connections($owner->id) as $connection) {
             // Sorted here, by bytes: the order must not depend on the collation of the database
             $enabled = $connection->tools
                 ->filter(fn (BrainConnectionTool $tool) => $tool->isEnabled())
@@ -53,5 +51,17 @@ final class ToolboxBuilder
         }
 
         return new Toolbox(array_values($tools));
+    }
+
+    /**
+     * The owner's connections that put a tool into the toolbox, oldest first.
+     *
+     * @return Collection<int, BrainConnection> with their tools
+     */
+    public static function connections(int $userId): Collection
+    {
+        return BrainConnection::forOwner($userId)->with('tools')->orderBy('id')->get()
+            ->filter(fn (BrainConnection $connection) => $connection->isUsable() && ! $connection->isPaused()
+                && $connection->tools->contains(fn (BrainConnectionTool $tool) => $tool->isEnabled()));
     }
 }

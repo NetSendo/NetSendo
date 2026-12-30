@@ -25,7 +25,9 @@ While it works, the plan is the first choice for AI text work in the installatio
 - Brain's work with [connected tools](BRAIN_TOOL_CONNECTIONS.md), which still needs what that guide lists;
 - the other AI features that generate text with the default provider.
 
-The first connection makes the plan Brain's model for the administrator who made it; signing in again changes nothing in Brain's settings. Users who had explicitly chosen another AI integration as their Brain model keep their choice. Everyone else, team members included, works on the plan: their requests go to the same ChatGPT account and count against its limits.
+[Files added to the Brain chat](BRAIN_CHAT_FILES.md) go through the plan like any text request. Reading pictures through a ChatGPT plan has not been tried on a live plan yet. If the plan's model turns pictures down, Brain uses another connected provider and says so under the answer; that can be a paid API key.
+
+The first connection moves Brain to the plan for everybody in the installation, team members included: the Brain model, and the models assigned to kinds of tasks under **Brain → Settings → Advanced model settings**, are reset so that every task uses the plan. All requests then go to the same ChatGPT account and count against its limits. After that, anybody can choose another Brain model or assign another provider to a kind of task, and that choice is kept. Signing in again changes nothing in Brain's settings.
 
 The AI assistants in the message, subject, SMS and template editors let you pick a provider. While the plan works it is preselected there. A provider you chose in the settings of a particular feature also stays.
 
@@ -39,7 +41,7 @@ The plan does not do these; they need their own provider, as before:
 |---|---|
 | Semantic search of Brain's knowledge base (GOLD) | an API-key provider that offers it, or a local Ollama (GOLD) |
 | Transcribing voice messages | an OpenAI API key |
-| Reading images, such as scanned business cards | an OpenAI or Google Gemini API key |
+| Scanning business cards with the card scanner | an OpenAI or Google Gemini API key |
 
 ## Limits and expired sign-in
 
@@ -52,7 +54,7 @@ When the limit of the plan is reached, or the sign-in is no longer valid, the pl
 - **A running task with connected tools** ends and says the same sentence. It does not move to another provider; what it has already done stays done. Ask again to start a new task.
 - The administrator who connected the plan gets one notification in the panel, and another when the plan works again by itself. If that account no longer exists, every administrator gets it.
 
-**A provider with an API key is paid by use, and it takes over without asking. If you do not want that, keep no API key connected.** Voice, image reading and search, listed above, then have no key to work with.
+**A provider with an API key is paid by use, and it takes over without asking. If you do not want that, keep no API key connected.** Voice, card scanning and search, listed above, then have no key to work with.
 
 After a limit the plan comes back by itself, at the time the provider gives (when it gives none, NetSendo tries again after 15 minutes). After an expired sign-in, open the menu of the row and press **Sign in again**.
 

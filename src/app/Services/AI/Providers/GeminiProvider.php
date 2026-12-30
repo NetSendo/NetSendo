@@ -5,6 +5,8 @@ namespace App\Services\AI\Providers;
 use App\Services\AI\BaseProvider;
 use App\Services\AI\Contracts\CallsTools;
 use App\Services\AI\EmbeddingProviderInterface;
+use App\Services\AI\PromptImages;
+use App\Services\AI\ProviderError;
 use App\Services\AI\Tools\GeminiToolFormat;
 use App\Services\AI\Tools\ToolTurn;
 use Illuminate\Support\Facades\Http;
@@ -86,7 +88,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 ];
             }
 
-            $error = $response->json('error.message') ?? $response->body();
+            $error = $this->errorText($response);
             return [
                 'success' => false,
                 'message' => 'Błąd połączenia: ' . $error,
@@ -94,7 +96,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
         } catch (\Exception $e) {
             return [
                 'success' => false,
-                'message' => 'Błąd połączenia: ' . $e->getMessage(),
+                'message' => 'Błąd połączenia: ' . self::withoutKey($e->getMessage()),
             ];
         }
     }
@@ -129,7 +131,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
 
             return $models;
         } catch (\Exception $e) {
-            Log::error('Gemini fetchModels error: ' . $e->getMessage());
+            Log::error('Gemini fetchModels error: ' . self::withoutKey($e->getMessage()));
             return [];
         }
     }
@@ -140,21 +142,17 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
         $url = $this->getBaseUrl() . "/models/{$modelId}:generateContent?key=" . $this->getApiKey();
 
         try {
-            $response = Http::timeout(60)
+            $response = Http::timeout(PromptImages::timeout($options, 60, 'plain'))
                 ->post($url, [
                     'contents' => [
-                        [
-                            'parts' => [
-                                ['text' => $prompt],
-                            ],
-                        ],
+                        ['parts' => self::parts($prompt, $options)],
                     ],
                     'generationConfig' => $this->generationConfig($modelId, $options, 65536),
                 ]);
 
             if (!$response->successful()) {
-                $error = $response->json('error.message') ?? $response->body();
-                throw new \Exception('Gemini Error: ' . $error);
+                $error = $this->errorText($response);
+                throw new ProviderError('Gemini Error: ' . $error, $response->status());
             }
 
             $candidates = $response->json('candidates') ?? [];
@@ -170,7 +168,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
 
             return $text;
         } catch (\Exception $e) {
-            throw new \Exception('Gemini Error: ' . $e->getMessage());
+            throw new ProviderError('Gemini Error: ' . self::withoutKey($e->getMessage()), $e instanceof ProviderError ? $e->status : null);
         }
     }
 
@@ -180,21 +178,17 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
         $url = $this->getBaseUrl() . "/models/{$modelId}:generateContent?key=" . $this->getApiKey();
 
         try {
-            $response = Http::timeout(60)
+            $response = Http::timeout(PromptImages::timeout($options, 60, 'plain'))
                 ->post($url, [
                     'contents' => [
-                        [
-                            'parts' => [
-                                ['text' => $prompt],
-                            ],
-                        ],
+                        ['parts' => self::parts($prompt, $options)],
                     ],
                     'generationConfig' => $this->generationConfig($modelId, $options, 65536),
                 ]);
 
             if (!$response->successful()) {
-                $error = $response->json('error.message') ?? $response->body();
-                throw new \Exception('Gemini Error: ' . $error);
+                $error = $this->errorText($response);
+                throw new ProviderError('Gemini Error: ' . $error, $response->status());
             }
 
             $data = $response->json();
@@ -214,10 +208,26 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 'tokens_input' => (int) ($usage['promptTokenCount'] ?? 0),
                 // Thinking tokens are billed as output too
                 'tokens_output' => (int) ($usage['candidatesTokenCount'] ?? 0) + (int) ($usage['thoughtsTokenCount'] ?? 0),
+                'cut' => ($candidates[0]['finishReason'] ?? null) === 'MAX_TOKENS',
             ];
         } catch (\Exception $e) {
-            throw new \Exception('Gemini Error: ' . $e->getMessage());
+            throw new ProviderError('Gemini Error: ' . self::withoutKey($e->getMessage()), $e instanceof ProviderError ? $e->status : null);
         }
+    }
+
+    /**
+     * The pictures go before the text, as Google advises.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function parts(string $prompt, array $options): array
+    {
+        return [
+            ...array_map(fn (array $image) => [
+                'inline_data' => ['mime_type' => $image['mime'], 'data' => $image['data']],
+            ], PromptImages::from($options)),
+            ['text' => $prompt],
+        ];
     }
 
     /**
@@ -302,7 +312,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 ]);
 
             if (!$response->successful()) {
-                $error = $response->json('error.message') ?? $response->body();
+                $error = $this->errorText($response);
                 throw new \Exception('Gemini Vision Error: ' . $error);
             }
 
@@ -319,7 +329,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
 
             return $text;
         } catch (\Exception $e) {
-            throw new \Exception('Gemini Vision Error: ' . $e->getMessage());
+            throw new \Exception('Gemini Vision Error: ' . self::withoutKey($e->getMessage()));
         }
     }
 
@@ -348,11 +358,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
 
         $data = [
             'contents' => [
-                [
-                    'parts' => [
-                        ['text' => $prompt],
-                    ],
-                ],
+                ['parts' => self::parts($prompt, $options)],
             ],
             'generationConfig' => $this->generationConfig($modelId, $options, 65536),
         ];
@@ -362,7 +368,7 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
             'Content-Type' => 'application/json',
         ];
 
-        foreach ($this->makeStreamingRequest($url, $data, $headers) as $line) {
+        foreach ($this->streamedLines($url, $data, $headers, PromptImages::timeout($options, 120, 'stream')) as $line) {
             if (!str_starts_with($line, 'data: ')) {
                 continue;
             }
@@ -382,5 +388,25 @@ class GeminiProvider extends BaseProvider implements CallsTools, EmbeddingProvid
                 }
             }
         }
+    }
+
+    /**
+     * @return \Generator<string>
+     *
+     * @throws ProviderError
+     */
+    private function streamedLines(string $url, array $data, array $headers, int $timeout): \Generator
+    {
+        try {
+            yield from $this->makeStreamingRequest($url, $data, $headers, $timeout);
+        } catch (ProviderError $e) {
+            throw new ProviderError(self::withoutKey($e->getMessage()), $e->status);
+        }
+    }
+
+    /** The key is a part of the address, and what the HTTP client says about a broken connection holds the address. */
+    private static function withoutKey(string $text): string
+    {
+        return preg_replace('~([?&]key=)[^&\s"\']+~', '$1***', $text) ?? '';
     }
 }

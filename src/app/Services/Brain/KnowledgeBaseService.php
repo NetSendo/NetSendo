@@ -6,7 +6,12 @@ use App\Models\KnowledgeEntry;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\Knowledge\KnowledgeChunker;
+use App\Services\Brain\Knowledge\KnowledgeScope;
 use App\Services\Brain\Knowledge\SemanticKnowledgeSearch;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectContext;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
@@ -20,6 +25,9 @@ class KnowledgeBaseService
         'analysis' => ['insights', 'best_practices', 'goals', 'competitors', 'performance_pattern'],
         'general' => ['company', 'products', 'brand_voice', 'goals'],
     ];
+
+    /** As a project filter: only the entries with no project (null means no filter; ids start at 1). */
+    public const NO_PROJECT = 0;
 
     /** Who the company is and how it speaks: kept in every semantic context of a task that uses them. */
     private const CORE_CATEGORIES = ['brand_voice', 'company', 'style_preference'];
@@ -47,6 +55,7 @@ class KnowledgeBaseService
         string $source = 'user',
         ?string $sourceReference = null,
         array $tags = [],
+        ?int $projectId = null,
     ): KnowledgeEntry {
         // An unknown category (e.g. one web research made up) would hide the entry from Brain,
         // which reads the knowledge base by category: keep it as a tag instead
@@ -55,7 +64,9 @@ class KnowledgeBaseService
             $tags[] = $category;
         }
 
+        // Without a given project the key stays out, so that the entry gets the project of the running task
         return KnowledgeEntry::create([
+            ...($projectId === null ? [] : ['brain_project_id' => $projectId]),
             'user_id' => $user->id,
             'category' => $known,
             'title' => $title,
@@ -72,34 +83,50 @@ class KnowledgeBaseService
      * Search knowledge base for a user.
      *
      * With the semantic knowledge base (GOLD) entries come by meaning, best first; otherwise,
-     * or when it cannot run, by MySQL full-text search and then LIKE.
+     * or when it cannot run, by MySQL full-text search and then LIKE. Without a scope the one of
+     * the running task is searched. $projectId narrows the result to one project (NO_PROJECT: to
+     * the entries without one).
      */
-    public function search(User $user, string $query, ?string $category = null, int $limit = 10): Collection
+    public function search(User $user, string $query, ?string $category = null, int $limit = 10, ?KnowledgeScope $scope = null, ?int $projectId = null): Collection
     {
-        $hits = $this->semanticSearch->search($user->id, $query, $limit, [], 1, $category);
+        $scope ??= KnowledgeScope::current($user, $query);
+
+        $hits = $this->semanticSearch->search($user->id, $query, $limit, [], 1, $category, $scope, projectId: $projectId);
         if ($hits !== null && $hits->isNotEmpty()) {
             return $hits->pluck('entry')->values();
         }
 
-        return $this->searchByWords($user, $query, $category, $limit);
+        return $this->searchByWords($user, $query, $category, $limit, $scope, $projectId);
     }
 
     /**
      * Passages of the knowledge base that match a query, best first: the matching chunks with the
      * semantic knowledge base (GOLD), otherwise the part of each entry where the words stand.
+     * Without a scope the one of the running task is searched.
      *
      * @return Collection<int, array{title: string, text: string}>
      */
-    public function passages(User $user, string $query, int $limit = 5): Collection
+    public function passages(User $user, string $query, int $limit = 5, ?KnowledgeScope $scope = null, bool $labelled = false): Collection
     {
-        $hits = $this->semanticSearch->search($user->id, $query, $limit);
-        if ($hits !== null && $hits->isNotEmpty()) {
-            return $hits->map(fn (array $hit) => ['title' => $hit['entry']->title, 'text' => $hit['content']]);
+        $scope ??= KnowledgeScope::current($user, $query);
+
+        $hits = $this->semanticSearch->search($user->id, $query, $limit, scope: $scope);
+        $found = $hits !== null && $hits->isNotEmpty()
+            ? $hits->map(fn (array $hit) => ['entry' => $hit['entry'], 'text' => $hit['content']])
+            : $this->searchByWords($user, $query, null, $limit, $scope)
+                ->map(fn (KnowledgeEntry $entry) => ['entry' => $entry, 'text' => $this->around($entry->content, $query)])
+                ->values();
+
+        $labelled = $labelled && $scope->labelled;
+
+        if ($labelled) {
+            $this->loadProjects($found->pluck('entry'), $scope);
         }
 
-        return $this->searchByWords($user, $query, null, $limit)
-            ->map(fn (KnowledgeEntry $entry) => ['title' => $entry->title, 'text' => $this->around($entry->content, $query)])
-            ->values();
+        return $found->map(fn (array $passage) => [
+            'title' => ($labelled ? ProjectContext::label($passage['entry']).' ' : '').$passage['entry']->title,
+            'text' => $passage['text'],
+        ]);
     }
 
     /** The part of a text around the first place where a word of the query stands, else its start. */
@@ -119,17 +146,16 @@ class KnowledgeBaseService
         return ($start > 0 ? '…' : '') . $this->cut(mb_substr($text, $start), KnowledgeChunker::MAX);
     }
 
-    private function searchByWords(User $user, string $query, ?string $category, int $limit): Collection
+    private function searchByWords(User $user, string $query, ?string $category, int $limit, KnowledgeScope $scope, ?int $projectId = null): Collection
     {
-        $q = KnowledgeEntry::forUser($user->id)->active();
-
-        if ($category) {
-            $q->forCategory($category);
-        }
+        $entries = fn () => $this->ofProject(KnowledgeEntry::forUser($user->id), $projectId)
+            ->active()
+            ->within($scope)
+            ->when($category, fn ($q) => $q->forCategory($category));
 
         // Try full-text search first
         try {
-            $results = $q->search($query)->byRelevance()->limit($limit)->get();
+            $results = $this->bestOf($entries()->search($query), $scope, $limit);
             if ($results->isNotEmpty()) {
                 return $results;
             }
@@ -138,16 +164,44 @@ class KnowledgeBaseService
         }
 
         // Fallback: LIKE search
-        return KnowledgeEntry::forUser($user->id)
-            ->active()
-            ->when($category, fn($q) => $q->forCategory($category))
-            ->where(function ($q) use ($query) {
-                $q->where('title', 'LIKE', "%{$query}%")
-                  ->orWhere('content', 'LIKE', "%{$query}%");
-            })
+        return $this->bestOf($entries()->where(function ($q) use ($query) {
+            $q->where('title', 'LIKE', "%{$query}%")
+              ->orWhere('content', 'LIKE', "%{$query}%");
+        }), $scope, $limit);
+    }
+
+    /**
+     * The best entries of a query; in a project its own come first, then shared ones, then those
+     * of the projects named.
+     */
+    private function bestOf(Builder $query, KnowledgeScope $scope, int $limit): Collection
+    {
+        if ($scope->everything) {
+            return $query->byRelevance()->limit($limit)->get();
+        }
+
+        $of = fn (?int $projectId) => $query->clone()->inProject($projectId)->byRelevance()->limit($limit)->get();
+
+        // A scope of only the shared entries has no project: both parts are the same then
+        return KnowledgeScope::shareLimit(
+            $of($scope->projectId)->concat($of(null))->unique('id'),
+            $this->ofNamedProjects($query, $scope),
+            $limit,
+        );
+    }
+
+    /**
+     * The best few entries of a query from each other project the text names.
+     *
+     * @return Collection<int, Collection<int, KnowledgeEntry>> one collection for each project
+     */
+    private function ofNamedProjects(Builder $query, KnowledgeScope $scope): Collection
+    {
+        return collect($scope->alsoProjectIds)->map(fn (int $projectId) => $query->clone()
+            ->inProject($projectId)
             ->byRelevance()
-            ->limit($limit)
-            ->get();
+            ->limit(KnowledgeScope::ENTRIES_PER_NAMED_PROJECT)
+            ->get());
     }
 
     /**
@@ -157,33 +211,47 @@ class KnowledgeBaseService
      * Given the task's text ($query: the user's message, the topic of the e-mail, the goal),
      * the semantic knowledge base (GOLD) supplies the chunks that match it. Otherwise, or when
      * that cannot run, Brain reads the best entries of the task's categories (SILVER).
+     *
+     * In a project the text starts with the project's block, which has no part in the limits.
      */
     public function getContext(User $user, string $taskType, int $maxEntries = 5, ?string $query = null): string
     {
         $categories = self::CATEGORY_MAP[$taskType] ?? self::CATEGORY_MAP['general'];
+        $scope = $this->contextScope($user, $query);
 
-        if (filled($query)) {
-            $semantic = $this->semanticContext($user, $categories, $query);
-            if ($semantic !== null) {
-                return $semantic;
-            }
-        }
+        $knowledge = (filled($query) ? $this->semanticContext($user, $categories, $query, $scope) : null)
+            ?? $this->categoryContext($user, $categories, $maxEntries, $scope);
 
-        $entries = collect();
+        return $scope->everything ? $knowledge : ProjectContext::block(CurrentProject::get()) . "\n" . $knowledge;
+    }
 
-        foreach ($categories as $category) {
-            $found = KnowledgeEntry::forUser($user->id)
+    /**
+     * The scope of the running task, in which the project's own voice, company and style replace
+     * the shared ones: the model must not get two that contradict each other.
+     */
+    private function contextScope(User $user, ?string $query): KnowledgeScope
+    {
+        $scope = KnowledgeScope::current($user, $query);
+
+        return $scope->everything ? $scope : $scope->replacingShared(
+            KnowledgeEntry::forUser($user->id)
                 ->active()
-                ->forCategory($category)
-                ->byRelevance()
-                ->limit(3)
-                ->get();
+                ->inProject($scope->projectId)
+                ->whereIn('category', self::CORE_CATEGORIES)
+                ->distinct()
+                ->pluck('category')
+                ->all()
+        );
+    }
 
-            $entries = $entries->merge($found);
-        }
-
-        // Limit total entries
-        $entries = $entries->unique('id')->take($maxEntries);
+    /**
+     * The best entries of the task's categories, whole.
+     *
+     * @param  list<string>  $categories
+     */
+    private function categoryContext(User $user, array $categories, int $maxEntries, KnowledgeScope $scope): string
+    {
+        $entries = $this->categoryEntries($user, $categories, $maxEntries, $scope);
 
         if ($entries->isEmpty()) {
             return '';
@@ -191,17 +259,86 @@ class KnowledgeBaseService
 
         // Record usage
         $entries->each(fn($entry) => $entry->recordUsage());
+        $this->loadProjects($entries, $scope);
 
         // Format for AI context. Whole entries go in, but no longer than SILVER allows: longer
         // ones were written for the semantic knowledge base, which sends only their matching chunks
         $context = "--- KNOWLEDGE BASE ---\n";
         foreach ($entries as $entry) {
-            $verified = $entry->is_verified ? '✓' : '~';
-            $content = $this->cut($entry->content, KnowledgeEntry::CONTENT_LIMIT);
-            $context .= "[{$verified}] [{$entry->category}] {$entry->title}: {$content}\n";
+            $context .= $this->line($entry, $this->cut($entry->content, KnowledgeEntry::CONTENT_LIMIT), $scope);
         }
 
         return $context;
+    }
+
+    /**
+     * In a project the core entries come first, one of each category, so that neither its other
+     * entries nor many of one category push out the voice. Then the project's further core
+     * entries, its other entries and the other shared ones. The entries of a project named in the
+     * text are added on top.
+     *
+     * @param  list<string>  $categories
+     */
+    private function categoryEntries(User $user, array $categories, int $maxEntries, KnowledgeScope $scope): Collection
+    {
+        $query = KnowledgeEntry::forUser($user->id)->active()->within($scope);
+
+        if ($scope->everything) {
+            return $this->bestPerCategory($query, $categories)->take($maxEntries);
+        }
+
+        $core = array_intersect(self::CORE_CATEGORIES, $categories);
+        $own = $query->clone()->inProject($scope->projectId);
+
+        return $this->corePerCategory($query, $core, $scope)
+            ->concat($this->bestPerCategory($own, $core))
+            ->concat($this->bestPerCategory($own, array_diff($categories, $core)))
+            ->concat($this->bestPerCategory($query->clone()->inProject(null), $categories))
+            ->unique('id')
+            ->take($maxEntries)
+            ->concat($this->ofNamedProjects($query->clone()->whereIn('category', $categories), $scope)->collapse());
+    }
+
+    /**
+     * For each core category the project's best entry, or the best shared one where it has none.
+     *
+     * @param  array<int, string>  $categories
+     */
+    private function corePerCategory(Builder $query, array $categories, KnowledgeScope $scope): Collection
+    {
+        return collect($categories)
+            ->map(fn (string $category) => $query->clone()
+                ->inProject(in_array($category, $scope->replacedCategories, true) ? $scope->projectId : null)
+                ->forCategory($category)
+                ->byRelevance()
+                ->first())
+            ->filter()
+            ->values();
+    }
+
+    /** @param  array<int, string>  $categories */
+    private function bestPerCategory(Builder $query, array $categories): Collection
+    {
+        return collect($categories)->flatMap(
+            fn (string $category) => $query->clone()->forCategory($category)->byRelevance()->limit(3)->get()
+        );
+    }
+
+    /** The labels need the projects: one query for all of them. */
+    private function loadProjects(Collection $entries, KnowledgeScope $scope): void
+    {
+        if ($scope->labelled) {
+            (new EloquentCollection($entries->all()))->loadMissing('project');
+        }
+    }
+
+    /** One entry, or a part of it, as the model reads it. */
+    private function line(KnowledgeEntry $entry, string $text, KnowledgeScope $scope, string $part = ''): string
+    {
+        $verified = $entry->is_verified ? '✓' : '~';
+        $label = $scope->labelled ? ProjectContext::label($entry) . ' ' : '';
+
+        return "[{$verified}] [{$entry->category}] {$label}{$entry->title}{$part}: {$text}\n";
     }
 
     /**
@@ -210,29 +347,27 @@ class KnowledgeBaseService
      *
      * @param  list<string>  $categories
      */
-    protected function semanticContext(User $user, array $categories, string $query): ?string
+    protected function semanticContext(User $user, array $categories, string $query, KnowledgeScope $scope): ?string
     {
-        $hits = $this->semanticSearch->search($user->id, $query, self::SEMANTIC_CHUNKS, $categories);
+        $hits = $this->semanticSearch->search($user->id, $query, self::SEMANTIC_CHUNKS, $categories, scope: $scope, namedOnTop: true);
         if ($hits === null || $hits->isEmpty()) {
             return null;
         }
 
         $coreCategories = array_values(array_intersect(self::CORE_CATEGORIES, $categories));
-        $core = $coreCategories === [] ? collect() : KnowledgeEntry::forUser($user->id)
-            ->active()
-            ->whereIn('category', $coreCategories)
-            ->byRelevance()
-            ->limit(2)
-            ->get();
+        $core = $this->coreEntries($user, $coreCategories, $scope);
+        $this->loadProjects($core->concat($hits->pluck('entry')), $scope);
 
         $context = "--- KNOWLEDGE BASE ---\n";
         $used = collect();
 
         foreach ($core as $entry) {
-            $verified = $entry->is_verified ? '✓' : '~';
-            $context .= "[{$verified}] [{$entry->category}] {$entry->title}: {$this->cut($entry->content, self::CORE_ENTRY_CHARS)}\n";
+            $context .= $this->line($entry, $this->cut($entry->content, self::CORE_ENTRY_CHARS), $scope);
             $used->put($entry->id, $entry);
         }
+
+        $length = mb_strlen($context);
+        $isFull = false;
 
         foreach ($hits as $hit) {
             $entry = $hit['entry'];
@@ -241,12 +376,16 @@ class KnowledgeBaseService
                 continue;
             }
 
-            $verified = $entry->is_verified ? '✓' : '~';
             $part = $hit['chunks_total'] > 1 ? ' (' . ($hit['chunk_index'] + 1) . "/{$hit['chunks_total']})" : '';
-            $line = "[{$verified}] [{$entry->category}] {$entry->title}{$part}: {$hit['content']}\n";
+            $line = $this->line($entry, $hit['content'], $scope, $part);
 
-            if (mb_strlen($context) + mb_strlen($line) > self::SEMANTIC_BUDGET) {
-                break;
+            // The few chunks of a project named in the text are on top of the budget as well
+            if (!$scope->names($entry->brain_project_id)) {
+                $isFull = $isFull || $length + mb_strlen($line) > self::SEMANTIC_BUDGET;
+                if ($isFull) {
+                    continue;
+                }
+                $length += mb_strlen($line);
             }
 
             $context .= $line;
@@ -256,6 +395,33 @@ class KnowledgeBaseService
         $used->each(fn (KnowledgeEntry $entry) => $entry->recordUsage());
 
         return $context;
+    }
+
+    /**
+     * The two best core entries. In a project they are of different categories where it can be,
+     * and the project's own go first, so that shared ones never push them out.
+     *
+     * @param  list<string>  $categories
+     */
+    private function coreEntries(User $user, array $categories, KnowledgeScope $scope): Collection
+    {
+        if ($categories === []) {
+            return collect();
+        }
+
+        $query = KnowledgeEntry::forUser($user->id)->active()->within($scope);
+
+        if ($scope->everything) {
+            return $query->whereIn('category', $categories)->byRelevance()->limit(2)->get();
+        }
+
+        $rank = fn (KnowledgeEntry $entry) => [$entry->brain_project_id !== null, $entry->is_verified, $entry->confidence, $entry->usage_count];
+
+        return $this->corePerCategory($query, $categories, $scope)
+            ->sort(fn (KnowledgeEntry $a, KnowledgeEntry $b) => $rank($b) <=> $rank($a))
+            ->concat($query->clone()->inProject($scope->projectId)->whereIn('category', $categories)->byRelevance()->limit(2)->get())
+            ->unique('id')
+            ->take(2);
     }
 
     private function cut(?string $text, int $limit): string
@@ -442,9 +608,10 @@ PROMPT;
             return;
         }
 
-        // Avoid duplicate extractions
+        // Avoid duplicate extractions. Only where the new entry would go: another project's is its own
         $existing = KnowledgeEntry::forUser($user->id)
             ->active()
+            ->inProject(CurrentProject::liveId())
             ->forCategory('performance_pattern')
             ->where('source_reference', 'snapshot:' . $snapshot->id)
             ->exists();
@@ -487,11 +654,11 @@ PROMPT;
     }
 
     /**
-     * Get summary of knowledge base for a user (dashboard widget).
+     * Get summary of knowledge base for a user (dashboard widget), of all projects or of one.
      */
-    public function getSummary(User $user): array
+    public function getSummary(User $user, ?int $projectId = null): array
     {
-        $entries = KnowledgeEntry::forUser($user->id)->active();
+        $entries = $this->ofProject(KnowledgeEntry::forUser($user->id), $projectId)->active();
 
         return [
             'total_entries' => (clone $entries)->count(),
@@ -514,15 +681,22 @@ PROMPT;
     }
 
     /**
-     * Get all entries for a user grouped by category.
+     * Get all entries for a user grouped by category, of all projects or of one. Brain reads
+     * only the active ones; the switched-off ones are for the owner, who can switch them on again.
      */
-    public function getAllGrouped(User $user): Collection
+    public function getAllGrouped(User $user, ?int $projectId = null, bool $includeInactive = false): Collection
     {
-        return KnowledgeEntry::forUser($user->id)
-            ->active()
+        return $this->ofProject(KnowledgeEntry::forUser($user->id), $projectId)
+            ->when(! $includeInactive, fn (Builder $query) => $query->active())
             ->byRelevance()
             ->get()
             ->groupBy('category');
+    }
+
+    /** The filter the owner sets on the list: none, one project, or NO_PROJECT. */
+    private function ofProject(Builder $query, ?int $projectId): Builder
+    {
+        return $projectId === null ? $query : $query->inProject($projectId === self::NO_PROJECT ? null : $projectId);
     }
 
     /**

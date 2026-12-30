@@ -5,6 +5,7 @@ namespace App\Services\Brain\Skills;
 use App\Models\AiBrainSettings;
 use App\Models\CrmContact;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectLists;
 
 /**
  * ResearchSkill — Provides research-awareness to the Brain orchestrator.
@@ -135,9 +136,11 @@ PROMPT;
         }
 
         $tasks = [];
+        // The CRM belongs to no project, so only general work takes these tasks (as in MarketingSalesSkill)
+        $project = app(ProjectLists::class)->pickingFor($user);
 
         // Check if user has companies without enriched data
-        $emptyCompanies = \App\Models\CrmCompany::forUser($user->id)
+        $emptyCompanies = $project ? 0 : \App\Models\CrmCompany::forUser($user->id)
             ->whereNull('website')
             ->limit(5)
             ->count();
@@ -154,7 +157,7 @@ PROMPT;
         }
 
         // Check if there are hot leads worth researching
-        $hotLeads = CrmContact::forUser($user->id)->hotLeads()->count();
+        $hotLeads = $project ? 0 : CrmContact::forUser($user->id)->hotLeads()->count();
         if ($hotLeads > 0) {
             $tasks[] = [
                 'id' => 'research_hot_leads',

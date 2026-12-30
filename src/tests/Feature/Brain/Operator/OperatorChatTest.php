@@ -68,7 +68,7 @@ class OperatorChatTest extends TestCase
             {
                 return (new class extends AnthropicProvider
                 {
-                    protected function makeStreamingRequest(string $url, array $data, array $headers = []): Generator
+                    protected function makeStreamingRequest(string $url, array $data, array $headers = [], int $timeout = 120): Generator
                     {
                         yield 'data: {"type": "content_block_delta", "delta": {"text": "Brain answer"}}';
                     }
@@ -844,7 +844,7 @@ class OperatorChatTest extends TestCase
         config(['netsendo.brain_tools.enabled' => false]);
         $this->classification = '{"requires_agent": true, "agent": "crm", "intent": "advice", "task_type": "crm"}';
 
-        $this->assertSame(['done', 'conversation_id', 'model', 'title', 'type', 'plan'], array_keys($this->stream()[1]));
+        $this->assertSame(['done', 'conversation_id', 'model', 'title', 'type', 'plan', 'notices'], array_keys($this->stream()[1]));
     }
 
     /** @return list<array<string, mixed>> */

@@ -12,7 +12,7 @@ return [
     |
     */
 
-    'version' => '2.16.0',
+    'version' => '2.17.0',
 
     /*
     |--------------------------------------------------------------------------
@@ -157,6 +157,43 @@ return [
         ],
     ],
 
+    // Photos and PDFs added to the Brain chat
+    'brain_attachments' => [
+        'enabled' => (bool) env('BRAIN_ATTACHMENTS_ENABLED', true),
+
+        // What one message and one file may hold
+        'max_files' => 5,
+        'max_image_bytes' => 10 * 1024 * 1024,
+        'max_image_pixels' => 40_000_000,
+        'max_pdf_bytes' => 20 * 1024 * 1024,
+
+        // How files are stored
+        'image_long_edge' => 2000, // Anthropic refuses larger ones in a request with many pictures
+        'thumb_long_edge' => 480,
+        'jpeg_quality' => 85,
+        'pdf_pages_read' => 100,
+        'pdf_pages_rendered' => 20,
+        'pdf_page_long_edge' => 1600,
+        'pdf_text_max_bytes' => 2 * 1024 * 1024, // of all page texts of one PDF
+
+        // What goes into one request to a model
+        'request_images' => 30,
+        'request_image_bytes' => 12 * 1024 * 1024,
+        'request_pdf_chars' => 200000,
+        'preread_images' => 20,
+        'preread_pdf_chars' => 80000,
+        'preread_window' => 6,
+        'tokens_per_image' => 1500,
+        'timeout_plain' => 120, // seconds
+        'timeout_stream' => 300,
+        'refusal_memory_hours' => 24,
+        'refusal_retry_minutes' => 60, // when no other model is left to ask
+
+        'unsent_hours' => 24,
+        'process_timeout' => 60, // seconds, of one program that reads a PDF
+        'poppler_path' => env('BRAIN_POPPLER_PATH', ''), // folder with the three binaries; '' = PATH
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | License Plans
@@ -179,7 +216,7 @@ return [
             'sections' => [
                 'marketing' => ['email_sms', 'lists_forms_templates', 'automations_funnels', 'stats'],
                 'crm' => ['crm', 'live_webinars'],
-                'ai' => ['ai_assistants', 'brain_chat', 'ai_campaigns_3'],
+                'ai' => ['ai_assistants', 'brain_chat', 'brain_projects', 'ai_campaigns_3'],
                 'integrations' => ['all_integrations', 'api_mcp', 'affiliate'],
                 'team' => ['team_one', 'community_support'],
             ],

@@ -7,6 +7,8 @@ use App\Models\Message;
 use App\Models\Subscriber;
 use App\Models\SuppressionList;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\SendQuota;
 use App\Services\Deliverability\SpamTriggerAnalyzer;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -24,6 +26,8 @@ class PreSendSafetyService
     public function __construct(
         protected SpamTriggerAnalyzer $spamAnalyzer,
         protected DeliverabilityGuardService $deliverabilityGuard,
+        protected SendQuota $quota,
+        protected ProjectDirectory $projects,
     ) {}
 
     /**
@@ -68,20 +72,8 @@ class PreSendSafetyService
 
         // 2. Weekly send limit (broadcasts scheduled/sent this week)
         $maxPerWeek = (int) ($strategy['max_sends_per_week'] ?? 5);
-        if ($maxPerWeek > 0) {
-            $sentThisWeek = Message::where('user_id', $user->id)
-                ->where('type', 'broadcast')
-                ->whereIn('status', ['scheduled', 'sent'])
-                ->where('id', '!=', $message->id)
-                ->whereBetween('scheduled_at', [now()->startOfWeek(), now()->endOfWeek()])
-                ->count();
-
-            if ($sentThisWeek >= $maxPerWeek) {
-                $violations[] = __('brain.campaign.safety_weekly_limit', [
-                    'sent' => $sentThisWeek,
-                    'max' => $maxPerWeek,
-                ]);
-            }
+        if ($maxPerWeek > 0 && $violation = $this->weeklyLimitViolation($user, $message, $maxPerWeek)) {
+            $violations[] = $violation;
         }
 
         // 3. Per-campaign audience cap
@@ -98,6 +90,27 @@ class PreSendSafetyService
             'violations' => $violations,
             'warnings' => $warnings,
         ];
+    }
+
+    /** With projects the limit counts apart for the lists of each, and for the lists of none. */
+    private function weeklyLimitViolation(User $user, Message $message, int $maxPerWeek): ?string
+    {
+        if ($this->projects->hasAny($user->id)) {
+            $full = $this->quota->full($user, $message, $maxPerWeek);
+        } else {
+            $sent = $this->quota->broadcastsThisWeek($user)->where('id', '!=', $message->id)->count();
+            $full = $sent >= $maxPerWeek ? ['project' => null, 'sent' => $sent, 'max' => $maxPerWeek] : null;
+        }
+
+        if (!$full) {
+            return null;
+        }
+
+        $numbers = ['sent' => $full['sent'], 'max' => $full['max']];
+
+        return $full['project']
+            ? __('brain.campaign.safety_weekly_limit_project', ['project' => $full['project']->name, ...$numbers])
+            : __('brain.campaign.safety_weekly_limit', $numbers);
     }
 
     /**

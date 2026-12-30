@@ -16,6 +16,8 @@ const props = defineProps({
     open: { type: Boolean, required: true },
     // OpenAI's page the code is typed on
     page: { type: String, default: "" },
+    // No plan was connected before: this sign-in moves Brain's model settings to the plan
+    first: { type: Boolean, default: false },
 });
 
 // changed: the plan has to be read again. Either the server said how the sign-in ended, or the
@@ -238,6 +240,7 @@ const asClock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60)
 
                 <Notice v-else-if="state === 'connected'" tone="success" :title="t('ai.plan.login.connected_title')">
                     {{ t("ai.plan.login.connected_text") }}
+                    <p v-if="first" class="mt-2">{{ t("ai.plan.login.connected_moved") }}</p>
                 </Notice>
                 <Notice v-else-if="state === 'expired'" tone="warning" :title="t('ai.plan.login.expired_title')">
                     {{ t("ai.plan.login.expired_text") }}

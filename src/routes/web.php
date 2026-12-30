@@ -275,15 +275,25 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::get('/api/knowledge/semantic', [\App\Http\Controllers\SemanticKnowledgeController::class, 'show'])->name('api.knowledge.semantic');
         Route::put('/api/knowledge/semantic', [\App\Http\Controllers\SemanticKnowledgeController::class, 'update'])->name('api.knowledge.semantic.update')->middleware('licensed:semantic_knowledge');
         Route::post('/api/knowledge/semantic/reindex', [\App\Http\Controllers\SemanticKnowledgeController::class, 'reindex'])->name('api.knowledge.semantic.reindex')->middleware('licensed:semantic_knowledge');
+        Route::get('/api/knowledge', [\App\Http\Controllers\BrainController::class, 'knowledge'])->name('api.knowledge.index');
         Route::post('/api/knowledge', [\App\Http\Controllers\BrainController::class, 'storeKnowledge'])->name('api.knowledge.store');
         Route::put('/api/knowledge/{id}', [\App\Http\Controllers\BrainController::class, 'updateKnowledge'])->name('api.knowledge.update');
         Route::delete('/api/knowledge/{id}', [\App\Http\Controllers\BrainController::class, 'deleteKnowledge'])->name('api.knowledge.destroy');
         Route::post('/api/knowledge/bulk-delete', [\App\Http\Controllers\BrainController::class, 'bulkDeleteKnowledge'])->name('api.knowledge.bulk-delete');
+        Route::post('/api/knowledge/bulk-move', [\App\Http\Controllers\BrainController::class, 'bulkMoveKnowledge'])->name('api.knowledge.bulk-move');
 
         // Chat API (session-authenticated, used by Index.vue)
         Route::post('/api/chat', [\App\Http\Controllers\BrainController::class, 'chat'])->name('api.chat');
         Route::post('/api/chat/stream', [\App\Http\Controllers\BrainController::class, 'chatStream'])->name('api.chat.stream');
         Route::post('/api/chat/voice', [\App\Http\Controllers\BrainController::class, 'chatVoice'])->name('api.chat.voice')->middleware('licensed:brain_autonomy');
+        // Files of the chat: photos and PDFs, each only its owner's
+        Route::controller(\App\Http\Controllers\BrainAttachmentController::class)->group(function () {
+            Route::post('/api/attachments', 'store')->name('api.attachments.store')->middleware('throttle:30,1,brain-attachments:');
+            Route::delete('/api/attachments/{id}', 'destroy')->name('api.attachments.destroy')->whereNumber('id');
+            Route::get('/attachments/{id}/file', 'file')->name('attachments.file')->whereNumber('id');
+            Route::get('/attachments/{id}/thumb', 'thumb')->name('attachments.thumb')->whereNumber('id');
+        });
+
         Route::get('/api/conversations', [\App\Http\Controllers\BrainController::class, 'conversations'])->name('api.conversations');
         Route::get('/api/conversations/{id}', [\App\Http\Controllers\BrainController::class, 'conversation'])->name('api.conversations.show');
         Route::put('/api/conversations/{id}', [\App\Http\Controllers\BrainController::class, 'updateConversation'])->name('api.conversations.update');
@@ -303,6 +313,20 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::post('/api/goals', [\App\Http\Controllers\BrainController::class, 'createGoal'])->name('api.goals.store')->middleware('licensed:brain_autonomy');
         Route::patch('/api/goals/{id}', [\App\Http\Controllers\BrainController::class, 'updateGoal'])->name('api.goals.update')->middleware('licensed:brain_autonomy');
         Route::get('/api/goals/{id}/plans', [\App\Http\Controllers\BrainController::class, 'goalPlans'])->name('api.goals.plans');
+
+        // Projects: the pages, and the JSON the public API serves too
+        Route::controller(\App\Http\Controllers\BrainProjectController::class)->group(function () {
+            Route::get('/projects', 'page')->name('projects.index');
+            Route::get('/projects/{id}', 'show')->name('projects.show')->whereNumber('id');
+            Route::get('/api/projects', 'index')->name('api.projects.index');
+            Route::post('/api/projects', 'store')->name('api.projects.store');
+            Route::post('/api/projects/suggest', 'suggest')->name('api.projects.suggest');
+            Route::put('/api/projects/{id}', 'update')->name('api.projects.update')->whereNumber('id');
+            Route::get('/api/projects/{id}/resources', 'resources')->name('api.projects.resources')->whereNumber('id');
+            Route::put('/api/projects/{id}/resources', 'updateResources')->name('api.projects.resources.update')->whereNumber('id');
+            Route::post('/api/projects/{id}/archive', 'archive')->name('api.projects.archive')->whereNumber('id');
+            Route::delete('/api/projects/{id}', 'destroy')->name('api.projects.destroy')->whereNumber('id');
+        });
 
         // Digest
         Route::get('/api/digest', [\App\Http\Controllers\BrainController::class, 'digest'])->name('api.digest')->middleware('licensed:brain_autonomy');

@@ -6,6 +6,7 @@ use App\Models\AiBrainSettings;
 use App\Models\EmailClick;
 use App\Models\RevenueEvent;
 use App\Models\User;
+use App\Services\Brain\Projects\SaleProject;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -63,6 +64,8 @@ class SaleAttribution
                 'attribution_type' => RevenueEvent::ATTRIBUTION_LAST_CLICK,
                 'attributed_at' => now(),
             ])->save();
+            // The campaign may decide the sale's project, and only now is it known
+            SaleProject::settleQuietly($event);
             return true;
         }
 

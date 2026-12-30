@@ -115,6 +115,11 @@ class PolarTransaction extends Model implements LedgerTransaction
         return RevenueEvent::SOURCE_POLAR;
     }
 
+    public function ledgerProduct(): ?Model
+    {
+        return $this->product;
+    }
+
     public function ledgerFacts(): LedgerFacts
     {
         // The amount paid includes tax, Polar's refunded amount does not: it states the

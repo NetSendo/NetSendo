@@ -6,12 +6,20 @@ use App\Models\AiActionPlan;
 use App\Models\AiActionPlanStep;
 use App\Models\AiBrainSettings;
 use App\Models\AiExecutionLog;
+use App\Models\Funnel;
+use App\Models\Mailbox;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\AI\ChatGptPlan\PlanException;
 use App\Services\AI\ChatGptPlan\PlanState;
 use App\Services\Brain\KnowledgeBaseService;
+use App\Services\Brain\PlaybookService;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLists;
+use App\Services\Brain\Projects\ProjectSender;
 use App\Services\Brain\WebResearchService;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 
 abstract class BaseAgent
@@ -333,10 +341,15 @@ abstract class BaseAgent
             'user_id' => $user->id,
             'ai_conversation_id' => $conversationId,
             'agent_type' => $this->getName(),
-            'intent' => $intent,
+            // With the text of files it can be longer than the 64 KB of a TEXT column
+            'intent' => mb_strcut($intent, 0, 60_000, 'UTF-8'),
             'title' => $title,
             'description' => $description,
-            'plan_data' => ['steps' => $steps],
+            'plan_data' => [
+                'steps' => $steps,
+                ...$this->aboutProjects($user, $steps),
+                ...CurrentProject::inBackground() && app(ProjectDirectory::class)->hasAny($user->id) ? [AiActionPlan::BACKGROUND => true] : [],
+            ],
             'work_mode' => $settings->work_mode,
             'status' => 'draft',
             'total_steps' => count($steps),
@@ -354,6 +367,76 @@ abstract class BaseAgent
         }
 
         return $plan;
+    }
+
+    /**
+     * What the owner should know about the lists a plan names: which are not of its project, and
+     * whose mailbox Brain is going to write on the message. Nothing is decided by it.
+     *
+     * @return array{outside_project?: list<string>, sender?: string}
+     */
+    private function aboutProjects(User $user, array $steps): array
+    {
+        // The configs come from a model, so they can hold anything
+        $configs = array_filter(array_column($steps, 'config'), is_array(...));
+        $listIds = collect($configs)
+            ->flatMap(fn (array $config) => [...array_values(Arr::wrap($config['list_ids'] ?? [])), $config['list_id'] ?? null])
+            ->filter(fn ($id) => is_numeric($id))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($listIds === []) {
+            return [];
+        }
+
+        $mailboxId = $this->senderIsKnownBeforeTheRun($steps) ? app(ProjectSender::class)->mailboxId($user, $listIds) : null;
+
+        return array_filter([
+            'outside_project' => app(ProjectLists::class)->outside($user, $listIds),
+            'sender' => $mailboxId ? Mailbox::find($mailboxId)->from_email : null,
+        ]);
+    }
+
+    /** Whether the plan will write the mailbox of the lists' project on a message of its own. */
+    private function senderIsKnownBeforeTheRun(array $steps): bool
+    {
+        $writes = $createsMessage = false;
+
+        foreach ($steps as $step) {
+            $config = is_array($step['config'] ?? null) ? $step['config'] : [];
+
+            // A text message has no mailbox
+            if (($config['type'] ?? null) === 'sms') {
+                return false;
+            }
+
+            // An existing message may carry a mailbox of its own. One the plan has created before
+            // wins over the id: planners put the number of that step there
+            if ($step['action_type'] === 'schedule_send' && ! empty($config['message_id']) && ! $createsMessage) {
+                return false;
+            }
+
+            $createsMessage = $createsMessage || $step['action_type'] === 'create_message';
+            $writes = $writes || self::writesMailbox($step['action_type'], $config);
+        }
+
+        return $writes;
+    }
+
+    /** Whether a step writes the mailbox of the lists' project on a message. */
+    public static function writesMailbox(string $actionType, mixed $config): bool
+    {
+        $playbook = $config['playbook'] ?? null;
+
+        return match ($actionType) {
+            'schedule_send' => true,
+            // A playbook that starts from a tag has no list to follow
+            'create_funnel_from_playbook' => is_string($playbook)
+                && (PlaybookService::PLAYBOOKS[$playbook]['trigger_type'] ?? null) === Funnel::TRIGGER_LIST_SIGNUP,
+            default => false,
+        };
     }
 
     /**

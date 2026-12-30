@@ -3294,6 +3294,7 @@
                 "limits": "El trabajo de Brain cuenta para los mismos límites que sus propias conversaciones en ChatGPT.",
                 "connected_title": "Conectado",
                 "connected_text": "El plan de ChatGPT está conectado.",
+                "connected_moved": "Brain usa ahora el plan para todo tipo de tareas. Para dar otro proveedor a una tarea, asígnelo en los ajustes de Brain.",
                 "expired_title": "El código ha caducado",
                 "expired_text": "Pida un código nuevo y escríbalo en la página de OpenAI.",
                 "failed_title": "No se pudo iniciar sesión",
@@ -5914,6 +5915,7 @@
             "live_webinars": "Webinars en vivo (YouTube)",
             "ai_assistants": "Asistentes de IA con OpenAI, Anthropic, Gemini y Grok (tus propias claves)",
             "brain_chat": "Chat de NetSendo Brain (modo manual)",
+            "brain_projects": "Proyectos en NetSendo Brain: cada negocio con su propio conocimiento, sus listas y su buzón",
             "ai_campaigns_3": "Hasta 3 campañas de IA (Campaign Architect)",
             "all_integrations": "Todas las integraciones: SMTP, Gmail, SendGrid, Stripe, Polar, Tpay, WooCommerce, WordPress, Shopify, calendarios, webhooks, n8n",
             "api_mcp": "API pública y servidor MCP",
@@ -9532,7 +9534,22 @@
             "qs_5": "Cuando confíes en el sistema — desactiva dry-run, pasa agentes seleccionados a autonomía total y mira la tarjeta de Ingresos.",
             "cta_chat": "Abrir Chat IA",
             "cta_settings": "Configurar Brain",
-            "cta_monitor": "Abrir Monitor"
+            "cta_monitor": "Abrir Monitor",
+            "projects_title": "Proyectos",
+            "projects_intro": "Un proyecto es uno de tus negocios: su propia descripción y sus reglas, su propio conocimiento junto al común, sus listas de contactos, buzones y productos, y las herramientas conectadas que usa (GOLD). Un proyecto orienta a Brain, pero no lo encierra: si nombras una lista de otro negocio, Brain la usa y el plan lo indica. Todos los planes de licencia tienen proyectos, sin límite de cantidad.",
+            "projects_state_title": "En qué proyecto está una conversación",
+            "projects_state_text": "Automático: Brain reconoce el proyecto por lo que pides, pasa a otro cuando un mensaje trata claramente de él y te lo dice. Proyecto elegido: se mantiene hasta que lo cambies, y Brain solo propone cambiar. Sin proyecto: Brain trabaja en toda la cuenta. El chat muestra el estado y permite cambiarlo; en Telegram (GOLD) con /project.",
+            "projects_defaults_title": "Qué toma Brain dentro de un proyecto",
+            "projects_defaults_text": "Lee la descripción y las reglas del proyecto, su conocimiento y el común, y el de otro proyecto cuando tu mensaje lo nombra. Si no indicas destinatarios, elige solo entre las listas del proyecto; un proyecto sin listas no tiene envío, y Brain lo dice. Las cifras son las del proyecto. Las del CRM siguen siendo de toda la cuenta y así se marcan.",
+            "projects_sender_title": "Desde qué buzón sale el correo",
+            "projects_sender_text": "El remitente depende de los destinatarios, no de la conversación. Cuando una lista de destinatarios tiene buzón propio, Brain no fija ninguno y el envío elige entre los buzones de las listas, como siempre. Si no, cuando todas las listas de destinatarios son de un mismo proyecto, Brain toma el buzón predeterminado de ese proyecto, si hoy puede enviar ese mensaje. En cualquier otro caso el buzón se elige como siempre. Esto vale para los mensajes que escribe Brain; las campañas que creas y envías tú no cambian.",
+            "projects_limit_title": "El límite semanal de envíos",
+            "projects_limit_text": "El único número de los ajustes de Brain se cuenta por separado para las listas de cada proyecto y para las listas sin proyecto. Las campañas que envías tú también cuentan. Una campaña a listas de dos proyectos cuenta en ambos, y Brain no la envía si alguno está lleno.",
+            "projects_work_title": "Trabajo en segundo plano (GOLD)",
+            "projects_work_text": "Con el trabajo en segundo plano activado en el Monitor, unos interruptores deciden qué hace Brain por su cuenta. «Trabajo general en toda la cuenta» abarca toda la cuenta salvo las listas de los proyectos en los que Brain trabaja solo, así que también puede escribir a las listas de un proyecto con el interruptor apagado. «Brain trabaja solo» en un proyecto hace que Brain busque por su cuenta qué hacer para ese proyecto; al principio está desactivado y cada uno activado suma coste de IA. Con el interruptor de un proyecto apagado, sus objetivos y las campañas ya planificadas para él siguen en marcha. Con ambos apagados, Brain hace lo que le pides y continúa los objetivos y las campañas planificadas. Los objetivos y las campañas planificadas siguen el modo de trabajo: en «Autonomía total» se ejecutan; en «Semiautomático» el siguiente paso de un objetivo espera tu aprobación, y una campaña planificada que vence queda marcada como en espera y no se envía; en «Manual» no sale ninguna de las dos cosas. Un solo informe tiene una parte por cada proyecto en el que Brain trabaja solo.",
+            "projects_results_title": "Dónde se ven los resultados",
+            "projects_results_text": "La tarjeta y la página de un proyecto muestran sus ingresos de los últimos 30 días y los envíos de esta semana frente al límite; la página muestra además el número de ventas, los objetivos y los últimos planes. El Monitor se puede limitar a un proyecto. Una venta va al proyecto del producto vendido y, si no, al de las listas de la campaña. Al cambiar las listas o los productos de un proyecto, las ventas pasadas se vuelven a calcular en segundo plano; borrar una lista o un producto no las mueve.",
+            "projects_link": "Ir a Proyectos"
         },
         "guide_label": "Guía",
         "approvals": {
@@ -9575,6 +9592,24 @@
         "delete_conversation_title": "¿Eliminar esta conversación?",
         "delete_conversation_confirm": "Se eliminarán la conversación y todos sus mensajes. No se puede deshacer. Los planes y objetivos iniciados en ella se conservan.",
         "delete_conversation_failed": "No se pudo eliminar la conversación. Inténtalo de nuevo.",
+        "attachments": {
+            "add": "Añadir fotos o PDF",
+            "drop_here": "Suelta los archivos aquí",
+            "remove": "Quitar {name}",
+            "uploading": "Subiendo…",
+            "pages": "{count} página | {count} páginas",
+            "files_count": "{count} archivo | {count} archivos",
+            "open_pdf": "Abrir el PDF en una pestaña nueva",
+            "unavailable": "Este archivo ya no está disponible",
+            "close": "Cerrar",
+            "image_alt": "Foto: {name}",
+            "error_too_many": "Demasiados archivos. El límite por mensaje es {max}.",
+            "error_too_large": "Este archivo es demasiado grande. El límite es de {limit} MB.",
+            "error_unsupported": "No se puede añadir este tipo de archivo. Puedes añadir JPG, PNG, WebP, GIF o PDF.",
+            "error_unsupported_no_pdf": "No se puede añadir este tipo de archivo. Puedes añadir JPG, PNG, WebP o GIF.",
+            "error_pdf_unavailable": "Esta instalación no puede leer archivos PDF. Puedes añadir imágenes.",
+            "error_failed": "No se pudo subir el archivo. Inténtalo de nuevo."
+        },
         "tools": {
             "nav": "Herramientas",
             "title": "Herramientas externas",
@@ -9626,7 +9661,10 @@
                 "manual_title": "Este servidor necesita tus propios datos de cliente",
                 "manual_text": "En los ajustes del servidor, añade una aplicación con la dirección de retorno que aparece abajo. El servidor te mostrará su identificador y, a veces, un secreto. Escríbelos aquí.",
                 "scopes_label": "Permisos que se pedirán al servidor",
-                "scopes_hint": "Marca solo los que necesites. Si no marcas ninguno, el servidor decidirá cuánto acceso da.",
+                "scopes_hint": "Marca solo los que necesites. Al servidor se le piden estos y ningún otro.",
+                "scopes_on_server": "Lo que puede hacer esta conexión lo eliges en la página de inicio de sesión del servidor.",
+                "limit_scopes": "Pedir menos permisos",
+                "limit_scopes_hint": "Solo hace falta si la página del servidor no te deja elegir.",
                 "scopes_none": "El servidor no ha indicado sus permisos. Los verás en su página de inicio de sesión.",
                 "own_client": "Tengo mis propios datos de cliente",
                 "own_client_hint": "Solo hacen falta si el servidor pide que registres antes una aplicación.",
@@ -9896,6 +9934,197 @@
                 "not_owner": "Solo puede hacerlo el propietario de la cuenta.",
                 "no_licence": "Para esto hace falta una licencia GOLD activa."
             }
+        },
+        "projects": {
+            "nav": "Proyectos",
+            "title": "Proyectos",
+            "subtitle": "Tus negocios por separado, cada uno con su descripción, sus reglas y su conocimiento",
+            "new": "Nuevo proyecto",
+            "create": "Crear proyecto",
+            "no_description": "Aún sin descripción",
+            "empty": {
+                "title": "Aún no tienes proyectos",
+                "archived_title": "Todos tus proyectos están archivados",
+                "text": "Si tienes más de un negocio, añade cada uno como proyecto. Así Brain sabrá qué vende, a quién y cómo escribir sobre él."
+            },
+            "counts": {
+                "knowledge": "Conocimiento",
+                "lists": "Listas",
+                "mailboxes": "Buzones",
+                "offers": "Oferta",
+                "tools": "Herramientas"
+            },
+            "stats": {
+                "revenue": "30 días: {amount}",
+                "sends": "envíos {count} de {limit}",
+                "sends_unlimited": "envíos {count}",
+                "no_sales": "Sin ventas en los últimos 30 días"
+            },
+            "results": {
+                "figures": "Resultados del proyecto",
+                "revenue": "Ingresos, 30 días",
+                "refunds_taken_off": "Ventas menos reembolsos",
+                "sales": "Número de ventas, 30 días",
+                "sends": "Envíos de esta semana",
+                "limit": "Límite semanal de envíos",
+                "limit_hint": "Se fija en los ajustes de Brain",
+                "no_limit": "Sin límite",
+                "archived": "Un proyecto archivado no tiene cifras. Pulsa «Recuperar» para verlas.",
+                "goals": "Objetivos activos",
+                "no_goals": "Este proyecto no tiene objetivos activos.",
+                "goals_in_monitor": "Objetivos en el Monitor",
+                "progress": "{percent}% hecho",
+                "plans": "Últimos planes",
+                "no_plans": "Brain aún no tiene planes para este proyecto.",
+                "plans_in_monitor": "Planes en el Monitor",
+                "plan_status": {
+                    "draft": "Borrador",
+                    "pending_approval": "Pendiente de aprobación",
+                    "approved": "Aprobado",
+                    "executing": "En curso",
+                    "completed": "Hecho",
+                    "failed": "Fallido",
+                    "cancelled": "Cancelado"
+                }
+            },
+            "autonomous": {
+                "title": "Trabajo en segundo plano",
+                "label": "Brain trabaja solo",
+                "hint": "Si está activado, Brain busca por su cuenta qué hacer para este proyecto. Si está desactivado y el trabajo en segundo plano está activado (GOLD), los objetivos y las campañas planificadas del proyecto siguen en marcha según tu modo de trabajo, y mientras «Trabajo general en toda la cuenta» esté activado, Brain puede escribir a sus listas.",
+                "locked": "Que Brain trabaje solo forma parte de GOLD. Todo lo demás de los proyectos funciona sin GOLD."
+            },
+            "archived": {
+                "title": "Archivados",
+                "restore": "Recuperar",
+                "notice_title": "Este proyecto está archivado",
+                "notice_text": "Brain no lo reconoce en las conversaciones ni trabaja en él en segundo plano. Sus datos se conservan."
+            },
+            "tabs": {
+                "label": "Partes del proyecto",
+                "profile": "Perfil y reglas",
+                "knowledge": "Conocimiento",
+                "resources": "Listas y buzones",
+                "offer": "Oferta",
+                "tools": "Herramientas",
+                "results": "Trabajo y resultados"
+            },
+            "form": {
+                "name": "Nombre",
+                "aliases": "Otros nombres",
+                "aliases_hint": "Dominios y otras formas del nombre, por ejemplo gapli.com. Con ellos Brain reconoce el proyecto. Hasta {count}, de {min} a {max} caracteres cada uno.",
+                "alias_remove": "Eliminar {name}",
+                "description": "Descripción",
+                "description_hint": "Qué vende el proyecto y a quién.",
+                "rules": "Reglas",
+                "rules_hint": "Cómo debe escribir Brain y qué no puede hacer: tono, idioma, promesas prohibidas, firma.",
+                "mailbox": "Buzón predeterminado",
+                "mailbox_none": "Ninguno",
+                "mailbox_hint": "El buzón desde el que envía este proyecto.",
+                "brand": "Marca (opcional)",
+                "brand_none": "Ninguna",
+                "brand_hint": "De la biblioteca de medios. Su logotipo se muestra en el proyecto."
+            },
+            "end": {
+                "title": "Archivar o eliminar",
+                "archive": "Archivar",
+                "archive_text": "Un proyecto archivado deja de reconocerse y sus objetivos y su trabajo en segundo plano se detienen. Los datos se conservan y puedes recuperarlo.",
+                "delete_text": "Un proyecto eliminado no se puede recuperar."
+            },
+            "delete": {
+                "title": "¿Eliminar este proyecto?",
+                "text": "Su descripción y sus reglas se pierden para siempre. Las conversaciones, los planes, los objetivos y las ventas se quedan, sin proyecto.",
+                "knowledge": "Qué hacer con el conocimiento del proyecto (entradas: {count})",
+                "share": "Conservarlo como conocimiento común",
+                "share_hint": "Brain lo usará en todos los proyectos.",
+                "remove": "Eliminarlo también",
+                "remove_hint": "Las entradas no se pueden recuperar.",
+                "submit": "Eliminar proyecto"
+            },
+            "notes": {
+                "created": "Proyecto {name} creado.",
+                "saved": "Proyecto guardado.",
+                "archived": "Proyecto archivado.",
+                "restored": "Proyecto recuperado."
+            },
+            "failures": {
+                "gone": "Este proyecto ya no existe. Recarga la página."
+            },
+            "project": "Proyecto",
+            "knowledge": {
+                "all": "Todos los proyectos",
+                "shared": "Compartido",
+                "shared_hint": "Brain usa el conocimiento compartido en todos los proyectos.",
+                "archived": "archivado",
+                "add_archived": "No puedes añadir entradas a un proyecto archivado. Recupéralo para añadir nuevas.",
+                "empty_project": "Este proyecto aún no tiene conocimiento propio.",
+                "empty_shared": "No hay entradas compartidas.",
+                "move": "Mover a un proyecto",
+                "move_target": "Adónde moverlas",
+                "move_choose": "Elige…",
+                "move_submit": "Mover",
+                "moving": "Moviendo...",
+                "moved": "Entradas movidas: {count}",
+                "retry": "Reintentar",
+                "gone": "Esta entrada ya no existe. Recarga la página."
+            },
+            "chat": {
+                "automatic": "Automático",
+                "automatic_in": "Automático · {name}",
+                "none": "Sin proyecto",
+                "no_project": "sin proyecto",
+                "change": "Cambiar",
+                "go_back": "Volver",
+                "switch": "Cambiar de proyecto",
+                "conversation_gone": "Esta conversación ya no existe. Recarga la página."
+            },
+            "resources": {
+                "lists": {
+                    "title": "Listas de contactos",
+                    "hint": "A estas personas escribe este proyecto.",
+                    "empty": "Aún no tienes listas de contactos",
+                    "link": "Ir a las listas"
+                },
+                "mailboxes": {
+                    "title": "Buzones",
+                    "hint": "Desde estas direcciones envía este proyecto.",
+                    "empty": "Aún no tienes buzones",
+                    "link": "Ir a los buzones"
+                },
+                "offers": {
+                    "title": "Productos",
+                    "hint": "Esto es lo que vende este proyecto.",
+                    "empty": "Aún no tienes productos",
+                    "link": "Productos de {name}"
+                },
+                "tools": {
+                    "title": "Herramientas conectadas",
+                    "hint": "Las herramientas que sirven a este proyecto. Una herramienta puede servir a varios proyectos.",
+                    "empty": "Aún no tienes herramientas conectadas",
+                    "link": "Conectar una herramienta"
+                },
+                "ticked": "Marcados: {count} de {total}",
+                "search": "Buscar: {what}",
+                "none_found": "Nada coincide con tu búsqueda.",
+                "suggested": "sugerencia",
+                "default": "buzón predeterminado",
+                "held": "En el proyecto {name}",
+                "moves": "Se moverá aquí desde el proyecto {name}",
+                "also": "También en: {name}",
+                "suggested_note": "Hemos marcado lo que coincide con el nombre del proyecto. Desmarca lo que no le pertenece y guarda.",
+                "suggested_offer": "Los productos que coinciden están marcados en la parte «Oferta».",
+                "saved": "Guardado."
+            },
+            "plan": {
+                "sender": "Remitente",
+                "outside": "Fuera del proyecto"
+            },
+            "monitor": {
+                "of_project": "Cifras, tareas, objetivos, aprobaciones y registro del proyecto {name}. El CRM cuenta siempre para toda la cuenta.",
+                "of_none": "Las cifras son de toda la cuenta. Las tareas, los objetivos, las aprobaciones y el registro muestran solo lo que no tiene proyecto.",
+                "whole_account": "toda la cuenta",
+                "general_work": "Trabajo general en toda la cuenta",
+                "general_work_hint": "Abarca toda la cuenta salvo las listas de los proyectos en los que Brain trabaja solo, así que Brain también puede escribir a las listas de un proyecto con el interruptor apagado. Si lo desactivas, Brain solo busca tareas para los proyectos en los que trabaja solo; los objetivos y las campañas planificadas siguen en marcha."
+            }
         }
     },
     "mcp": {
@@ -10152,13 +10381,20 @@
             "delete_webhook": "Eliminar webhook",
             "test_webhook": "Enviar entrega de prueba",
             "regenerate_webhook_secret": "Regenerar el secreto de firma",
-            "list_brain_conversations": "Listar conversaciones con Brain (filtro por canal o título)",
+            "list_brain_conversations": "Listar conversaciones con Brain (filtro por canal, título o proyecto)",
             "get_brain_conversation": "Leer una conversación de Brain con sus mensajes y planes pendientes",
-            "create_brain_conversation": "Iniciar una conversación con Brain, opcionalmente con título y primer mensaje",
+            "create_brain_conversation": "Iniciar una conversación con Brain, opcionalmente con título, proyecto y primer mensaje",
             "send_brain_message": "Enviar un mensaje a Brain y recibir su respuesta",
-            "update_brain_conversation": "Renombrar una conversación de Brain",
+            "update_brain_conversation": "Renombrar una conversación de Brain o elegir su proyecto",
             "delete_brain_conversation": "Eliminar una conversación de Brain con sus mensajes",
-            "decide_brain_plan": "Aprobar o rechazar un plan propuesto por Brain (solo con la decisión del usuario)"
+            "decide_brain_plan": "Aprobar o rechazar un plan propuesto por Brain (solo con la decisión del usuario)",
+            "list_brain_projects": "Listar los proyectos de Brain",
+            "get_brain_project": "Leer un proyecto de Brain",
+            "create_brain_project": "Crear un proyecto de Brain para uno de sus negocios",
+            "update_brain_project": "Cambiar, archivar o restaurar un proyecto de Brain",
+            "get_brain_project_resources": "Ver las listas, buzones, productos y herramientas conectadas de un proyecto",
+            "set_brain_project_resources": "Asignar listas, buzones, productos y herramientas a un proyecto",
+            "delete_brain_project": "Eliminar un proyecto de Brain para siempre (solo con la decisión del usuario)"
         },
         "tools_count": "{count} herramientas disponibles a través de IA",
         "tools_title": "Herramientas disponibles"

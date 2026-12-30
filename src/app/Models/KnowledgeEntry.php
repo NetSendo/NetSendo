@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Jobs\IndexKnowledgeEntry;
 use App\Licensing\Feature;
+use App\Models\Concerns\BelongsToBrainProject;
+use App\Services\Brain\Knowledge\KnowledgeScope;
 use App\Services\LicenseService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,6 +14,8 @@ use Illuminate\Support\Facades\Log;
 
 class KnowledgeEntry extends Model
 {
+    use BelongsToBrainProject;
+
     /** Longest content of an entry on SILVER, where Brain puts whole entries into prompts. */
     public const CONTENT_LIMIT = 10000;
 
@@ -74,6 +78,7 @@ class KnowledgeEntry extends Model
         'is_active',
         'usage_count',
         'last_used_at',
+        'brain_project_id',
     ];
 
     protected $casts = [
@@ -83,6 +88,7 @@ class KnowledgeEntry extends Model
         'is_active' => 'boolean',
         'usage_count' => 'integer',
         'last_used_at' => 'datetime',
+        'brain_project_id' => 'integer',
     ];
 
     /**
@@ -154,6 +160,22 @@ class KnowledgeEntry extends Model
     public function scopeForCategory($query, string $category)
     {
         return $query->where('category', $category);
+    }
+
+    /** The entries a task may read. */
+    public function scopeWithin($query, KnowledgeScope $scope)
+    {
+        if ($scope->everything) {
+            return $query;
+        }
+
+        $project = $this->qualifyColumn('brain_project_id');
+
+        return $query->where(fn ($query) => $query
+            ->whereIn($project, [$scope->projectId, ...$scope->alsoProjectIds])
+            ->orWhere(fn ($query) => $query
+                ->whereNull($project)
+                ->whereNotIn($this->qualifyColumn('category'), $scope->replacedCategories)));
     }
 
     public function scopeVerified($query)

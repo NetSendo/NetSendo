@@ -37,8 +37,8 @@ Authorization: Bearer ns_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | `email:write`       | Wysyłanie email                         |
 | `sms:read`          | Odczyt statusu SMS i providerów         |
 | `sms:write`         | Wysyłanie SMS                           |
-| `brain:read`        | NetSendo Brain: odczyt rozmów, bazy wiedzy, planów i ustawień (bez zapisanych sekretów) |
-| `brain:write`       | NetSendo Brain: czat, tworzenie, zmiana nazwy i usuwanie rozmów, zmiany bazy wiedzy i ustawień, akceptacja planów, Telegram (obejmuje `brain:read`) |
+| `brain:read`        | NetSendo Brain: odczyt rozmów, bazy wiedzy, projektów, planów i ustawień (bez zapisanych sekretów) |
+| `brain:write`       | NetSendo Brain: czat, tworzenie, zmiana nazwy i usuwanie rozmów, zmiany bazy wiedzy, projektów i ustawień, akceptacja planów, Telegram (obejmuje `brain:read`) |
 
 > **Uwaga:** Uprawnienie `subscribers:write` automatycznie obejmuje `subscribers:read`.
 
@@ -1244,6 +1244,209 @@ GET /api/v1/sms/providers
   ]
 }
 ```
+
+---
+
+## 📁 Brain: projekty
+
+Projekt to jeden z osobnych biznesów właściciela konta. Brain pracujący w projekcie
+korzysta z jego opisu, zasad, wiedzy i zasobów, ale projekt niczego nie zabrania.
+Projekty są w każdym planie, bez limitu liczby. Należą do użytkownika, którego jest klucz.
+
+Odczyt wymaga `brain:read`, zmiany `brain:write`. Identyfikator w adresie, który nie
+jest projektem tego użytkownika, daje **404**.
+
+### Lista projektów
+
+```http
+GET /api/v1/brain/projects
+```
+
+**Wymaga `brain:read`.**
+
+| Parametr | Typ  | Opis                                  |
+| -------- | ---- | ------------------------------------- |
+| `active` | bool | `1` = tylko projekty spoza archiwum   |
+
+**Odpowiedź:**
+
+```json
+{
+  "projects": [
+    {
+      "id": 3,
+      "name": "Sklep",
+      "aliases": ["sklep.example.com"],
+      "description": "Kursy online dla początkujących.",
+      "rules": "Piszemy na „Ty”.",
+      "default_mailbox_id": 2,
+      "brand_id": null,
+      "autonomous": false,
+      "archived": false,
+      "counts": { "knowledge": 4, "lists": 2, "mailboxes": 1, "offers": 3, "tools": 0 },
+      "stats": {
+        "revenue_30d": [{ "currency": "PLN", "amount": 1200.5 }],
+        "sales_30d": 8,
+        "sends_this_week": 1,
+        "sends_limit": 5
+      }
+    }
+  ]
+}
+```
+
+`stats` to sprzedaż z 30 dni (przychód po odjęciu zwrotów, osobno dla każdej waluty, i liczba
+sprzedaży) oraz wysyłki z tego tygodnia wobec limitu (`sends_limit: null` = bez limitu).
+Projekt w archiwum nie ma klucza `stats`.
+
+---
+
+### Pobierz projekt
+
+```http
+GET /api/v1/brain/projects/{id}
+```
+
+**Wymaga `brain:read`.** Zwraca `{ "project": { ... } }` o tych samych polach.
+
+---
+
+### Utwórz / zmień projekt
+
+```http
+POST /api/v1/brain/projects
+PUT  /api/v1/brain/projects/{id}
+```
+
+**Wymaga `brain:write`.**
+
+| Pole                 | Typ     | Opis                                                                          |
+| -------------------- | ------- | ----------------------------------------------------------------------------- |
+| `name`               | string  | Nazwa (wymagana przy POST), do 80 znaków, niepowtarzalna na koncie (bez względu na wielkość liter i polskie znaki); nie może być też inną nazwą aktywnego projektu |
+| `aliases`            | array   | Inne nazwy, najwyżej 10, każda od 2 do 80 znaków; żadna nie może być nazwą innego aktywnego projektu |
+| `description`        | string  | Co projekt sprzedaje i komu, do 2000 znaków                                   |
+| `rules`              | string  | Zasady pisania, do 3000 znaków                                                |
+| `default_mailbox_id` | integer | Domyślna skrzynka projektu; wolna skrzynka zostaje przy tym przypisana do projektu |
+| `brand_id`           | integer | Marka z biblioteki mediów                                                     |
+| `autonomous`         | bool    | „Brain pracuje sam”. Włączenie wymaga GOLD (bez niego **402**)                |
+
+`PUT` zmienia tylko przesłane pola. `POST` zwraca **201** i `{ "project": { ... } }`,
+`PUT` zwraca **200** i to samo. Błędne dane dają **422**.
+
+---
+
+### Zasoby projektu
+
+```http
+GET /api/v1/brain/projects/{id}/resources
+PUT /api/v1/brain/projects/{id}/resources
+```
+
+`GET` wymaga `brain:read`, `PUT` wymaga `brain:write`. Klucz bez `brain:write` dostaje z `GET`
+tylko `assigned`, bez `options`.
+
+Rodzaje zasobów: `list`, `mailbox`, `stripe_product`, `polar_product`, `tpay_product`, `connection`
+(podłączone narzędzie).
+
+**Odpowiedź `GET`** (klucz z `brain:write`):
+
+```json
+{
+  "assigned": {
+    "list": [5, 8],
+    "mailbox": [2],
+    "stripe_product": [],
+    "polar_product": [],
+    "tpay_product": [],
+    "connection": []
+  },
+  "options": {
+    "list": [
+      { "id": 5, "name": "Newsletter", "detail": "People: 120", "project": null }
+    ],
+    "mailbox": [
+      { "id": 2, "name": "Biuro", "detail": "biuro@example.com", "project": null, "default": true }
+    ]
+  }
+}
+```
+
+`assigned` to identyfikatory zasobów projektu, bez usuniętych. `options` to wszystko, co można
+przypisać, według rodzaju (w przykładzie pominięto pozostałe rodzaje). `project` to nazwa innego
+projektu, który trzyma zasób (przy narzędziu może być kilka, po przecinku), albo `null`.
+`default` mają tylko skrzynki.
+
+**Treść `PUT`:** tablica identyfikatorów dla każdego rodzaju, który chcesz zmienić.
+
+```json
+{ "list": [5, 8], "mailbox": [] }
+```
+
+- Przesłany rodzaj jest **zastępowany** w całości; pusta tablica go czyści. Rodzaj, którego
+  nie ma w treści, zostaje bez zmian.
+- Lista, skrzynka i produkt należą najwyżej do jednego projektu, więc przypisany gdzie
+  indziej przechodzi tutaj. Narzędzie może służyć wielu projektom.
+- Identyfikatory spoza konta są pomijane, więc sprawdź `assigned` w odpowiedzi.
+- Nieznany rodzaj albo wartość inna niż tablica identyfikatorów daje **422**.
+- Po zmianie list lub produktów projekt dawnych sprzedaży jest przeliczany w tle.
+
+`PUT` zwraca `{ "project": { ... }, "assigned": { ... } }`.
+
+---
+
+### Archiwizuj / przywróć projekt
+
+```http
+POST /api/v1/brain/projects/{id}/archive
+```
+
+**Wymaga `brain:write`.** Treść: `{ "archived": true }` albo `{ "archived": false }`.
+Projekt w archiwum nie jest rozpoznawany, a jego cele i praca w tle stoją. Dane zostają.
+Zwraca `{ "project": { ... } }`.
+
+---
+
+### Usuń projekt
+
+```http
+DELETE /api/v1/brain/projects/{id}
+```
+
+**Wymaga `brain:write`.** Nie da się tego cofnąć.
+
+| Parametr    | Typ    | Opis                                                                |
+| ----------- | ------ | ------------------------------------------------------------------- |
+| `knowledge` | string | `share` (domyślnie): wiedza projektu staje się wspólna; `delete`: jest usuwana |
+
+Rozmowy, plany, cele i sprzedaż zostają bez projektu (sprzedaż może przy przeliczeniu trafić
+do projektu kampanii). Zwraca `{ "success": true }`.
+
+---
+
+### Projekt w rozmowach, wiedzy i planach
+
+Klucze o projektach pojawiają się w odpowiedziach tylko na koncie, które ma co najmniej
+jeden aktywny projekt (poza tym odpowiedzi są takie jak dotąd).
+
+| Endpoint | Parametr | Opis |
+| -------- | -------- | ---- |
+| `POST /api/v1/brain/chat` | `project` | `auto` (Brain rozpoznaje sam), `none` (bez projektu) albo id aktywnego projektu; ustawia projekt tej rozmowy |
+| `POST /api/v1/brain/conversations` | `project` | jak wyżej |
+| `PUT /api/v1/brain/conversations/{id}` | `project` | jak wyżej; z `project` można pominąć `title` |
+| `GET /api/v1/brain/conversations` | `project` | filtr: id projektu albo `none`; bez aktywnych projektów pomijany |
+| `GET /api/v1/brain/knowledge` | `project` | filtr: id projektu albo `none` (wpisy wspólne) |
+| `POST`, `PUT /api/v1/brain/knowledge` | `project_id` | id aktywnego projektu; `null` = wpis wspólny; w `PUT` pominięte zostawia projekt |
+| `GET /api/v1/brain/plans` | `project` | filtr: id aktywnego projektu albo `none`; bez aktywnych projektów pomijany |
+
+- Czat: odpowiedź ma klucz `project` (`id`, `name`, `choice`: `auto`/`manual`, `notice`,
+  `notice_text`, `other`), gdy projekt ma dla rozmowy znaczenie.
+- Rozmowy: `project_choice` i `project` (`{id, name}` albo `null`).
+- Wpisy wiedzy: `project_id` i `project_name`.
+- Plany (`GET /api/v1/brain/plans`, `GET /api/v1/brain/plans/{id}`, karta `plan` w odpowiedzi
+  czatu): `project` (nazwa albo `null`), `sender` (adres, gdy wybrał go Brain, inaczej `null`)
+  i `outside_project` (listy spoza projektu).
+
+Wartość `project` inna niż opisana daje **422**.
 
 ---
 

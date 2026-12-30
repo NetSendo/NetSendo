@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -15,6 +16,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class RevenueEvent extends Model
 {
+    use BelongsToBrainProject;
+
+    // A sale's project follows what was sold, not the task that happens to record it
+    protected bool $projectFromTask = false;
+
     public const SOURCE_STRIPE = 'stripe';
     public const SOURCE_POLAR = 'polar';
     public const SOURCE_TPAY = 'tpay';
@@ -61,6 +67,7 @@ class RevenueEvent extends Model
         'payment_kind',
         'provider_url',
         'buyer_checked_at',
+        'brain_project_id',
     ];
 
     protected $casts = [
@@ -69,6 +76,7 @@ class RevenueEvent extends Model
         'attributed_at' => 'datetime',
         'buyer_checked_at' => 'datetime',
         'metadata' => 'array',
+        'brain_project_id' => 'integer',
     ];
 
     public function user(): BelongsTo

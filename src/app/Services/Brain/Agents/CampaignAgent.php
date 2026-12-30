@@ -9,12 +9,16 @@ use App\Models\AiActionPlan;
 use App\Models\AiActionPlanStep;
 use App\Models\ContactList;
 use App\Models\CrmContact;
+use App\Models\Mailbox;
 use App\Models\Message;
 use App\Models\User;
 use App\Services\AbTestService;
 use App\Services\AI\AiService;
 use App\Services\LicenseService;
 use App\Services\Brain\KnowledgeBaseService;
+use App\Services\Brain\Projects\ProjectLists;
+use App\Services\Brain\Projects\ProjectSender;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
 
 class CampaignAgent extends BaseAgent
@@ -86,8 +90,9 @@ class CampaignAgent extends BaseAgent
             }
         }
 
-        // A longer request is a brief in itself
-        $request = (string) ($intent['intent'] ?? '');
+        // A longer request is a brief in itself. The chat says what counts as one, because the
+        // intent can also hold a text about files the request did not come with
+        $request = (string) ($intent['brief'] ?? $intent['intent'] ?? '');
         if (preg_match("/User's request:\s*(.+)$/s", $request, $m)) {
             $request = $m[1];
         }
@@ -107,7 +112,12 @@ class CampaignAgent extends BaseAgent
         if (!$listGiven) {
             $lists = ContactList::where('user_id', $user->id)->withCount('subscribers')
                 ->orderByDesc('subscribers_count')->limit(15)->get();
-            $listsInfo = $lists->map(fn($l) => "• {$l->name} ({$l->subscribers_count})")->join("\n");
+            $projectLists = app(ProjectLists::class);
+            $listsInfo = $projectLists->arrange($lists, $user)
+                ->map(fn($l) => "• {$l->name} ({$l->subscribers_count})" . $projectLists->ownerSuffix($l))
+                ->push($projectLists->ownerMoreLine())
+                ->filter()
+                ->join("\n");
         }
 
         $response = __('brain.campaign.info_header') . "\n\n"
@@ -262,13 +272,19 @@ PROMPT;
                 ->limit(20)
                 ->get();
 
+            $projectLists = app(ProjectLists::class);
+            $lists = $projectLists->arrange($lists, $user);
+
             if ($lists->isEmpty()) {
                 return "AVAILABLE MAILING LISTS: none";
             }
 
             $block = "AVAILABLE MAILING LISTS:\n";
             foreach ($lists as $list) {
-                $block .= "  - ID: {$list->id} | \"{$list->name}\" | {$list->subscribers_count} subscribers\n";
+                $block .= "  - ID: {$list->id} | \"{$list->name}\" | {$list->subscribers_count} subscribers" . $projectLists->suffix($list) . "\n";
+            }
+            if ($more = $projectLists->moreLine()) {
+                $block .= "{$more}\n";
             }
             return $block;
         } catch (\Exception $e) {
@@ -282,16 +298,20 @@ PROMPT;
     protected function buildCrmSegmentsContext(User $user): string
     {
         try {
-            $totalContacts = CrmContact::forUser($user->id)->count();
+            // Counts what a segment would take
+            $contacts = $this->crmContactsToPickFrom($user);
+            $where = app(ProjectLists::class)->pickedFrom($user);
+
+            $totalContacts = (clone $contacts)->count();
             if ($totalContacts === 0) {
-                return "CRM CONTACTS: none";
+                return "CRM CONTACTS: none{$where}";
             }
 
-            $hotLeads = CrmContact::forUser($user->id)->hotLeads(\App\Models\AiBrainSettings::hotLeadScore($user->id))->count();
-            $qualified = CrmContact::forUser($user->id)->withStatus('qualified')->count();
-            $leads = CrmContact::forUser($user->id)->withStatus('lead')->count();
+            $hotLeads = (clone $contacts)->hotLeads(\App\Models\AiBrainSettings::hotLeadScore($user->id))->count();
+            $qualified = (clone $contacts)->withStatus('qualified')->count();
+            $leads = (clone $contacts)->withStatus('lead')->count();
 
-            $block = "CRM CONTACT SEGMENTS (can be targeted via crm_segment in select_audience):\n";
+            $block = "CRM CONTACT SEGMENTS{$where} (can be targeted via crm_segment in select_audience):\n";
             $block .= "  - all: {$totalContacts} total CRM contacts\n";
             $block .= "  - hot_leads: {$hotLeads} contacts (score ≥ 50, recently active)\n";
             $block .= "  - warm: {$qualified} contacts (qualified status)\n";
@@ -300,6 +320,17 @@ PROMPT;
         } catch (\Exception $e) {
             return '';
         }
+    }
+
+    /**
+     * The contacts a CRM segment picks from. Contacts named by ID do not go through here.
+     */
+    protected function crmContactsToPickFrom(User $user): Builder
+    {
+        $projectLists = app(ProjectLists::class);
+        $contacts = $projectLists->onProjectLists(CrmContact::forUser($user->id), 'subscriber.contactLists');
+
+        return $projectLists->withoutPeopleOfAutonomousProjects($contacts, $user, 'subscriber.contactLists');
     }
 
     /**
@@ -374,7 +405,19 @@ PROMPT;
                 ->get();
         } elseif (empty($crmContactIds) && empty($crmSegment)) {
             // Auto-select best lists if nothing specified
-            $selectedLists = ContactList::where('user_id', $user->id)
+            $projectLists = app(ProjectLists::class);
+            $selectedLists = $projectLists->defaults($user, 3);
+
+            // Never fall back to the rest of the account: these people belong to another business
+            if ($selectedLists?->isEmpty()) {
+                $project = $projectLists->pickingFor($user);
+
+                return ['status' => 'failed', 'message' => $project
+                    ? __('brain.projects.no_lists', ['name' => $project->name])
+                    : __('brain.campaign.send_no_lists')];
+            }
+
+            $selectedLists ??= ContactList::where('user_id', $user->id)
                 ->withCount('subscribers')
                 ->orderByDesc('subscribers_count')
                 ->limit(3)
@@ -382,7 +425,7 @@ PROMPT;
         }
 
         if ($selectedLists->isNotEmpty()) {
-            $listsNames = $selectedLists->pluck('name')->join(', ');
+            $listsNames = app(ProjectLists::class)->namesTaken($selectedLists, $user)->join(', ');
             $messages[] = __('brain.campaign.audience_selected', [
                 'count' => $selectedLists->count(),
                 'subscribers' => $selectedLists->sum('subscribers_count'),
@@ -397,9 +440,10 @@ PROMPT;
             $messages[] = __('brain.campaign.crm_contacts_selected', ['count' => $crmContacts->count()]);
         }
 
-        // Select CRM contacts by segment
+        // Select CRM contacts by segment. A segment names no people, only a rule for picking
+        // them, so in a project it picks from the people on the project's lists
         if ($crmSegment && empty($crmContactIds)) {
-            $query = CrmContact::forUser($user->id);
+            $query = $this->crmContactsToPickFrom($user);
             $segmentLabel = $crmSegment;
 
             switch ($crmSegment) {
@@ -435,9 +479,12 @@ PROMPT;
             ->values()
             ->toArray();
 
+        $outside = app(ProjectLists::class)->outside($user, $selectedLists->pluck('id')->all());
+
         return [
             'status' => 'completed',
             'selected_lists' => $selectedLists->pluck('id')->toArray(),
+            ...($outside ? ['outside_project' => $outside] : []),
             'total_subscribers' => $selectedLists->sum('subscribers_count') + count($crmSubscriberIds),
             'crm_contact_ids' => $crmContacts->pluck('id')->toArray(),
             'crm_subscriber_ids' => $crmSubscriberIds,
@@ -607,6 +654,13 @@ PROMPT;
             ? CrmContact::whereIn('id', $crmContactIds)->get()
             : $message->crmContacts()->get());
 
+        // Lists without a mailbox of their own send from their project's mailbox
+        // The relation query still reads the lists the message has now: they are replaced on save
+        [$message->mailbox_id, $written] = app(ProjectSender::class)->readdress(
+            $user, $message, fn () => $message->contactLists()->withTrashed()->pluck('contact_lists.id')->all(), $listIds,
+        );
+        $sender = $written ? ['sender' => Mailbox::find($message->mailbox_id)->from_email] : [];
+
         $recipients = $message->getUniqueRecipients();
         $recipientsCount = $recipients->count();
 
@@ -678,6 +732,7 @@ PROMPT;
                 'message_id' => $message->id,
                 'dry_run' => true,
                 'recipients' => $recipientsCount,
+                ...$sender,
                 'message' => $immediate
                     ? __('brain.campaign.dry_run_notice_now', [
                         'recipients' => $recipientsCount,
@@ -754,6 +809,7 @@ PROMPT;
             'message_id' => $message->id,
             'recipients' => $recipientsCount,
             'scheduled_for' => $immediate ? now()->toDateTimeString() : $sendTime->toDateTimeString(),
+            ...$sender,
             'message' => $summary,
         ];
     }
@@ -1088,7 +1144,7 @@ PROMPT;
 
         if (!$abTestId) {
             // Try to find the most recent test
-            $abTest = AbTest::forUser($user->id)->latest()->first();
+            $abTest = app(ProjectLists::class)->abTests($user)->latest()->first();
         } else {
             $abTest = AbTest::forUser($user->id)->find($abTestId);
         }
@@ -1131,7 +1187,7 @@ PROMPT;
 
     protected function executeListAbTests(AiActionPlanStep $step, User $user): array
     {
-        $tests = AbTest::forUser($user->id)
+        $tests = app(ProjectLists::class)->abTests($user)
             ->with('variants')
             ->orderByDesc('created_at')
             ->limit(10)

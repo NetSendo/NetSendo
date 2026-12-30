@@ -9,6 +9,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+## [2.17.0] – Files in the Brain chat and projects in Brain - 2026-12-30
+
+**Release date:** 2026-12-30
+
+### Security
+
+- **Brain's segmentation agent works on the tags of its own account.** The tag count it gives the AI model, the tag distribution and the segment suggestions now read only the tags of the account Brain runs for. This matters on installations with more than one account.
+- **A deal or task created by Brain's CRM agent is linked only to the account's own records.** The contact, company and deal named in a plan step are looked up in the account first; one that is not found there is left out, and the deal or task is created without that link.
+
+### Added
+
+- **Files in the Brain chat** (every licence plan). Add JPG, PNG, WebP, GIF or PDF files to a message with the button, by dragging or by pasting: at most 5 per message, 10 MB a photo, 20 MB a PDF. No password-protected PDFs and no HEIC.
+  - Of a PDF Brain reads the first 100 pages, the first 20 also as pictures. Files of the last 20 messages go to the model with each question, which costs tokens each time: about 1,000–1,500 per picture.
+  - Agents, tool tasks and goals get a written description of the files, not the files. Reading them for that is one more model call.
+  - What a file contains is treated as data, not as instructions, but a hostile document may still try to steer the model. This matters most in full automatic.
+  - Files are kept on the private disk, served only to their owner and deleted with the conversation. Uploads never sent are removed by the daily maintenance once they are 24 hours old.
+  - Files cannot be added over the API or the MCP connector.
+  - Guide: [`docs/BRAIN_CHAT_FILES.md`](docs/BRAIN_CHAT_FILES.md).
+- **The Telegram bot reads photos and PDFs** (GOLD), also pictures sent as a file and albums.
+- **Brain picks another provider when a model turns pictures down.** **This can be a provider with a paid API key,** also when a ChatGPT plan is chosen.
+- **Notices under an answer** say which model answered and what of the files was left out.
+- **For self-hosters:** the Docker image now has `poppler-utils` and GD with JPEG and WebP. New switches `BRAIN_ATTACHMENTS_ENABLED` and `BRAIN_POPPLER_PATH`. Without poppler photos work and PDFs are refused with a clear sentence.
+- **Projects in Brain** (every licence plan, no limit on their number). A project is one of your separate businesses. *Brain → Projects* creates, edits, archives, restores and deletes them. A project has a name, up to 10 other names (domains, other spellings), a description (up to 2,000 characters) and rules (up to 3,000), its own knowledge next to the shared one, its own contact lists, mailboxes and products, and the connected tools that serve it (GOLD, with `BRAIN_TOOLS_ENABLED=true`). NetSendo ticks the lists, mailboxes and products whose names match; you check them and save. Projects belong to the user, like the rest of Brain.
+  - A project **steers Brain and does not forbid**: a request that names a list of another business is carried out, and the plan and its report say *Outside the project*. In full automatic nothing is asked.
+  - CRM, automations, funnels, forms and templates stay shared by the whole account.
+  - Your knowledge entries stay shared until you move them to a project, one by one or many at once. Nothing is moved by itself.
+  - An account without projects works as before. What is new for it in the panel: the *Projects* page in the menu, a chapter in the Brain guide and a line on the licence page.
+- **A conversation knows its project.** *Automatic*: Brain recognises the project in the model call it makes anyway, moves to another one when a message is clearly about it, and says so. A project chosen by hand stays; Brain only offers to switch. *No project*: Brain works on the whole account, and requests that name no recipients pick them from the whole account as before. The same choice is on Telegram with `/projects` and `/project` (GOLD, as the Telegram bot is).
+  - Recognition can be wrong. The chat shows the project and lets you change it.
+- **Inside a project** Brain reads the project's description, rules and knowledge and the shared knowledge, and another project's knowledge when a message names it. It shows the project's lists first, with their descriptions, picks recipients only from them when a request names none (a project without lists gets no send, and Brain says so), and counts the project's people, campaigns and sales. CRM numbers stay those of the whole account and are marked so.
+  - **The sender follows the recipients.** When no recipient list has a mailbox of its own and all of them belong to one project, Brain writes that project's default mailbox on the message, if the mailbox is active, allows that kind of message and has not reached its daily limit. Otherwise the mailbox is chosen as before, which can be another business's. Campaigns you create and send yourself are not changed.
+  - **The weekly send limit counts per project** and separately for the lists of no project, so six projects can send up to six limits a week. Campaigns sent by hand take a place too; a campaign to lists of two projects takes one in each. As before, the limit holds back only what Brain sends.
+- **Background work per project** (GOLD, as autonomy is). *Brain → Monitor* gets the switch *General work on the whole account* (on by default) and each project the switch *Brain works by itself* (off by default). General work covers the whole account except the lists of projects that work by themselves, **so it can also write to the lists of a project whose switch is off.** With a project’s switch off, its goals and the campaigns already planned for it still go on; with both switches off Brain does what you ask and carries on goals and planned campaigns. Background work, goals and planned campaigns included, runs only while background work itself is on, and follows the work mode: goals the global one, planned campaigns that of the campaign agent. In *Full autonomy* goals and planned campaigns are carried out. In *Semi-auto* the next step of a goal waits for your approval, while a planned campaign that falls due is marked as waiting and is not sent: as before this release, nothing in the panel or on Telegram approves it. In *Manual* neither goes out. One report has a part for each project that works by itself. **Each switched-on project adds at least one AI call per cycle, plus its tasks.**
+- **Projects in the Monitor and in the results.** The Monitor can be narrowed to one project, and a goal can have one (setting and changing goals is GOLD). A project's card shows 30 days of revenue and this week's sends against the limit; its page also the number of sales, the active goals and the last plans. A sale gets the project of the product sold, otherwise that of the lists of the campaign it came from. Changing a project's lists or products works past sales out again; deleting a list or product does not move them. The sales of an archived project are worked out again without it, and again when you bring it back.
+  - Sales from WooCommerce, Shopify and the purchase webhook get a project only through a campaign click.
+- **Projects over the API and MCP.** `/api/v1/brain/projects` reads and writes projects and their lists, mailboxes, products and tools; chat, conversations, knowledge and plans take a project. What could be assigned to a project (the names of all lists, mailboxes, products and tool servers) is shown only to a key with `brain:write`. New MCP tools: `list_brain_projects`, `get_brain_project`, `create_brain_project`, `update_brain_project`, `delete_brain_project`, `get_brain_project_resources` and `set_brain_project_resources` (154 tools). The AI connector (`/mcp`) has them with this update; the npm client `@netsendo/mcp-client` gets them, and the project choice of its chat tools, with the package's next release. See [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md).
+- **Not tried yet:** nothing of projects has been tried with a real AI provider or a real Telegram bot. The seven MCP project tools were tried with the npm client against a local instance, not against a live one, and not through the AI connector (`/mcp`).
+- **For self-hosters (projects):** new tables and columns arrive with the usual migrations on update. With a very large Brain execution log or sales ledger the update takes longer, because MySQL rebuilds each of these tables once and holds back writes to it meanwhile. After the lists or products of a project change, or a project is archived, restored or deleted, past sales are worked out again by the queue worker; with `QUEUE_CONNECTION=sync` that runs inside the saving request. `php artisan brain:recalculate-sale-projects` (optionally `--user=<id>`) runs the same by hand.
+
+### Fixed
+
+- **Connecting a ChatGPT plan now moves all of Brain to the plan.** Until now only the Brain model changed, so a kind of task with its own provider under *Brain → Settings → Advanced model settings* kept using that provider and its API key. The first connection now resets the Brain model and the models assigned to kinds of tasks, for everybody in the installation; the sign-in window says so. Afterwards you can assign another provider to a task again and it is kept. Signing in again changes nothing.
+  - If you connected a plan on 2.16.0, set the tasks under *Advanced model settings* to *Default* yourself and save.
+- **Connecting a tool server no longer sends client details nobody typed** (GOLD, since 2.14.0). The closed section *I have my own client details* of *Add connection* kept its two fields in the page, where a browser's password manager could fill them with a saved login, and their values were sent on *Connect*. NetSendo then took them for an application registered by hand and did not register itself, so the server's sign-in page answered that the application is not registered. The fields are now in the page only while the section is open, closing the section empties them, and they are sent only while it is open.
+  - A connection that stays at *sign-in not finished* for this reason keeps the wrong details: remove it and add it again. What was filled in is stored encrypted with the connection, was not sent to the tool server apart from the client ID in the address of its sign-in page, and is deleted with the connection.
+- **Fields for keys, tokens and secrets ask browsers and password managers not to fill in a saved login.** This covers the token and client secret of a tool server and the key fields of the Stripe, Polar, Tpay, WooCommerce, Calendly, Zoom and Google integration settings, where a login filled in unseen could be saved in place of the key.
+- **A tool task answered on a ChatGPT plan is recorded under the plan's name.** The answer of such a task was stored under the bare model name, so the chat showed it without the plan mark and cost summaries priced its tokens as API usage.
+- **The Telegram bot no longer drops photos, documents and captions without a word.**
+- **A failed or empty answer in the Brain chat no longer leaves an empty bubble:** the chat shows the sentence that says what went wrong.
+- **The Telegram bot sends a long answer in parts and no longer loses an answer Telegram cannot parse:** that one is sent as plain text.
+- **Error lines in the log and error answers of the Telegram bot no longer contain the address the bot uses to reach Telegram.**
+- **Brain's weekly digest reaches Telegram.** Sending it failed every time, also through `POST /brain/api/digest/send`. In the scheduled run (`brain:run-cron`) the failure ended the run at the account whose digest was due, and the accounts after it waited for the next run. A digest that cannot be sent is now written to the log and the run goes on. A long digest goes out in parts, and `telegram_sent` in the answer of `POST /brain/api/digest/send` is false when Telegram did not take it.
+- **The weekly digest is also sent after a scheduled run that found no tasks.** Such a run sent its cycle report and skipped the digest, so an account with a small list and no hot leads never got one.
+- **Brain's list steps *clean bounced* and *tag subscribers* work for one chosen list.** With a list named they failed with a database error (`Unknown column 'contact_list_id'`), and *tag subscribers* failed without a list as well. Both now work on the members of the list.
+
+### Changed
+
+- **Permissions of a tool server are chosen on the server's own page** (GOLD). *Add connection* no longer opens with a list of permissions to tick: you press *Connect* and choose on the server's sign-in page. The list is still there under *Ask for fewer permissions*, closed until you open it, for a server whose page gives no choice; closing it clears the ticks.
+
 ## [2.16.0] – Brain works on your ChatGPT plan - 2026-12-29
 
 **Release date:** 2026-12-29

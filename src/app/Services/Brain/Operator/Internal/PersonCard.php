@@ -6,6 +6,8 @@ use App\Models\CrmActivity;
 use App\Models\CrmContact;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectContext;
+use App\Services\Brain\Projects\ProjectResources;
 use App\Services\Lists\ListActivityService;
 use App\Services\Mail\DirectMail\RecipientPolicy;
 
@@ -18,7 +20,11 @@ final class PersonCard extends ReadTool
 
     private const MAX_VALUE = 500;
 
-    public function __construct(private ListActivityService $activity, private RecipientPolicy $policy) {}
+    public function __construct(
+        private ListActivityService $activity,
+        private RecipientPolicy $policy,
+        private ProjectResources $resources,
+    ) {}
 
     public function key(): string
     {
@@ -78,8 +84,7 @@ final class PersonCard extends ReadTool
                 'crm_position' => $contact?->position,
             ]),
             'Fields: '.$this->list($this->fields($owner, $person)),
-            'Lists: '.$this->list($person->contactLists
-                ->map(fn ($list) => ['list' => $list->name, 'status' => $list->pivot->status])->values()->all()),
+            'Lists: '.$this->list($this->lists($owner, $person)),
             // Through the relation: the old `tags` column hides it on attribute access
             'Tags: '.$this->list($person->tags()->where('tags.user_id', $owner->id)->orderBy('tags.name')->pluck('tags.name')->all()),
             'Do not write: '.($person->isDoNotContact() ? 'yes, since '.$person->do_not_contact_at->format('Y-m-d') : 'no'),
@@ -92,6 +97,18 @@ final class PersonCard extends ReadTool
     private function list(array $values): string
     {
         return $values === [] ? 'none' : $this->json($values);
+    }
+
+    /** @return list<array<string, string>> each list with its project, when it has one */
+    private function lists(User $owner, Subscriber $person): array
+    {
+        $projects = $this->resources->projectsOf($owner->id, 'list', $person->contactLists->modelKeys());
+
+        return $person->contactLists->map(fn ($list) => [
+            'list' => $list->name,
+            'status' => $list->pivot->status,
+            ...(isset($projects[$list->id]) ? ['project' => ProjectContext::printedName($projects[$list->id])] : []),
+        ])->values()->all();
     }
 
     /** @return array<string, string> */

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\FiltersByBrainProject;
 use App\Licensing\Feature;
 use App\Models\AiBrainSettings;
 use App\Models\BrainOperatorSettings;
@@ -17,6 +18,7 @@ use App\Services\Brain\Operator\OperatorAvailability;
 use App\Services\Brain\Operator\OperatorDecisions;
 use App\Services\Brain\Operator\OperatorRefused;
 use App\Services\Brain\Operator\OperatorRunner;
+use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\LicenseService;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -31,6 +33,8 @@ use Illuminate\Validation\Rule;
  */
 class BrainOperatorController extends Controller
 {
+    use FiltersByBrainProject;
+
     /** What the owner may change, with the least and the most of each */
     private const LIMITS = [
         'daily_tasks' => [0, 10_000],
@@ -51,10 +55,10 @@ class BrainOperatorController extends Controller
         private readonly CallPresenter $presenter,
     ) {}
 
-    /** GET /brain/operator/state */
-    public function state(Request $request): JsonResponse
+    /** GET /brain/operator/state?project=<id>|none, which narrows the waiting calls only */
+    public function state(Request $request, ProjectDirectory $projects): JsonResponse
     {
-        return $this->stateOf($request->user());
+        return $this->stateOf($request->user(), $this->chosenProject($request, $projects));
     }
 
     /** PUT /brain/operator/settings */
@@ -136,15 +140,16 @@ class BrainOperatorController extends Controller
     }
 
     /** GET /brain/operator/calls: the journal, newest first */
-    public function calls(Request $request): JsonResponse
+    public function calls(Request $request, ProjectDirectory $projects): JsonResponse
     {
+        $chosen = $this->chosenProject($request, $projects);
         $filters = $request->validate([
             'connection_id' => 'nullable|integer|min:1',
             'outcome' => ['nullable', Rule::enum(CallOutcome::class)],
         ]);
 
         return response()->json(
-            $this->callsOf($request->user())
+            $this->callsOf($request->user(), $chosen)
                 ->when($filters['connection_id'] ?? null, fn ($query, $id) => $query->where('brain_connection_id', $id))
                 ->when($filters['outcome'] ?? null, fn ($query, $outcome) => $query->where('outcome', $outcome))
                 ->with(CallPresenter::RELATIONS)
@@ -161,7 +166,7 @@ class BrainOperatorController extends Controller
         return response()->json($this->presenter->card($this->ownCall($request, $call)));
     }
 
-    private function stateOf(User $owner): JsonResponse
+    private function stateOf(User $owner, ?int $chosen = null): JsonResponse
     {
         $settings = BrainOperatorSettings::forOwner($owner->id);
         $counters = app(DailyCounters::class);
@@ -178,7 +183,7 @@ class BrainOperatorController extends Controller
                 $limits, array_map(fn (string $key) => config("netsendo.brain_tools.operator.{$key}"), $limits),
             )),
             'used_today' => array_combine($counted, array_map(fn (string $key) => $counters->used($owner->id, $key), $counted)),
-            'pending' => $this->presenter->previews($this->callsOf($owner)->where('outcome', CallOutcome::Pending)),
+            'pending' => $this->presenter->previews($this->callsOf($owner, $chosen)->where('outcome', CallOutcome::Pending)),
             'available' => $reason === null,
             'unavailable_reason' => $reason,
         ]);
@@ -215,10 +220,14 @@ class BrainOperatorController extends Controller
         ]);
     }
 
-    /** @return Builder<BrainToolCall> */
-    private function callsOf(User $owner): Builder
+    /**
+     * @param  ?int  $chosen  as chosenProject() gives it: a call belongs to the project of its task
+     * @return Builder<BrainToolCall>
+     */
+    private function callsOf(User $owner, ?int $chosen = null): Builder
     {
-        return BrainToolCall::query()->where('user_id', $owner->id);
+        return BrainToolCall::query()->where('user_id', $owner->id)
+            ->when($chosen !== null, fn ($query) => $query->whereHas('task', fn ($task) => $this->ofChosenProject($task, $chosen)));
     }
 
     /** Another account's and a missing one look the same. */

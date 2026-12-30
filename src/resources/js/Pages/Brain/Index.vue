@@ -13,6 +13,16 @@ import ChatNotices from "@/Components/Brain/Operator/ChatNotices.vue";
 import TaskCalls from "@/Components/Brain/Operator/TaskCalls.vue";
 import { useOperatorState } from "@/Components/Brain/Operator/useOperatorState";
 import { hasEnded, useOperatorTasks } from "@/Components/Brain/Operator/useOperatorTasks";
+import ComposerFiles from "@/Components/Brain/Attachments/ComposerFiles.vue";
+import MessageFiles from "@/Components/Brain/Attachments/MessageFiles.vue";
+import { useAttachments } from "@/Components/Brain/Attachments/useAttachments";
+import ProjectFilter from "@/Components/Brain/Projects/ProjectFilter.vue";
+import PlanProject from "@/Components/Brain/Projects/PlanProject.vue";
+import ProjectNotice from "@/Components/Brain/Projects/ProjectNotice.vue";
+import ProjectSwitch from "@/Components/Brain/Projects/ProjectSwitch.vue";
+import { useChatProject } from "@/Components/Brain/Projects/useChatProject";
+import Toast from "@/Components/Ui/Toast.vue";
+import { useToast } from "@/Composables/useToast";
 
 // Replies can echo untrusted content (emails, web research, subscriber data)
 const renderMarkdown = createSafeMarkdown({ breaks: true, images: false });
@@ -24,6 +34,10 @@ const { can: licenceAllows, requireGold } = useLicense();
 const props = defineProps({
     conversations: Array,
     settings: Object,
+    // The active projects: [{ id, name }]. With none the page shows nothing about them
+    projects: { type: Array, default: () => [] },
+    // What may be added to a message: AttachmentStore::limits()
+    attachments: { type: Object, default: () => ({ enabled: false }) },
 });
 
 // The mode the agents really work in (per-agent modes win over the global one)
@@ -41,6 +55,51 @@ const isLoading = ref(false);
 const isLoadingConversation = ref(false);
 const chatContainer = ref(null);
 const showMobileConversations = ref(false);
+
+// --- The project of a conversation ---
+const { toast, showToast, dismiss: dismissToast } = useToast();
+const {
+    filter: projectFilter,
+    filterBy: filterByProject,
+    listParams,
+    switchValue,
+    recognised: recognisedProject,
+    switching: switchingProject,
+    choose: chooseProject,
+    target: messageTarget,
+    showProjectOf,
+    startNew: startNewProject,
+    answered: projectAnswered,
+} = useChatProject(
+    {
+        projects: () => props.projects,
+        conversations: conversationList,
+        activeId: activeConversationId,
+        isNew: isNewConversation,
+        reloadList: () => refreshConversations(),
+        onRefused: (message) => showToast(message, false),
+    },
+    t,
+);
+const projectSwitch = ref(null);
+
+// An answer on its way brings its own decision, so nothing is changed until it is there
+const projectLocked = computed(
+    () =>
+        switchingProject.value ||
+        isLoading.value ||
+        isLoadingConversation.value ||
+        messages.value.some((msg) => msg.isStreaming),
+);
+
+const openProjectSwitch = (msg) => {
+    projectSwitch.value.open();
+    msg.project.used = true;
+};
+
+const chooseOtherProject = async (msg, id) => {
+    if (await chooseProject(id)) msg.project.used = true;
+};
 
 // --- Editable titles ---
 const editingTitleId = ref(null);
@@ -182,6 +241,17 @@ const followedTasks = computed(() => [...taskUnder.value.values()]);
 let sending = 0;
 let reloadWhenSent = false;
 
+/**
+ * Shows the open conversation as the server has it now, with its project: an answer that came
+ * while another thread was on the screen may have moved it.
+ *
+ * @param {string|number} choice  the switch when the request was sent; one made since is newer
+ */
+const showAgain = (conversation, choice) => {
+    messages.value = conversation.messages || [];
+    if (choice === switchValue.value) showProjectOf(conversation);
+};
+
 const reloadAfterTask = async () => {
     if (sending) {
         reloadWhenSent = true;
@@ -192,10 +262,11 @@ const reloadAfterTask = async () => {
     const conversationId = activeConversationId.value;
     if (!conversationId) return;
 
+    const choice = switchValue.value;
     try {
         const { data } = await axios.get(`/brain/api/conversations/${conversationId}`);
         if (sending) reloadWhenSent = true;
-        else if (conversationId === activeConversationId.value) messages.value = data.messages || [];
+        else if (conversationId === activeConversationId.value) showAgain(data, choice);
     } catch (error) {
         // The calls stay on the page; the answer is there when the conversation is opened again
     }
@@ -205,6 +276,35 @@ const doneSending = () => {
     sending--;
     readOperatorState();
     if (reloadWhenSent) reloadAfterTask();
+};
+
+// Goes up when the chat shows another thread: another conversation was opened, or a new one started
+let thread = 0;
+
+/** Called when a message is sent. Tells later whether its thread is still the one on the screen. */
+const threadOnScreen = () => {
+    const sentFrom = thread;
+    return () => thread === sentFrom;
+};
+
+/**
+ * An answer came: opens its conversation, refreshes the list, and says whether the answer may be
+ * shown. With another thread on the screen only the list changes.
+ */
+const receiveAnswer = async (id, project, sentProject, onScreen) => {
+    if (!id) return onScreen();
+    if (onScreen()) {
+        activeConversationId.value = id;
+        isNewConversation.value = false;
+    }
+    await refreshConversations();
+    if (onScreen()) {
+        projectAnswered(id, project, sentProject);
+        return true;
+    }
+    // Left and opened again meanwhile: it was loaded without this answer
+    if (id === activeConversationId.value) reloadWhenSent = true;
+    return false;
 };
 
 const { tasks, failures, overdue, refresh, update, markAnswered } = useOperatorTasks(
@@ -355,6 +455,8 @@ const formatRecordingTime = (seconds) => {
 const sendVoiceMessage = async (blob) => {
     if (!blob || blob.size === 0) return;
 
+    const target = messageTarget();
+    const onScreen = threadOnScreen();
     isTranscribing.value = true;
     isLoading.value = true;
     sending++;
@@ -378,11 +480,14 @@ const sendVoiceMessage = async (blob) => {
 
         const formData = new FormData();
         formData.append("audio", blob, `voice.${ext}`);
-        if (activeConversationId.value) {
-            formData.append("conversation_id", activeConversationId.value);
+        if (target.conversation_id) {
+            formData.append("conversation_id", target.conversation_id);
         }
-        if (isNewConversation.value) {
+        if (target.force_new) {
             formData.append("force_new", "1");
+        }
+        if (target.project) {
+            formData.append("project", target.project);
         }
 
         const response = await axios.post("/brain/api/chat/voice", formData, {
@@ -400,12 +505,7 @@ const sendVoiceMessage = async (blob) => {
             userMsg.content = "🎤 " + (data.transcribed_text || "...");
         }
 
-        // Track conversation
-        if (data.conversation_id) {
-            activeConversationId.value = data.conversation_id;
-            isNewConversation.value = false;
-            await refreshConversations();
-        }
+        if (!(await receiveAnswer(data.conversation_id, data.project, target.project, onScreen))) return;
 
         // Add assistant response
         const reply = {
@@ -414,12 +514,14 @@ const sendVoiceMessage = async (blob) => {
             content: data.message || data.response || "",
             model_used: data.model || null,
             plan: data.plan || null,
+            project: data.project ?? null,
             created_at: new Date().toISOString(),
         };
         attachTask(reply, data.operator_task);
         messages.value.push(reply);
     } catch (error) {
         console.error("Voice message error:", error);
+        if (!onScreen()) return;
 
         // Update placeholder with error
         const userMsg = messages.value.find((m) => m.id === userMsgId);
@@ -432,7 +534,8 @@ const sendVoiceMessage = async (blob) => {
                 );
         }
 
-        const errorMsg = error.response?.data?.error || error.message;
+        const refused = error.response?.data;
+        const errorMsg = refused?.error || refused?.errors?.project?.[0] || error.message;
         messages.value.push({
             id: Date.now() + 1,
             role: "system",
@@ -454,20 +557,108 @@ onUnmounted(() => {
     }
 });
 
+// --- Files of the message being written ---
+const {
+    items: composerFiles,
+    accept: acceptedFiles,
+    add: addFiles,
+    remove: removeFile,
+    clear: clearFiles,
+    readyIds,
+    readyFiles,
+    isUploading,
+    hasReady,
+} = useAttachments(props.attachments);
+const fileInput = ref(null);
+const isDraggingFiles = ref(false);
+
+const canSend = computed(
+    () => (newMessage.value.trim() !== "" || hasReady.value) && !isUploading.value && !isLoading.value,
+);
+
+const onFilesChosen = (event) => {
+    addFiles(event.target.files);
+    // So that the same file can be chosen again
+    event.target.value = "";
+};
+
+const carriesFiles = (event) =>
+    props.attachments.enabled && Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+// Dragged text is left to the browser
+const onDragOver = (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    isDraggingFiles.value = true;
+};
+
+const onDragLeave = (event) => {
+    // Moving over what is inside the chat leaves elements too
+    if (!event.currentTarget.contains(event.relatedTarget)) isDraggingFiles.value = false;
+};
+
+const onDrop = (event) => {
+    isDraggingFiles.value = false;
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    addFiles(event.dataTransfer.files);
+};
+
+const onPaste = (event) => {
+    const files = Array.from(event.clipboardData?.files ?? []);
+    if (!props.attachments.enabled || !files.length) return;
+
+    // Text copied from an office program comes with a picture of it, and the text is what is
+    // meant. A copied file comes with its name as the text.
+    const lines = event.clipboardData.getData("text/plain").split(/[\r\n]+/).filter((line) => line.trim());
+    if (lines.some((line) => !files.some((file) => line.trim().endsWith(file.name)))) return;
+
+    event.preventDefault();
+    addFiles(files);
+};
+
+const noticesOf = (msg) => msg.notices ?? msg.metadata?.file_notices ?? [];
+
 // --- API Methods ---
+const showSystemMessage = (content) => {
+    messages.value.push({
+        id: Date.now() + 2,
+        role: "system",
+        content,
+        created_at: new Date().toISOString(),
+    });
+};
+
+/** Nobody should be left with an empty bubble: when no sentence came for it, an error takes its place. */
+const replaceEmptyAnswer = (msgId) => {
+    const msg = messages.value.find((m) => m.id === msgId);
+    if (!msg || msg.content.trim() || msg.plan || taskOf(msg)) return;
+
+    messages.value = messages.value.filter((m) => m.id !== msgId);
+    showSystemMessage(t("brain.error_generic", "Wystąpił błąd. Spróbuj ponownie."));
+};
+
 const sendMessage = async () => {
+    if (!canSend.value) return;
+
     const text = newMessage.value.trim();
-    if (!text || isLoading.value) return;
+    // Kept for the second way of sending, because the row of files is emptied now
+    const fileIds = readyIds.value;
+    // Also for both ways: what is open or picked can change while the first one waits
+    const target = messageTarget();
+    const onScreen = threadOnScreen();
 
     // Add user message to chat
     messages.value.push({
         id: Date.now(),
         role: "user",
         content: text,
+        attachments: readyFiles.value,
         created_at: new Date().toISOString(),
     });
 
     newMessage.value = "";
+    clearFiles();
     isLoading.value = true;
     sending++;
 
@@ -498,24 +689,36 @@ const sendMessage = async () => {
             },
             body: JSON.stringify({
                 message: text,
-                conversation_id: activeConversationId.value,
-                force_new: isNewConversation.value,
+                attachments: fileIds,
+                ...target,
             }),
         });
 
         if (!response.ok) {
+            // Refused for its files: the other way of sending would only hear the same
+            const refused = response.status === 422 ? await response.json().catch(() => null) : null;
+            if (refused?.reason && refused.message) {
+                if (onScreen()) showSystemMessage(refused.message);
+                return;
+            }
+
             throw new Error(`HTTP ${response.status}`);
         }
+        // A refused field answers this kind of request with a redirect; the other way of sending says why
+        if (response.redirected) throw new Error("Refused");
 
         // Push the empty assistant message — typing dots disappear, streaming text appears
-        messages.value.push(assistantMsg);
+        // Without it the text that streams in has nowhere to go, so it stays out of another thread
+        if (onScreen()) messages.value.push(assistantMsg);
         isLoading.value = false; // Hide typing dots, streaming message is now visible
 
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
+        // The server has answered: a connection lost after that is no reason to ask again
+        let answered = false;
 
-        while (true) {
+        while (!answered) {
             const { done, value } = await reader.read();
             if (done) break;
 
@@ -533,12 +736,18 @@ const sendMessage = async () => {
                     const json = JSON.parse(payload);
 
                     if (json.done) {
-                        // Stream complete — update metadata
-                        if (json.conversation_id) {
-                            activeConversationId.value = json.conversation_id;
-                            isNewConversation.value = false;
-                            await refreshConversations();
+                        answered = true;
+
+                        // Nothing was said: this is the sentence stored as the answer
+                        const silent = messages.value.find(
+                            (m) => m.id === assistantMsgId,
+                        );
+                        if (json.message && silent && !silent.content.trim()) {
+                            silent.content = json.message;
                         }
+
+                        // Stream complete — update metadata
+                        if (!(await receiveAnswer(json.conversation_id, json.project, target.project, onScreen))) break;
 
                         if (json.title) {
                             const conv = conversationList.value.find(
@@ -557,6 +766,8 @@ const sendMessage = async () => {
                         if (msg) {
                             msg.model_used = json.model || null;
                             msg.plan = json.plan || null;
+                            msg.notices = json.notices ?? [];
+                            msg.project = json.project ?? null;
                             msg.isStreaming = false;
                             attachTask(msg, json.operator_task);
                         }
@@ -567,14 +778,16 @@ const sendMessage = async () => {
                         );
                         if (msg) {
                             msg.content += json.delta;
+                            scrollToBottom();
                         }
-                        scrollToBottom();
                     }
                 } catch (e) {
                     // Skip malformed JSON lines
                 }
             }
         }
+
+        replaceEmptyAnswer(assistantMsgId);
 
         // Ensure streaming flag is off
         const finalMsg = messages.value.find((m) => m.id === assistantMsgId);
@@ -584,17 +797,13 @@ const sendMessage = async () => {
         try {
             const fallbackResponse = await axios.post("/brain/api/chat", {
                 message: text,
-                conversation_id: activeConversationId.value,
-                force_new: isNewConversation.value,
+                attachments: fileIds,
+                ...target,
             });
 
             const data = fallbackResponse.data;
 
-            if (data.conversation_id) {
-                activeConversationId.value = data.conversation_id;
-                isNewConversation.value = false;
-                await refreshConversations();
-            }
+            if (!(await receiveAnswer(data.conversation_id, data.project, target.project, onScreen))) return;
 
             if (data.title) {
                 const conv = conversationList.value.find(
@@ -613,6 +822,8 @@ const sendMessage = async () => {
                 existingMsg.content = data.response || data.message || "";
                 existingMsg.model_used = data.model || null;
                 existingMsg.plan = data.plan || null;
+                existingMsg.notices = data.notices ?? [];
+                existingMsg.project = data.project ?? null;
                 existingMsg.isStreaming = false;
                 attachTask(existingMsg, data.operator_task);
             } else {
@@ -622,23 +833,32 @@ const sendMessage = async () => {
                     content: data.response || data.message || "",
                     model_used: data.model || null,
                     plan: data.plan || null,
+                    notices: data.notices ?? [],
+                    project: data.project ?? null,
                     created_at: new Date().toISOString(),
                 };
                 attachTask(reply, data.operator_task);
                 messages.value.push(reply);
             }
+            replaceEmptyAnswer(assistantMsgId);
         } catch (fallbackError) {
-            messages.value.push({
-                id: Date.now() + 2,
-                role: "system",
-                content:
-                    fallbackError.response?.data?.error ||
+            if (!onScreen()) return;
+
+            const refused = fallbackError.response?.data;
+            // An answer that broke off before its first word
+            messages.value = messages.value.filter((m) => m.id !== assistantMsgId || m.content.trim());
+            const brokenOff = messages.value.find((m) => m.id === assistantMsgId);
+            if (brokenOff) brokenOff.isStreaming = false;
+
+            showSystemMessage(
+                refused?.error ||
+                    (refused?.reason && refused.message) ||
+                    refused?.errors?.project?.[0] ||
                     t(
                         "brain.error_generic",
                         "Wystąpił błąd. Spróbuj ponownie.",
                     ),
-                created_at: new Date().toISOString(),
-            });
+            );
         }
     } finally {
         isLoading.value = false;
@@ -647,38 +867,56 @@ const sendMessage = async () => {
 };
 
 const loadConversation = async (conversationId) => {
-    if (conversationId === activeConversationId.value) return;
+    if (conversationId === activeConversationId.value) {
+        // On a phone the list covers the chat, and this is the way back after using the filter
+        showMobileConversations.value = false;
+        return;
+    }
 
+    thread++;
+    // Another conversation can be opened before this one answers, and must not get its messages
+    const onScreen = threadOnScreen();
     activeConversationId.value = conversationId;
     isLoadingConversation.value = true;
     showMobileConversations.value = false;
+    showProjectOf(conversationList.value.find((c) => c.id === conversationId));
     readOperatorState();
 
     try {
         const response = await axios.get(
             `/brain/api/conversations/${conversationId}`,
         );
+        if (!onScreen()) return;
         messages.value = response.data.messages || [];
+        showProjectOf(response.data);
     } catch (error) {
-        messages.value = [];
+        if (onScreen()) messages.value = [];
     } finally {
-        isLoadingConversation.value = false;
+        if (onScreen()) isLoadingConversation.value = false;
     }
 };
 
 const startNewConversation = () => {
+    thread++;
     activeConversationId.value = null;
     isNewConversation.value = true;
+    // The one that was still loading does not end this any more
+    isLoadingConversation.value = false;
     messages.value = [];
     showMobileConversations.value = false;
+    startNewProject();
 };
 
 const refreshConversations = async () => {
+    const filter = projectFilter.value;
     try {
-        const response = await axios.get("/brain/api/conversations");
+        const response = await axios.get("/brain/api/conversations", { params: listParams() });
+        // Another project may have been chosen in the filter meanwhile
+        if (filter !== projectFilter.value) return;
         conversationList.value = response.data.data || response.data || [];
     } catch (error) {
-        // Silent fail
+        // Silent for everyone but the filter, which goes back to what the list shows
+        return error;
     }
 };
 
@@ -729,13 +967,12 @@ const decidePlan = async (msg, approved) => {
 
 const refreshActiveConversation = async (conversationId) => {
     if (conversationId !== activeConversationId.value) return;
+    const choice = switchValue.value;
     try {
         const response = await axios.get(
             `/brain/api/conversations/${conversationId}`,
         );
-        if (conversationId === activeConversationId.value) {
-            messages.value = response.data.messages || [];
-        }
+        if (conversationId === activeConversationId.value) showAgain(response.data, choice);
     } catch (error) {
         // keep the current messages
     }
@@ -766,6 +1003,9 @@ const formatDate = (dateStr) => {
 const getLastMessage = (conversation) => {
     if (conversation.messages && conversation.messages.length > 0) {
         const msg = conversation.messages[0];
+        if (!msg.content?.trim() && msg.attachments_count > 0) {
+            return t("brain.attachments.files_count", { count: msg.attachments_count }, msg.attachments_count);
+        }
         return (
             msg.content?.substring(0, 60) +
                 (msg.content?.length > 60 ? "..." : "") || ""
@@ -779,7 +1019,8 @@ const getLastMessage = (conversation) => {
     <Head :title="t('brain.title', 'NetSendo Brain')" />
     <AuthenticatedLayout>
         <template #header>
-            <div class="flex items-center justify-between">
+            <!-- The switch needs room for the name of a project, so it may go under the title -->
+            <div class="flex items-center justify-between" :class="{ 'flex-wrap gap-x-4 gap-y-2': projects.length }">
                 <div class="flex items-center gap-3">
                     <div
                         class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 shadow-lg shadow-cyan-500/25"
@@ -852,6 +1093,15 @@ const getLastMessage = (conversation) => {
                                     : t("brain.mode.manual", "Doradczy")
                         }}
                     </span>
+                    <ProjectSwitch
+                        v-if="projects.length"
+                        ref="projectSwitch"
+                        :projects="projects"
+                        :model-value="switchValue"
+                        :recognised="recognisedProject"
+                        :disabled="projectLocked"
+                        @update:model-value="chooseProject"
+                    />
                     <!-- Mobile toggle -->
                     <button
                         class="rounded-lg bg-white/10 p-2 text-slate-400 hover:text-white lg:hidden"
@@ -892,6 +1142,35 @@ const getLastMessage = (conversation) => {
                     <div
                         class="border-b border-slate-200 p-3 dark:border-slate-700"
                     >
+                        <div v-if="projects.length" class="mb-2 flex items-center gap-2">
+                            <ProjectFilter
+                                class="min-w-0 flex-1"
+                                :projects="projects"
+                                :model-value="projectFilter"
+                                :all-label="t('brain.projects.knowledge.all')"
+                                :none-label="t('brain.projects.chat.none')"
+                                @update:model-value="filterByProject"
+                            />
+                            <!-- On a phone the list covers the chat, and the filter can hide the open conversation -->
+                            <button
+                                type="button"
+                                :aria-label="t('common.close')"
+                                :title="t('common.close')"
+                                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 lg:hidden dark:text-slate-300 dark:hover:bg-slate-700/60"
+                                @click="showMobileConversations = false"
+                            >
+                                <svg
+                                    aria-hidden="true"
+                                    class="h-5 w-5"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    viewBox="0 0 24 24"
+                                >
+                                    <path stroke-linecap="round" d="M6 6l12 12M18 6L6 18" />
+                                </svg>
+                            </button>
+                        </div>
                         <button
                             @click="startNewConversation"
                             class="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-cyan-500/25 transition-all hover:shadow-xl hover:shadow-cyan-500/30"
@@ -1026,6 +1305,12 @@ const getLastMessage = (conversation) => {
                             >
                                 {{ getLastMessage(conv) }}
                             </p>
+                            <p
+                                v-if="projects.length"
+                                class="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400"
+                            >
+                                {{ conv.project?.name ?? t("brain.projects.chat.no_project") }}
+                            </p>
                         </div>
                         <p
                             v-if="!conversationList.length"
@@ -1044,8 +1329,19 @@ const getLastMessage = (conversation) => {
 
             <!-- Chat Area (Center Panel) -->
             <div
-                class="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white [container-type:size] dark:border-slate-700 dark:bg-slate-800"
+                class="relative flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white [container-type:size] dark:border-slate-700 dark:bg-slate-800"
+                @dragover="onDragOver"
+                @dragleave="onDragLeave"
+                @drop="onDrop"
             >
+                <!-- The drag goes on under it, so it must not catch the pointer -->
+                <div
+                    v-if="isDraggingFiles"
+                    class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-cyan-500 bg-cyan-50/90 p-4 text-center text-sm font-medium text-cyan-700 dark:bg-slate-900/90 dark:text-cyan-300"
+                >
+                    {{ t("brain.attachments.drop_here") }}
+                </div>
+
                 <ChatNotices
                     v-if="operatorState"
                     :state="operatorState"
@@ -1159,7 +1455,12 @@ const getLastMessage = (conversation) => {
                                 v-if="msg.role === 'user'"
                                 class="max-w-[70%] rounded-2xl rounded-br-md bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-3 text-sm text-white shadow-lg shadow-cyan-500/10"
                             >
-                                <p class="whitespace-pre-wrap">
+                                <MessageFiles
+                                    v-if="msg.attachments?.length"
+                                    :files="msg.attachments"
+                                    :class="{ 'mb-2': msg.content }"
+                                />
+                                <p v-if="msg.content" class="whitespace-pre-wrap">
                                     {{ msg.content }}
                                 </p>
                                 <p
@@ -1178,6 +1479,14 @@ const getLastMessage = (conversation) => {
                                         : 'max-w-[70%]'
                                 "
                             >
+                                <ProjectNotice
+                                    v-if="projects.length && msg.project?.notice"
+                                    class="mb-2"
+                                    :project="msg.project"
+                                    :disabled="projectLocked"
+                                    @change="openProjectSwitch(msg)"
+                                    @choose="chooseOtherProject(msg, $event)"
+                                />
                                 <div
                                     class="rounded-2xl rounded-bl-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-700/50 dark:text-slate-200"
                                 >
@@ -1233,6 +1542,14 @@ const getLastMessage = (conversation) => {
                                         </span>
                                     </div>
                                 </div>
+
+                                <!-- What was not read, or who answered instead -->
+                                <ul
+                                    v-if="noticesOf(msg).length"
+                                    class="mt-1.5 space-y-0.5 px-4 text-xs text-slate-500 dark:text-slate-400"
+                                >
+                                    <li v-for="(notice, idx) in noticesOf(msg)" :key="idx" class="break-words">{{ notice }}</li>
+                                </ul>
 
                                 <!-- Calls of a finished task -->
                                 <ul
@@ -1299,6 +1616,10 @@ const getLastMessage = (conversation) => {
                                             step.description || step.action
                                         }}</span>
                                     </div>
+                                    <PlanProject
+                                        :plan="msg.plan"
+                                        class="mt-3 text-amber-700 dark:text-amber-300/80"
+                                    />
                                     <div class="mt-3 flex gap-2">
                                         <button
                                             @click="decidePlan(msg, true)"
@@ -1362,6 +1683,8 @@ const getLastMessage = (conversation) => {
                 <div
                     class="border-t border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800"
                 >
+                    <ComposerFiles v-if="props.attachments.enabled" :items="composerFiles" @remove="removeFile" />
+
                     <!-- Recording indicator -->
                     <div v-if="isRecording" class="flex items-center gap-3">
                         <div
@@ -1413,10 +1736,11 @@ const getLastMessage = (conversation) => {
                     </div>
 
                     <!-- Normal input + buttons -->
-                    <div v-else class="flex items-end gap-3">
+                    <div v-else class="flex items-end gap-2 sm:gap-3">
                         <textarea
                             v-model="newMessage"
                             @keydown="handleKeyDown"
+                            @paste="onPaste"
                             :placeholder="
                                 t(
                                     'brain.placeholder',
@@ -1424,9 +1748,43 @@ const getLastMessage = (conversation) => {
                                 )
                             "
                             rows="1"
-                            class="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 placeholder-slate-400 transition-colors focus:border-cyan-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white dark:placeholder-slate-500 dark:focus:border-cyan-500 dark:focus:bg-slate-600"
+                            class="min-w-0 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 placeholder-slate-400 transition-colors focus:border-cyan-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white dark:placeholder-slate-500 dark:focus:border-cyan-500 dark:focus:bg-slate-600"
                             :disabled="isLoading || isTranscribing"
                         ></textarea>
+                        <!-- Files: without "capture", so that a phone offers the camera and the gallery -->
+                        <template v-if="props.attachments.enabled">
+                            <input
+                                ref="fileInput"
+                                type="file"
+                                multiple
+                                class="hidden"
+                                :accept="acceptedFiles"
+                                @change="onFilesChosen"
+                            />
+                            <button
+                                type="button"
+                                @click="fileInput.click()"
+                                :disabled="isLoading || isTranscribing"
+                                class="flex h-11 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition-colors hover:border-cyan-500 hover:text-cyan-600 disabled:opacity-50 sm:w-11 dark:border-slate-600 dark:text-slate-300 dark:hover:border-cyan-500 dark:hover:text-cyan-400"
+                                :title="t('brain.attachments.add')"
+                                :aria-label="t('brain.attachments.add')"
+                            >
+                                <svg
+                                    class="h-5 w-5"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    viewBox="0 0 24 24"
+                                    aria-hidden="true"
+                                >
+                                    <path
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        stroke-width="2"
+                                        d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
+                                    />
+                                </svg>
+                            </button>
+                        </template>
                         <!-- Microphone button -->
                         <button
                             @click="startRecording"
@@ -1456,7 +1814,9 @@ const getLastMessage = (conversation) => {
                         <!-- Send button -->
                         <button
                             @click="sendMessage"
-                            :disabled="!newMessage.trim() || isLoading"
+                            :disabled="!canSend"
+                            :title="t('brain.send')"
+                            :aria-label="t('brain.send')"
                             class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/25 transition-all hover:shadow-xl hover:shadow-cyan-500/30 disabled:opacity-50 disabled:shadow-none"
                         >
                             <svg
@@ -1500,6 +1860,7 @@ const getLastMessage = (conversation) => {
         >
             {{ conversationToDelete?.title || t("brain.untitled", "Bez tytułu") }}
         </ConfirmModal>
+        <Toast v-if="projects.length" :toast="toast" @close="dismissToast" />
     </AuthenticatedLayout>
 </template>
 

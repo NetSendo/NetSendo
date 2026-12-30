@@ -10,8 +10,12 @@ import { ASKS_FOR, ask, openLoginPage } from "./requests";
 
 /**
  * Signing in to a tool server. A new connection takes two steps: the address, then what the
- * server asks for (permissions and its login page, a pasted token, or nothing). With
- * `connection` it signs in to that one again and starts at the second step.
+ * server asks for (its login page, a pasted token, or nothing). With `connection` it signs in
+ * to that one again and starts at the second step.
+ *
+ * Permissions are chosen on the server's own login page. Its list is offered here only as an
+ * extra, closed until asked for: asking for fewer from the start, for a server whose page
+ * gives no choice.
  *
  * Names, hosts and permissions come from the server: they are only ever printed as text.
  */
@@ -45,6 +49,8 @@ const found = ref(null);
 // Set when a refused login shows that the server wants another way of signing in than was known
 const wanted = ref(null);
 const ownClient = ref(false);
+// Whether the list of permissions to ask for is open
+const limitScopes = ref(false);
 const processing = ref(false);
 const errors = ref({});
 const failure = ref("");
@@ -105,6 +111,7 @@ watch(
         found.value = null;
         wanted.value = null;
         ownClient.value = false;
+        limitScopes.value = false;
         errors.value = {};
         failure.value = props.refusal?.message ?? "";
         focusFirst("input");
@@ -127,6 +134,7 @@ const send = async (path, data) => {
 
     if (result.failure) {
         errors.value = result.failure.fields;
+        if (errors.value.scopes) limitScopes.value = true;
         failure.value = result.failure.message;
         focusFirst("[aria-invalid=true]");
         askFor(result.failure.reason);
@@ -146,9 +154,23 @@ const check = async () => {
     focusFirst(found.value.auth === "token" ? "input" : "[data-server]");
 };
 
+// A closed section holds nothing: what was typed there, or put there by a password manager, is gone
+watch(ownClient, (open) => {
+    if (open) return;
+
+    form.clientId = "";
+    form.clientSecret = "";
+});
+
+// The same for the permissions: a closed list asks for none, and the server's page decides
+watch(limitScopes, (open) => {
+    if (!open) form.scopes = [];
+});
+
 const credentials = () => {
     if (auth.value === "token") return { token: form.token };
-    if (auth.value === "oauth") return { client_id: form.clientId, client_secret: form.clientSecret };
+    // A client of the owner's is sent only while its section is open and so can be seen
+    if (auth.value === "oauth" && ownClient.value) return { client_id: form.clientId, client_secret: form.clientSecret };
 
     return {};
 };
@@ -159,7 +181,7 @@ const connect = async () => {
         ? await send(`/brain/tools/connections/${props.connection.id}/reconnect`, credentials())
         : await send("/brain/tools/connections", {
               url: form.url,
-              scopes: auth.value === "oauth" ? form.scopes : [],
+              scopes: auth.value === "oauth" && limitScopes.value ? form.scopes : [],
               ...credentials(),
           });
 
@@ -187,6 +209,7 @@ const changeAddress = () => {
     wanted.value = null;
     errors.value = {};
     failure.value = "";
+    limitScopes.value = false;
     form.scopes = [];
     form.token = "";
     form.clientId = "";
@@ -251,29 +274,45 @@ const changeAddress = () => {
                         {{ t("brain.tools.add.manual_text") }}
                     </Notice>
 
-                    <fieldset v-if="loginPage?.scopes.length" aria-describedby="tool-server-scopes-help">
-                        <legend :class="labelClass">{{ t("brain.tools.add.scopes_label") }}</legend>
-                        <div
-                            class="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-slate-700/60"
-                        >
-                            <label v-for="scope in loginPage.scopes" :key="scope" class="flex min-h-8 items-start gap-2.5 py-1">
-                                <input
-                                    v-model="form.scopes"
-                                    type="checkbox"
-                                    :value="scope"
-                                    :aria-invalid="!!errors.scopes"
-                                    class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600"
-                                />
-                                <span class="min-w-0 break-all font-mono text-xs leading-5 text-slate-800 dark:text-slate-200">{{ scope }}</span>
-                            </label>
-                        </div>
-                        <p id="tool-server-scopes-help" :class="errors.scopes ? errorClass : hintClass">
-                            {{ errors.scopes || t("brain.tools.add.scopes_hint") }}
-                        </p>
-                    </fieldset>
-                    <p v-else-if="loginPage" class="text-sm text-slate-600 dark:text-slate-400">
-                        {{ t("brain.tools.add.scopes_none") }}
+                    <p v-if="loginPage" class="text-sm text-slate-600 dark:text-slate-400">
+                        {{ t(loginPage.scopes.length ? "brain.tools.add.scopes_on_server" : "brain.tools.add.scopes_none") }}
                     </p>
+
+                    <div v-if="loginPage?.scopes.length">
+                        <button
+                            type="button"
+                            :aria-expanded="limitScopes"
+                            aria-controls="tool-server-scopes"
+                            :class="linkClass"
+                            @click="limitScopes = !limitScopes"
+                        >
+                            {{ t("brain.tools.add.limit_scopes") }}
+                        </button>
+                        <p :class="hintClass">{{ t("brain.tools.add.limit_scopes_hint") }}</p>
+
+                        <div id="tool-server-scopes">
+                            <fieldset v-if="limitScopes" class="mt-4" aria-describedby="tool-server-scopes-help">
+                                <legend :class="labelClass">{{ t("brain.tools.add.scopes_label") }}</legend>
+                                <div
+                                    class="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-slate-700/60"
+                                >
+                                    <label v-for="scope in loginPage.scopes" :key="scope" class="flex min-h-8 items-start gap-2.5 py-1">
+                                        <input
+                                            v-model="form.scopes"
+                                            type="checkbox"
+                                            :value="scope"
+                                            :aria-invalid="!!errors.scopes"
+                                            class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600"
+                                        />
+                                        <span class="min-w-0 break-all font-mono text-xs leading-5 text-slate-800 dark:text-slate-200">{{ scope }}</span>
+                                    </label>
+                                </div>
+                                <p id="tool-server-scopes-help" :class="errors.scopes ? errorClass : hintClass">
+                                    {{ errors.scopes || t("brain.tools.add.scopes_hint") }}
+                                </p>
+                            </fieldset>
+                        </div>
+                    </div>
 
                     <div>
                         <button
@@ -287,37 +326,45 @@ const changeAddress = () => {
                         </button>
                         <p :class="hintClass">{{ t("brain.tools.add.own_client_hint") }}</p>
 
-                        <div v-show="ownClient" id="tool-server-client" class="mt-4 space-y-4">
-                            <CopyField
-                                :label="t('brain.tools.add.callback_label')"
-                                :value="callbackUrl"
-                                :hint="t('brain.tools.add.callback_hint')"
-                            />
-                            <div>
-                                <label for="tool-server-client-id" :class="labelClass">{{ t("brain.tools.add.client_id") }}</label>
-                                <input
-                                    id="tool-server-client-id"
-                                    v-model="form.clientId"
-                                    type="text"
-                                    autocomplete="off"
-                                    autocapitalize="off"
-                                    spellcheck="false"
-                                    :aria-invalid="!!errors.client_id"
-                                    :aria-describedby="errors.client_id ? 'tool-server-client-id-error' : undefined"
-                                    class="mt-1 font-mono"
-                                    :class="[fieldClass, { '!border-rose-500': errors.client_id }]"
+                        <!-- The fields are in the page only while the section is open: a hidden text field
+                             next to a password field is what a password manager fills with a saved login -->
+                        <div id="tool-server-client">
+                            <div v-if="ownClient" class="mt-4 space-y-4">
+                                <CopyField
+                                    :label="t('brain.tools.add.callback_label')"
+                                    :value="callbackUrl"
+                                    :hint="t('brain.tools.add.callback_hint')"
                                 />
-                                <p v-if="errors.client_id" id="tool-server-client-id-error" :class="errorClass">
-                                    {{ errors.client_id }}
-                                </p>
+                                <div>
+                                    <label for="tool-server-client-id" :class="labelClass">{{ t("brain.tools.add.client_id") }}</label>
+                                    <input
+                                        id="tool-server-client-id"
+                                        v-model="form.clientId"
+                                        type="text"
+                                        autocomplete="off"
+                                        autocapitalize="off"
+                                        spellcheck="false"
+                                        data-1p-ignore
+                                        data-lpignore="true"
+                                        data-bwignore="true"
+                                        data-form-type="other"
+                                        :aria-invalid="!!errors.client_id"
+                                        :aria-describedby="errors.client_id ? 'tool-server-client-id-error' : undefined"
+                                        class="mt-1 font-mono"
+                                        :class="[fieldClass, { '!border-rose-500': errors.client_id }]"
+                                    />
+                                    <p v-if="errors.client_id" id="tool-server-client-id-error" :class="errorClass">
+                                        {{ errors.client_id }}
+                                    </p>
+                                </div>
+                                <SecretField
+                                    id="tool-server-client-secret"
+                                    v-model="form.clientSecret"
+                                    :label="t('brain.tools.add.client_secret')"
+                                    :hint="t('brain.tools.add.client_secret_hint')"
+                                    :error="errors.client_secret"
+                                />
                             </div>
-                            <SecretField
-                                id="tool-server-client-secret"
-                                v-model="form.clientSecret"
-                                :label="t('brain.tools.add.client_secret')"
-                                :hint="t('brain.tools.add.client_secret_hint')"
-                                :error="errors.client_secret"
-                            />
                         </div>
                     </div>
                 </template>

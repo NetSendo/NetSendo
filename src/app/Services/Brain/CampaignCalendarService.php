@@ -9,6 +9,8 @@ use App\Models\AiPerformanceSnapshot;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\PerformanceLearner;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectLists;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -36,8 +38,10 @@ class CampaignCalendarService
         $weekStart = now()->startOfWeek(Carbon::MONDAY)->addWeek();
 
         // Check if we already have a plan for this week
+        // Each project plans its own week, and general work the week of the entries of no project
         $existingCount = AiCampaignCalendar::forUser($user->id)
             ->forWeek($weekStart)
+            ->inProject(CurrentProject::id())
             ->count();
 
         if ($existingCount > 0) {
@@ -162,7 +166,7 @@ PROMPT;
             // Get active goal for linking
             $activeGoalId = null;
             try {
-                $activeGoalId = AiGoal::forUser($user->id)->active()->latest()->value('id');
+                $activeGoalId = AiGoal::forUser($user->id)->ofCurrentProject()->active()->latest()->value('id');
             } catch (\Exception $e) {
                 // ai_goals table may not exist
             }
@@ -203,6 +207,7 @@ PROMPT;
     {
         try {
             $upcoming = AiCampaignCalendar::forUser($user->id)
+                ->ofCurrentProject()
                 ->upcoming()
                 ->orderBy('planned_date')
                 ->limit(7)
@@ -227,13 +232,15 @@ PROMPT;
     }
 
     /**
-     * Get upcoming campaigns as structured array (for API/Telegram).
+     * Get upcoming campaigns as structured array (for API/Telegram). With a project, only its
+     * entries.
      */
-    public function getUpcomingCampaigns(User $user, int $limit = 7): Collection
+    public function getUpcomingCampaigns(User $user, int $limit = 7, ?int $projectId = null): Collection
     {
         try {
             return AiCampaignCalendar::forUser($user->id)
                 ->upcoming()
+                ->when($projectId, fn ($query) => $query->inProject($projectId))
                 ->orderBy('planned_date')
                 ->limit($limit)
                 ->get();
@@ -250,7 +257,7 @@ PROMPT;
         // Total subscribers
         $totalSubscribers = 0;
         try {
-            $totalSubscribers = \App\Models\Subscriber::where('user_id', $user->id)->count();
+            $totalSubscribers = app(ProjectLists::class)->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))->count();
         } catch (\Exception $e) {
             // Ignore
         }
@@ -258,7 +265,7 @@ PROMPT;
         // Active goals
         $goals = 'None set';
         try {
-            $activeGoals = AiGoal::forUser($user->id)->active()->get(['title', 'priority']);
+            $activeGoals = AiGoal::forUser($user->id)->ofCurrentProject()->active()->get(['title', 'priority']);
             if ($activeGoals->isNotEmpty()) {
                 $goals = $activeGoals->map(fn($g) => "{$g->title} ({$g->priority})")->join(', ');
             }
@@ -269,6 +276,7 @@ PROMPT;
         // Recent performance
         $performance = 'No data';
         $snapshots = AiPerformanceSnapshot::forUser($user->id)
+            ->ofCurrentProject()
             ->orderByDesc('captured_at')
             ->limit(3)
             ->get();

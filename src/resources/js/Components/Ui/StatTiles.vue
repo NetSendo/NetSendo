@@ -7,6 +7,9 @@ defineProps({
     // [{ key, label, value, caption? }]
     items: { type: Array, required: true },
     label: { type: String, default: "" },
+    // For figures that can be long, like money in several currencies: one column on a phone,
+    // never more than two, and room between the lines when a figure wraps
+    long: { type: Boolean, default: false },
 });
 </script>
 
@@ -15,7 +18,7 @@ defineProps({
         :aria-label="label || undefined"
         class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-700/60 dark:bg-slate-800/50"
     >
-        <dl class="-m-px grid grid-cols-2 xl:grid-cols-4">
+        <dl class="-m-px grid" :class="long ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2 xl:grid-cols-4'">
             <div
                 v-for="item in items"
                 :key="item.key"
@@ -25,7 +28,8 @@ defineProps({
                     {{ item.label }}
                 </dt>
                 <dd
-                    class="text-3xl font-semibold leading-none tracking-tight tabular-nums text-slate-900 dark:text-white"
+                    class="text-3xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-white"
+                    :class="long ? 'leading-tight' : 'leading-none'"
                 >
                     {{ item.value }}
                 </dd>

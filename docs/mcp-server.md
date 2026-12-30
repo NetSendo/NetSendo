@@ -190,7 +190,7 @@ You can connect to multiple NetSendo instances by using different server names:
 | **Campaigns**    | List, create, update, delete campaigns; set lists/exclusions; schedule/send; get stats |
 | **A/B Tests**    | Create tests, add variants, start/end tests, get results                               |
 | **Funnels**      | Create automation funnels, add steps, activate/pause, get stats                        |
-| **Brain**        | Conversations with NetSendo Brain: list, read, start, chat, rename, delete; plan decisions |
+| **Brain**        | Conversations with NetSendo Brain: list, read, start, chat, rename, delete; plan decisions; projects |
 | **Account**      | Test connection, get account info                                                      |
 
 ### Campaign Tools (NEW)
@@ -241,13 +241,27 @@ You can connect to multiple NetSendo instances by using different server names:
 
 | Tool                        | Description                                                                                     |
 | --------------------------- | ----------------------------------------------------------------------------------------------- |
-| `list_brain_conversations`  | Conversations, most recently active first; filter by `channel` (`web`, `api`, `telegram`) or title |
+| `list_brain_conversations`  | Conversations, most recently active first; filter by `channel` (`web`, `api`, `telegram`), title or `project` |
 | `get_brain_conversation`    | One conversation with its messages and plans awaiting a decision                                |
-| `create_brain_conversation` | Start a conversation, optionally with a title and a first message                               |
+| `create_brain_conversation` | Start a conversation, optionally with a title, a project and a first message                    |
 | `send_brain_message`        | Send a message to Brain (in a conversation or a new one) and get its reply                      |
-| `update_brain_conversation` | Rename a conversation                                                                           |
+| `update_brain_conversation` | Rename a conversation, choose its project, or both                                              |
 | `delete_brain_conversation` | Delete a conversation and its messages                                                          |
 | `decide_brain_plan`         | Approve or reject a plan Brain proposed, only with the user's decision                          |
+
+#### Brain Project Tools (need `brain:read` to read, `brain:write` to change)
+
+Projects are the owner's separate businesses, each with its own description, rules and knowledge; a project steers Brain and forbids nothing. `create_brain_conversation`, `send_brain_message` and `update_brain_conversation` take a `project`: `"auto"` (recognised from the message), `"none"` or a project id. Prefer archiving a project to deleting it unless the user asked to delete.
+
+| Tool                          | Description                                                                                   |
+| ----------------------------- | --------------------------------------------------------------------------------------------- |
+| `list_brain_projects`         | The account's projects, or only the `active` ones                                             |
+| `get_brain_project`           | One project                                                                                   |
+| `create_brain_project`        | Create a project: `name`, and optionally aliases, description, rules, mailbox, brand          |
+| `update_brain_project`        | Change the fields you pass; `archived` archives (keeps project and knowledge) or restores     |
+| `get_brain_project_resources` | Lists, mailboxes, products and tool connections of a project; with `brain:write` also what can be assigned |
+| `set_brain_project_resources` | Replace them by type; a list, mailbox or product moves from the project that held it          |
+| `delete_brain_project`        | Delete for good, only with the user's explicit decision; its `knowledge` is shared or deleted |
 
 ## Testing Connection
 

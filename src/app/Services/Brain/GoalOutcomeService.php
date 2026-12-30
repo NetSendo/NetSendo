@@ -10,6 +10,8 @@ use App\Models\MessageQueueEntry;
 use App\Models\RevenueEvent;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectLists;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -26,7 +28,7 @@ class GoalOutcomeService
     public const METRICS = ['open_rate', 'click_rate', 'subscribers', 'revenue_30d'];
 
     /**
-     * Evaluate all active metric-driven goals for a user.
+     * Evaluate all active metric-driven goals of the running task's project (or of no project).
      *
      * @return array{evaluated: int, completed: int}
      */
@@ -36,6 +38,7 @@ class GoalOutcomeService
             ->active()
             ->whereNotNull('target_metric')
             ->whereNotNull('target_value')
+            ->inProject(CurrentProject::id())
             ->get();
 
         $evaluated = 0;
@@ -98,7 +101,7 @@ class GoalOutcomeService
     }
 
     /**
-     * Current value of a supported metric (30-day windows).
+     * Current value of a supported metric (30-day windows), in the running task's project.
      */
     public function computeMetric(User $user, string $metric): ?float
     {
@@ -106,14 +109,14 @@ class GoalOutcomeService
 
         switch ($metric) {
             case 'subscribers':
-                return (float) Subscriber::where('user_id', $user->id)->active()->count();
+                return (float) app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->active()->count();
 
             case 'revenue_30d':
-                return round(((int) RevenueEvent::visibleTo($user)->money()->recent(30)->sum('amount')) / 100, 2);
+                return round(((int) RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent(30)->sum('amount')) / 100, 2);
 
             case 'open_rate':
             case 'click_rate':
-                $delivered = MessageQueueEntry::whereHas('message', fn ($q) => $q->where('user_id', $user->id))
+                $delivered = MessageQueueEntry::whereHas('message', fn ($q) => app(ProjectLists::class)->toProjectLists($q->where('user_id', $user->id)))
                     ->where('status', MessageQueueEntry::STATUS_SENT)
                     ->withoutOneOffSms()
                     ->where('sent_at', '>=', $since)
@@ -124,11 +127,11 @@ class GoalOutcomeService
                 }
 
                 if ($metric === 'open_rate') {
-                    $events = EmailOpen::whereHas('message', fn ($q) => $q->where('user_id', $user->id))
+                    $events = EmailOpen::whereHas('message', fn ($q) => app(ProjectLists::class)->toProjectLists($q->where('user_id', $user->id)))
                         ->where('created_at', '>=', $since)
                         ->distinct('subscriber_id')->count('subscriber_id');
                 } else {
-                    $events = EmailClick::whereHas('message', fn ($q) => $q->where('user_id', $user->id))
+                    $events = EmailClick::whereHas('message', fn ($q) => app(ProjectLists::class)->toProjectLists($q->where('user_id', $user->id)))
                         ->where('created_at', '>=', $since)
                         ->distinct('subscriber_id')->count('subscriber_id');
                 }

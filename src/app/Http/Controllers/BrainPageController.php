@@ -6,7 +6,10 @@ use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
 use App\Models\AiIntegration;
 use App\Models\KnowledgeEntry;
+use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\ModeController;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLabels;
 use App\Services\Brain\Telegram\TelegramAuthService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -33,18 +36,23 @@ class BrainPageController extends Controller
             ->whereHas('messages')
             ->orderByDesc('last_activity_at')
             ->with(['messages' => function ($q) {
-                $q->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(1);
+                $q->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(1)->withCount('attachments');
             }])
             ->limit(30)
             ->get();
+        app(ProjectLabels::class)->presentConversations($user->id, $conversations);
 
         return Inertia::render('Brain/Index', [
             'conversations' => $conversations,
+            // Where a conversation can work; none means the chat shows nothing about projects
+            'projects' => app(ProjectDirectory::class)->active($user->id)->map->only(['id', 'name'])->values(),
             'settings' => [
                 'work_mode' => $settings->work_mode ?? 'semi_auto',
                 // What the agents really do: per-agent modes win over the global one
                 'effective_mode' => $settings->effectiveMode(),
             ],
+            // What the page checks before it sends a file
+            'attachments' => app(AttachmentStore::class)->limits(),
         ]);
     }
 
@@ -60,6 +68,7 @@ class BrainPageController extends Controller
         $knowledgeEntries = KnowledgeEntry::where('user_id', $user->id)
             ->orderByDesc('created_at')
             ->get();
+        app(ProjectLabels::class)->add($user->id, $knowledgeEntries);
 
         // Get available AI integrations with their models. availableModels()
         // merges the current default catalog with any models fetched from the
@@ -109,6 +118,8 @@ class BrainPageController extends Controller
             'telegramConnected' => $settings->isTelegramConnected(),
             'knowledgeEntries' => $knowledgeEntries,
             'knowledgeCategories' => KnowledgeEntry::CATEGORIES,
+            // Where an entry can go; none means the knowledge base shows nothing about projects
+            'projects' => app(ProjectDirectory::class)->active($user->id)->map->only(['id', 'name'])->values(),
             'aiIntegrations' => $integrations,
             'modelRoutingTasks' => collect(AiBrainSettings::MODEL_ROUTING_TASKS)
                 ->when(! config('netsendo.brain_tools.enabled'), fn ($tasks) => $tasks->except('tools'))
@@ -141,10 +152,13 @@ class BrainPageController extends Controller
         $settings = AiBrainSettings::getForUser($user->id);
 
         return Inertia::render('Brain/Monitor', [
+            // What the page can be narrowed to; none means it shows nothing about projects
+            'projects' => app(ProjectDirectory::class)->active($user->id)->map->only(['id', 'name'])->values(),
             'settings' => [
                 'work_mode' => $settings->work_mode ?? 'semi_auto',
                 'cron_enabled' => (bool) $settings->cron_enabled,
                 'cron_interval_minutes' => (int) ($settings->cron_interval_minutes ?? 60),
+                'general_work_enabled' => $settings->general_work_enabled,
                 'is_active' => (bool) $settings->is_active,
                 'task_token_limit' => $settings->taskTokenLimit(),
                 'tokens_used_today' => $settings->tokensUsedToday(),
