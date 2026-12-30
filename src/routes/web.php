@@ -685,13 +685,17 @@ Route::middleware(['auth', '2fa'])->group(function () {
     // Stripe Settings
     Route::prefix('settings/stripe')->name('settings.stripe.')->group(function () {
         Route::get('/', [\App\Http\Controllers\StripeSettingsController::class, 'index'])->name('index');
-        Route::post('/', [\App\Http\Controllers\StripeSettingsController::class, 'update'])->name('update');
-        Route::post('/test-connection', [\App\Http\Controllers\StripeSettingsController::class, 'testConnection'])->name('test-connection');
+        Route::post('/platform', [\App\Http\Controllers\StripeSettingsController::class, 'updatePlatform'])->name('platform.update');
 
-        // OAuth routes
+        Route::post('/connections', [\App\Http\Controllers\StripeConnectionController::class, 'store'])->name('connections.store');
+        Route::put('/connections/{connection}', [\App\Http\Controllers\StripeConnectionController::class, 'update'])->name('connections.update');
+        Route::post('/connections/{connection}/owner', [\App\Http\Controllers\StripeConnectionController::class, 'owner'])->name('connections.owner');
+        Route::post('/connections/{connection}/test', [\App\Http\Controllers\StripeConnectionController::class, 'test'])->name('connections.test');
+        Route::delete('/connections/{connection}', [\App\Http\Controllers\StripeConnectionController::class, 'destroy'])->name('connections.destroy');
+
+        // Sign in with Stripe
         Route::get('/oauth/authorize', [\App\Http\Controllers\StripeOAuthController::class, 'redirectToStripe'])->name('oauth.authorize');
         Route::get('/oauth/callback', [\App\Http\Controllers\StripeOAuthController::class, 'callback'])->name('oauth.callback');
-        Route::post('/oauth/disconnect', [\App\Http\Controllers\StripeOAuthController::class, 'disconnect'])->name('oauth.disconnect');
     });
 
     // Stripe Products (Settings)

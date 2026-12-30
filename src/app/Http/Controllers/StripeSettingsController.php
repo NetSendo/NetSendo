@@ -3,185 +3,103 @@
 namespace App\Http\Controllers;
 
 use App\Models\Setting;
+use App\Models\StripeConnection;
+use App\Models\User;
+use App\Services\Stripe\StripeConnections;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Inertia\Inertia;
+use Inertia\Response;
 
+/**
+ * The Stripe settings page: the connected accounts, and the platform that
+ * "Sign in with Stripe" runs on.
+ */
 class StripeSettingsController extends Controller
 {
-    /**
-     * Display Stripe settings page.
-     */
-    public function index()
+    public function index(Request $request, StripeConnections $connections): Response
     {
-        $settings = $this->getStripeSettings();
-        $oauthSettings = $this->getOAuthSettings();
+        $this->authorize('viewAny', StripeConnection::class);
+
+        $user = $request->user();
+        $canCreate = $user->can('create', StripeConnection::class);
 
         return Inertia::render('Settings/StripeSettings/Index', [
-            'settings' => [
-                'publishable_key' => $settings['publishable_key'] ?? '',
-                'secret_key_masked' => $this->maskSecretKey($settings['secret_key'] ?? ''),
-                'webhook_secret_masked' => $this->maskSecretKey($settings['webhook_secret'] ?? ''),
-                'is_configured' => !empty($settings['publishable_key']) && !empty($settings['secret_key']),
-                'connection_mode' => $oauthSettings['connection_mode'] ?? 'api_key',
-                'oauth' => [
-                    'is_connected' => !empty($oauthSettings['stripe_user_id']),
-                    'stripe_user_id' => $oauthSettings['stripe_user_id'] ?? null,
-                    'publishable_key' => $oauthSettings['publishable_key'] ?? null,
-                ],
-                'client_id' => Setting::where('key', 'stripe_client_id')->first()?->value ?? '',
-                'client_id_configured' => !empty(config('services.stripe.client_id'))
-                    || !empty(Setting::where('key', 'stripe_client_id')->first()?->value),
+            'connections' => $connections->forAccount($user)
+                ->load('owner:id,name')
+                ->loadCount('products')
+                ->map(fn (StripeConnection $connection) => $this->present($connection, $user))
+                ->values(),
+            'platform' => [
+                'client_id' => $connections->platformClientId(),
+                'has_platform_secret' => $connections->platformSecret() !== null,
                 'redirect_uri' => route('settings.stripe.oauth.callback'),
+                'can_manage' => $canCreate,
             ],
+            'can_create' => $canCreate,
         ]);
     }
 
     /**
-     * Get OAuth-related settings.
+     * Saves the platform's client id and secret key. An empty secret key keeps the stored one.
      */
-    protected function getOAuthSettings(): array
+    public function updatePlatform(Request $request): RedirectResponse
     {
-        return [
-            'connection_mode' => Setting::where('key', 'stripe_connection_mode')->first()?->value,
-            'stripe_user_id' => Setting::where('key', 'stripe_oauth_stripe_user_id')->first()?->value,
-            'publishable_key' => Setting::where('key', 'stripe_oauth_publishable_key')->first()?->value,
-        ];
-    }
+        $this->authorize('create', StripeConnection::class);
 
-    /**
-     * Update Stripe settings.
-     */
-    public function update(Request $request)
-    {
         $validated = $request->validate([
-            'publishable_key' => ['nullable', 'string', 'max:255'],
-            'secret_key' => ['nullable', 'string', 'max:255'],
-            'webhook_secret' => ['nullable', 'string', 'max:255'],
-            'client_id' => ['nullable', 'string', 'max:255'],
+            'client_id' => ['nullable', 'string', 'max:255', 'regex:/^ca_[\x21-\x7E]+$/D'],
+            'platform_secret_key' => ['nullable', 'string', 'max:255', 'regex:/^sk_[\x21-\x7E]+$/D'],
+        ], [
+            'client_id.regex' => __('stripe.key_format', ['prefix' => 'ca_']),
+            'platform_secret_key.regex' => __('stripe.key_format', ['prefix' => 'sk_']),
         ]);
 
-        // Save publishable key (not encrypted - it's public)
-        if (isset($validated['publishable_key'])) {
-            $this->saveSetting('stripe_publishable_key', $validated['publishable_key']);
+        if (array_key_exists('client_id', $validated)) {
+            $this->saveSetting(StripeConnections::CLIENT_ID_SETTING, $validated['client_id']);
         }
 
-        // Save secret key (encrypted)
-        if (!empty($validated['secret_key']) && !str_contains($validated['secret_key'], '••••')) {
-            $this->saveSetting('stripe_secret_key', Crypt::encryptString($validated['secret_key']));
+        if (!empty($validated['platform_secret_key'])) {
+            $this->saveSetting(StripeConnections::PLATFORM_KEY_SETTING, Crypt::encryptString($validated['platform_secret_key']));
         }
 
-        // Save webhook secret (encrypted)
-        if (!empty($validated['webhook_secret']) && !str_contains($validated['webhook_secret'], '••••')) {
-            $this->saveSetting('stripe_webhook_secret', Crypt::encryptString($validated['webhook_secret']));
-        }
-
-        // Save Client ID (for OAuth Connect)
-        if (isset($validated['client_id'])) {
-            $this->saveSetting('stripe_client_id', $validated['client_id']);
-        }
-
-        return back()->with('success', __('stripe.settings_saved'));
+        return redirect()->route('settings.stripe.index')->with('success', __('stripe.settings_saved'));
     }
 
     /**
-     * Test Stripe connection.
+     * What the page may know of a connection. The secrets are only said to be there;
+     * they are not decrypted, so an unreadable one does not break the page.
      */
-    public function testConnection()
+    private function present(StripeConnection $connection, User $user): array
     {
-        $settings = $this->getStripeSettings();
-
-        if (empty($settings['secret_key'])) {
-            return response()->json([
-                'success' => false,
-                'message' => __('stripe.api_key_missing'),
-            ], 400);
-        }
-
-        try {
-            (new \Stripe\StripeClient($settings['secret_key']))->balance->retrieve();
-
-            return response()->json([
-                'success' => true,
-                'message' => __('stripe.connection_success'),
-            ]);
-        } catch (\Stripe\Exception\AuthenticationException $e) {
-            return response()->json([
-                'success' => false,
-                'message' => __('stripe.invalid_api_key'),
-            ], 400);
-        } catch (\Exception $e) {
-            return response()->json([
-                'success' => false,
-                'message' => $e->getMessage(),
-            ], 500);
-        }
-    }
-
-    /**
-     * Get all Stripe settings from database.
-     */
-    public static function getStripeSettings(): array
-    {
-        $publishableKey = Setting::where('key', 'stripe_publishable_key')->first()?->value;
-        $secretKeyEncrypted = Setting::where('key', 'stripe_secret_key')->first()?->value;
-        $webhookSecretEncrypted = Setting::where('key', 'stripe_webhook_secret')->first()?->value;
-
-        $secretKey = null;
-        $webhookSecret = null;
-
-        if ($secretKeyEncrypted) {
-            try {
-                $secretKey = Crypt::decryptString($secretKeyEncrypted);
-            } catch (\Exception $e) {
-                // Decryption failed - key might be corrupted
-            }
-        }
-
-        if ($webhookSecretEncrypted) {
-            try {
-                $webhookSecret = Crypt::decryptString($webhookSecretEncrypted);
-            } catch (\Exception $e) {
-                // Decryption failed
-            }
-        }
-
         return [
-            'publishable_key' => $publishableKey,
-            'secret_key' => $secretKey,
-            'webhook_secret' => $webhookSecret,
+            'id' => $connection->id,
+            'name' => $connection->name,
+            'mode' => $connection->mode,
+            'livemode' => $connection->livemode,
+            'stripe_account_id' => $connection->stripe_account_id,
+            'publishable_key' => $connection->publishable_key,
+            'has_secret_key' => $connection->getRawOriginal('secret_key') !== null,
+            'has_webhook_secret' => $connection->getRawOriginal('webhook_secret') !== null,
+            'webhook_url' => $connection->webhookUrl(),
+            'answers_legacy_url' => $connection->answers_legacy_url,
+            'legacy_webhook_url' => $connection->answers_legacy_url ? route('webhooks.stripe') : null,
+            'products_count' => $connection->products_count,
+            'created_at' => $connection->created_at->toISOString(),
+            'owner_name' => $connection->owner->name,
+            'can_manage' => $user->can('update', $connection),
         ];
     }
 
-    /**
-     * Save a setting to database.
-     */
     private function saveSetting(string $key, ?string $value): void
     {
-        if (empty($value)) {
+        if ($value === null || $value === '') {
             Setting::where('key', $key)->delete();
+
             return;
         }
 
-        Setting::updateOrCreate(
-            ['key' => $key],
-            ['value' => $value]
-        );
-    }
-
-    /**
-     * Mask secret key for display.
-     */
-    private function maskSecretKey(?string $key): string
-    {
-        if (empty($key)) {
-            return '';
-        }
-
-        if (strlen($key) <= 8) {
-            return str_repeat('•', strlen($key));
-        }
-
-        return substr($key, 0, 4) . str_repeat('•', 12) . substr($key, -4);
+        Setting::updateOrCreate(['key' => $key], ['value' => $value]);
     }
 }

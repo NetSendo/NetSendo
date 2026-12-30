@@ -59,6 +59,10 @@ class PanelTranslationsTest extends TestCase
         'js/Pages/Settings/AiIntegrations/Index.vue',
         'js/Pages/Settings/AiIntegrations/ChatGptPlanDialog.vue',
         'js/Pages/Settings/AiIntegrations/planFailure.js',
+        // The connected Stripe accounts
+        'js/Pages/Settings/StripeSettings/Index.vue',
+        'js/Pages/Settings/StripeSettings/Partials/ConnectionCard.vue',
+        'js/Pages/Settings/StripeSettings/Partials/ConnectionForm.vue',
     ];
 
     public function test_the_listed_php_files_have_no_polish_texts_in_string_literals(): void

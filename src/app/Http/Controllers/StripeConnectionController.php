@@ -1,0 +1,292 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\StripeConnection;
+use App\Models\User;
+use App\Services\Stripe\StripeConnections;
+use App\Services\Stripe\StripeConnectionUnusable;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
+use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\AuthenticationException;
+use Stripe\Exception\PermissionException;
+
+/**
+ * Connects Stripe accounts with their keys, and changes, checks, hands over and
+ * disconnects them.
+ */
+class StripeConnectionController extends Controller
+{
+    /**
+     * Connects a Stripe account. One this NetSendo account disconnected before
+     * comes back as the same connection, because its payments belong to it.
+     */
+    public function store(Request $request, StripeConnections $connections): RedirectResponse
+    {
+        $this->authorize('create', StripeConnection::class);
+
+        $validated = $request->validate(
+            ['secret_key' => ['required', ...$this->keyRules('(sk|rk)_')]] + $this->commonRules(),
+            $this->messages(),
+        );
+        $key = $validated['secret_key'];
+        $livemode = $this->isLive($key);
+        $accountId = $this->accountOf($key, $connections);
+        $known = $accountId ? $connections->ofStripeAccount($request->user(), $accountId, $livemode) : null;
+
+        if ($known?->isActive() || $connections->isKeyInUse($key)) {
+            throw $this->duplicate();
+        }
+
+        $connection = $known ?? new StripeConnection(['user_id' => $request->user()->id]);
+        $connection->fill([
+            'name' => $validated['name'],
+            'mode' => StripeConnection::MODE_API_KEY,
+            'stripe_account_id' => $accountId,
+            'livemode' => $livemode,
+            'publishable_key' => $validated['publishable_key'] ?? null,
+            'secret_key' => $key,
+            'webhook_secret' => $validated['webhook_secret'] ?? null,
+            'disconnected_at' => null,
+        ]);
+        $this->save($connection);
+
+        return $this->done('stripe.connection_added');
+    }
+
+    /**
+     * Changes the name and the keys. A secret that is left empty stays as it is.
+     */
+    public function update(Request $request, StripeConnection $connection, StripeConnections $connections): RedirectResponse
+    {
+        $this->authorize('update', $connection);
+        $this->requireActive($connection);
+
+        $rules = $this->commonRules() + ['secret_key' => ['nullable', ...$this->keyRules('(sk|rk)_')]];
+
+        // Stripe gave these when the owner signed in; signing in again renews them
+        if ($connection->mode === StripeConnection::MODE_OAUTH) {
+            $rules['secret_key'] = $rules['publishable_key'] = ['prohibited'];
+        }
+
+        $validated = $request->validate($rules, $this->messages());
+        $connection->name = $validated['name'];
+
+        if (array_key_exists('publishable_key', $validated)) {
+            $connection->publishable_key = $validated['publishable_key'];
+        }
+        if (!empty($validated['webhook_secret'])) {
+            $connection->webhook_secret = $validated['webhook_secret'];
+        }
+        if (!empty($validated['secret_key'])) {
+            $this->replaceKey($connection, $validated['secret_key'], $connections);
+        }
+
+        $this->save($connection);
+
+        return $this->done('stripe.connection_updated');
+    }
+
+    /**
+     * Hands the connection over to another main account of this installation. What
+     * was sold so far stays with the account it was recorded for.
+     */
+    public function owner(Request $request, StripeConnection $connection): RedirectResponse
+    {
+        $this->authorize('handOver', $connection);
+        $this->requireActive($connection);
+
+        $email = $request->validate(['email' => ['required', 'string', 'email', 'max:255']])['email'];
+        $owner = User::where('email', $email)->whereNull('admin_user_id')->first();
+
+        if (!$owner || $owner->id === $connection->user_id) {
+            throw ValidationException::withMessages([
+                'email' => __($owner ? 'stripe.owner_same' : 'stripe.owner_not_found'),
+            ]);
+        }
+
+        $connection->update(['user_id' => $owner->id]);
+
+        return $this->done('stripe.connection_handed_over');
+    }
+
+    /**
+     * Asks Stripe whether the stored key works.
+     */
+    public function test(StripeConnection $connection, StripeConnections $connections): JsonResponse
+    {
+        $this->authorize('test', $connection);
+        $this->requireActive($connection);
+
+        try {
+            $accountId = $connections->accountId($connections->client($connection));
+        } catch (ApiErrorException|StripeConnectionUnusable $e) {
+            return response()->json(['success' => false, 'message' => $this->describe($e)], 422);
+        }
+
+        if ($accountId && !$connection->stripe_account_id) {
+            try {
+                $connection->update(['stripe_account_id' => $accountId]);
+            } catch (UniqueConstraintViolationException) {
+                // Another connection has this account already; this one works, but stays without its id
+            }
+        }
+
+        return response()->json(['success' => true, 'message' => __('stripe.connection_success')]);
+    }
+
+    /**
+     * Disconnects the account: the secrets go, products and payments stay.
+     */
+    public function destroy(StripeConnection $connection, StripeConnections $connections): RedirectResponse
+    {
+        $this->authorize('delete', $connection);
+        $this->requireActive($connection);
+
+        $connection->update([
+            'secret_key' => null,
+            'refresh_token' => null,
+            'webhook_secret' => null,
+            'legacy_webhook_secret' => null,
+            'disconnected_at' => now(),
+        ]);
+
+        if ($connection->mode === StripeConnection::MODE_OAUTH) {
+            $this->withdrawConsent($connection, $connections);
+        }
+
+        return $this->done('stripe.connection_disconnected');
+    }
+
+    /**
+     * The new key has to open the account and the mode the payments of this
+     * connection are from.
+     */
+    private function replaceKey(StripeConnection $connection, string $key, StripeConnections $connections): void
+    {
+        $livemode = $this->isLive($key);
+        $modeIsKnown = $connection->stripe_account_id || $connection->getRawOriginal('secret_key') !== null;
+
+        if ($modeIsKnown && $connection->livemode !== $livemode) {
+            throw ValidationException::withMessages(['secret_key' => __('stripe.key_other_mode')]);
+        }
+
+        $accountId = $this->accountOf($key, $connections);
+
+        // A restricted key may be unable to say whose it is
+        if ($accountId && $connection->stripe_account_id && $accountId !== $connection->stripe_account_id) {
+            throw ValidationException::withMessages(['secret_key' => __('stripe.key_other_account')]);
+        }
+
+        if ($connections->isKeyInUse($key, $connection)) {
+            throw $this->duplicate();
+        }
+
+        $connection->fill([
+            'secret_key' => $key,
+            'livemode' => $livemode,
+            'stripe_account_id' => $connection->stripe_account_id ?? $accountId,
+        ]);
+    }
+
+    /** The Stripe account a key that was typed in opens, or null when the key may not tell. */
+    private function accountOf(string $key, StripeConnections $connections): ?string
+    {
+        try {
+            return $connections->accountId($connections->clientWithKey($key));
+        } catch (ApiErrorException $e) {
+            throw ValidationException::withMessages(['secret_key' => $this->describe($e)]);
+        }
+    }
+
+    private function save(StripeConnection $connection): void
+    {
+        try {
+            $connection->save();
+        } catch (UniqueConstraintViolationException) {
+            throw $this->duplicate();
+        }
+    }
+
+    private function withdrawConsent(StripeConnection $connection, StripeConnections $connections): void
+    {
+        $platformKey = $connections->platformSecret();
+        $clientId = $connections->platformClientId();
+
+        if (!$platformKey || !$clientId || !$connection->stripe_account_id) {
+            return;
+        }
+
+        try {
+            $connections->clientWithKey($platformKey)->oauth->deauthorize([
+                'stripe_user_id' => $connection->stripe_account_id,
+                'client_id' => $clientId,
+            ]);
+        } catch (ApiErrorException $e) {
+            Log::warning('Stripe did not withdraw the consent of a disconnected account', [
+                'connection_id' => $connection->id,
+                'exception' => $e::class,
+                'status' => $e->getHttpStatus(),
+            ]);
+        }
+    }
+
+    private function isLive(string $key): bool
+    {
+        return str_contains($key, '_live_');
+    }
+
+    private function requireActive(StripeConnection $connection): void
+    {
+        abort_unless($connection->isActive(), 404);
+    }
+
+    private function commonRules(): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:80'],
+            'publishable_key' => ['nullable', ...$this->keyRules('pk_')],
+            'webhook_secret' => ['nullable', ...$this->keyRules('whsec_')],
+        ];
+    }
+
+    private function keyRules(string $prefix): array
+    {
+        return ['string', 'max:255', "regex:/^{$prefix}[\\x21-\\x7E]+$/D"];
+    }
+
+    private function messages(): array
+    {
+        return [
+            'secret_key.regex' => __('stripe.key_format', ['prefix' => 'sk_ / rk_']),
+            'publishable_key.regex' => __('stripe.key_format', ['prefix' => 'pk_']),
+            'webhook_secret.regex' => __('stripe.key_format', ['prefix' => 'whsec_']),
+        ];
+    }
+
+    private function duplicate(): ValidationException
+    {
+        return ValidationException::withMessages(['secret_key' => __('stripe.connection_duplicate')]);
+    }
+
+    /** Stripe's own words may repeat a part of the key, so they are not passed on. */
+    private function describe(ApiErrorException|StripeConnectionUnusable $e): string
+    {
+        return __(match (true) {
+            $e instanceof StripeConnectionUnusable => 'stripe.api_key_missing',
+            $e instanceof AuthenticationException => 'stripe.invalid_api_key',
+            $e instanceof PermissionException => 'stripe.key_permissions',
+            default => 'stripe.connection_error',
+        });
+    }
+
+    private function done(string $message): RedirectResponse
+    {
+        return redirect()->route('settings.stripe.index')->with('success', __($message));
+    }
+}

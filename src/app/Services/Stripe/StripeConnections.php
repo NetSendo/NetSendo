@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Crypt;
+use Stripe\Exception\PermissionException;
 use Stripe\StripeClient;
 use Stripe\Util\ApiVersion;
 
@@ -16,7 +17,8 @@ use Stripe\Util\ApiVersion;
  */
 class StripeConnections
 {
-    private const PLATFORM_KEY_SETTING = 'stripe_platform_secret_key';
+    public const PLATFORM_KEY_SETTING = 'stripe_platform_secret_key';
+    public const CLIENT_ID_SETTING = 'stripe_client_id';
 
     /**
      * The active connections of the user's account, oldest first.
@@ -61,6 +63,62 @@ class StripeConnections
     }
 
     /**
+     * The connection the NetSendo account already has for a Stripe account in one
+     * mode: the active one, or else the one it disconnected last.
+     */
+    public function ofStripeAccount(User $user, string $accountId, bool $livemode): ?StripeConnection
+    {
+        return StripeConnection::forAccount($user)
+            ->where('stripe_account_id', $accountId)
+            ->where('livemode', $livemode)
+            ->orderByRaw('disconnected_at is not null')
+            ->orderByDesc('disconnected_at')
+            ->first();
+    }
+
+    /**
+     * Whether an active connection whose Stripe account is unknown uses this very
+     * key. Where the account is known, the database keeps it from coming twice.
+     */
+    public function isKeyInUse(string $key, ?StripeConnection $except = null): bool
+    {
+        return StripeConnection::active()
+            ->whereNull('stripe_account_id')
+            ->whereNotNull('secret_key')
+            ->when($except, fn ($query) => $query->whereKeyNot($except->id))
+            ->get()
+            ->contains(function (StripeConnection $connection) use ($key) {
+                try {
+                    return $connection->secret_key === $key;
+                } catch (DecryptException) {
+                    return false;
+                }
+            });
+    }
+
+    /**
+     * Asks Stripe whose key the client uses; null when the key works but may not tell.
+     *
+     * @throws \Stripe\Exception\ApiErrorException
+     */
+    public function accountId(StripeClient $client): ?string
+    {
+        try {
+            return $client->accounts->retrieve()->id;
+        } catch (PermissionException) {
+            $client->balance->retrieve();
+
+            return null;
+        }
+    }
+
+    /** A client for a key that does not belong to a stored connection. */
+    public function clientWithKey(string $key): StripeClient
+    {
+        return new StripeClient(['api_key' => $key, 'stripe_version' => ApiVersion::CURRENT]);
+    }
+
+    /**
      * @throws StripeConnectionUnusable
      */
     public function client(StripeConnection $connection): StripeClient
@@ -90,6 +148,13 @@ class StripeConnections
         }
 
         return new StripeClient($config);
+    }
+
+    /** The client id of the platform that "Sign in with Stripe" runs on. */
+    public function platformClientId(): ?string
+    {
+        return config('services.stripe.client_id')
+            ?: Setting::where('key', self::CLIENT_ID_SETTING)->value('value');
     }
 
     /** The key of the platform that "Sign in with Stripe" runs on. */

@@ -114,6 +114,17 @@ class StripeConnection extends Model
         return $query->where('user_id', $user->getAdminUserId());
     }
 
+    // Compares what is stored, without decrypting it: a secret that can no longer
+    // be read can still be replaced.
+    public function originalIsEquivalent($key)
+    {
+        if (!$this->isEncryptedCastable($key)) {
+            return parent::originalIsEquivalent($key);
+        }
+
+        return array_key_exists($key, $this->original) && $this->attributes[$key] === $this->original[$key];
+    }
+
     public function isActive(): bool
     {
         return $this->disconnected_at === null;
