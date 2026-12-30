@@ -8,11 +8,17 @@ use App\Models\AiBrainActivityLog;
 use App\Models\AiBrainSettings;
 use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
+use App\Models\ContactList;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\PerformanceLearner;
 use App\Services\Brain\PerformanceTracker;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectContext;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Brain\Skills\MarketingSalesSkill;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -62,7 +68,7 @@ class SituationAnalyzer
                 ]
             );
 
-            $report = $this->parseReport($response);
+            $report = $this->withOwnLists($this->parseReport($response), $user);
 
             if ($report) {
                 // Log the analysis
@@ -216,6 +222,8 @@ class SituationAnalyzer
             $lastAnalysis = AiBrainActivityLog::where('user_id', $user->id)
                 ->where('event_type', 'situation_analysis')
                 ->where('status', 'completed')
+                // The analysis of another project would tell this run what not to repeat
+                ->when(app(ProjectDirectory::class)->hasAny($user->id), fn ($query) => $query->inProject(CurrentProject::id()))
                 ->latest()
                 ->first();
 
@@ -268,6 +276,21 @@ class SituationAnalyzer
         if (!empty($campaignStrategy)) {
             $learnerForStrategy = app(PerformanceLearner::class);
             $context['strategy_constraints'] = $learnerForStrategy->formatStrategyAsPromptContext($campaignStrategy, 'campaign');
+        }
+
+        // 13. The lists of the project the analysis is for
+        $projectLists = app(ProjectLists::class);
+        if ($projectLists->pickingFor($user)) {
+            // Beside no other lists only the project's own are arranged
+            $lists = $projectLists->arrange(collect(), $user);
+            $context['project_lists'] = [
+                'ids' => $lists->pluck('id')->all(),
+                'lines' => $lists
+                    ->map(fn (ContactList $list) => "  - {$list->name} (ID: {$list->id}, {$list->subscribers_count} subscribers)" . $projectLists->suffix($list))
+                    ->push($projectLists->moreLine())
+                    ->filter()
+                    ->all(),
+            ];
         }
 
         return $context;
@@ -349,6 +372,22 @@ class SituationAnalyzer
         $langCode = $settings->resolveLanguage($user);
         $langName = AiBrainSettings::getLanguageName($langCode);
 
+        // The project comes in text, not as one more number of the context
+        $projectLists = $context['project_lists'] ?? null;
+        unset($context['project_lists']);
+
+        $projectSection = '';
+        $listRule = '';
+        $exampleIds = '1, 2';
+        if ($projectLists !== null) {
+            $lines = implode("\n", $projectLists['lines']) ?: '  none';
+            $projectSection = ProjectContext::block(CurrentProject::get())
+                . "\n\nThis analysis is for that project only, not for the user's other businesses.\n"
+                . "THE PROJECT'S CONTACT LISTS:\n{$lines}\n\n";
+            $listRule = "\n11. In target_list_ids use only ids from THE PROJECT'S CONTACT LISTS; leave it empty when none of them fits";
+            $exampleIds = implode(', ', array_slice($projectLists['ids'], 0, 2));
+        }
+
         $contextJson = json_encode($context, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
 
         // Include last analysis to help the AI avoid repeating itself
@@ -380,7 +419,7 @@ Analyze the user's current situation and decide what the most impactful next act
 Your goal is to act like a proactive business advisor who identifies opportunities and risks.
 You should generate ACTIONABLE tasks that agents can execute autonomously WITHOUT asking the user for more details.
 
-CURRENT CONTEXT:
+{$projectSection}CURRENT CONTEXT:
 {$contextJson}
 {$lastAnalysisNote}
 {$performanceInsightsSection}
@@ -412,7 +451,7 @@ INSTRUCTIONS:
     - Do NOT suggest campaigns on excluded days
     - Respect max_sends_per_week limits
     - Match the specified tone in action descriptions
-    - Focus on the specified goal_focus area
+    - Focus on the specified goal_focus area{$listRule}
 
 Respond in VALID JSON ONLY:
 {
@@ -425,7 +464,7 @@ Respond in VALID JSON ONLY:
       "priority": "high|medium|low",
       "reasoning": "why this matters now (1 sentence)",
       "estimated_impact": "high|medium|low",
-      "target_list_ids": [1, 2],
+      "target_list_ids": [{$exampleIds}],
       "exclude_segments": ["churned", "bounced"]
     }
   ]
@@ -433,6 +472,33 @@ Respond in VALID JSON ONLY:
 
 IMPORTANT: Respond in {$langName}. All text fields (summary, title, action, reasoning) must be in {$langName}.
 PROMPT;
+    }
+
+    /**
+     * Drops the list ids of the answer that are no lists of the user. Only for an account with
+     * projects: without them the model is shown no lists, and its answer is used as it always was.
+     */
+    protected function withOwnLists(?array $report, User $user): ?array
+    {
+        if (empty($report['priorities']) || !app(ProjectDirectory::class)->hasAny($user->id)) {
+            return $report;
+        }
+
+        $asked = fn (array $priority) => collect(Arr::wrap($priority['target_list_ids'] ?? []))
+            ->filter(fn ($id) => is_int($id) || (is_string($id) && ctype_digit($id)))
+            ->map(fn ($id) => (int) $id);
+
+        $own = ContactList::where('user_id', $user->id)
+            ->whereIn('id', collect($report['priorities'])->flatMap($asked)->unique()->all())
+            ->pluck('id');
+
+        foreach ($report['priorities'] as &$priority) {
+            if (array_key_exists('target_list_ids', $priority)) {
+                $priority['target_list_ids'] = $asked($priority)->intersect($own)->unique()->values()->all();
+            }
+        }
+
+        return $report;
     }
 
     /**

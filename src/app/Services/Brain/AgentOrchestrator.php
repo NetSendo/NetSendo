@@ -12,6 +12,7 @@ use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
 use App\Models\AiIntegration;
 use App\Models\BrainOperatorTask;
+use App\Models\BrainProject;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\AI\ChatGptPlan\PlanException;
@@ -39,6 +40,7 @@ use App\Services\Brain\Operator\OperatorAvailability;
 use App\Services\Brain\Operator\OperatorRefused;
 use App\Services\Brain\Operator\OperatorRunner;
 use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectContext;
 use App\Services\Brain\Projects\ProjectDecision;
 use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\Projects\ProjectLists;
@@ -1496,6 +1498,29 @@ PROMPT;
             $sender ? __('brain.projects.sender', ['address' => $sender], $locale) : null,
             $outside ? __('brain.projects.outside', ['lists' => implode(', ', $outside)], $locale) : null,
         ]));
+    }
+
+    /**
+     * The lines an approval outside the chat has about projects: the plan's own, its sender and the
+     * lists beyond it. Empty when there is nothing to say, and always for an account without projects.
+     */
+    public static function approvalLines(AiActionPlan $plan): string
+    {
+        if (!app(ProjectDirectory::class)->hasAny($plan->user_id)) {
+            return '';
+        }
+
+        $about = self::planProject($plan, $plan->steps()->get());
+
+        return implode("\n", array_filter([
+            $plan->project ? self::projectLine($plan->project) : null,
+            self::projectLines($about['sender'], $about['outside_project']),
+        ]));
+    }
+
+    public static function projectLine(BrainProject $project): string
+    {
+        return __('brain.projects.telegram.listed', ['name' => ProjectContext::printedName($project)]);
     }
 
     /** The end of the report of a plan that has run, in the owner's language also on the queue. */

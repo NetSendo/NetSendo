@@ -10,6 +10,7 @@ use App\Models\MessageQueueEntry;
 use App\Models\RevenueEvent;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Brain\Projects\CurrentProject;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -26,7 +27,7 @@ class GoalOutcomeService
     public const METRICS = ['open_rate', 'click_rate', 'subscribers', 'revenue_30d'];
 
     /**
-     * Evaluate all active metric-driven goals for a user.
+     * Evaluate all active metric-driven goals of the running task's project (or of no project).
      *
      * @return array{evaluated: int, completed: int}
      */
@@ -36,6 +37,7 @@ class GoalOutcomeService
             ->active()
             ->whereNotNull('target_metric')
             ->whereNotNull('target_value')
+            ->inProject(CurrentProject::id())
             ->get();
 
         $evaluated = 0;

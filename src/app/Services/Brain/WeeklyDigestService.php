@@ -8,6 +8,7 @@ use App\Models\AiBrainSettings;
 use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
 use App\Models\AiPerformanceSnapshot;
+use App\Models\BrainProject;
 use App\Models\ContactList;
 use App\Models\CrmContact;
 use App\Models\CrmDeal;
@@ -17,8 +18,12 @@ use App\Models\Message;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\AI\AiService;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectContext;
+use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\Telegram\TelegramBotService;
 use Carbon\Carbon;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 
 class WeeklyDigestService
@@ -70,6 +75,11 @@ class WeeklyDigestService
             'pnl' => $pnl,
         ];
 
+        // After the account's numbers; no key at all for an account without projects
+        if ($projects = $this->projectBlocks($user, $since, $previousStart)) {
+            $context['projects'] = $projects;
+        }
+
         // Generate AI-powered strategic report
         $aiReport = $this->generateAiReport($user, $context);
 
@@ -99,6 +109,30 @@ class WeeklyDigestService
             'pnl' => $pnl,
             'ai_report' => $aiReport,
         ];
+    }
+
+    /**
+     * The numbers of each active project, read inside it. The CRM belongs to the whole account,
+     * so its numbers stand only there.
+     *
+     * @return list<array{name: string, current: array, trends: array, pnl: array}>
+     */
+    protected function projectBlocks(User $user, Carbon $since, Carbon $previousStart): array
+    {
+        return app(ProjectDirectory::class)->active($user->id)
+            ->map(fn (BrainProject $project) => CurrentProject::run($project, function () use ($project, $user, $since, $previousStart) {
+                $current = $this->gatherMetrics($user, $since, now());
+                $previous = $this->gatherMetrics($user, $previousStart, $since);
+
+                return [
+                    'name' => ProjectContext::printedName($project),
+                    'current' => Arr::except($current, 'crm'),
+                    'trends' => Arr::except($this->calculateTrends($current, $previous), ['crm_new_contacts', 'crm_deals_won']),
+                    'pnl' => $this->getPnl($user, $since, now()),
+                ];
+            }))
+            ->values()
+            ->all();
     }
 
     /**
@@ -396,6 +430,8 @@ class WeeklyDigestService
         $periodLabel = $context['period'] === 'month' ? 'monthly' : 'weekly';
         $dataJson = json_encode($context, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
 
+        $projectRule = empty($context['projects']) ? '' : "\n- `projects` holds the same numbers for each of the user's separate businesses; the other numbers are the whole account's. Right after the Executive Summary give every project one or two lines under its name";
+
         $prompt = <<<PROMPT
 You are a senior marketing strategist preparing a {$periodLabel} performance digest.
 
@@ -415,7 +451,7 @@ RULES:
 - Use specific numbers from the data, not vague statements
 - Compare with previous period trends where meaningful
 - If campaign performance data is available, reference specific campaigns
-- If goal data exists, comment on goal progress
+- If goal data exists, comment on goal progress{$projectRule}
 - Keep it concise — this is a digest, not a full report
 - Use emoji for quick scanning
 - Respond in language code: {$lang}
@@ -471,6 +507,14 @@ PROMPT;
         $crm = $context['current']['crm'];
         if ($crm['total_contacts'] > 0) {
             $lines[] = "\n**CRM**: {$crm['new_contacts']} new contacts | {$crm['won_deals']} deals won";
+        }
+
+        foreach ($context['projects'] ?? [] as $project) {
+            $c = $project['current']['campaigns'];
+            $s = $project['current']['subscribers'];
+            $lines[] = "\n**{$project['name']}**";
+            $lines[] = "Campaigns: {$c['sent']} sent | OR: {$c['open_rate']}% | CTR: {$c['click_rate']}%";
+            $lines[] = "Subscribers: {$s['total']} total | +{$s['new']} new | -{$s['unsubscribed']} unsubs";
         }
 
         return implode("\n", $lines);

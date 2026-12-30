@@ -1458,6 +1458,7 @@ class BrainController extends Controller
                 'enabled' => (bool) $settings->cron_enabled,
                 'interval_minutes' => (int) ($settings->cron_interval_minutes ?? 60),
                 'last_run_at' => $settings->last_cron_run_at,
+                'general_work_enabled' => $settings->general_work_enabled,
             ],
             'situation_analysis' => [
                 'last_report' => $lastAnalysis?->metadata ?? null,
@@ -1531,6 +1532,7 @@ class BrainController extends Controller
         $request->validate([
             'cron_enabled' => 'required|boolean',
             'cron_interval_minutes' => 'required|integer|in:5,15,30,60,120,240,360,720,1440',
+            'general_work_enabled' => 'sometimes|boolean',
         ]);
 
         // The autonomous cron is GOLD; turning it off stays open
@@ -1542,12 +1544,14 @@ class BrainController extends Controller
         $settings->update([
             'cron_enabled' => $request->boolean('cron_enabled'),
             'cron_interval_minutes' => $request->input('cron_interval_minutes'),
+            ...$request->has('general_work_enabled') ? ['general_work_enabled' => $request->boolean('general_work_enabled')] : [],
         ]);
 
         return response()->json([
             'success' => true,
             'cron_enabled' => (bool) $settings->cron_enabled,
             'cron_interval_minutes' => (int) $settings->cron_interval_minutes,
+            'general_work_enabled' => $settings->general_work_enabled,
         ]);
     }
 

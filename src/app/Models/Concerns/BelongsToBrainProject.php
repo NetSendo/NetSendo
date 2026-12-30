@@ -45,4 +45,18 @@ trait BelongsToBrainProject
     {
         return $query->where($this->qualifyColumn('brain_project_id'), $projectId);
     }
+
+    /**
+     * Rows of any of these projects; null among the ids means the rows with no project.
+     *
+     * @param  array<?int>  $projectIds
+     */
+    public function scopeInAnyProject($query, array $projectIds)
+    {
+        $column = $this->qualifyColumn('brain_project_id');
+
+        return $query->where(fn ($any) => $any
+            ->whereIn($column, array_filter($projectIds))
+            ->when(in_array(null, $projectIds, true), fn ($none) => $none->orWhereNull($column)));
+    }
 }

@@ -757,5 +757,7 @@ return [
             'project' => ':list (Projekt :project)',
             'none' => ':list (kein Projekt)',
         ],
+        // Above the part of general work in a report with parts of projects
+        'whole_account' => 'Gesamtes Konto',
     ],
 ];
