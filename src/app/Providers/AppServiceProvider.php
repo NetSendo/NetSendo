@@ -29,6 +29,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(\App\Services\Brain\Projects\SendQuota::class);
         $this->app->scoped(\App\Services\Brain\Projects\ProjectLists::class);
         $this->app->scoped(\App\Services\Brain\Projects\ProjectSender::class);
+        $this->app->scoped(\App\Services\Brain\Projects\SaleProject::class);
     }
 
     /**

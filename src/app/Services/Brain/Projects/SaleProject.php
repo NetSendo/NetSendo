@@ -1,0 +1,124 @@
+<?php
+
+namespace App\Services\Brain\Projects;
+
+use App\Models\BrainProject;
+use App\Models\Message;
+use App\Models\PolarProduct;
+use App\Models\RevenueEvent;
+use App\Models\StripeProduct;
+use App\Models\TpayProduct;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Which project a sale of the ledger belongs to: what was sold decides, then the campaign that sold it.
+ *
+ * The running task has no say. Bound as scoped, like the services it asks.
+ */
+final class SaleProject
+{
+    private const PRODUCT_TYPES = [
+        StripeProduct::class => 'stripe_product',
+        PolarProduct::class => 'polar_product',
+        TpayProduct::class => 'tpay_product',
+    ];
+
+    public function __construct(
+        private readonly ProjectResources $resources,
+        private readonly ProjectDirectory $directory,
+    ) {}
+
+    /**
+     * Work the project out and store it on the sale and on its refunds. A row that is not a sale
+     * is left alone: a refund has the project of its sale.
+     */
+    public function settle(RevenueEvent $sale, ?Model $product = null): ?int
+    {
+        if ($sale->kind !== RevenueEvent::KIND_SALE) {
+            return $sale->brain_project_id;
+        }
+
+        $hasProjects = $this->directory->hasAny((int) $sale->user_id);
+
+        // An account without projects: nothing to decide and nothing to take back
+        if (! $hasProjects && $sale->brain_project_id === null) {
+            return null;
+        }
+
+        $projectId = $hasProjects ? $this->projectFor($sale, $product)?->id : null;
+
+        $this->store($sale, $projectId);
+
+        return $projectId;
+    }
+
+    private function projectFor(RevenueEvent $sale, ?Model $product): ?BrainProject
+    {
+        return $this->ofProduct((int) $sale->user_id, $product) ?? $this->ofCampaign($sale);
+    }
+
+    private function ofProduct(int $userId, ?Model $product): ?BrainProject
+    {
+        $type = $product ? self::PRODUCT_TYPES[$product::class] ?? null : null;
+
+        return $type ? $this->resources->projectOf($userId, $type, (int) $product->getKey()) : null;
+    }
+
+    private function ofCampaign(RevenueEvent $sale): ?BrainProject
+    {
+        if ($sale->attributed_message_id === null) {
+            return null;
+        }
+
+        // A deleted message and deleted lists are left out by their own scopes
+        $listIds = Message::find($sale->attributed_message_id)?->contactLists()->pluck('contact_lists.id')->all() ?? [];
+
+        if (! $listIds) {
+            return null;
+        }
+
+        $byList = collect($this->resources->projectsOf((int) $sale->user_id, 'list', $listIds));
+        $projects = $this->distinct($byList);
+
+        if ($projects->count() > 1 && $sale->subscriber_id) {
+            // Any membership, also an ended one: history worked out later must give the same answer
+            $projects = $this->distinct($byList->only(DB::table('contact_list_subscriber')
+                ->where('subscriber_id', $sale->subscriber_id)
+                ->whereIn('contact_list_id', $byList->keys())
+                ->pluck('contact_list_id')
+                ->all()));
+        }
+
+        return $projects->count() === 1 ? $projects->first() : null;
+    }
+
+    /**
+     * @param  Collection<int, BrainProject>  $byList
+     * @return Collection<int, BrainProject>
+     */
+    private function distinct(Collection $byList): Collection
+    {
+        return $byList->unique('id')->values();
+    }
+
+    /**
+     * The sale first, like a late buyer: a refund being booked holds its lock, so it is there
+     * for the second write. Two writes by index, so that no other row of the ledger is locked.
+     */
+    private function store(RevenueEvent $sale, ?int $projectId): void
+    {
+        foreach (['id', 'refund_of_id'] as $column) {
+            RevenueEvent::where($column, $sale->id)
+                // Only the rows that say something else, so that settling again touches nothing
+                ->where(fn ($rows) => $projectId === null
+                    ? $rows->whereNotNull('brain_project_id')
+                    : $rows->whereNull('brain_project_id')->orWhere('brain_project_id', '!=', $projectId))
+                ->update(['brain_project_id' => $projectId]);
+        }
+
+        $sale->brain_project_id = $projectId;
+        $sale->syncOriginalAttribute('brain_project_id');
+    }
+}

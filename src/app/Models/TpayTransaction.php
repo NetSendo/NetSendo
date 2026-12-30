@@ -109,6 +109,11 @@ class TpayTransaction extends Model implements LedgerTransaction
         return RevenueEvent::SOURCE_TPAY;
     }
 
+    public function ledgerProduct(): ?Model
+    {
+        return $this->product;
+    }
+
     public function ledgerFacts(): LedgerFacts
     {
         // Tpay reports no partial refunds: the whole payment is returned or none of it
