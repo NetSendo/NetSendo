@@ -22,18 +22,20 @@ export function useMonitorProject(projects, reload) {
     const chosen = computed(() => projects().find(({ id }) => id === filter.value) ?? null);
     const params = computed(() => (filter.value === "all" ? {} : { project: filter.value }));
 
-    const writeAddress = () =>
+    const writeAddress = (onFinish) =>
         router.replace({
             url: route("brain.monitor", params.value, false),
             preserveState: true,
             preserveScroll: true,
+            onFinish,
         });
 
-    const choose = (value) => {
+    /** @param {() => void} [written]  called once the address holds the choice */
+    const choose = (value, written) => {
         if (value === filter.value) return;
 
         filter.value = value;
-        writeAddress();
+        writeAddress(written);
         reload();
     };
 
@@ -51,9 +53,9 @@ export function useMonitorProject(projects, reload) {
             if (asked === filter.value) {
                 if (error.response?.status !== 422 || asked === "all") throw error;
 
-                // Archived or deleted since the page was opened
-                choose("all");
-                reloadProps("projects");
+                // Archived or deleted since the page was opened. The props are asked for at the
+                // address of the page, so it must not hold the old project any more
+                choose("all", () => reloadProps("projects"));
             }
         }
 

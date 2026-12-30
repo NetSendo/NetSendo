@@ -377,6 +377,12 @@ class MonitorProjectTest extends TestCase
             $this->toolCall($task, ['tool_name' => $name]);
             $this->toolCall($task, ['tool_name' => "waits {$name}", 'outcome' => CallOutcome::Pending]);
         }
+        $foreign = $this->foreignProject();
+        foreach ([$foreign->id, null] as $project) {
+            $task = $this->operatorTask(User::findOrFail($foreign->user_id), ['brain_project_id' => $project]);
+            $this->toolCall($task, ['tool_name' => 'foreign']);
+            $this->toolCall($task, ['tool_name' => 'waits foreign', 'outcome' => CallOutcome::Pending]);
+        }
         $seen = function (array $query) {
             $this->actingAs($this->user);
 
@@ -389,7 +395,7 @@ class MonitorProjectTest extends TestCase
         $this->assertSame([['waits in A', 'in A'], ['waits in A']], $seen(['project' => $a->id]));
         $this->assertSame([['waits loose', 'loose'], ['waits loose']], $seen(['project' => 'none']));
         $this->assertSame(['waits in A', 'waits in B', 'waits loose'], $seen([])[1]);
-        $this->assertCount(6, $seen([])[0]);
+        $this->assertEqualsCanonicalizing(['in A', 'waits in A', 'in B', 'waits in B', 'loose', 'waits loose'], $seen([])[0]);
     }
 
     // --- An account without projects ---
@@ -410,6 +416,7 @@ class MonitorProjectTest extends TestCase
                 'log' => array_keys($this->getJson(route('brain.api.monitor.logs'))->assertOk()->json('data.0')),
                 'goal' => array_keys($this->getJson(route('brain.api.goals.index'))->assertOk()->json('data.0')),
                 'approval' => array_keys($this->getJson(route('brain.api.approvals.index'))->assertOk()->json('approvals.0')),
+                'plan' => array_keys($this->getJson(route('brain.api.plans.index'))->assertOk()->json('data.0')),
                 'activity' => array_keys($monitor->json('recent_activity.0')),
                 'recent log' => array_keys($monitor->json('recent_logs.0')),
                 'snapshot' => array_keys($monitor->json('performance_snapshots.0')),
@@ -433,6 +440,12 @@ class MonitorProjectTest extends TestCase
                 'updated_at', 'target_metric', 'target_value', 'baseline_value', 'plans_count',
             ],
             'approval' => ['id', 'type', 'channel', 'created_at', 'expires_at', 'summary', 'goal', 'plan'],
+            // The panel's plans name their project for every account
+            'plan' => [
+                'id', 'user_id', 'ai_conversation_id', 'ai_goal_id', 'agent_type', 'intent', 'title', 'description', 'status',
+                'work_mode', 'plan_data', 'execution_summary', 'total_steps', 'completed_steps', 'failed_steps', 'approved_at',
+                'started_at', 'completed_at', 'created_at', 'updated_at', 'steps', 'pending_approval', 'project', 'sender', 'outside_project',
+            ],
             'activity' => ['id', 'user_id', 'event_type', 'agent_name', 'status', 'metadata', 'duration_ms', 'created_at', 'updated_at'],
             'recent log' => ['id', 'agent', 'action', 'status', 'created_at', 'plan_desc'],
             'snapshot' => [
@@ -450,7 +463,7 @@ class MonitorProjectTest extends TestCase
 
         $project->update(['archived_at' => null]);
         $this->app->forgetScopedInstances();
-        $same(array_map(fn (array $names) => [...$names, 'project'], $before));
+        $same(array_map(fn (array $names) => array_unique([...$names, 'project']), $before));
     }
 
     public function test_the_public_list_of_plans_takes_the_filter_only_with_projects(): void

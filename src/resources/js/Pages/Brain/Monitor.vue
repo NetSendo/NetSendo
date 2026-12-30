@@ -399,6 +399,9 @@ function reloadForProject() {
     goalsData.value = null;
     kpiData.value = null;
     approvalsData.value = [];
+    // The rest of this state is the account's
+    if (operatorState.value)
+        operatorState.value = { ...operatorState.value, pending: [] };
     currentPage.value = 1;
     loadAll();
     if (activeTab.value === "goals") fetchGoals();
