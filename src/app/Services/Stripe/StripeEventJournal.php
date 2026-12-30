@@ -8,6 +8,7 @@ use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Keeps every event of a Stripe connection once, and lets only one writer at a
@@ -56,12 +57,17 @@ class StripeEventJournal
             try {
                 $outcome = $handle();
 
-                $entry->update([
-                    'state' => $outcome->state,
-                    'reason' => $outcome->reason === null ? null : mb_substr($outcome->reason, 0, 60),
-                    'object_id' => $outcome->objectId ?? $entry->object_id,
-                    'processed_at' => now(),
-                ]);
+                DB::transaction(function () use ($entry, $outcome) {
+                    $entry->update([
+                        'state' => $outcome->state,
+                        'reason' => $outcome->reason === null ? null : mb_substr($outcome->reason, 0, 60),
+                        'object_id' => $outcome->objectId ?? $entry->object_id,
+                        'processed_at' => now(),
+                    ]);
+                    if ($outcome->storedWith) {
+                        ($outcome->storedWith)();
+                    }
+                });
             } catch (\Throwable $e) {
                 // What could not be written must not be written with the error
                 $entry->discardChanges()->update([

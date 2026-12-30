@@ -48,8 +48,13 @@ class StripeSideEffects
         });
     }
 
-    /** Only a payment for a product was announced, so only its refund is. */
-    public function afterRefund(StripeTransaction $transaction): void
+    /**
+     * Only a payment for a product was announced, so only its refund is.
+     *
+     * @param bool|null $nowInFull whether this refund returned what was left of the payment;
+     *                             null to see it from what the last save changed
+     */
+    public function afterRefund(StripeTransaction $transaction, ?bool $nowInFull = null): void
     {
         if ($transaction->stripe_product_id === null) {
             return;
@@ -61,7 +66,8 @@ class StripeSideEffects
         ));
 
         // The commission is taken back once, when the whole payment is returned
-        if ($transaction->wasChanged('status') && $transaction->isRefunded() && $transaction->stripe_session_id !== null) {
+        $nowInFull ??= $transaction->wasChanged('status') && $transaction->isRefunded();
+        if ($nowInFull && $transaction->stripe_session_id !== null) {
             $this->attempt('affiliate refund', $transaction, function () use ($transaction) {
                 $this->affiliateConversionService->recordRefund($transaction->stripe_session_id, $transaction->amount);
             });

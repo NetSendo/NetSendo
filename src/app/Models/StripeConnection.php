@@ -129,6 +129,26 @@ class StripeConnection extends Model
         return array_key_exists($key, $this->original) && $this->attributes[$key] === $this->original[$key];
     }
 
+    /** Connections whose import may still change: a finished one stays as it is. */
+    public function scopeHistoryUnfinished($query)
+    {
+        return $query->where(fn ($q) => $q
+            ->whereNull('history_state')
+            ->orWhere('history_state', '!=', self::HISTORY_DONE));
+    }
+
+    /** Have the import read everything again. The caller saves. */
+    public function forgetHistory(): void
+    {
+        $this->fill([
+            'history_state' => null,
+            'history_from' => null,
+            'history_done_at' => null,
+            'history_cursor' => null,
+            'history_error' => null,
+        ]);
+    }
+
     public function isActive(): bool
     {
         return $this->disconnected_at === null;

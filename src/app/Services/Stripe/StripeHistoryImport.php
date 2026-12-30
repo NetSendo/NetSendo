@@ -11,13 +11,16 @@ use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Sleep;
 use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\InvalidRequestException;
 use Stripe\StripeObject;
 
 /**
  * Reads what a Stripe account sold in the 12 months before it was connected:
  * its payments with their refunds and disputes, then its subscriptions. Nothing
- * but the records comes of it: no purchase actions and no new contacts.
+ * but the records comes of it: no purchase actions and no new contacts. A refund
+ * whose event is still on its way is announced when that comes.
  *
  * A large account takes many runs. The cursor of the connection says where the
  * next one goes on: the last charge, then the last subscription, then the last
@@ -32,6 +35,12 @@ class StripeHistoryImport
     /** Together with the last payment begun, a run has to end before the queue gives its job to another worker. */
     private const SECONDS_PER_RUN = 45;
 
+    /** Work goes on for less than a second before the events of the connection get their turn. */
+    private const MILLISECONDS_OF_WORK = 700;
+
+    /** Longer than what a waiting event leaves between two tries for the lock. */
+    private const MILLISECONDS_OF_GAP = 300;
+
     private const CHARGES = 'charges';
 
     private const SUBSCRIPTIONS = 'subscriptions';
@@ -41,6 +50,8 @@ class StripeHistoryImport
     private int $pagesLeft;
 
     private CarbonInterface $stopAt;
+
+    private CarbonInterface $gapAt;
 
     public function __construct(
         private StripeConnections $connections,
@@ -75,24 +86,67 @@ class StripeHistoryImport
         ]);
         $this->pagesLeft = $maxPages;
         $this->stopAt = now()->addSeconds(self::SECONDS_PER_RUN);
+        $this->startWork();
 
         $finished = match ($this->stepOf($connection->history_cursor)) {
-            self::CHARGES => $this->readCharges($connection)
+            self::CHARGES => $this->completeSessions($connection, $this->stopAt)
+                && $this->readCharges($connection)
                 && $this->readSubscriptions($connection)
                 && $this->completeRenewals($connection),
             self::SUBSCRIPTIONS => $this->readSubscriptions($connection) && $this->completeRenewals($connection),
             self::RENEWALS => $this->completeRenewals($connection),
         };
 
-        if ($finished) {
-            $this->keep($connection, [
-                'history_state' => StripeConnection::HISTORY_DONE,
-                'history_done_at' => now(),
-                'history_cursor' => null,
-            ]);
+        if (!$finished) {
+            return false;
         }
 
-        return $finished;
+        $this->keep($connection, [
+            'history_state' => StripeConnection::HISTORY_DONE,
+            'history_done_at' => now(),
+            'history_cursor' => null,
+        ]);
+
+        // Not so when the connection was made anew at the very end
+        return StripeConnection::whereKey($connection->id)->value('history_state') === StripeConnection::HISTORY_DONE;
+    }
+
+    /**
+     * Ask Stripe about the payments of which only the checkout session is known.
+     * To be done before old charges are recorded: they find their payment by what
+     * the session names.
+     *
+     * Every payment is asked about once, so the step can be repeated at no cost
+     * and goes on where it stopped. Takes the lock of the connection by itself.
+     *
+     * @param CarbonInterface|null $stopAt when to leave the rest for the next time
+     * @return bool whether none is left; false also when the connection was disconnected in the meantime
+     *
+     * @throws ApiErrorException when Stripe cannot be asked now
+     * @throws StripeConnectionUnusable when there is no key to ask with
+     * @throws LockTimeoutException when the connection stays busy
+     */
+    public function completeSessions(StripeConnection $connection, ?CarbonInterface $stopAt = null): bool
+    {
+        $this->startWork();
+        $payments = $this->payments->knownBySessionOnly($connection)->lazyById(self::PAGE_SIZE);
+
+        foreach ($payments as $payment) {
+            if ($stopAt && now()->gte($stopAt)) {
+                return false;
+            }
+
+            $session = $this->payments->sessionOf($connection, $payment->stripe_session_id);
+            $done = $this->locked(
+                $connection,
+                fn (StripeConnection $connection) => $this->payments->completeFromSession($connection, $payment, $session)
+            );
+            if (!$done) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function readCharges(StripeConnection $connection): bool
@@ -111,7 +165,9 @@ class StripeHistoryImport
                     : [];
 
                 return function (StripeConnection $connection) use ($charge, $disputes) {
-                    if (!$this->payments->recordCharge($connection, $charge, fromHistory: true)) {
+                    // One made while the import runs is reported by its event as well
+                    $isPast = $charge->created < $this->startOf($connection)->getTimestamp();
+                    if (!$this->payments->recordCharge($connection, $charge, fromHistory: $isPast, announced: false)) {
                         return;
                     }
                     foreach ($disputes as $dispute) {
@@ -147,7 +203,8 @@ class StripeHistoryImport
 
     /**
      * Stripe lists the newest payments first, so a renewal is stored before the first
-     * payment of its subscription, which says what was bought and what led to it.
+     * payment of its subscription, which says what led to it, and what was bought when
+     * the renewal does not say so itself.
      */
     private function completeRenewals(StripeConnection $connection): bool
     {
@@ -157,7 +214,6 @@ class StripeHistoryImport
             function (?string $after) use ($connection) {
                 $renewals = StripeTransaction::where('stripe_connection_id', $connection->id)
                     ->where('payment_kind', RevenueEvent::PAYMENT_SUBSCRIPTION_RENEWAL)
-                    ->whereNull('stripe_product_id')
                     ->whereNotNull('stripe_subscription_id')
                     ->when($after !== null, fn ($query) => $query->where('id', '>', (int) $after))
                     ->orderBy('id')
@@ -170,7 +226,7 @@ class StripeHistoryImport
         );
     }
 
-    /** The payment and its entry change together: a renewal with a product is not looked at again. */
+    /** The payment and its entry change together or not at all. */
     private function completeRenewal(StripeConnection $connection, StripeTransaction $renewal): void
     {
         $accountOwnerId = User::accountUserIdsOf($connection->user_id)[0];
@@ -193,8 +249,19 @@ class StripeHistoryImport
      */
     private function readList(StripeConnection $connection, string $step, Closure $ask, Closure $prepare): bool
     {
-        return $this->walk($connection, $step, function (?string $after) use ($ask) {
-            $list = $ask(['limit' => self::PAGE_SIZE] + ($after === null ? [] : ['starting_after' => $after]));
+        $isFirst = true;
+
+        return $this->walk($connection, $step, function (?string $after) use ($ask, &$isFirst) {
+            try {
+                $list = $ask(['limit' => self::PAGE_SIZE] + ($after === null ? [] : ['starting_after' => $after]));
+            } catch (InvalidRequestException $e) {
+                // What an earlier run ended with may be gone at Stripe: from the start then
+                if (!$isFirst || $after === null || $e->getHttpStatus() !== 400) {
+                    throw $e;
+                }
+                $list = $ask(['limit' => self::PAGE_SIZE]);
+            }
+            $isFirst = false;
 
             return [$list->data, $list->has_more];
         }, $prepare);
@@ -228,7 +295,7 @@ class StripeHistoryImport
                 }
 
                 $work = $prepare($item);
-                if (!$this->locked($connection, $work)) {
+                if (!$this->locked($connection, $work, ofImport: true)) {
                     return false;
                 }
                 $after = (string) $item->id;
@@ -243,18 +310,51 @@ class StripeHistoryImport
         return false;
     }
 
-    /** @return bool false when the connection is gone or disconnected, and nothing was done */
-    private function locked(StripeConnection $connection, Closure $work): bool
+    /**
+     * @param bool $ofImport whether the work belongs to the import the connection was read with
+     * @return bool false when nothing was done: the connection is gone or disconnected, or its import
+     *              was finished or begun anew by someone else
+     */
+    private function locked(StripeConnection $connection, Closure $work, bool $ofImport = false): bool
     {
-        return $this->journal->locked($connection, function () use ($connection, $work) {
+        $this->leaveGap();
+
+        return $this->journal->locked($connection, function () use ($connection, $work, $ofImport) {
             // As it is now: it may have been handed over or disconnected since the page was read
             $current = StripeConnection::active()->find($connection->id);
-            if ($current) {
-                $work($current);
+            if (!$current || ($ofImport && !$this->isSameImport($connection, $current))) {
+                return false;
             }
+            $work($current);
 
-            return $current !== null;
+            return true;
         });
+    }
+
+    private function isSameImport(StripeConnection $connection, StripeConnection $current): bool
+    {
+        return $current->history_state !== StripeConnection::HISTORY_DONE
+            && $current->getRawOriginal('history_from') === $connection->getRawOriginal('history_from');
+    }
+
+    /** Stay away from the lock for a moment, so that an event waiting for it gets it. */
+    private function leaveGap(): void
+    {
+        if (now()->gte($this->gapAt)) {
+            Sleep::for(self::MILLISECONDS_OF_GAP)->milliseconds();
+            $this->startWork();
+        }
+    }
+
+    private function startWork(): void
+    {
+        $this->gapAt = now()->addMilliseconds(self::MILLISECONDS_OF_WORK);
+    }
+
+    /** When the import of the connection was started. */
+    private function startOf(StripeConnection $connection): CarbonInterface
+    {
+        return $connection->history_from->addMonths(self::MONTHS);
     }
 
     private function isTimeUp(): bool
@@ -281,7 +381,12 @@ class StripeHistoryImport
     /** Past the model: to the settings page a newer "updated_at" means that the keys changed. */
     private function keep(StripeConnection $connection, array $values): void
     {
-        StripeConnection::whereKey($connection->id)->toBase()->update($values);
+        // Only while it is the same import: it may have been finished by another run or begun anew
+        StripeConnection::whereKey($connection->id)
+            ->historyUnfinished()
+            ->where('history_from', $connection->getRawOriginal('history_from'))
+            ->toBase()
+            ->update($values);
         $connection->forceFill($values)->syncOriginalAttributes(array_keys($values));
     }
 }

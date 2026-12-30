@@ -80,6 +80,10 @@ class StripeOAuthController extends Controller
         $owner = $request->user();
         $connection = $connections->ofStripeAccount($owner, $access->stripe_user_id, $access->livemode)
             ?? new StripeConnection(['user_id' => $owner->id]);
+        if (!$connection->isActive()) {
+            // Nobody reported what was paid and refunded while it was disconnected
+            $connection->forgetHistory();
+        }
         $connection->fill([
             'name' => $signIn['name'],
             'mode' => StripeConnection::MODE_OAUTH,

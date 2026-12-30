@@ -14,6 +14,7 @@ use App\Services\Sales\ReactionItems;
 use App\Services\Sales\SalesLedger;
 use Carbon\CarbonInterface;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -41,6 +42,12 @@ class StripePayments
 
     /** Refusals nobody can repair: the question itself is wrong for this payment. */
     private const LASTING_REFUSALS = [400, 404];
+
+    /** One of these is needed to find the payment of a charge. */
+    private const NAMED_BY_CHARGE = ['stripe_payment_intent_id', 'stripe_invoice_id', 'stripe_charge_id'];
+
+    /** Set in the metadata of a payment whose checkout session names none of them. */
+    private const SESSION_CHECKED = 'session_checked';
 
     private const NAME_LENGTH = 255;
 
@@ -71,6 +78,8 @@ class StripePayments
      *
      * @param bool $fromHistory read from the past of the account: a refund is dated when it was made
      * @param string|null $apiVersion the version of Stripe's API the charge is written in, null for the current one
+     * @param bool $announced whether the caller announces a refund first seen here; when not, it is left
+     *                        to the event of the refund
      * @return StripeTransaction|null null when the charge is not a sale of this connection.
      *                                wasRecentlyCreated says whether it is new, and
      *                                wasChanged('amount_refunded') whether more was returned
@@ -82,7 +91,8 @@ class StripePayments
         StripeConnection $connection,
         StripeObject $charge,
         bool $fromHistory = false,
-        ?string $apiVersion = null
+        ?string $apiVersion = null,
+        bool $announced = true
     ): ?StripeTransaction {
         $this->skipReason = null;
 
@@ -125,7 +135,7 @@ class StripePayments
             : $identifiers + $this->describeCharge($connection, $charge, $invoice, $identifiers['paid_at'], $fromHistory);
 
         $accountOwnerId = User::accountUserIdsOf($connection->user_id)[0];
-        $transaction = DB::transaction(function () use ($connection, $charge, $fromHistory, $apiVersion, $invoice, $identifiers, $values, $accountOwnerId) {
+        $transaction = DB::transaction(function () use ($connection, $charge, $fromHistory, $apiVersion, $announced, $invoice, $identifiers, $values, $accountOwnerId) {
             $this->ledger->lockAccount($accountOwnerId);
 
             // Searched again: Stripe may have answered so slowly that the checkout session of
@@ -143,7 +153,7 @@ class StripePayments
             foreach ($identifiers as $column => $value) {
                 $transaction->$column ??= $value;
             }
-            $this->raiseRefund($transaction, $charge, $apiVersion, $fromHistory);
+            $this->raiseRefund($transaction, $charge, $apiVersion, $fromHistory, $announced);
             $transaction->save();
             $this->ledger->syncTransaction($transaction);
             if ($transaction->wasRecentlyCreated) {
@@ -201,12 +211,7 @@ class StripePayments
             return $this->skip(StripeEvent::REASON_OTHER_CONNECTION);
         }
 
-        $identifiers = [
-            'stripe_payment_intent_id' => $this->id($session->payment_intent ?? null),
-            'stripe_invoice_id' => $this->id($session->invoice ?? null),
-            'stripe_subscription_id' => $this->id($session->subscription ?? null),
-            'stripe_customer_id' => $this->id($session->customer ?? null),
-        ];
+        $identifiers = $this->identifiersOf($session);
         $email = $this->address($session->customer_details->email ?? null)
             ?? $this->address($session->customer_email ?? null);
         $values = $identifiers + [
@@ -275,6 +280,104 @@ class StripePayments
         $this->logStored($transaction);
 
         return $transaction;
+    }
+
+    /**
+     * Take the mark of a refund whose event has not come yet, so that only one caller announces it.
+     *
+     * @return bool whether there was one
+     */
+    public function takeRefundToAnnounce(StripeTransaction $transaction): bool
+    {
+        $transaction->refresh();
+        if (!$transaction->hasRefundToAnnounce()) {
+            return false;
+        }
+
+        $transaction->keepRefundToAnnounce(false);
+        $transaction->save();
+
+        return true;
+    }
+
+    /** The payments of a connection of which only the checkout session is known, unless Stripe had no more to say. */
+    public function knownBySessionOnly(StripeConnection $connection): Builder
+    {
+        return StripeTransaction::where('stripe_connection_id', $connection->id)
+            ->whereNotNull('stripe_session_id')
+            ->whereNull(self::NAMED_BY_CHARGE)
+            ->whereNull('metadata->' . self::SESSION_CHECKED);
+    }
+
+    /**
+     * Fill in what the checkout session says about a payment that is known by it
+     * only, so that the charge of the payment finds it. Nothing else of the row
+     * changes, and the ledger is not touched.
+     *
+     * @param StripeObject|null $session null when Stripe does not know it
+     */
+    public function completeFromSession(StripeConnection $connection, StripeTransaction $payment, ?StripeObject $session): void
+    {
+        $other = DB::transaction(function () use ($connection, $payment, $session) {
+            $payment = $this->knownBySessionOnly($connection)->whereKey($payment->id)->lockForUpdate()->first();
+            if (!$payment) {
+                return null;
+            }
+
+            $identifiers = $session ? $this->identifiersOf($session) : [];
+            $other = $this->otherWith($connection, $payment, $identifiers);
+            foreach ($other ? [] : $identifiers as $column => $value) {
+                $payment->$column ??= $value;
+            }
+            if ($payment->stripe_payment_intent_id === null && $payment->stripe_invoice_id === null) {
+                $payment->metadata = array_merge($payment->metadata ?? [], [self::SESSION_CHECKED => true]);
+            }
+
+            // The payment itself did not change
+            $payment->timestamps = false;
+            $payment->save();
+
+            return $other;
+        }, 3);
+
+        if ($other) {
+            Log::warning('Stripe payment: the invoice of a checkout belongs to another payment', [
+                'transaction_id' => $payment->id,
+                'other_transaction_id' => $other->id,
+            ]);
+        }
+    }
+
+    /**
+     * Another payment of the connection that has the invoice or the payment intent already.
+     *
+     * @param array<string, ?string> $identifiers
+     */
+    private function otherWith(StripeConnection $connection, StripeTransaction $payment, array $identifiers): ?StripeTransaction
+    {
+        foreach (['stripe_invoice_id', 'stripe_payment_intent_id'] as $column) {
+            $other = empty($identifiers[$column]) ? null : StripeTransaction::where('stripe_connection_id', $connection->id)
+                ->where($column, $identifiers[$column])
+                ->whereKeyNot($payment->id)
+                ->orderBy('id')
+                ->first();
+            if ($other) {
+                return $other;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array<string, ?string> what a checkout session is connected with, by column */
+    private function identifiersOf(StripeObject $session): array
+    {
+        return [
+            'stripe_payment_intent_id' => $this->id($session->payment_intent ?? null),
+            'stripe_invoice_id' => $this->id($session->invoice ?? null),
+            'stripe_subscription_id' => $this->id($session->subscription ?? null),
+            'stripe_customer_id' => $this->id($session->customer ?? null),
+        ];
     }
 
     /**
@@ -434,7 +537,8 @@ class StripePayments
         StripeTransaction $transaction,
         StripeObject $charge,
         ?string $apiVersion,
-        bool $fromHistory
+        bool $fromHistory,
+        bool $announced
     ): void {
         $refunded = (int) ($charge->amount_refunded ?? 0);
         if ($apiVersion !== null && substr($apiVersion, 0, 10) < self::RELEASE_IS_NO_REFUND_SINCE) {
@@ -455,6 +559,7 @@ class StripePayments
             'refund_id' => $charge->refunds->data[0]->id ?? null,
         ]);
         $transaction->noteReturn($fromHistory ? $this->lastRefundAt($transaction, $charge) : now(), $fromHistory);
+        $transaction->keepRefundToAnnounce(!$announced);
     }
 
     /** When the newest refund of the charge was made; without the list of them, when the charge was. */
@@ -542,6 +647,17 @@ class StripePayments
     public function chargeOf(StripeConnection $connection, string $chargeId): ?StripeObject
     {
         return $this->ask($connection, 'charge', $chargeId, fn (StripeClient $stripe) => $stripe->charges->retrieve($chargeId));
+    }
+
+    /**
+     * The checkout session at Stripe; null when Stripe refuses to tell.
+     *
+     * @throws ApiErrorException when the same question may be answered later
+     * @throws StripeConnectionUnusable
+     */
+    public function sessionOf(StripeConnection $connection, string $sessionId): ?StripeObject
+    {
+        return $this->ask($connection, 'session', $sessionId, fn (StripeClient $stripe) => $stripe->checkout->sessions->retrieve($sessionId));
     }
 
     /** A product NetSendo sells through the connection; one that is archived was still paid for. */

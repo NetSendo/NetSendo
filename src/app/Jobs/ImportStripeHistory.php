@@ -57,9 +57,9 @@ class ImportStripeHistory implements ShouldQueue, ShouldBeUnique
             $this->release(self::RATE_LIMIT_WAIT_SECONDS);
 
             return;
-        } catch (PDOException) {
+        } catch (PDOException $e) {
             // The queue logs what it gets, and a database error quotes the values, the buyer's address among them
-            throw new PDOException("The history of Stripe connection {$this->connectionId} could not be stored.");
+            throw new PDOException("The history of Stripe connection {$this->connectionId} could not be stored (SQLSTATE {$e->getCode()}).");
         }
 
         if (!$finished) {
@@ -70,8 +70,9 @@ class ImportStripeHistory implements ShouldQueue, ShouldBeUnique
 
     public function failed(?Throwable $e): void
     {
-        // Past the model, like the import itself does it
+        // Past the model, like the import itself does it. Another run may have finished meanwhile
         StripeConnection::active()
+            ->historyUnfinished()
             ->whereKey($this->connectionId)
             ->toBase()
             ->update([

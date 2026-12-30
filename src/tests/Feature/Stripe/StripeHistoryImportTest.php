@@ -10,26 +10,31 @@ use App\Models\RevenueEvent;
 use App\Models\SalesReactionItem;
 use App\Models\Setting;
 use App\Models\StripeConnection;
+use App\Models\StripeEvent;
 use App\Models\StripeProduct;
 use App\Models\StripeSubscription;
 use App\Models\StripeTransaction;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Models\Webhook;
+use App\Services\AffiliateConversionService;
 use App\Services\Sales\SalesLedger;
 use App\Services\Stripe\StripeHistoryImport;
 use App\Services\Stripe\StripeSideEffects;
 use Closure;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Mockery\MockInterface;
 use PDOException;
 use RuntimeException;
 use Stripe\Exception\PermissionException;
-use Stripe\Exception\RateLimitException;
 use Tests\Feature\Stripe\Concerns\TalksToStripe;
 use Tests\TestCase;
 
@@ -48,6 +53,8 @@ class StripeHistoryImportTest extends TestCase
 
     private MockInterface $sideEffects;
 
+    private MockInterface $affiliates;
+
     /** @var list<array> what the account has at Stripe, the newest first */
     private array $charges = [];
 
@@ -60,6 +67,9 @@ class StripeHistoryImportTest extends TestCase
     /** @var list<array> */
     private array $subscriptions = [];
 
+    /** @var array<string, array> by id */
+    private array $sessions = [];
+
     /** How many items Stripe gives at once. */
     private int $pageSize = 2;
 
@@ -71,6 +81,7 @@ class StripeHistoryImportTest extends TestCase
         parent::setUp();
 
         $this->travelTo(now()->startOfSecond());
+        Sleep::fake();
         config(['services.stripe' => []]);
         $this->owner = User::factory()->create();
         $this->connection = $this->stripeConnection(['user_id' => $this->owner->id]);
@@ -92,6 +103,9 @@ class StripeHistoryImportTest extends TestCase
                         ? [['id' => 'inpay_1', 'object' => 'invoice_payment', 'invoice' => $this->invoices[$params['payment']['payment_intent']]]]
                         : []
                 ),
+                str_starts_with($path, '/v1/checkout/sessions/') => isset($this->sessions[basename($path)])
+                    ? [json_encode($this->sessions[basename($path)]), 200, []]
+                    : $this->stripeError(404),
                 default => $this->fail("Stripe was asked for something: {$path}"),
             };
         });
@@ -315,7 +329,179 @@ class StripeHistoryImportTest extends TestCase
         $this->assertSame(20000, (int) RevenueEvent::sum('amount'));
     }
 
+    // --- Payments known from their checkout session only ---
+
+    public function test_payment_known_from_its_session_only_is_completed_and_not_doubled(): void
+    {
+        $payment = $this->soldBySession('cs_1', 60);
+        $entry = (array) DB::table('revenue_events')->sole();
+        $this->sessions['cs_1'] = $this->checkoutSession('cs_1', 'in_1');
+        $this->charges = [$this->charge('ch_1', 60)];
+        $this->invoices = ['pi_ch_1' => $this->invoice('in_1', 'subscription_create')];
+
+        $this->assertTrue($this->import());
+
+        $after = StripeTransaction::sole();
+        $this->assertSame($payment->id, $after->id);
+        $this->assertSame(
+            ['ch_1', 'pi_ch_1', 'in_1', 'sub_1', 'cus_1'],
+            [$after->stripe_charge_id, $after->stripe_payment_intent_id, $after->stripe_invoice_id, $after->stripe_subscription_id, $after->stripe_customer_id]
+        );
+        $this->assertSame($entry, (array) DB::table('revenue_events')->sole());
+        $this->assertNoActions();
+    }
+
+    public function test_completing_a_payment_changes_only_its_empty_identifiers(): void
+    {
+        $payment = $this->soldBySession('cs_1', 60, ['stripe_customer_id' => 'cus_known']);
+        $this->sessions['cs_1'] = $this->checkoutSession('cs_1', 'in_1');
+        $before = (array) DB::table('stripe_transactions')->sole();
+        $this->travel(1)->hours();
+
+        $this->assertTrue(app(StripeHistoryImport::class)->completeSessions($this->connection));
+
+        $this->assertSame(
+            ['stripe_invoice_id' => 'in_1', 'stripe_subscription_id' => 'sub_1'],
+            array_diff_assoc((array) DB::table('stripe_transactions')->sole(), $before)
+        );
+        $this->stripeRequests = [];
+        $this->assertTrue(app(StripeHistoryImport::class)->completeSessions($this->connection));
+        $this->assertSame([], $this->stripeRequests);
+        $this->assertSame($payment->id, StripeTransaction::sole()->id);
+    }
+
+    public function test_session_stripe_does_not_know_is_asked_for_once(): void
+    {
+        $this->soldBySession('cs_gone', 60);
+        $this->soldBySession('cs_empty', 50);
+        $this->sessions['cs_empty'] = ['id' => 'cs_empty', 'object' => 'checkout.session'];
+        $this->charges = [$this->charge('ch_1', 30)];
+
+        $this->assertTrue($this->import());
+
+        foreach (['cs_gone', 'cs_empty'] as $id) {
+            $row = StripeTransaction::where('stripe_session_id', $id)->sole();
+            $this->assertTrue($row->metadata['session_checked']);
+            $this->assertSame('subscription', $row->metadata['mode']);
+        }
+        $this->assertCount(1, $this->entries('ch_1'));
+        $this->stripeRequests = [];
+        $this->assertTrue(app(StripeHistoryImport::class)->completeSessions($this->connection));
+        $this->assertSame([], $this->stripeRequests);
+    }
+
+    public function test_session_that_cannot_be_read_now_ends_the_run(): void
+    {
+        $this->soldBySession('cs_1', 60);
+        $this->charges = [$this->charge('ch_1', 60)];
+        $this->instead = fn (string $path) => str_contains($path, '/sessions/') ? $this->stripeError(500) : null;
+
+        $this->assertImportThrows(\Stripe\Exception\ApiErrorException::class);
+
+        $this->assertSame([], $this->asked('/v1/charges'));
+        $this->assertArrayNotHasKey('session_checked', StripeTransaction::sole()->metadata);
+        $this->assertSame('running', $this->connection->refresh()->history_state);
+        $this->assertNull($this->connection->history_cursor);
+    }
+
+    public function test_two_payments_of_one_invoice_are_left_as_they_are(): void
+    {
+        $payment = $this->soldBySession('cs_1', 60);
+        $other = StripeTransaction::create([
+            'user_id' => $this->owner->id, 'stripe_connection_id' => $this->connection->id, 'stripe_charge_id' => 'ch_1',
+            'stripe_invoice_id' => 'in_1', 'amount' => 10000, 'currency' => 'PLN', 'status' => 'completed',
+        ]);
+        $before = $other->fresh()->toArray();
+        $this->sessions['cs_1'] = $this->checkoutSession('cs_1', 'in_1');
+        Log::spy();
+
+        $this->assertTrue(app(StripeHistoryImport::class)->completeSessions($this->connection));
+
+        $this->assertNull($payment->refresh()->stripe_invoice_id);
+        $this->assertTrue($payment->metadata['session_checked']);
+        $this->assertSame($before, $other->fresh()->toArray());
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context) => $context === [
+            'transaction_id' => $payment->id, 'other_transaction_id' => $other->id,
+        ]);
+    }
+
+    // --- Refunds read before their event ---
+
+    public function test_refund_the_import_read_first_is_announced_once_by_its_event(): void
+    {
+        $refunded = $this->readRefundedPayment();
+        $this->assertNoActions();
+        $this->announceForReal();
+
+        $event = $this->event('evt_1', 'charge.refunded', $refunded);
+        $this->deliver($event, $this->connection)->assertOk();
+        $this->deliver($event, $this->connection)->assertOk();
+        $this->deliver(['id' => 'evt_2'] + $event, $this->connection)->assertOk();
+
+        Queue::assertPushed(DispatchWebhookJob::class, 1);
+        $this->affiliates->shouldHaveReceived('recordRefund')->once()->with('cs_1', 10000);
+        $this->assertSame(2, RevenueEvent::count());
+        $this->assertTrue($this->entries('ch_1')->last()->from_history);
+    }
+
+    public function test_refund_stays_to_be_announced_until_its_event_is_kept(): void
+    {
+        $refunded = $this->readRefundedPayment();
+        $this->announceForReal();
+        $broken = true;
+        StripeEvent::updating(function (StripeEvent $entry) use (&$broken) {
+            if ($broken && $entry->state !== StripeEvent::STATE_ERROR && $entry->isDirty('state')) {
+                throw new RuntimeException('The journal cannot be written');
+            }
+        });
+        $event = $this->event('evt_1', 'charge.refunded', $refunded);
+
+        $this->deliver($event, $this->connection)->assertStatus(500);
+        Queue::assertNothingPushed();
+        $broken = false;
+        $this->deliver($event, $this->connection)->assertOk();
+
+        Queue::assertPushed(DispatchWebhookJob::class, 1);
+        $this->affiliates->shouldHaveReceived('recordRefund')->once();
+    }
+
+    public function test_other_events_and_lost_disputes_announce_no_refund(): void
+    {
+        $refunded = $this->readRefundedPayment();
+        $this->charges = [$this->charge('ch_2', 20, ['disputed' => true, 'metadata' => $refunded['metadata']])];
+        $this->disputes['ch_2'] = [$this->dispute('lost', 10, ['charge' => 'ch_2'])];
+        $this->connection->update(['history_state' => null, 'history_cursor' => null]);
+        $this->import();
+
+        $this->deliver($this->event('evt_1', 'charge.captured', $refunded), $this->connection)->assertOk();
+        $this->deliver($this->event('evt_2', 'charge.refunded', $this->charges[0]), $this->connection)->assertOk();
+
+        $this->assertNoActions();
+    }
+
     // --- Subscriptions ---
+
+    public function test_renewal_with_a_product_of_its_own_gets_the_credit_of_the_first_payment(): void
+    {
+        [$seller, $message] = $this->clickBefore(now()->subDays(60));
+        $this->product($seller);
+        $this->charges = [$this->charge('ch_2', 30), $this->charge('ch_1', 60)];
+        foreach (['ch_1' => 'subscription_create', 'ch_2' => 'subscription_cycle'] as $id => $reason) {
+            $this->invoices["pi_{$id}"] = $this->invoice("in_{$id}", $reason);
+            $this->invoices["pi_{$id}"]['lines']['data'][0]['pricing'] = ['price_details' => ['product' => 'prod_1']];
+        }
+
+        $this->import();
+
+        $renewal = $this->entries('ch_2')->sole();
+        $this->assertSame(RevenueEvent::ATTRIBUTION_LAST_CLICK, $renewal->attribution_type);
+        $this->assertSame($message->id, $renewal->attributed_message_id);
+        $before = $this->rows();
+        $this->travel(1)->hours();
+        $this->connection->update(['history_state' => 'failed', 'history_cursor' => null]);
+        $this->assertTrue($this->import());
+        $this->assertSame($before, $this->rows());
+    }
 
     public function test_renewals_get_the_product_of_the_first_payment_after_the_import(): void
     {
@@ -542,6 +728,183 @@ class StripeHistoryImportTest extends TestCase
         $this->assertEquals($before, $this->connection->refresh()->updated_at);
     }
 
+    public function test_events_get_their_turn_during_a_page(): void
+    {
+        $this->pageSize = 100;
+        for ($i = 1; $i <= 10; $i++) {
+            $this->charges[] = $this->charge("ch_{$i}", $i);
+        }
+        $this->instead = function (string $path) {
+            if ($path === '/v1/invoice_payments') {
+                $this->travel(300)->milliseconds();
+            }
+
+            return null;
+        };
+        $free = [];
+        Sleep::whenFakingSleep(function () use (&$free) {
+            $lock = Cache::lock("stripe:connection:{$this->connection->id}", 5);
+            $free[] = $lock->get();
+            $lock->release();
+        });
+
+        $this->assertTrue($this->import());
+
+        // 3 seconds of work
+        $this->assertGreaterThanOrEqual(3, count($free));
+        $this->assertNotContains(false, $free);
+        Sleep::assertSlept(fn ($duration) => (int) $duration->totalMilliseconds === 300, count($free));
+    }
+
+    public function test_events_get_their_turn_while_sessions_are_completed(): void
+    {
+        for ($i = 1; $i <= 6; $i++) {
+            $this->soldBySession("cs_{$i}", 60);
+        }
+        $this->instead = function () {
+            $this->travel(300)->milliseconds();
+
+            return null;
+        };
+
+        app(StripeHistoryImport::class)->completeSessions($this->connection);
+
+        Sleep::assertSleptTimes(2);
+    }
+
+    public function test_cursor_stripe_no_longer_knows_starts_the_step_again(): void
+    {
+        $this->charges = [$this->charge('ch_1', 10), $this->charge('ch_2', 20), $this->charge('ch_3', 30)];
+        $this->connection->update(['history_state' => 'failed', 'history_from' => now()->subYear(), 'history_cursor' => 'ch_gone']);
+        $this->instead = fn (string $path, array $params) => ($params['starting_after'] ?? null) === 'ch_gone' ? $this->stripeError(400) : null;
+
+        $this->assertTrue($this->import());
+
+        $this->assertSame(3, RevenueEvent::count());
+    }
+
+    public function test_refused_question_without_a_cursor_is_an_error(): void
+    {
+        $this->instead = fn () => $this->stripeError(400);
+
+        $this->assertImportThrows(\Stripe\Exception\InvalidRequestException::class);
+
+        $this->assertCount(1, $this->stripeRequests);
+    }
+
+    public function test_payment_made_after_the_import_began_is_no_history(): void
+    {
+        $this->instead = function (string $path) {
+            if ($path === '/v1/charges') {
+                $this->instead = null;
+                $this->travel(5)->seconds();
+                $this->charges = [$this->charge('ch_1', 0, ['amount_refunded' => 1000]), $this->charge('ch_2', 1)];
+            }
+
+            return null;
+        };
+
+        $this->import();
+
+        $this->assertFalse($this->stored('ch_1')->from_history);
+        $this->assertFalse($this->entries('ch_1')->first()->from_history);
+        $this->assertTrue($this->stored('ch_2')->from_history);
+        $this->assertNoActions();
+
+        // Its refund still has to be announced
+        $this->stored('ch_1')->update(['stripe_product_id' => $this->product()->id]);
+        $this->deliver($this->event('evt_1', 'charge.refunded', $this->charges[0]), $this->connection)->assertOk();
+        $this->sideEffects->shouldHaveReceived('afterRefund')->once();
+    }
+
+    public function test_finished_import_is_not_changed_by_a_run_left_over(): void
+    {
+        $this->pageSize = 1;
+        $this->charges = [$this->charge('ch_1', 10), $this->charge('ch_2', 20)];
+        $this->instead = function (string $path) {
+            if ($path === '/v1/invoice_payments') {
+                DB::table('stripe_connections')->update(['history_state' => 'done', 'history_cursor' => null]);
+            }
+
+            return null;
+        };
+
+        $this->import(1);
+        (new ImportStripeHistory($this->connection->id))->failed(new RuntimeException());
+
+        $this->connection->refresh();
+        $this->assertSame('done', $this->connection->history_state);
+        $this->assertNull($this->connection->history_cursor);
+        $this->assertNull($this->connection->history_error);
+    }
+
+    // --- Disconnected and connected again ---
+
+    public function test_connecting_again_reads_what_happened_in_between(): void
+    {
+        $this->queueInDatabase();
+        $this->connection->update(['stripe_account_id' => 'acct_1']);
+        $old = $this->charge('ch_1', 30);
+        $this->charges = [$old];
+        $this->import();
+        $before = $this->rows();
+        $this->connection->refresh()->update(['disconnected_at' => now(), 'secret_key' => null]);
+
+        $this->travel(10)->days();
+        $this->charges = [$this->charge('ch_2', 4), ['amount_refunded' => 1000, 'refunds' => $this->refunds([
+            ['id' => 're_1', 'created' => now()->subDays(5)->getTimestamp(), 'status' => 'succeeded'],
+        ])] + $old];
+        $this->connectWithKey();
+        $this->assertNull($this->connection->refresh()->history_state);
+        $this->work();
+
+        $this->assertSame('done', $this->connection->refresh()->history_state);
+        $this->assertTrue($this->connection->isActive());
+        $this->assertSame([10000, -1000], $this->entries('ch_1')->pluck('amount')->all());
+        $this->assertSame([10000], $this->entries('ch_2')->pluck('amount')->all());
+        $this->assertSame(3, RevenueEvent::count());
+        $sale = 'revenue_events:' . $this->entries('ch_1')->first()->id;
+        $this->assertSame($before[$sale], $this->rows()[$sale]);
+        $this->assertNoActions();
+    }
+
+    public function test_signing_in_starts_again_only_after_a_disconnect(): void
+    {
+        Bus::fake([ImportStripeHistory::class]);
+        $done = ['history_state' => 'done', 'history_cursor' => 'ch_1', 'history_from' => now(), 'history_done_at' => now(), 'history_error' => 'X'];
+        $this->connection->update(['stripe_account_id' => 'acct_2', 'mode' => 'oauth'] + $done);
+
+        $this->signIn('acct_2');
+        $this->assertSame('done', $this->connection->refresh()->history_state);
+
+        $this->connection->update(['disconnected_at' => now()]);
+        $this->signIn('acct_2');
+        $this->connection->refresh();
+        $this->assertTrue($this->connection->isActive());
+        foreach (array_keys($done) as $column) {
+            $this->assertNull($this->connection->$column, $column);
+        }
+    }
+
+    public function test_connection_made_anew_during_a_run_is_read_from_the_start(): void
+    {
+        $this->charges = [$this->charge('ch_1', 10), $this->charge('ch_2', 20)];
+        $this->instead = function (string $path) {
+            if ($path === '/v1/invoice_payments') {
+                $this->instead = null;
+                DB::table('stripe_connections')->update(['history_state' => null, 'history_from' => null, 'history_cursor' => null]);
+            }
+
+            return null;
+        };
+
+        $this->assertFalse($this->import());
+        $this->assertNull($this->connection->refresh()->history_state);
+        $this->assertNull($this->connection->history_cursor);
+        $this->assertTrue($this->import());
+        $this->assertSame(2, RevenueEvent::count());
+    }
+
     // --- The job ---
 
     public function test_import_gives_up_after_three_errors_and_says_so(): void
@@ -661,7 +1024,9 @@ class StripeHistoryImportTest extends TestCase
         $this->charges = [$this->charge('ch_1', 10)];
         $this->mock(SalesLedger::class, function (MockInterface $ledger) {
             $ledger->shouldReceive('lockAccount');
-            $ledger->shouldReceive('syncTransaction')->andThrow(new PDOException("Duplicate entry 'anna@example.com'"));
+            $ledger->shouldReceive('syncTransaction')->andThrow(new QueryException(
+                'mysql', 'insert', [], $this->databaseError("Duplicate entry 'anna@example.com'", '23000')
+            ));
         });
 
         try {
@@ -669,6 +1034,7 @@ class StripeHistoryImportTest extends TestCase
             $this->fail('The error was swallowed');
         } catch (PDOException $e) {
             $this->assertStringNotContainsString('anna@example.com', (string) $e);
+            $this->assertStringContainsString('23000', $e->getMessage());
         }
         $this->assertSame(0, StripeTransaction::count());
     }
@@ -678,13 +1044,7 @@ class StripeHistoryImportTest extends TestCase
     public function test_new_connection_starts_the_import(): void
     {
         Bus::fake([ImportStripeHistory::class]);
-        $this->instead = fn (string $path) => $path === '/v1/account'
-            ? [json_encode(['id' => 'acct_1', 'object' => 'account']), 200, []]
-            : $this->stripeError(403);
-
-        $this->actingAs($this->owner)
-            ->post(route('settings.stripe.connections.store'), ['name' => 'Shop', 'secret_key' => 'sk_test_new'])
-            ->assertSessionHasNoErrors();
+        $this->connectWithKey();
 
         $added = StripeConnection::latest('id')->first();
         $this->assertSame('acct_1', $added->stripe_account_id);
@@ -694,17 +1054,7 @@ class StripeHistoryImportTest extends TestCase
     public function test_signing_in_with_stripe_starts_the_import(): void
     {
         Bus::fake([ImportStripeHistory::class]);
-        Setting::create(['key' => 'stripe_client_id', 'value' => 'ca_1']);
-        Setting::create(['key' => 'stripe_platform_secret_key', 'value' => Crypt::encryptString('sk_test_platform')]);
-        $this->instead = fn () => [json_encode([
-            'access_token' => 'sk_test_access', 'livemode' => false, 'stripe_user_id' => 'acct_2',
-        ]), 200, []];
-
-        $address = $this->actingAs($this->owner)
-            ->get(route('settings.stripe.oauth.authorize', ['name' => 'Shop']))->headers->get('Location');
-        parse_str(parse_url($address, PHP_URL_QUERY), $query);
-        $this->get(route('settings.stripe.oauth.callback', ['code' => 'ac_1', 'state' => $query['state']]))
-            ->assertSessionHas('success');
+        $this->signIn('acct_2');
 
         $added = StripeConnection::where('stripe_account_id', 'acct_2')->sole();
         Bus::assertDispatched(ImportStripeHistory::class, fn (ImportStripeHistory $job) => $job->connectionId === $added->id);
@@ -730,6 +1080,99 @@ class StripeHistoryImportTest extends TestCase
     }
 
     // --- Helpers ---
+
+    private function connectWithKey(): void
+    {
+        $this->instead = fn (string $path) => match ($path) {
+            '/v1/account' => [json_encode(['id' => 'acct_1', 'object' => 'account']), 200, []],
+            '/v1/webhook_endpoints' => $this->stripeError(403),
+            default => null,
+        };
+
+        $this->actingAs($this->owner)
+            ->post(route('settings.stripe.connections.store'), ['name' => 'Shop', 'secret_key' => 'sk_test_new'])
+            ->assertSessionHasNoErrors();
+        $this->instead = null;
+    }
+
+    private function signIn(string $accountId): void
+    {
+        Setting::firstOrCreate(['key' => 'stripe_client_id'], ['value' => 'ca_1']);
+        Setting::firstOrCreate(['key' => 'stripe_platform_secret_key'], ['value' => Crypt::encryptString('sk_test_platform')]);
+        $this->instead = fn () => [json_encode([
+            'access_token' => 'sk_test_access', 'livemode' => false, 'stripe_user_id' => $accountId,
+        ]), 200, []];
+
+        $address = $this->actingAs($this->owner)
+            ->get(route('settings.stripe.oauth.authorize', ['name' => 'Shop']))->headers->get('Location');
+        parse_str(parse_url($address, PHP_URL_QUERY), $query);
+        $this->get(route('settings.stripe.oauth.callback', ['code' => 'ac_1', 'state' => $query['state']]))
+            ->assertSessionHas('success');
+        $this->instead = null;
+    }
+
+    /** A payment of a NetSendo product, booked, of which only the checkout session is known. */
+    private function soldBySession(string $sessionId, int $daysAgo, array $values = []): StripeTransaction
+    {
+        $payment = new StripeTransaction($values + [
+            'user_id' => $this->owner->id, 'stripe_connection_id' => $this->connection->id,
+            'stripe_product_id' => (StripeProduct::first() ?? $this->product())->id, 'stripe_session_id' => $sessionId,
+            'customer_email' => 'anna@example.com', 'amount' => 10000, 'currency' => 'PLN', 'status' => 'completed',
+            'payment_kind' => RevenueEvent::PAYMENT_SUBSCRIPTION_FIRST, 'metadata' => ['mode' => 'subscription'],
+        ]);
+        $payment->created_at = now()->subDays($daysAgo);
+        $payment->save();
+        app(SalesLedger::class)->syncTransaction($payment);
+
+        return $payment;
+    }
+
+    private function checkoutSession(string $id, string $invoiceId): array
+    {
+        return [
+            'id' => $id, 'object' => 'checkout.session', 'mode' => 'subscription', 'payment_intent' => null,
+            'invoice' => $invoiceId, 'subscription' => 'sub_1', 'customer' => 'cus_1',
+        ];
+    }
+
+    /** The import reads a full refund of a payment made in a checkout. @return array the charge at Stripe */
+    private function readRefundedPayment(): array
+    {
+        $charge = $this->charge('ch_1', 30, [
+            'metadata' => ['netsendo_product_id' => (string) $this->product()->id],
+            'amount_refunded' => 10000,
+            'refunded' => true,
+        ]);
+        $this->charges = [$charge];
+        $this->import();
+        $this->stored('ch_1')->update(['stripe_session_id' => 'cs_1']);
+
+        return $charge;
+    }
+
+    /** From here on the side actions are the real ones, with their ends replaced. */
+    private function announceForReal(): void
+    {
+        Queue::fake([DispatchWebhookJob::class]);
+        $this->affiliates = $this->spy(AffiliateConversionService::class);
+        app()->forgetInstance(StripeSideEffects::class);
+        app()->bind(StripeSideEffects::class, fn ($app) => $app->build(StripeSideEffects::class));
+        Webhook::create([
+            'user_id' => $this->owner->id, 'name' => 'Shop', 'url' => 'https://example.com/hook',
+            'events' => ['stripe.payment_refunded'], 'is_active' => true,
+        ]);
+    }
+
+    private function databaseError(string $message, string $code): PDOException
+    {
+        return new class($message, $code) extends PDOException {
+            public function __construct(string $message, string $code)
+            {
+                parent::__construct($message);
+                $this->code = $code;
+            }
+        };
+    }
 
     private function import(int $maxPages = 10): bool
     {

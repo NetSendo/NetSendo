@@ -207,6 +207,20 @@ class StripeTransaction extends Model implements LedgerTransaction, TwinsWithOrd
         );
     }
 
+    /** Whether a refund was read from a list, and its own event has not come yet. */
+    public function hasRefundToAnnounce(): bool
+    {
+        return ($this->metadata['refund_to_announce'] ?? false) === true;
+    }
+
+    /** The caller saves. */
+    public function keepRefundToAnnounce(bool $keep): void
+    {
+        $metadata = $this->metadata ?? [];
+        unset($metadata['refund_to_announce']);
+        $this->metadata = $keep ? $metadata + ['refund_to_announce' => true] : $metadata;
+    }
+
     public function markCountedIn(?RevenueEvent $order): void
     {
         // Past save(): wasChanged() has to go on telling what the caller changed

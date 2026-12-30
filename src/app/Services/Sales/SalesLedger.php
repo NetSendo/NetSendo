@@ -524,7 +524,10 @@ class SalesLedger
             }
             $sale->save();
 
-            $sale->refunds()->update($sale->only(self::COPIED_TO_REFUND));
+            // One by one: a refund that is right already is not written again
+            foreach ($sale->refunds()->get() as $refund) {
+                $refund->fill($sale->only(self::COPIED_TO_REFUND))->save();
+            }
         }, 3);
     }
 

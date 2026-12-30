@@ -51,6 +51,8 @@ class StripeConnectionController extends Controller
         $this->requireReadable($key, $connections);
 
         $connection = $known ?? new StripeConnection(['user_id' => $request->user()->id]);
+        // Nobody reported what was paid and refunded while it was disconnected
+        $connection->forgetHistory();
         $connection->fill([
             'name' => $validated['name'],
             'mode' => StripeConnection::MODE_API_KEY,

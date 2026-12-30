@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Webhooks;
 use App\Http\Controllers\Controller;
 use App\Models\StripeConnection;
 use App\Models\StripeEvent;
+use App\Models\StripeTransaction;
 use App\Services\Stripe\EventOutcome;
 use App\Services\Stripe\StripeAttention;
 use App\Services\Stripe\StripeConnections;
@@ -19,6 +20,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class StripeController extends Controller
@@ -153,6 +155,7 @@ class StripeController extends Controller
     private function processEvent(StripeConnection $connection, \Stripe\Event $event): EventOutcome
     {
         $payments = app(StripePayments::class);
+        $announceLater = null;
         $object = $event->data->object;
         $objectId = $object->id ?? null;
 
@@ -177,6 +180,8 @@ class StripeController extends Controller
                 $transaction = $payments->recordCharge($connection, $object, apiVersion: $event->api_version ?? null);
                 if ($transaction?->wasChanged('amount_refunded')) {
                     app(StripeSideEffects::class)->afterRefund($transaction);
+                } elseif ($event->type === 'charge.refunded' && $transaction?->hasRefundToAnnounce()) {
+                    $announceLater = fn () => $this->announceRefund($payments, $transaction);
                 }
                 break;
 
@@ -198,9 +203,23 @@ class StripeController extends Controller
         // A payment counted as a shop order is stored, but it is no sale of its own
         $reason = $payments->lastSkipReason();
 
-        return $transaction && $reason === null
+        $outcome = $transaction && $reason === null
             ? EventOutcome::accepted($objectId)
             : EventOutcome::skipped($reason ?? StripeEvent::REASON_NOT_HANDLED, $objectId);
+
+        return $announceLater ? $outcome->storedWith($announceLater) : $outcome;
+    }
+
+    /**
+     * Announce a refund that was read from a list before its event came. Its mark goes
+     * together with the event, and the announcement follows when both are stored: a
+     * delivery that fails before that leaves it to the next one.
+     */
+    private function announceRefund(StripePayments $payments, StripeTransaction $transaction): void
+    {
+        if ($payments->takeRefundToAnnounce($transaction)) {
+            DB::afterCommit(fn () => app(StripeSideEffects::class)->afterRefund($transaction, $transaction->isRefunded()));
+        }
     }
 
     /**
