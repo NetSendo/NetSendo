@@ -94,7 +94,9 @@ class StripeEventJournalTest extends TestCase
 
     public function test_failed_handling_is_kept_as_an_error_and_can_be_repeated(): void
     {
-        $this->mock(SalesLedger::class)->shouldReceive('syncTransaction')->andThrow(new RuntimeException('anna@example.com'));
+        $ledger = $this->mock(SalesLedger::class);
+        $ledger->shouldReceive('lockAccount');
+        $ledger->shouldReceive('syncTransaction')->andThrow(new RuntimeException('anna@example.com'));
 
         $this->deliver($this->checkout(), $this->connection)->assertStatus(500);
 

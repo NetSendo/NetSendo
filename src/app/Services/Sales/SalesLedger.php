@@ -25,6 +25,9 @@ use Throwable;
  */
 class SalesLedger
 {
+    /** How far apart a shop order and its payment at the gateway may be. */
+    public const TWIN_WINDOW_MINUTES = 15;
+
     /** Width of source_id, product_name and customer_name. */
     private const TEXT_LENGTH = 191;
 
@@ -71,6 +74,16 @@ class SalesLedger
             return [];
         }
 
+        return $facts->mayTwinWithOrder && $transaction instanceof TwinsWithOrders
+            ? $this->syncUnlessOrdered($transaction)
+            : $this->bookTransaction($transaction, $facts);
+    }
+
+    /**
+     * @return list<RevenueEvent> entries created in this call
+     */
+    private function bookTransaction(LedgerTransaction $transaction, LedgerFacts $facts): array
+    {
         $sale = $this->bookSale(
             $transaction->ledgerSource(),
             (string) $transaction->getKey(),
@@ -175,7 +188,8 @@ class SalesLedger
 
     /**
      * Record a paid order of an outside shop or system. An order already in
-     * the ledger is returned as it is.
+     * the ledger is returned as it is. A new one takes the place of the entry
+     * of its payment at the gateway, if there is one.
      *
      * @param array{product_name?: ?string, customer_name?: ?string, provider_url?: ?string, metadata?: ?array, occurred_at?: ?CarbonInterface} $details
      */
@@ -210,7 +224,16 @@ class SalesLedger
             refundedAt: null,
         );
 
-        return $this->bookSale($source, $this->orderKey($owner, $externalOrderId), $facts, $details['metadata'] ?? null);
+        return DB::transaction(function () use ($owner, $source, $externalOrderId, $facts, $details) {
+            $this->lockAccount($owner->id);
+            $order = $this->bookSale($source, $this->orderKey($owner, $externalOrderId), $facts, $details['metadata'] ?? null);
+
+            if ($order->wasRecentlyCreated && in_array($source, RevenueEvent::ORDER_SOURCES, true)) {
+                $this->replacePayment($order);
+            }
+
+            return $order;
+        }, 3);
     }
 
     /**
@@ -519,5 +542,157 @@ class SalesLedger
         }
 
         $this->attribution->attribute($sale);
+    }
+
+    /**
+     * Let one writer at a time decide in an account whether an order and a
+     * payment are one sale. Held until the surrounding transaction ends.
+     *
+     * A transaction that also writes gateway rows calls this first: an insert
+     * takes a shared lock on its user, and two of those cannot both be raised.
+     */
+    public function lockAccount(int $userId): void
+    {
+        $ownerId = User::whereKey($userId)->lockForUpdate()->value('admin_user_id');
+        if ($ownerId !== null) {
+            User::whereKey($ownerId)->lockForUpdate()->value('id');
+        }
+    }
+
+    /**
+     * Book a payment, unless a shop reported it as an order. A payment that has
+     * an entry already keeps it.
+     *
+     * @return list<RevenueEvent> entries created in this call
+     */
+    private function syncUnlessOrdered(LedgerTransaction&TwinsWithOrders $transaction): array
+    {
+        return DB::transaction(function () use ($transaction) {
+            $this->lockAccount($transaction->ledgerFacts()->ownerUserId);
+
+            // The row as it is now: an order may have taken the payment over since it was read
+            $transaction->setRawAttributes(
+                $transaction->newQuery()->whereKey($transaction->getKey())->lockForUpdate()->firstOrFail()->getAttributes(),
+                true
+            );
+            $facts = $transaction->ledgerFacts();
+            if ($facts->countedElsewhere) {
+                return [];
+            }
+
+            $order = $facts->mayTwinWithOrder ? $this->orderPaidWith($facts) : null;
+            if ($order && !$this->hasEntry($transaction)) {
+                $this->join($order, $transaction);
+
+                return [];
+            }
+
+            return $this->bookTransaction($transaction, $facts);
+        }, 3);
+    }
+
+    /** The order without a payment that this one fits. */
+    private function orderPaidWith(LedgerFacts $facts): ?RevenueEvent
+    {
+        return $this->twins(
+            RevenueEvent::ORDER_SOURCES,
+            $facts->ownerUserId,
+            $facts->customerEmail,
+            $facts->amountMinor,
+            $facts->currency ?: 'PLN',
+            $facts->paidAt
+        )->first(fn (RevenueEvent $order) => !isset($order->metadata['stripe_transaction_id']));
+    }
+
+    /**
+     * Remove the entry of the payment a new order fits: the order stands for the
+     * money. An entry with refunds stays, they would go with it.
+     */
+    private function replacePayment(RevenueEvent $order): void
+    {
+        $entries = $this->twins(
+            [RevenueEvent::SOURCE_STRIPE],
+            $order->user_id,
+            $order->customer_email,
+            $order->amount,
+            $order->currency,
+            $order->occurred_at
+        );
+
+        foreach ($entries as $entry) {
+            $payment = StripeTransaction::whereKey($entry->source_id)->lockForUpdate()->first();
+            $facts = $payment?->ledgerFacts();
+            if (!$facts?->mayTwinWithOrder
+                || $facts->countedElsewhere
+                || $entry->refunds()->lockForUpdate()->first()) {
+                continue;
+            }
+
+            $entry->delete();
+            $this->join($order, $payment);
+
+            return;
+        }
+    }
+
+    /**
+     * Sales of the account to the same buyer, of the same amount and at about
+     * the same time, the oldest first. Without an address there are none.
+     *
+     * Read with a lock: inside an outer transaction a plain read on MySQL may
+     * miss the ones just committed.
+     *
+     * @param list<string> $sources
+     * @return Collection<int, RevenueEvent>
+     */
+    private function twins(
+        array $sources,
+        int $userId,
+        ?string $email,
+        int $amountMinor,
+        string $currency,
+        CarbonInterface $at
+    ): Collection {
+        $email = strtolower((string) $email);
+        if ($email === '') {
+            return new Collection();
+        }
+
+        return RevenueEvent::sales()
+            ->whereIn('source', $sources)
+            ->whereIn('user_id', User::accountUserIdsOf($userId))
+            ->where('customer_email', $email)
+            ->where('amount', $amountMinor)
+            ->where('currency', strtoupper($currency))
+            ->between(
+                $this->local($at)->subMinutes(self::TWIN_WINDOW_MINUTES),
+                $this->local($at)->addMinutes(self::TWIN_WINDOW_MINUTES)
+            )
+            ->orderBy('occurred_at')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            // MySQL takes letters with and without an accent for the same
+            ->filter(fn (RevenueEvent $sale) => $sale->customer_email === $email);
+    }
+
+    private function hasEntry(LedgerTransaction $transaction): bool
+    {
+        return RevenueEvent::where('source', $transaction->ledgerSource())
+            ->where('source_id', (string) $transaction->getKey())
+            ->lockForUpdate()
+            ->first() !== null;
+    }
+
+    private function join(RevenueEvent $order, LedgerTransaction&TwinsWithOrders $transaction): void
+    {
+        $order->update(['metadata' => [...$order->metadata ?? [], 'stripe_transaction_id' => $transaction->getKey()]]);
+        $transaction->markCountedIn($order);
+
+        DB::afterCommit(fn () => Log::info('SalesLedger: payment counted as a shop order', [
+            'source' => $transaction->ledgerSource(),
+            'transaction_id' => $transaction->getKey(),
+            'entry_id' => $order->id,
+        ]));
     }
 }

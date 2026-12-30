@@ -185,9 +185,12 @@ class StripeController extends Controller
                 return EventOutcome::skipped(StripeEvent::REASON_NOT_HANDLED, $objectId);
         }
 
-        return $transaction
+        // A payment counted as a shop order is stored, but it is no sale of its own
+        $reason = $payments->lastSkipReason();
+
+        return $transaction && $reason === null
             ? EventOutcome::accepted($objectId)
-            : EventOutcome::skipped($payments->lastSkipReason() ?? StripeEvent::REASON_NOT_HANDLED, $objectId);
+            : EventOutcome::skipped($reason ?? StripeEvent::REASON_NOT_HANDLED, $objectId);
     }
 
     /**

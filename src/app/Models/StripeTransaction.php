@@ -4,11 +4,12 @@ namespace App\Models;
 
 use App\Services\Sales\LedgerFacts;
 use App\Services\Sales\LedgerTransaction;
+use App\Services\Sales\TwinsWithOrders;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class StripeTransaction extends Model implements LedgerTransaction
+class StripeTransaction extends Model implements LedgerTransaction, TwinsWithOrders
 {
     /** True on the instance whose row got its checkout session in this very call; not a column. */
     public bool $firstSeenSession = false;
@@ -183,6 +184,14 @@ class StripeTransaction extends Model implements LedgerTransaction
             countedElsewhere: $this->counted_in_revenue_event_id !== null,
             mayTwinWithOrder: $this->stripe_product_id === null,
         );
+    }
+
+    public function markCountedIn(RevenueEvent $order): void
+    {
+        // Past save(): wasChanged() has to go on telling what the caller changed
+        $this->newQuery()->whereKey($this->getKey())->update(['counted_in_revenue_event_id' => $order->id]);
+        $this->setAttribute('counted_in_revenue_event_id', $order->id)
+            ->syncOriginalAttribute('counted_in_revenue_event_id');
     }
 
     /**

@@ -23,6 +23,9 @@ class RevenueEvent extends Model
     public const SOURCE_FUNNEL_GOAL = 'funnel_goal';
     public const SOURCE_SHOPIFY = 'shopify';
 
+    /** Shops and systems that report an order, whoever took the money for it. */
+    public const ORDER_SOURCES = [self::SOURCE_WOOCOMMERCE, self::SOURCE_SHOPIFY, self::SOURCE_PURCHASE_WEBHOOK];
+
     public const KIND_SALE = 'sale';
     public const KIND_REFUND = 'refund';   // negative amount
     public const KIND_DECLARED = 'declared'; // a stated value, no payment behind it

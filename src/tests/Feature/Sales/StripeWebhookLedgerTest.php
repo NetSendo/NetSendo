@@ -652,7 +652,9 @@ class StripeWebhookLedgerTest extends TestCase
 
     private function breakLedger(\Throwable $error): void
     {
-        $this->mock(SalesLedger::class)->shouldReceive('syncTransaction')->andThrow($error);
+        $ledger = $this->mock(SalesLedger::class);
+        $ledger->shouldReceive('lockAccount');
+        $ledger->shouldReceive('syncTransaction')->andThrow($error);
     }
 
     /** Run the callback the first time the event is fired. */

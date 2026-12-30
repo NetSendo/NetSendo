@@ -682,18 +682,34 @@ class StripeAllPaymentsTest extends TestCase
         $this->assertSame(1, RevenueEvent::count());
     }
 
-    public function test_customer_that_may_not_be_read_leaves_the_payment_without_an_address(): void
+    public function test_unknown_customer_leaves_the_payment_without_an_address(): void
     {
-        $this->stripeAnswers(fn (string $method, string $url) => str_contains($url, '/customers/')
-            ? $this->stripeError(403)
-            : $this->stripeList([]));
+        $this->customerAnswers(fn () => $this->stripeError(404));
 
-        $this->send('charge.succeeded', $this->charge([
-            'billing_details' => ['email' => null, 'name' => null],
-            'customer' => 'cus_1',
-        ]))->assertOk();
+        $this->send('charge.succeeded', $this->chargeOfACustomer())->assertOk();
 
         $this->assertNull(StripeTransaction::sole()->customer_email);
+        $this->assertSame(1, RevenueEvent::count());
+    }
+
+    /** Without the address the payment would never be recognised as the money of a shop order. */
+    public function test_payment_waits_for_a_key_that_may_read_its_customer(): void
+    {
+        $event = $this->event('evt_1', 'charge.succeeded', $this->chargeOfACustomer());
+        $this->customerAnswers(fn () => $this->stripeError(403));
+
+        $this->deliver($event, $this->connection)->assertStatus(500);
+
+        $this->assertJournal(StripeEvent::STATE_ERROR, 'PermissionException');
+        $this->assertSame(0, StripeTransaction::count());
+        $this->assertSame(0, RevenueEvent::count());
+
+        $this->customerAnswers(fn () => $this->stripeObject(['id' => 'cus_1', 'object' => 'customer', 'email' => 'jan@example.com']));
+        $this->deliver($event, $this->connection)->assertOk();
+        $this->deliver($event, $this->connection)->assertOk();
+
+        $this->assertJournal(StripeEvent::STATE_ACCEPTED);
+        $this->assertSame('jan@example.com', StripeTransaction::sole()->customer_email);
         $this->assertSame(1, RevenueEvent::count());
     }
 
@@ -807,6 +823,18 @@ class StripeAllPaymentsTest extends TestCase
             'refunded' => false,
             'status' => 'succeeded',
         ], $values);
+    }
+
+    private function chargeOfACustomer(): array
+    {
+        return $this->charge(['billing_details' => ['email' => null, 'name' => null], 'customer' => 'cus_1']);
+    }
+
+    private function customerAnswers(Closure $answer): void
+    {
+        $this->stripeAnswers(fn (string $method, string $url) => str_contains($url, '/customers/')
+            ? $answer()
+            : $this->stripeList([]));
     }
 
     private function checkout(array $values = []): array

@@ -52,7 +52,10 @@ class StripePayments
         private SalesLedger $ledger
     ) {}
 
-    /** Why the last recorded object gave no transaction: a StripeEvent::REASON_* value. */
+    /**
+     * Why the last recorded object is no sale of its own: a StripeEvent::REASON_* value.
+     * There is a transaction all the same when the money is counted as a shop order.
+     */
     public function lastSkipReason(): ?string
     {
         return $this->skipReason;
@@ -116,6 +119,8 @@ class StripePayments
             : $identifiers + $this->describeCharge($connection, $charge, $invoice, $identifiers['paid_at'], $fromHistory);
 
         $transaction = DB::transaction(function () use ($connection, $charge, $apiVersion, $invoice, $identifiers, $values) {
+            $this->ledger->lockAccount($connection->user_id);
+
             // Searched again: Stripe may have answered so slowly that the checkout session of
             // the payment was stored in the meantime
             $transaction = $this->findOfCharge($connection, $charge, $invoice, lock: true);
@@ -140,6 +145,9 @@ class StripePayments
 
         if (!$transaction) {
             return $this->skip(StripeEvent::REASON_OTHER_CONNECTION);
+        }
+        if ($transaction->counted_in_revenue_event_id !== null) {
+            $this->skip(StripeEvent::REASON_SHOP_ORDER);
         }
 
         $this->logStored($transaction);
@@ -210,6 +218,7 @@ class StripePayments
         ];
 
         $transaction = DB::transaction(function () use ($connection, $session, $identifiers, $values) {
+            $this->ledger->lockAccount($connection->user_id);
             $transaction = $this->findOfSession($connection, $session->id, $identifiers);
             $fromCharge = $transaction && $transaction->stripe_session_id === null;
 
@@ -374,10 +383,14 @@ class StripePayments
 
     /**
      * The address and the name of who paid. Stripe is asked for the customer
-     * only when the charge has no address; a key that may not read customers leaves
-     * the payment without one.
+     * only when the charge has no address.
      *
      * @return array{?string, ?string}
+     *
+     * @throws ApiErrorException when the same question may be answered later, also by a key
+     *                           that gets the permission: without the address, a payment
+     *                           is not recognised as the money of a shop order
+     * @throws StripeConnectionUnusable
      */
     private function buyerOf(StripeConnection $connection, StripeObject $charge): array
     {
@@ -387,7 +400,7 @@ class StripePayments
 
         if (is_string($customer)) {
             $customer = $email === null
-                ? $this->ask($connection, 'customer', $customer, fn (StripeClient $stripe) => $stripe->customers->retrieve($customer), [403, ...self::LASTING_REFUSALS])
+                ? $this->ask($connection, 'customer', $customer, fn (StripeClient $stripe) => $stripe->customers->retrieve($customer))
                 : null;
         }
 
@@ -492,22 +505,20 @@ class StripePayments
      * @template T
      *
      * @param Closure(StripeClient): T $question
-     * @param list<int> $lastingRefusals HTTP statuses
      * @return T|null
      */
     private function ask(
         StripeConnection $connection,
         string $about,
         string $stripeId,
-        Closure $question,
-        array $lastingRefusals = self::LASTING_REFUSALS
+        Closure $question
     ): mixed {
         $stripe = $this->connections->client($connection);
 
         try {
             return $question($stripe);
         } catch (ApiErrorException $e) {
-            if ($e instanceof RateLimitException || !in_array($e->getHttpStatus(), $lastingRefusals, true)) {
+            if ($e instanceof RateLimitException || !in_array($e->getHttpStatus(), self::LASTING_REFUSALS, true)) {
                 throw $e;
             }
 
