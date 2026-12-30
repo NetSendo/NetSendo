@@ -18,11 +18,17 @@ class ReactionItems
 
     private const URL_LENGTH = 500;
 
+    /** A checkout session lives at most this long: a payment can answer what failed that much later. */
+    private const HOURS_A_CHECKOUT_LIVES = 24;
+
     public function __construct(private BuyerMatcher $buyers) {}
 
     /**
      * Open the item of a key, or bring an open one up to date. An item of another
      * connection is returned as it is.
+     *
+     * A later report of the same thing may know more: the product, with its seller,
+     * and the name of the buyer are filled in when the item has none.
      */
     public function open(ReactionFacts $facts): SalesReactionItem
     {
@@ -46,14 +52,20 @@ class ReactionItems
             'provider_url' => $this->whole($facts->providerUrl, self::URL_LENGTH),
         ]);
 
-        // Events may arrive in any order, so an older one changes nothing
         if (
             !$item->wasRecentlyCreated
             && $item->state === SalesReactionItem::STATE_OPEN
             && $item->stripe_connection_id === $facts->connectionId
-            && $item->occurred_at->lte($latest['occurred_at'])
         ) {
-            $item->update($latest);
+            if ($item->product_name === null && ($product = $this->cut($facts->productName)) !== null) {
+                $item->fill(['product_name' => $product, 'user_id' => $facts->ownerUserId]);
+            }
+            $item->customer_name ??= $this->cut($facts->customerName);
+            // Events may arrive in any order, so an older one brings nothing newer
+            if ($item->occurred_at->lte($latest['occurred_at'])) {
+                $item->fill($latest);
+            }
+            $item->save();
         }
 
         return $item;
@@ -74,8 +86,18 @@ class ReactionItems
         ) > 0;
     }
 
+    /** Whether the connection has an item of this key, in any state. */
+    public function has(string $externalKey, int $connectionId): bool
+    {
+        return SalesReactionItem::where('external_key', $externalKey)
+            ->where('stripe_connection_id', $connectionId)
+            ->exists();
+    }
+
     /**
-     * Close the open items of a connection that the same buyer and amount left behind.
+     * Close the open items of a connection that a payment of the same buyer, amount and
+     * currency answers. What appeared more than a checkout's life after the payment was
+     * made is about something else, however late the payment is seen.
      *
      * @return int how many
      */
@@ -84,13 +106,17 @@ class ReactionItems
         string $kind,
         string $email,
         int $amountMinor,
-        string $resolution
+        string $resolution,
+        string $currency,
+        CarbonInterface $paidAt
     ): int {
         return $this->close(
             SalesReactionItem::where('stripe_connection_id', $connectionId)
                 ->where('kind', $kind)
                 ->whereRaw('LOWER(customer_email) = ?', [mb_strtolower(trim($email))])
-                ->where('amount', $amountMinor),
+                ->where('amount', $amountMinor)
+                ->where('currency', strtoupper($currency))
+                ->where('occurred_at', '<=', $this->local($paidAt->avoidMutation()->addHours(self::HOURS_A_CHECKOUT_LIVES))),
             $resolution
         );
     }

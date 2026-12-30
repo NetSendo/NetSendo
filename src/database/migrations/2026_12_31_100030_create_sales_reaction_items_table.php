@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * What did not get paid, or was taken back, and waits for the owner to react:
- * one row per thing, whatever number of events reported it.
+ * one row per external key, however many events report it.
  */
 return new class extends Migration
 {

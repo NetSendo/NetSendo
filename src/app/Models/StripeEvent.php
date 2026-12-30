@@ -22,6 +22,7 @@ class StripeEvent extends Model
     public const REASON_SHOP_ORDER = 'counted_as_shop_order';
     public const REASON_HANDLED_BY_INVOICE = 'handled_by_invoice';
     public const REASON_OUT_OF_DATE = 'older_than_known_state';
+    public const REASON_ALREADY_AN_ITEM = 'already_an_item';
     public const REASON_OTHER_CONNECTION = 'payment_of_another_connection';
 
     // The column default is not read back after create().

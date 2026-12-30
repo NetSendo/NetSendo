@@ -15,6 +15,7 @@ use App\Services\SalesFunnelService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Stripe\Concerns\TalksToStripe;
 use Tests\TestCase;
 
@@ -288,8 +289,117 @@ class StripeFailedPaymentsTest extends TestCase
 
         $item = SalesReactionItem::sole();
         $this->assertSame(SalesReactionItem::KIND_PAYMENT_FAILED, $item->kind);
-        $this->assertSame('stripe:' . self::SESSION . ':failed', $item->external_key);
+        $this->assertSame('stripe:pi_1:failed', $item->external_key);
         $this->assertSame('https://dashboard.stripe.com/test/payments/pi_1', $item->provider_url);
+    }
+
+    public function test_delayed_payment_without_a_payment_intent_is_known_by_its_session(): void
+    {
+        $this->send('checkout.session.async_payment_failed', $this->checkout(['status' => 'complete']))->assertOk();
+
+        $this->assertSame('stripe:' . self::SESSION . ':failed', SalesReactionItem::sole()->external_key);
+    }
+
+    public function test_old_checkout_seen_now_does_not_close_a_newer_item(): void
+    {
+        $this->send('checkout.session.expired', $this->checkout())->assertOk();
+        $this->send('checkout.session.completed', $this->paidCheckout([
+            'created' => now()->subDays(30)->getTimestamp(),
+        ]))->assertOk();
+
+        $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+    }
+
+    public function test_old_charge_seen_now_does_not_close_a_newer_item(): void
+    {
+        $this->noInvoices();
+
+        $this->send('checkout.session.expired', $this->checkout())->assertOk();
+        $this->send('charge.succeeded', ['created' => now()->subDays(30)->getTimestamp()] + $this->charge())->assertOk();
+
+        $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+    }
+
+    #[DataProvider('bothOrders')]
+    public function test_failed_delayed_payment_reported_twice_is_one_item(bool $sessionFirst): void
+    {
+        $this->noInvoices();
+        $events = [
+            ['payment_intent.payment_failed', $this->intent()],
+            ['checkout.session.async_payment_failed', $this->checkout(['status' => 'complete', 'payment_intent' => 'pi_1'])],
+        ];
+
+        foreach ($sessionFirst ? array_reverse($events) : $events as [$type, $object]) {
+            $this->send($type, $object)->assertOk();
+        }
+
+        $item = SalesReactionItem::sole();
+        $this->assertSame('stripe:pi_1:failed', $item->external_key);
+        $this->assertSame(SalesReactionItem::KIND_PAYMENT_FAILED, $item->kind);
+        $this->assertSame('Course', $item->product_name);
+        $this->assertSame($this->seller->id, $item->user_id);
+        $this->assertSame(5000, $item->amount);
+    }
+
+    public static function bothOrders(): array
+    {
+        return ['payment intent first' => [false], 'session first' => [true]];
+    }
+
+    public function test_declined_card_and_then_an_expired_checkout_is_one_item(): void
+    {
+        $this->noInvoices();
+
+        $this->send('payment_intent.payment_failed', $this->intent())->assertOk();
+        $this->send('checkout.session.expired', $this->checkout(['payment_intent' => 'pi_1']))->assertOk();
+
+        $this->assertSame('stripe:pi_1:failed', SalesReactionItem::sole()->external_key);
+        $this->assertJournal(StripeEvent::STATE_SKIPPED, StripeEvent::REASON_ALREADY_AN_ITEM);
+    }
+
+    public function test_failed_payment_closes_when_the_buyer_pays_in_a_new_checkout(): void
+    {
+        $this->noInvoices();
+
+        $this->send('payment_intent.payment_failed', $this->intent())->assertOk();
+        $this->send('checkout.session.completed', $this->paidCheckout(['payment_intent' => 'pi_2']))->assertOk();
+
+        $this->assertSame(SalesReactionItem::STATE_RESOLVED, SalesReactionItem::sole()->state);
+        $this->assertSame('paid', SalesReactionItem::sole()->resolution);
+    }
+
+    public function test_payment_of_something_else_than_a_netsendo_product_closes_the_expired_checkout(): void
+    {
+        $this->noInvoices();
+
+        $this->send('checkout.session.expired', $this->checkout())->assertOk();
+        $this->send('charge.succeeded', $this->charge())->assertOk();
+
+        $this->assertSame(SalesReactionItem::STATE_RESOLVED, SalesReactionItem::sole()->state);
+    }
+
+    public function test_late_invoice_failure_closes_when_the_charge_of_the_invoice_arrives(): void
+    {
+        $this->invoiceOfEveryPayment();
+
+        $this->send('invoice.paid', $this->invoice())->assertOk();
+        // Another address and amount: only the invoice ties the two together
+        $this->send('invoice.payment_failed', $this->invoice(['customer_email' => 'billing@example.com', 'amount_remaining' => 4000]))
+            ->assertOk();
+        $this->send('charge.succeeded', $this->charge())->assertOk();
+
+        $this->assertSame(SalesReactionItem::STATE_RESOLVED, SalesReactionItem::sole()->state);
+    }
+
+    public function test_delayed_failure_that_arrives_after_the_buyer_paid_in_another_checkout_opens_nothing(): void
+    {
+        $this->send('checkout.session.completed', $this->paidCheckout())->assertOk();
+        $this->send('checkout.session.async_payment_failed', $this->checkout([
+            'status' => 'complete', 'payment_intent' => 'pi_1', 'created' => now()->subHours(2)->getTimestamp(),
+        ]))->assertOk();
+
+        $this->assertSame(0, SalesReactionItem::count());
+        $this->assertJournal(StripeEvent::STATE_SKIPPED, StripeEvent::REASON_OUT_OF_DATE);
     }
 
     public function test_another_connection_does_not_change_the_item(): void
@@ -308,7 +418,10 @@ class StripeFailedPaymentsTest extends TestCase
 
     private function send(string $type, array $object, ?StripeConnection $to = null): TestResponse
     {
-        return $this->deliver($this->event('evt_' . ++$this->events, $type, $object), $to ?? $this->connection);
+        // The time of the frozen clock: on its own the event takes the real one
+        $event = $this->event('evt_' . ++$this->events, $type, $object, now()->getTimestamp());
+
+        return $this->deliver($event, $to ?? $this->connection);
     }
 
     private function noInvoices(): void
@@ -391,6 +504,11 @@ class StripeFailedPaymentsTest extends TestCase
             'payment_status' => 'unpaid',
             'status' => 'expired',
         ], $values);
+    }
+
+    private function paidCheckout(array $values = []): array
+    {
+        return $this->checkout($values + ['id' => 'cs_2', 'payment_status' => 'paid', 'status' => 'complete']);
     }
 
     private function assertJournal(string $state, ?string $reason = null): void

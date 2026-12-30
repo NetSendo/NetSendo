@@ -90,11 +90,34 @@ class ReactionItemsTest extends TestCase
         $expired('e', ['connectionId' => $connection, 'kind' => SalesReactionItem::KIND_PAYMENT_FAILED]);
 
         $resolved = $this->items()->resolveMatching(
-            $connection, SalesReactionItem::KIND_CHECKOUT_EXPIRED, 'ANNA@example.com', 5000, 'paid'
+            $connection, SalesReactionItem::KIND_CHECKOUT_EXPIRED, 'ANNA@example.com', 5000, 'paid', 'pln', now()
         );
 
         $this->assertSame(1, $resolved);
         $this->assertSame(['d'], SalesReactionItem::where('state', SalesReactionItem::STATE_RESOLVED)->pluck('external_key')->all());
+    }
+
+    public function test_matching_payment_closes_only_what_is_not_newer_than_it_in_its_currency(): void
+    {
+        $connection = DB::table('stripe_connections')->insertGetId(['user_id' => $this->owner->id, 'name' => 'S', 'webhook_key' => 'k']);
+        $paidAt = now()->subDays(3);
+        foreach ([
+            'long_before' => $paidAt->copy()->subDays(20),
+            'within_the_session' => $paidAt->copy()->addHours(24),
+            'later' => $paidAt->copy()->addHours(24)->addSecond(),
+        ] as $key => $occurredAt) {
+            $this->items()->open($this->facts(key: $key, connectionId: $connection, occurredAt: $occurredAt));
+        }
+        $match = fn (string $currency) => $this->items()->resolveMatching(
+            $connection, SalesReactionItem::KIND_PAYMENT_FAILED, 'anna@example.com', 5000, 'paid', $currency, $paidAt
+        );
+
+        $this->assertSame(0, $match('jpy'));
+        $this->assertSame(2, $match('pln'));
+        $this->assertSame(
+            ['later'],
+            SalesReactionItem::where('state', SalesReactionItem::STATE_OPEN)->pluck('external_key')->all()
+        );
     }
 
     public function test_person_is_linked_within_the_account_only(): void

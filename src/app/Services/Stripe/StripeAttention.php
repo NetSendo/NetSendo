@@ -123,20 +123,22 @@ class StripeAttention
 
     private function expiredCheckout(StripeConnection $connection, StripeObject $session, Carbon $at): EventOutcome
     {
-        $email = $this->sessionAddress($session);
-
-        // The buyer may have paid in another session before this one ran out
-        $paidInstead = $email !== null && $this->paidSince($connection, $this->time($session->created ?? $at->getTimestamp()))
-            ->whereRaw('LOWER(customer_email) = ?', [mb_strtolower($email)])
-            ->where('amount', (int) ($session->amount_total ?? 0))
-            ->where('currency', strtoupper($session->currency ?? ''))
-            ->where('payment_kind', '!=', RevenueEvent::PAYMENT_SUBSCRIPTION_RENEWAL)
-            ->exists();
-        if ($paidInstead) {
+        // The payment that was declined in this session waits already
+        $intentId = $this->intentId($session);
+        if ($intentId && $this->items->has("stripe:{$intentId}:failed", $connection->id)) {
+            return EventOutcome::skipped(StripeEvent::REASON_ALREADY_AN_ITEM, $session->id);
+        }
+        if ($this->paidInstead($connection, $session, $at)) {
             return EventOutcome::skipped(StripeEvent::REASON_OUT_OF_DATE, $session->id);
         }
 
-        return $this->openForSession($connection, $session, SalesReactionItem::KIND_CHECKOUT_EXPIRED, 'expired', $at);
+        return $this->openForSession(
+            $connection,
+            $session,
+            SalesReactionItem::KIND_CHECKOUT_EXPIRED,
+            "stripe:{$session->id}:expired",
+            $at
+        );
     }
 
     private function failedCheckout(StripeConnection $connection, StripeObject $session, Carbon $at): EventOutcome
@@ -145,25 +147,49 @@ class StripeAttention
         if ($session->invoice ?? null) {
             return EventOutcome::skipped(StripeEvent::REASON_HANDLED_BY_INVOICE, $session->id);
         }
+        if ($this->paidInstead($connection, $session, $at)) {
+            return EventOutcome::skipped(StripeEvent::REASON_OUT_OF_DATE, $session->id);
+        }
 
-        return $this->openForSession($connection, $session, SalesReactionItem::KIND_PAYMENT_FAILED, 'failed', $at);
+        // The payment intent reports the same failure: both events meet in one item
+        $failed = $this->intentId($session) ?? $session->id;
+
+        return $this->openForSession(
+            $connection,
+            $session,
+            SalesReactionItem::KIND_PAYMENT_FAILED,
+            "stripe:{$failed}:failed",
+            $at
+        );
+    }
+
+    /** The buyer may have paid in another session since this one started. */
+    private function paidInstead(StripeConnection $connection, StripeObject $session, Carbon $at): bool
+    {
+        $email = $this->sessionAddress($session);
+
+        return $email !== null && $this->paidSince($connection, $this->time($session->created ?? $at->getTimestamp()))
+            ->whereRaw('LOWER(customer_email) = ?', [mb_strtolower($email)])
+            ->where('amount', (int) ($session->amount_total ?? 0))
+            ->where('currency', strtoupper($session->currency ?? ''))
+            ->where('payment_kind', '!=', RevenueEvent::PAYMENT_SUBSCRIPTION_RENEWAL)
+            ->exists();
     }
 
     private function openForSession(
         StripeConnection $connection,
         StripeObject $session,
         string $kind,
-        string $keySuffix,
+        string $key,
         Carbon $at
     ): EventOutcome {
-        $intent = $session->payment_intent ?? null;
-        $intentId = is_string($intent) ? $intent : ($intent->id ?? null);
+        $intentId = $this->intentId($session);
 
         return $this->open(
             $connection,
             $session->id,
             $kind,
-            "stripe:{$session->id}:{$keySuffix}",
+            $key,
             $this->payments->ownProduct($connection, $session->metadata['netsendo_product_id'] ?? null),
             email: $this->sessionAddress($session),
             name: $session->customer_details->name ?? null,
@@ -172,6 +198,13 @@ class StripeAttention
             url: $intentId ? $connection->dashboardUrl("payments/{$intentId}") : null,
             at: $at
         );
+    }
+
+    private function intentId(StripeObject $session): ?string
+    {
+        $intent = $session->payment_intent ?? null;
+
+        return is_string($intent) ? $intent : ($intent->id ?? null);
     }
 
     /** An item without an address is one nobody can react to. */

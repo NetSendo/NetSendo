@@ -146,6 +146,8 @@ class StripePayments
             $this->ledger->syncTransaction($transaction);
             if ($transaction->wasRecentlyCreated) {
                 $this->resolveFailure($connection, $transaction->stripe_payment_intent_id);
+                $this->resolveFailure($connection, $transaction->stripe_invoice_id);
+                $this->resolveLeftBehind($connection, $transaction, $transaction->amount, $transaction->currency, $identifiers['paid_at']);
             }
 
             return $transaction;
@@ -252,15 +254,13 @@ class StripePayments
             if ($transaction->firstSeenSession) {
                 // The row of the session may come before the one of its charge
                 $this->resolveFailure($connection, $transaction->stripe_payment_intent_id);
-                if ($transaction->customer_email !== null) {
-                    $this->reactions->resolveMatching(
-                        $connection->id,
-                        SalesReactionItem::KIND_CHECKOUT_EXPIRED,
-                        $transaction->customer_email,
-                        (int) ($session->amount_total ?? 0),
-                        'paid'
-                    );
-                }
+                $this->resolveLeftBehind(
+                    $connection,
+                    $transaction,
+                    (int) ($session->amount_total ?? 0),
+                    $session->currency ?? 'PLN',
+                    Carbon::createFromTimestamp($session->created ?? time())
+                );
             }
 
             return $transaction;
@@ -299,11 +299,43 @@ class StripePayments
         return $invoice ? InvoiceFacts::from($invoice) : null;
     }
 
-    /** A payment that went through after all needs no reaction. */
-    private function resolveFailure(StripeConnection $connection, ?string $paymentIntentId): void
+    /**
+     * A payment that went through after all needs no reaction.
+     *
+     * @param string|null $stripeId the payment intent or the invoice that had failed
+     */
+    private function resolveFailure(StripeConnection $connection, ?string $stripeId): void
     {
-        if ($paymentIntentId) {
-            $this->reactions->resolve("stripe:{$paymentIntentId}:failed", 'paid', $connection->id);
+        if ($stripeId) {
+            $this->reactions->resolve("stripe:{$stripeId}:failed", 'paid', $connection->id);
+        }
+    }
+
+    /**
+     * The buyer may have paid by another attempt than the one that failed or was given up.
+     * A failed renewal is closed by its invoice only.
+     */
+    private function resolveLeftBehind(
+        StripeConnection $connection,
+        StripeTransaction $transaction,
+        int $amount,
+        string $currency,
+        Carbon $paidAt
+    ): void {
+        if ($transaction->customer_email === null) {
+            return;
+        }
+
+        foreach ([SalesReactionItem::KIND_CHECKOUT_EXPIRED, SalesReactionItem::KIND_PAYMENT_FAILED] as $kind) {
+            $this->reactions->resolveMatching(
+                $connection->id,
+                $kind,
+                $transaction->customer_email,
+                $amount,
+                'paid',
+                $currency,
+                $paidAt
+            );
         }
     }
 
