@@ -380,13 +380,108 @@ class StripeSubscriptionStateTest extends TestCase
         ];
     }
 
-    public function test_history_closes_no_item(): void
+    public function test_fixed_end_subscription_cancelled_at_the_period_end_opens_an_item(): void
+    {
+        $values = $this->soldWithAFixedEnd();
+
+        $this->send('customer.subscription.updated', $this->subscription($values + ['cancel_at_period_end' => true]))
+            ->assertOk();
+
+        $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+    }
+
+    public function test_fixed_end_moved_earlier_opens_an_item_and_moved_later_opens_none(): void
+    {
+        $this->soldWithAFixedEnd();
+
+        $this->send(
+            'customer.subscription.updated',
+            $this->subscription(['cancel_at' => now()->addYears(2)->getTimestamp()])
+        )->assertOk();
+        $this->assertSame(0, SalesReactionItem::count());
+
+        $earlier = now()->addMonth();
+        $this->send('customer.subscription.updated', $this->subscription(['cancel_at' => $earlier->getTimestamp()]))
+            ->assertOk();
+
+        $this->assertEquals($earlier, SalesReactionItem::sole()->due_at);
+    }
+
+    public function test_fixed_end_subscription_that_ends_early_opens_an_item(): void
+    {
+        $values = $this->soldWithAFixedEnd();
+
+        $this->travel(3)->months();
+        $this->send('customer.subscription.deleted', $this->subscription($values + ['status' => 'canceled']))
+            ->assertOk();
+
+        $item = SalesReactionItem::sole();
+        $this->assertSame(SalesReactionItem::STATE_OPEN, $item->state);
+        $this->assertNull($item->due_at);
+    }
+
+    public function test_fixed_end_subscription_that_ends_after_its_end_opens_no_item(): void
+    {
+        $values = $this->soldWithAFixedEnd();
+
+        $this->travel(13)->months();
+        $this->send('customer.subscription.deleted', $this->subscription($values + ['status' => 'canceled']))
+            ->assertOk();
+
+        $this->assertSame(0, SalesReactionItem::count());
+    }
+
+    public function test_dismissed_item_stays_dismissed_when_the_end_comes_sooner(): void
+    {
+        $end = ['cancel_at' => now()->addYear()->getTimestamp()];
+        $this->send('customer.subscription.created', $this->subscription())->assertOk();
+        $this->send('customer.subscription.updated', $this->subscription($end))->assertOk();
+        SalesReactionItem::sole()->update(['state' => SalesReactionItem::STATE_DISMISSED]);
+
+        $this->send('customer.subscription.updated', $this->subscription($end + ['cancel_at_period_end' => true]))
+            ->assertOk();
+        $this->send('customer.subscription.deleted', $this->subscription($end + ['status' => 'canceled']))
+            ->assertOk();
+
+        $this->assertSame(SalesReactionItem::STATE_DISMISSED, SalesReactionItem::sole()->state);
+    }
+
+    public function test_history_opens_an_item_for_a_known_subscription_whose_end_became_announced(): void
+    {
+        $this->send('customer.subscription.created', $this->subscription())->assertOk();
+
+        $this->fromHistory($this->subscription(['cancel_at' => now()->addMonth()->getTimestamp()]));
+
+        $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+    }
+
+    public function test_history_closes_the_item_of_a_cancellation_taken_back(): void
     {
         $this->send('customer.subscription.updated', $this->subscription(['cancel_at_period_end' => true]))->assertOk();
 
         $this->fromHistory($this->subscription());
 
-        $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+        $this->assertSame(SalesReactionItem::STATE_RESOLVED, SalesReactionItem::sole()->state);
+        $this->assertSame('kept', SalesReactionItem::sole()->resolution);
+    }
+
+    #[DataProvider('knownSubscriptionsThatEnd')]
+    public function test_history_opens_no_item_for_a_known_subscription_that_ended(array $known): void
+    {
+        $this->send('customer.subscription.created', $this->subscription($known))->assertOk();
+
+        $this->fromHistory($this->subscription(['status' => 'canceled', 'cancel_at_period_end' => true] + $known));
+
+        $this->assertSame('canceled', StripeSubscription::sole()->status);
+        $this->assertSame(0, SalesReactionItem::count());
+    }
+
+    public static function knownSubscriptionsThatEnd(): array
+    {
+        return [
+            'running' => [[]],
+            'sold with a fixed end' => [['cancel_at' => 2_000_000_000]],
+        ];
     }
 
     public function test_price_in_fractions_of_the_smallest_unit_counts_by_its_decimal_amount(): void
@@ -619,6 +714,16 @@ class StripeSubscriptionStateTest extends TestCase
     private function hasKeyOn(string $column): bool
     {
         return collect(Schema::getForeignKeys('stripe_subscriptions'))->contains('columns', [$column]);
+    }
+
+    /** @return array the values of a subscription stored with its end a year ahead, and no item */
+    private function soldWithAFixedEnd(): array
+    {
+        $values = ['cancel_at' => now()->addYear()->getTimestamp()];
+        $this->send('customer.subscription.created', $this->subscription($values))->assertOk();
+        $this->assertSame(0, SalesReactionItem::count());
+
+        return $values;
     }
 
     private function customerIs(array $customer): void

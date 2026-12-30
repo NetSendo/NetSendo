@@ -48,9 +48,9 @@ class StripeSubscriptions
      *
      * @param CarbonInterface $asOf when Stripe reported this state
      * @param StripeObject|null $previous what the event says the changed fields were before
-     * @param bool $fromHistory read from history: an ended subscription opens no item, a
-     *                          running one only when it is cancelled at the end of its
-     *                          period, and no item is closed
+     * @param bool $fromHistory read from history: an ended subscription opens no item, and
+     *                          one seen for the first time only when it is still running
+     *                          and cancelled at the end of its period
      *
      * @throws ApiErrorException when Stripe cannot be asked now
      * @throws StripeConnectionUnusable when Stripe has to be asked and there is no key
@@ -103,6 +103,8 @@ class StripeSubscriptions
 
             $wasAnnounced = !$new && $row->isEndAnnounced();
             $wasCanceled = !$new && $row->status === StripeSubscription::STATUS_CANCELED;
+            $wasAtPeriodEnd = !$new && $row->cancel_at_period_end;
+            $cancelAtBefore = $new ? null : $row->cancel_at;
             $endBefore = $new ? null : $row->announcedEnd();
             if (!$new) {
                 $row->fill($about + $state)->save();
@@ -111,23 +113,29 @@ class StripeSubscriptions
             $key = "stripe:{$id}:canceled";
             $announced = $row->isEndAnnounced();
             $canceled = $row->status === StripeSubscription::STATUS_CANCELED;
-            // A new row may have been announced for long, like a plan sold with a fixed end
-            $becomesAnnounced = $announced && ($new
-                ? $canceled || $row->cancel_at_period_end || $this->announcedJustNow($previous)
-                : !$wasAnnounced);
-            if ($fromHistory) {
-                $becomesAnnounced = $becomesAnnounced && !$canceled && $row->cancel_at_period_end;
+            if ($new) {
+                // It may have been announced for long, like a plan sold with a fixed end. What
+                // history shows for the first time was not watched as it happened
+                $opens = $announced && ($fromHistory
+                    ? !$canceled && $row->cancel_at_period_end
+                    : $canceled || $row->cancel_at_period_end || $this->announcedJustNow($previous));
+            } else {
+                // Announced without an item, an end still matters when it comes sooner than that
+                $sooner = (!$wasAtPeriodEnd && $row->cancel_at_period_end)
+                    || ($cancelAtBefore !== null && (
+                        $row->cancel_at?->lt($cancelAtBefore)
+                        || ($canceled && !$wasCanceled && $asOf->lt($cancelAtBefore))
+                    ));
+                $opens = $announced && (!$wasAnnounced || $sooner) && !($fromHistory && $canceled);
             }
 
-            if ($becomesAnnounced) {
+            if ($opens) {
                 if (!$new) {
                     $this->items->reopen($key, 'kept', $connection->id);
                 }
                 $this->openItem($connection, $row, $key);
             } elseif ($wasAnnounced && !$announced) {
-                if (!$fromHistory) {
-                    $this->items->resolve($key, 'kept', $connection->id);
-                }
+                $this->items->resolve($key, 'kept', $connection->id);
             } elseif (
                 $wasAnnounced
                 && (($canceled && !$wasCanceled) || $row->announcedEnd()?->getTimestamp() !== $endBefore?->getTimestamp())
