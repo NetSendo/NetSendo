@@ -18,9 +18,10 @@ return new class extends Migration
             Schema::create('stripe_events', function (Blueprint $table) {
                 $table->id();
                 $table->foreignId('stripe_connection_id');
-                $table->string('event_id', 64);
+                // Identifiers made by Stripe: a Checkout Session id alone is 66 characters
+                $table->string('event_id', 255);
                 $table->string('type', 80);
-                $table->string('object_id', 64)->nullable();
+                $table->string('object_id', 255)->nullable();
                 $table->timestamp('occurred_at')->useCurrent();
                 $table->string('state', 10);
                 $table->string('reason', 60)->nullable();

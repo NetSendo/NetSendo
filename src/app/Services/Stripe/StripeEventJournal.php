@@ -40,6 +40,7 @@ class StripeEventJournal
                 ['stripe_connection_id' => $connection->id, 'event_id' => $event->id],
                 [
                     'type' => mb_substr($event->type, 0, 80),
+                    'object_id' => $event->data->object->id ?? null,
                     'occurred_at' => Carbon::createFromTimestamp($event->created ?? time())->setTimezone(config('app.timezone')),
                     'state' => StripeEvent::STATE_RECEIVED,
                 ]
@@ -54,8 +55,16 @@ class StripeEventJournal
 
             try {
                 $outcome = $handle();
-            } catch (\Throwable $e) {
+
                 $entry->update([
+                    'state' => $outcome->state,
+                    'reason' => $outcome->reason === null ? null : mb_substr($outcome->reason, 0, 60),
+                    'object_id' => $outcome->objectId ?? $entry->object_id,
+                    'processed_at' => now(),
+                ]);
+            } catch (\Throwable $e) {
+                // What could not be written must not be written with the error
+                $entry->discardChanges()->update([
                     'state' => StripeEvent::STATE_ERROR,
                     // The class only: a message can quote the buyer's address
                     'reason' => mb_substr(class_basename($e), 0, 60),
@@ -63,13 +72,6 @@ class StripeEventJournal
 
                 throw $e;
             }
-
-            $entry->update([
-                'state' => $outcome->state,
-                'reason' => $outcome->reason,
-                'object_id' => $outcome->objectId,
-                'processed_at' => now(),
-            ]);
 
             return $entry;
         });

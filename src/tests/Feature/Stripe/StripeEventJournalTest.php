@@ -101,6 +101,7 @@ class StripeEventJournalTest extends TestCase
         $entry = StripeEvent::sole();
         $this->assertSame(StripeEvent::STATE_ERROR, $entry->state);
         $this->assertSame('RuntimeException', $entry->reason);
+        $this->assertSame('cs_1', $entry->object_id);
         $this->assertSame(1, $entry->attempts);
         $this->assertNull($entry->processed_at);
 
@@ -170,6 +171,65 @@ class StripeEventJournalTest extends TestCase
         $held->release();
         $this->deliver($this->checkout(), $this->connection)->assertOk();
         $this->assertSame(1, StripeTransaction::count());
+    }
+
+    public function test_real_length_session_id_fits_the_journal(): void
+    {
+        // Live and test sessions have 66 characters. Only MySQL refuses what does not fit.
+        $sessionId = 'cs_test_' . str_repeat('a', 58);
+
+        $this->deliver($this->checkout(['id' => $sessionId]), $this->connection)->assertOk();
+
+        $entry = StripeEvent::sole();
+        $this->assertSame(StripeEvent::STATE_ACCEPTED, $entry->state);
+        $this->assertSame($sessionId, $entry->object_id);
+    }
+
+    public function test_long_event_type_is_cut_to_the_column(): void
+    {
+        $type = str_repeat('a', 100);
+
+        $this->deliver($this->event('evt_long', $type, ['id' => 'cus_1']), $this->connection)->assertOk();
+
+        $this->assertSame(substr($type, 0, 80), StripeEvent::sole()->type);
+    }
+
+    public function test_outcome_that_cannot_be_written_is_kept_as_an_error(): void
+    {
+        $failed = false;
+        StripeEvent::updating(function (StripeEvent $entry) use (&$failed) {
+            if (!$failed && $entry->state === StripeEvent::STATE_ACCEPTED) {
+                $failed = true;
+                throw new RuntimeException('not written');
+            }
+        });
+
+        $this->deliver($this->checkout(), $this->connection)->assertStatus(500);
+
+        $entry = StripeEvent::sole();
+        $this->assertSame(StripeEvent::STATE_ERROR, $entry->state);
+        $this->assertSame('RuntimeException', $entry->reason);
+        $this->assertNull($entry->processed_at);
+
+        $this->deliver($this->checkout(), $this->connection)->assertOk();
+
+        $this->assertSame(StripeEvent::STATE_ACCEPTED, StripeEvent::sole()->state);
+        $this->funnels->shouldHaveReceived('processPurchase')->once();
+    }
+
+    public function test_event_on_the_old_and_the_own_address_is_handled_once(): void
+    {
+        $this->connection->update(['answers_legacy_url' => true, 'legacy_webhook_secret' => 'whsec_old']);
+        $event = $this->checkout();
+
+        $this->deliver($event, secret: 'whsec_old')->assertOk();
+        $this->deliver($event, $this->connection)->assertOk();
+
+        $this->assertSame(1, StripeEvent::sole()->attempts);
+        $this->assertSame(1, StripeTransaction::count());
+        Queue::assertPushedTimes(DispatchWebhookJob::class, 1);
+        $this->funnels->shouldHaveReceived('processPurchase')->once();
+        $this->affiliates->shouldHaveReceived('processStripeCheckoutSession')->once();
     }
 
     public function test_events_older_than_90_days_are_pruned(): void
