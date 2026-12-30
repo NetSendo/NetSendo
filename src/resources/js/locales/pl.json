@@ -3768,6 +3768,7 @@
             "live_webinars": "Webinary na żywo (YouTube)",
             "ai_assistants": "Asystenci AI z OpenAI, Anthropic, Gemini i Grok (własne klucze)",
             "brain_chat": "Czat NetSendo Brain (tryb ręczny)",
+            "brain_projects": "Projekty w NetSendo Brain: każdy biznes z własną wiedzą, listami i skrzynką",
             "ai_campaigns_3": "Do 3 kampanii AI (Campaign Architect)",
             "all_integrations": "Wszystkie integracje: SMTP, Gmail, SendGrid, Stripe, Polar, Tpay, WooCommerce, WordPress, Shopify, kalendarze, webhooki, n8n",
             "api_mcp": "Publiczne API i serwer MCP",
@@ -9950,7 +9951,22 @@
             "qs_5": "Gdy zaufasz systemowi — wyłącz dry-run, przełącz wybranych agentów na pełną autonomię i patrz na kartę Przychód.",
             "cta_chat": "Otwórz Chat AI",
             "cta_settings": "Skonfiguruj Brain",
-            "cta_monitor": "Otwórz Monitor"
+            "cta_monitor": "Otwórz Monitor",
+            "projects_title": "Projekty",
+            "projects_intro": "Projekt to jeden z Twoich osobnych biznesów: własny opis i zasady, własna wiedza obok wspólnej, własne listy kontaktów, skrzynki i produkty oraz podłączone narzędzia, z których korzysta. Projekt nadaje Brainowi kierunek, ale go nie zamyka: gdy wskażesz listę innego biznesu, Brain jej użyje, a plan to pokaże. Projekty są w każdym planie, bez limitu liczby.",
+            "projects_state_title": "W którym projekcie jest rozmowa",
+            "projects_state_text": "Automatycznie: Brain rozpoznaje projekt z tego, o co prosisz, przechodzi do innego, gdy wiadomość wyraźnie go dotyczy, i mówi o tym. Wybrany projekt: zostaje, dopóki go nie zmienisz, a Brain tylko proponuje przełączenie. Bez projektu: Brain pracuje na całym koncie. Czat pokazuje, który to stan, i pozwala go zmienić; na Telegramie (GOLD) służy do tego /project.",
+            "projects_defaults_title": "Co Brain bierze w projekcie",
+            "projects_defaults_text": "Czyta opis i zasady projektu, jego wiedzę i wspólną, a wiedzę innego projektu wtedy, gdy Twoja wiadomość go wymienia. Gdy nie wskażesz odbiorców, wybiera tylko z list projektu; projekt bez list nie dostaje wysyłki i Brain o tym mówi. Liczby są liczbami projektu. Liczby z CRM zostają liczbami całego konta i są tak podpisane.",
+            "projects_sender_title": "Z której skrzynki wychodzi poczta",
+            "projects_sender_text": "Nadawca zależy od odbiorców, nie od rozmowy. Gdy któraś lista odbiorców ma własną skrzynkę, Brain żadnej nie ustawia i wysyłka wybiera ze skrzynek list, tak jak dotąd. W innym razie, gdy wszystkie listy odbiorców należą do jednego projektu, Brain bierze domyślną skrzynkę tego projektu, o ile może dziś wysłać taką wiadomość. W pozostałych przypadkach skrzynka jest wybierana tak jak dotąd. Dotyczy to wiadomości, które pisze Brain; Twoje własne kampanie się nie zmieniają.",
+            "projects_limit_title": "Tygodniowy limit wysyłek",
+            "projects_limit_text": "Jedna liczba z ustawień Braina liczy się osobno dla list każdego projektu i osobno dla list bez projektu. Kampanie, które wysyłasz samodzielnie, też się liczą. Kampania do list dwóch projektów liczy się w obu i Brain jej nie wyśle, gdy którykolwiek jest pełny.",
+            "projects_work_title": "Praca w tle (GOLD)",
+            "projects_work_text": "Gdy w Monitorze włączona jest praca w tle, o tym, co Brain robi sam, decydują przełączniki. „Praca ogólna na całym koncie” dotyczy tego, co jest poza projektami. „Brain pracuje sam” przy projekcie dotyczy tego projektu; na początku jest wyłączony, a każdy włączony zwiększa koszt AI. Cele, które ustawisz w projekcie, i zaplanowane już dla niego kampanie są realizowane także przy wyłączonym przełączniku. Jeden raport ma osobną część dla każdego projektu.",
+            "projects_results_title": "Gdzie widać wyniki",
+            "projects_results_text": "Karta i strona projektu pokazują przychód z ostatnich 30 dni i wysyłki z tego tygodnia w zestawieniu z limitem; strona pokazuje też liczbę sprzedaży, cele i ostatnie plany. Monitor można zawęzić do jednego projektu. Sprzedaż trafia do projektu sprzedanego produktu, a w innym razie do projektu list kampanii. Po zmianie list albo produktów projektu dawne sprzedaże są przeliczane w tle; usunięcie listy albo produktu ich nie przenosi.",
+            "projects_link": "Przejdź do projektów"
         },
         "guide_label": "Przewodnik",
         "approvals": {
@@ -10520,11 +10536,11 @@
                 "outside": "Poza projektem"
             },
             "monitor": {
-                "of_project": "Liczby i listy projektu {name}. CRM liczy się zawsze dla całego konta.",
-                "of_none": "Liczby dotyczą całego konta. Listy pokazują tylko to, co nie ma projektu.",
+                "of_project": "Liczby, zadania, cele, zatwierdzenia i dziennik projektu {name}. CRM liczy się zawsze dla całego konta.",
+                "of_none": "Liczby dotyczą całego konta. Zadania, cele, zatwierdzenia i dziennik pokazują tylko to, co nie ma projektu.",
                 "whole_account": "całe konto",
                 "general_work": "Praca ogólna na całym koncie",
-                "general_work_hint": "Gdy to wyłączysz, Brain nie szuka sam zadań poza Twoimi projektami. Cele, które ustawisz samodzielnie, działają dalej w obu przypadkach."
+                "general_work_hint": "Gdy to wyłączysz, Brain nie szuka sam zadań poza Twoimi projektami. Cele, które sam ustawisz, realizuje dalej."
             }
         }
     },

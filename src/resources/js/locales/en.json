@@ -6337,6 +6337,7 @@
             "live_webinars": "Live webinars (YouTube)",
             "ai_assistants": "AI assistants with OpenAI, Anthropic, Gemini and Grok (your own keys)",
             "brain_chat": "NetSendo Brain chat (manual mode)",
+            "brain_projects": "Projects in NetSendo Brain: each business with its own knowledge, lists and mailbox",
             "ai_campaigns_3": "Up to 3 AI campaigns (Campaign Architect)",
             "all_integrations": "All integrations: SMTP, Gmail, SendGrid, Stripe, Polar, Tpay, WooCommerce, WordPress, Shopify, calendars, webhooks, n8n",
             "api_mcp": "Public API and MCP server",
@@ -9955,7 +9956,22 @@
             "qs_5": "Once you trust the system — disable dry-run, switch selected agents to full autonomy and watch the Revenue card.",
             "cta_chat": "Open AI Chat",
             "cta_settings": "Configure Brain",
-            "cta_monitor": "Open Monitor"
+            "cta_monitor": "Open Monitor",
+            "projects_title": "Projects",
+            "projects_intro": "A project is one of your separate businesses: its own description and rules, its own knowledge next to the shared one, its own contact lists, mailboxes and products, and the connected tools it uses. A project steers Brain, it does not wall it in: when you name a list of another business, Brain uses it, and the plan says so. Every licence plan has projects, with no limit on their number.",
+            "projects_state_title": "Which project a conversation is in",
+            "projects_state_text": "Automatic: Brain recognises the project from what you ask, moves to another one when a message is clearly about it, and tells you. A chosen project: it stays until you change it, and Brain only offers to switch. No project: Brain works on the whole account. The chat shows the state and lets you change it; on Telegram (GOLD) use /project.",
+            "projects_defaults_title": "What Brain takes inside a project",
+            "projects_defaults_text": "It reads the project's description and rules, its knowledge and the shared one, and another project's knowledge when your message names that project. When you name no recipients, it picks only from the project's lists; a project without lists gets no send, and Brain says so. Numbers are the project's. CRM numbers stay those of the whole account and are marked so.",
+            "projects_sender_title": "Which mailbox the mail leaves from",
+            "projects_sender_text": "The sender follows the recipients, not the conversation. When a recipient list has a mailbox of its own, Brain sets none, and the sending chooses from the lists’ mailboxes as it always did. Otherwise, when all the recipient lists belong to one project, Brain takes that project's default mailbox, if it can send that message today. In any other case the mailbox is chosen as it always was. This is about messages Brain writes; your own campaigns do not change.",
+            "projects_limit_title": "The weekly send limit",
+            "projects_limit_text": "The one number from Brain's settings counts separately for the lists of each project, and separately for the lists of no project. Campaigns you send yourself count too. A campaign to lists of two projects counts in both, and Brain does not send it when either is full.",
+            "projects_work_title": "Background work (GOLD)",
+            "projects_work_text": "With background work on in the Monitor, two kinds of switch decide what Brain does on its own. “General work on the whole account” covers what is outside your projects. “Brain works by itself” on a project covers that project; it is off at first, and each one switched on adds AI cost. Goals you set in a project, and campaigns already planned for it, go on with its switch off. One report has a part for each project.",
+            "projects_results_title": "Where the results show",
+            "projects_results_text": "A project's card and page show its revenue of the last 30 days and this week's sends against the limit; the page also shows the number of sales, the goals and the last plans. The Monitor can be narrowed to one project. A sale goes to the project of the product sold, otherwise to that of the campaign's lists. Changing a project's lists or products works past sales out again in the background; deleting a list or product does not move them.",
+            "projects_link": "Open Projects"
         },
         "guide_label": "Guide",
         "approvals": {
@@ -10525,8 +10541,8 @@
                 "outside": "Outside the project"
             },
             "monitor": {
-                "of_project": "Numbers and lists of project {name}. The CRM always counts for the whole account.",
-                "of_none": "The numbers are those of the whole account. The lists show only what has no project.",
+                "of_project": "Numbers, tasks, goals, approvals and the log of project {name}. The CRM always counts for the whole account.",
+                "of_none": "The numbers are those of the whole account. Tasks, goals, approvals and the log show only what has no project.",
                 "whole_account": "whole account",
                 "general_work": "General work on the whole account",
                 "general_work_hint": "When this is off, Brain does not look for things to do outside your projects on its own. Goals you set yourself keep running either way."

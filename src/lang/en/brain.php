@@ -723,7 +723,7 @@ return [
             'rules' => 'rules',
             'default_mailbox_id' => 'default mailbox',
             'brand_id' => 'brand',
-            'autonomous' => 'background work',
+            'autonomous' => 'Brain works by itself',
             'archived' => 'archived',
             'knowledge' => 'knowledge',
             'project_id' => 'project',
@@ -747,8 +747,8 @@ return [
         'no_lists' => 'Project :name has no contact lists, so nothing was sent. Add lists to the project or name the lists in the request.',
         // The suggested campaign, when its numbers are not those of the whole account
         'suggested' => [
-            'of_project' => 'Project :name has :lists lists with :count subscribers and no campaigns in the last 7 days.',
-            'general' => 'Outside the projects that Brain works on by itself, there are :lists lists with :count subscribers and no campaigns in the last 7 days.',
+            'of_project' => 'Project :name has :lists list with :count subscribers and no campaigns in the last 7 days.|Project :name has :lists lists with :count subscribers and no campaigns in the last 7 days.',
+            'general' => 'Outside the projects that Brain works on by itself, there is :lists list with :count subscribers and no campaigns in the last 7 days.|Outside the projects that Brain works on by itself, there are :lists lists with :count subscribers and no campaigns in the last 7 days.',
         ],
         // Lines of a plan, its approval and its report
         'sender' => 'Sender: :address',

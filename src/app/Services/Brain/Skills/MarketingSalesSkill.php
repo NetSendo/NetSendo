@@ -190,8 +190,8 @@ class MarketingSalesSkill
                     'title' => __('brain.suggested.campaign_title', ['count' => $totalSubscribers]),
                     // Says whose numbers these are when they are not those of the whole account
                     'description' => match (true) {
-                        $project !== null => __('brain.projects.suggested.of_project', ['name' => $project->name, ...$numbers]),
-                        $picked !== null => __('brain.projects.suggested.general', $numbers),
+                        $project !== null => trans_choice('brain.projects.suggested.of_project', $listCount, ['name' => $project->name, ...$numbers]),
+                        $picked !== null => trans_choice('brain.projects.suggested.general', $listCount, $numbers),
                         default => __('brain.suggested.campaign_desc', $numbers),
                     },
                     'priority' => 'high',

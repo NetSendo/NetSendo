@@ -216,7 +216,7 @@ return [
             'sections' => [
                 'marketing' => ['email_sms', 'lists_forms_templates', 'automations_funnels', 'stats'],
                 'crm' => ['crm', 'live_webinars'],
-                'ai' => ['ai_assistants', 'brain_chat', 'ai_campaigns_3'],
+                'ai' => ['ai_assistants', 'brain_chat', 'brain_projects', 'ai_campaigns_3'],
                 'integrations' => ['all_integrations', 'api_mcp', 'affiliate'],
                 'team' => ['team_one', 'community_support'],
             ],

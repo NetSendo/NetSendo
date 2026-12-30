@@ -723,7 +723,7 @@ return [
             'rules' => 'Regeln',
             'default_mailbox_id' => 'Standard-Postfach',
             'brand_id' => 'Marke',
-            'autonomous' => 'Hintergrundarbeit',
+            'autonomous' => 'Brain arbeitet selbstständig',
             'archived' => 'Archiv',
             'knowledge' => 'Wissen',
             'project_id' => 'Projekt',
@@ -747,8 +747,8 @@ return [
         'no_lists' => 'Das Projekt :name hat keine Kontaktlisten, daher wurde nichts gesendet. Fügen Sie dem Projekt Listen hinzu oder nennen Sie die Listen in der Anfrage.',
         // The suggested campaign, when its numbers are not those of the whole account
         'suggested' => [
-            'of_project' => 'Das Projekt :name hat :lists Listen mit :count Abonnenten und in den letzten 7 Tagen keine Kampagne.',
-            'general' => 'Außerhalb der Projekte, an denen Brain selbstständig arbeitet, gibt es :lists Listen mit :count Abonnenten und in den letzten 7 Tagen keine Kampagne.',
+            'of_project' => 'Das Projekt :name hat :lists Liste mit :count Abonnenten und in den letzten 7 Tagen keine Kampagne.|Das Projekt :name hat :lists Listen mit :count Abonnenten und in den letzten 7 Tagen keine Kampagne.',
+            'general' => 'Außerhalb der Projekte, an denen Brain selbstständig arbeitet, gibt es :lists Liste mit :count Abonnenten und in den letzten 7 Tagen keine Kampagne.|Außerhalb der Projekte, an denen Brain selbstständig arbeitet, gibt es :lists Listen mit :count Abonnenten und in den letzten 7 Tagen keine Kampagne.',
         ],
         // Lines of a plan, its approval and its report
         'sender' => 'Absender: :address',

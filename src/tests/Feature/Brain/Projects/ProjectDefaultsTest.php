@@ -640,7 +640,7 @@ class ProjectDefaultsTest extends TestCase
 
         $this->assertSame([$loose->id], $campaign['parameters']['list_ids']);
         $this->assertSame(
-            'Outside the projects that Brain works on by itself, there are 1 lists with 12 subscribers and no campaigns in the last 7 days.',
+            'Outside the projects that Brain works on by itself, there is 1 list with 12 subscribers and no campaigns in the last 7 days.',
             $campaign['description'],
         );
 

@@ -5564,6 +5564,7 @@
             "live_webinars": "Live-Webinare (YouTube)",
             "ai_assistants": "KI-Assistenten mit OpenAI, Anthropic, Gemini und Grok (eigene Schlüssel)",
             "brain_chat": "NetSendo-Brain-Chat (manueller Modus)",
+            "brain_projects": "Projekte in NetSendo Brain: jedes Geschäft mit eigenem Wissen, eigenen Listen und eigenem Postfach",
             "ai_campaigns_3": "Bis zu 3 KI-Kampagnen (Campaign Architect)",
             "all_integrations": "Alle Integrationen: SMTP, Gmail, SendGrid, Stripe, Polar, Tpay, WooCommerce, WordPress, Shopify, Kalender, Webhooks, n8n",
             "api_mcp": "Öffentliche API und MCP-Server",
@@ -9182,7 +9183,22 @@
             "qs_5": "Wenn du dem System vertraust — Dry-Run aus, ausgewählte Agenten auf volle Autonomie und die Umsatzkarte beobachten.",
             "cta_chat": "KI-Chat öffnen",
             "cta_settings": "Brain konfigurieren",
-            "cta_monitor": "Monitor öffnen"
+            "cta_monitor": "Monitor öffnen",
+            "projects_title": "Projekte",
+            "projects_intro": "Ein Projekt ist eines deiner getrennten Geschäfte: eigene Beschreibung und Regeln, eigenes Wissen neben dem gemeinsamen, eigene Kontaktlisten, Postfächer und Produkte sowie die verbundenen Tools, die es nutzt. Ein Projekt gibt Brain die Richtung vor, sperrt es aber nicht ein: Nennst du eine Liste eines anderen Geschäfts, nutzt Brain sie, und der Plan zeigt das. Projekte gibt es in jedem Lizenzplan, ohne Begrenzung der Anzahl.",
+            "projects_state_title": "In welchem Projekt ein Gespräch ist",
+            "projects_state_text": "Automatisch: Brain erkennt das Projekt an deiner Anfrage, wechselt, wenn eine Nachricht eindeutig ein anderes betrifft, und sagt dir das. Gewähltes Projekt: Es bleibt, bis du es änderst; Brain bietet nur den Wechsel an. Ohne Projekt: Brain arbeitet für das gesamte Konto. Der Chat zeigt den Zustand und lässt ihn ändern; in Telegram (GOLD) mit /project.",
+            "projects_defaults_title": "Was Brain in einem Projekt nimmt",
+            "projects_defaults_text": "Es liest Beschreibung und Regeln des Projekts, dessen Wissen und das gemeinsame, und das Wissen eines anderen Projekts, wenn deine Nachricht dieses nennt. Nennst du keine Empfänger, wählt es nur aus den Listen des Projekts; ein Projekt ohne Listen bekommt keinen Versand, und Brain sagt das. Die Zahlen sind die des Projekts. CRM-Zahlen bleiben die des gesamten Kontos und sind so gekennzeichnet.",
+            "projects_sender_title": "Von welchem Postfach die E-Mail kommt",
+            "projects_sender_text": "Der Absender richtet sich nach den Empfängern, nicht nach dem Gespräch. Hat eine Empfängerliste ein eigenes Postfach, legt Brain keines fest, und der Versand wählt wie bisher aus den Postfächern der Listen. Sonst nimmt Brain, wenn alle Empfängerlisten zu einem Projekt gehören, dessen Standardpostfach, sofern es diese Nachricht heute senden kann. In allen anderen Fällen wird das Postfach wie bisher gewählt. Das gilt für Nachrichten, die Brain schreibt; deine eigenen Kampagnen ändern sich nicht.",
+            "projects_limit_title": "Das wöchentliche Versandlimit",
+            "projects_limit_text": "Die eine Zahl aus den Brain-Einstellungen zählt getrennt für die Listen jedes Projekts und getrennt für die Listen ohne Projekt. Selbst versendete Kampagnen zählen mit. Eine Kampagne an Listen zweier Projekte zählt in beiden, und Brain versendet sie nicht, wenn eines voll ist.",
+            "projects_work_title": "Arbeit im Hintergrund (GOLD)",
+            "projects_work_text": "Ist die Hintergrundarbeit im Monitor eingeschaltet, bestimmen Schalter, was Brain selbst tut. „Allgemeine Arbeit für das gesamte Konto“ betrifft alles außerhalb deiner Projekte. „Brain arbeitet selbstständig“ an einem Projekt betrifft dieses Projekt; er ist zunächst aus, und jeder eingeschaltete erhöht die KI-Kosten. Ziele, die du in einem Projekt setzt, und dafür bereits geplante Kampagnen laufen auch bei ausgeschaltetem Schalter weiter. Ein Bericht enthält einen Teil je Projekt.",
+            "projects_results_title": "Wo die Ergebnisse stehen",
+            "projects_results_text": "Karte und Seite eines Projekts zeigen den Umsatz der letzten 30 Tage und die Sendungen dieser Woche im Verhältnis zum Limit; die Seite zeigt außerdem die Zahl der Verkäufe, die Ziele und die letzten Pläne. Der Monitor lässt sich auf ein Projekt eingrenzen. Ein Verkauf gehört zum Projekt des verkauften Produkts, sonst zu dem der Listen der Kampagne. Änderst du Listen oder Produkte eines Projekts, werden frühere Verkäufe im Hintergrund neu zugeordnet; das Löschen einer Liste oder eines Produkts verschiebt sie nicht.",
+            "projects_link": "Zu den Projekten"
         },
         "guide_label": "Leitfaden",
         "approvals": {
@@ -9752,8 +9768,8 @@
                 "outside": "Außerhalb des Projekts"
             },
             "monitor": {
-                "of_project": "Zahlen und Listen des Projekts {name}. Das CRM zählt immer für das gesamte Konto.",
-                "of_none": "Die Zahlen gelten für das gesamte Konto. Die Listen zeigen nur, was zu keinem Projekt gehört.",
+                "of_project": "Zahlen, Aufgaben, Ziele, Freigaben und Protokoll des Projekts {name}. Das CRM zählt immer für das gesamte Konto.",
+                "of_none": "Die Zahlen gelten für das gesamte Konto. Aufgaben, Ziele, Freigaben und Protokoll zeigen nur, was zu keinem Projekt gehört.",
                 "whole_account": "gesamtes Konto",
                 "general_work": "Allgemeine Arbeit für das gesamte Konto",
                 "general_work_hint": "Ist dies ausgeschaltet, sucht Brain außerhalb Ihrer Projekte nicht selbst nach Aufgaben. Ziele, die Sie selbst setzen, laufen in beiden Fällen weiter."

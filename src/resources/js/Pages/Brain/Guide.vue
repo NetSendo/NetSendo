@@ -3,6 +3,7 @@ import { computed } from "vue";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import { Head, Link } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
+import ProjectGuide from "@/Components/Brain/Projects/ProjectGuide.vue";
 
 const { t } = useI18n();
 
@@ -188,6 +189,8 @@ const quickStart = computed(() => [
                     💡 {{ t("brain.guide.modes_note", "Tryb ustawisz globalnie lub osobno dla każdego agenta — np. analizy w pełni automatyczne, a kampanie za zatwierdzeniem. Do tego tryb symulacji (dry-run), w którym nic nie zostaje wysłane.") }}
                 </p>
             </div>
+
+            <ProjectGuide />
 
             <!-- Agents -->
             <div>
