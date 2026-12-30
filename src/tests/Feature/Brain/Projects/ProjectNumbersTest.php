@@ -26,6 +26,7 @@ use App\Models\RevenueEvent;
 use App\Models\Subscriber;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Agents\AnalyticsAgent;
 use App\Services\Brain\Agents\CampaignAgent;
 use App\Services\Brain\Agents\CrmAgent;
@@ -36,6 +37,7 @@ use App\Services\Brain\AllocationService;
 use App\Services\Brain\CampaignCalendarService;
 use App\Services\Brain\GoalOutcomeService;
 use App\Services\Brain\GoalPlanner;
+use App\Services\Brain\PerformanceLearner;
 use App\Services\Brain\PerformanceTracker;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectLists;
@@ -639,6 +641,191 @@ class ProjectNumbersTest extends TestCase
         $average = fn () => (float) AiPerformanceSnapshot::getUserBenchmarks($this->user->id)['avg_open_rate'];
 
         $this->assertSame([10.0, 40.0, 25.0], [CurrentProject::run($gapli, $average), CurrentProject::run($shop, $average), $average()]);
+    }
+
+    // --- What was learned from sent campaigns ---
+
+    /** @param  list<int>  $hours  one measured campaign for each, sent on that hour of the day */
+    private function learned(?BrainProject $project, array $hours, float $openRate, string $agent, string $worked): void
+    {
+        foreach ($hours as $i => $hour) {
+            $sentAt = now()->startOfWeek()->subWeeks($i + 1)->addDays($project ? 1 : 3)->setTime($hour, 0);
+            $this->snapshot($project, 'News', $openRate, [
+                'agent_type' => $agent, 'campaign_sent_at' => $sentAt, 'what_worked' => [$worked],
+                'benchmark_comparison' => ['open_rate' => ['diff' => 5]],
+                'experiment_dimensions' => ['send_hour' => $hour, 'send_day' => $sentAt->format('l')],
+            ]);
+        }
+    }
+
+    public function test_the_learned_signals_and_the_best_hour_are_the_projects(): void
+    {
+        [$gapli, $shop] = $this->twoBusinesses();
+        $this->learned($gapli, [9, 9, 9], 20, 'campaign', 'Short subject lines');
+        $this->learned($shop, [18, 18, 18], 50, 'message', 'Photos of products');
+        $learner = app(PerformanceLearner::class);
+        $signals = function (?BrainProject $project) use ($learner) {
+            $signals = CurrentProject::run($project, fn () => $learner->getTuningSignals($this->user));
+
+            return [$signals['total_campaigns_analyzed'], $signals['avg_rates']['open_rate'], $signals['best_hours'][0]['hour'], array_column($signals['winning_types'], 'type')];
+        };
+        $best = fn (?BrainProject $project) => CurrentProject::run($project, fn () => $learner->getBestSendTime($this->user));
+
+        $this->assertSame([3, 20.0, 9, ['campaign']], $signals($gapli));
+        $this->assertSame([3, 50.0, 18, ['message']], $signals($shop));
+        $this->assertSame([6, 35.0, 18], array_slice($signals(null), 0, 3));
+
+        $this->assertSame([9, 3], [$best($gapli)['hour'], $best($gapli)['sample']]);
+        $this->assertSame([18, 3], [$best($shop)['hour'], $best($shop)['sample']]);
+        $this->assertSame([18, 6], [$best(null)['hour'], $best(null)['sample']]);
+    }
+
+    public function test_a_project_with_too_few_campaigns_learned_nothing_yet(): void
+    {
+        [$gapli, $shop] = $this->twoBusinesses();
+        $this->learned($gapli, [9, 9], 20, 'campaign', 'Short subject lines');
+        $this->learned($shop, [18, 18, 18, 18], 50, 'message', 'Photos of products');
+        $learner = app(PerformanceLearner::class);
+
+        $this->assertSame(['has_data' => false], CurrentProject::run($gapli, fn () => $learner->getTuningSignals($this->user)));
+        $this->assertNull(CurrentProject::run($gapli, fn () => $learner->getBestSendTime($this->user)));
+        $this->assertSame(6, $learner->getTuningSignals($this->user)['total_campaigns_analyzed']);
+        $this->assertSame(6, $learner->getBestSendTime($this->user)['sample']);
+    }
+
+    public function test_the_readers_of_the_learned_signals_get_the_projects(): void
+    {
+        [$gapli, $shop] = $this->twoBusinesses();
+        $new = $this->project('New');
+        $this->learned($gapli, [9, 9, 9], 20, 'campaign', 'Short subject lines');
+        $this->learned($shop, [18, 18, 18], 50, 'message', 'Photos of products');
+        $settings = AiBrainSettings::getForUser($this->user->id);
+        $readers = [
+            'analyzer' => fn (?BrainProject $project) => $this->in($project, app(SituationAnalyzer::class), 'gatherContext', $this->user, $settings)['performance_insights'] ?? '',
+            'calendar' => function (?BrainProject $project) {
+                $this->prompts = [];
+                CurrentProject::run($project, fn () => app(CampaignCalendarService::class)->generateWeeklyPlan($this->user));
+
+                return $this->prompts[0];
+            },
+            'scorer' => function (?BrainProject $project) {
+                $signals = $this->in($project, app(TaskScorer::class), 'gatherPerformanceSignals', $this->user);
+
+                return app(PerformanceLearner::class)->formatAsPromptContext($signals);
+            },
+        ];
+
+        foreach ($readers as $name => $read) {
+            $own = $read($gapli);
+            $this->assertStringContainsString('(from 3 recent campaigns)', $own, $name);
+            $this->assertStringContainsString('Best send hours: 9:00', $own, $name);
+            $this->assertStringNotContainsString('18:00', $own, $name);
+            $this->assertStringNotContainsString('recent campaigns) ---', $read($new), $name);
+            $this->assertStringContainsString('(from 6 recent campaigns)', $read(null), $name);
+        }
+    }
+
+    // --- The context the agents get for a task of a run ---
+
+    private function autoContext(?BrainProject $project, string $agent): array
+    {
+        return CurrentProject::run($project, fn () => app(AgentOrchestrator::class)->gatherAutoContext($this->user, $agent));
+    }
+
+    private function abTest(string $status, array $lists): void
+    {
+        AbTest::create([
+            'message_id' => $this->campaign('Tested', $lists)->id, 'user_id' => $this->user->id, 'name' => 'Test', 'status' => $status,
+            'test_type' => 'subject', 'winning_metric' => 'open_rate', 'sample_percentage' => 20, 'test_duration_hours' => 24,
+        ]);
+    }
+
+    public function test_the_context_of_the_agents_is_the_projects(): void
+    {
+        [$gapli, $shop, $list, $shopList] = $this->twoBusinesses();
+        $this->leaves($list);
+        $this->crm();
+        foreach ([$gapli, $shop, null] as $project) {
+            $this->plan($project, 'completed')->update(['title' => 'Topic of '.($project?->name ?? 'none')]);
+        }
+        $this->abTest('running', [$list]);
+        $this->abTest('completed', []);
+        $this->abTest('running', [$shopList]);
+
+        $own = $this->autoContext($gapli, 'analytics');
+
+        $this->assertSame(6, $own['total_subscribers']);
+        $this->assertSame(['Gapli list', 'Loose', 'Shop list'], array_column($own['lists'], 'name'), 'every list, the own ones first');
+        $this->assertSame(['Topic of GAPLI'], $own['recent_topics']);
+        $this->assertSame([1, 1, 1], [$own['hot_leads'], $own['open_deals'], $own['total_contacts']]);
+        $this->assertSame('hot_leads, open_deals and total_contacts are CRM numbers (whole account)', $own['crm_note']);
+        $this->assertSame(['running' => 1, 'completed' => 1], $own['ab_tests'], 'a draft without a list yet counts too');
+        $this->assertSame(0, $own['automations']['total']);
+
+        // No CRM numbers, no note
+        $this->assertArrayNotHasKey('crm_note', $this->autoContext($gapli, 'campaign'));
+
+        // The model reads it in the prompt of the plan
+        $this->prompts = [];
+        CurrentProject::run($gapli, fn () => app(AgentOrchestrator::class)->executeCronTask(
+            ['agent' => 'segmentation', 'title' => 'Tag people', 'action' => 'Tag people', 'parameters' => []],
+            $this->user,
+        ));
+        $this->assertStringContainsString('CRM numbers (whole account)"', implode("\n", $this->prompts));
+    }
+
+    /** The whole array, so that nothing is added, renamed or moved. */
+    private function accountContext(array $lists): array
+    {
+        return [
+            'lists' => $lists,
+            'total_subscribers' => array_sum(array_column($lists, 'subscribers_count')),
+            'recent_topics' => ['First topic', 'Second topic'],
+            'hot_leads' => 1,
+            'open_deals' => 1,
+            'total_contacts' => 1,
+            'automations' => ['total' => 0, 'active' => 0, 'rules' => []],
+            'ab_tests' => ['running' => 2, 'completed' => 0],
+        ];
+    }
+
+    public function test_the_context_of_the_agents_is_unchanged_without_projects(): void
+    {
+        [$big, $small] = [$this->listIn(null, 'Big', 3), $this->listIn(null, 'Small', 2)];
+        $this->leaves($small);
+        $this->crm();
+        $this->plan(null, 'completed')->update(['title' => 'First topic']);
+        $this->plan(null, 'completed')->update(['title' => 'Second topic']);
+        $this->abTest('running', [$big]);
+        $this->abTest('running', []);
+
+        $this->assertSame(
+            json_encode($this->accountContext([
+                ['id' => $big->id, 'name' => 'Big', 'subscribers_count' => 3],
+                ['id' => $small->id, 'name' => 'Small', 'subscribers_count' => 2],
+            ])),
+            json_encode($this->autoContext(null, 'analytics')),
+        );
+    }
+
+    public function test_the_context_of_the_agents_is_unchanged_without_a_current_project(): void
+    {
+        $gapli = $this->project('GAPLI');
+        [$own, $loose] = [$this->listIn($gapli, 'Gapli list', 3), $this->listIn(null, 'Loose', 2)];
+        $this->leaves($own);
+        $this->crm();
+        $this->plan($gapli, 'completed')->update(['title' => 'First topic']);
+        $this->plan(null, 'completed')->update(['title' => 'Second topic']);
+        $this->abTest('running', [$own]);
+        $this->abTest('running', [$loose]);
+
+        $this->assertSame(
+            json_encode($this->accountContext([
+                ['id' => $own->id, 'name' => 'Gapli list', 'subscribers_count' => 3, 'suffix' => ' [project: GAPLI]'],
+                ['id' => $loose->id, 'name' => 'Loose', 'subscribers_count' => 2],
+            ])),
+            json_encode($this->autoContext(null, 'analytics')),
+        );
     }
 
     public function test_research_tasks_say_that_the_crm_is_the_whole_accounts(): void

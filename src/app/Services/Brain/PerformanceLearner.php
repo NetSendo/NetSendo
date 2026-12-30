@@ -16,6 +16,9 @@ use Illuminate\Support\Facades\Log;
  * - Top-performing campaign types
  * - Underperforming audiences
  *
+ * In a project only its own campaigns are learned from. One with too few of them has learned nothing
+ * yet, like a new account: what works for another business is no guide for this one.
+ *
  * These signals are injected into SituationAnalyzer, CampaignCalendarService,
  * and TaskScorer to create a closed-loop learning system.
  */
@@ -39,6 +42,7 @@ class PerformanceLearner
     public function getTuningSignals(User $user): array
     {
         $snapshots = AiPerformanceSnapshot::forUser($user->id)
+            ->ofCurrentProject()
             ->recent(self::ANALYSIS_WINDOW_DAYS)
             ->orderByDesc('captured_at')
             ->limit(50)
@@ -71,6 +75,7 @@ class PerformanceLearner
     public function getBestSendTime(User $user): ?array
     {
         $snapshots = AiPerformanceSnapshot::forUser($user->id)
+            ->ofCurrentProject()
             ->recent(self::ANALYSIS_WINDOW_DAYS)
             ->whereNotNull('experiment_dimensions')
             ->get();

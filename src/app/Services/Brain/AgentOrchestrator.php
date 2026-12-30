@@ -13,6 +13,7 @@ use App\Models\AiGoal;
 use App\Models\AiIntegration;
 use App\Models\BrainOperatorTask;
 use App\Models\BrainProject;
+use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\AI\ChatGptPlan\PlanException;
@@ -2678,7 +2679,10 @@ PROMPT;
                 ...array_filter(['suffix' => $projectLists->suffix($l)]),
             ])->toArray();
 
-            $context['total_subscribers'] = $lists->sum('subscribers_count');
+            // The sum counts a person once per list, also after they left it
+            $context['total_subscribers'] = $projectLists->pickingFor($user)
+                ? $projectLists->onProjectLists(Subscriber::where('user_id', $user->id))->count()
+                : $lists->sum('subscribers_count');
         } catch (\Exception $e) {
             $context['lists'] = [];
             $context['total_subscribers'] = 0;
@@ -2687,6 +2691,7 @@ PROMPT;
         // Recent campaign topics to avoid repetition
         try {
             $recentPlans = AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('agent_type', 'campaign')
                 ->where('created_at', '>=', now()->subDays(14))
                 ->pluck('title')
@@ -2708,6 +2713,11 @@ PROMPT;
                     ->count();
                 $context['total_contacts'] = \App\Models\CrmContact::where('user_id', $user->id)
                     ->count();
+
+                // The CRM belongs to no project. A key of its own, so the names of the counts stay
+                if ($ofCrm = ProjectContext::wholeAccount($user)) {
+                    $context['crm_note'] = "hot_leads, open_deals and total_contacts are CRM numbers{$ofCrm}";
+                }
             } catch (\Exception $e) {
                 // CRM tables may not exist
             }
@@ -2755,8 +2765,14 @@ PROMPT;
         // A/B test context
         if (in_array($agentName, ['campaign', 'message', 'analytics'])) {
             try {
-                $runningTests = \App\Models\AbTest::forUser($user->id)->running()->count();
-                $completedTests = \App\Models\AbTest::forUser($user->id)->completed()->count();
+                // As the campaign agent lists them
+                $projectLists = app(ProjectLists::class);
+                $tests = \App\Models\AbTest::forUser($user->id)->when(
+                    $projectLists->pickingFor($user),
+                    fn ($query) => $query->whereHas('message', fn ($message) => $projectLists->onProjectListsOrNone($message)),
+                );
+                $runningTests = (clone $tests)->running()->count();
+                $completedTests = (clone $tests)->completed()->count();
                 $context['ab_tests'] = [
                     'running' => $runningTests,
                     'completed' => $completedTests,
