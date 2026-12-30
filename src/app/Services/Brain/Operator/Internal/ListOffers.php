@@ -2,7 +2,6 @@
 
 namespace App\Services\Brain\Operator\Internal;
 
-use App\Models\BrainProject;
 use App\Models\PolarProduct;
 use App\Models\StripeProduct;
 use App\Models\TpayProduct;
@@ -44,9 +43,12 @@ final class ListOffers extends ReadTool
         $project = $this->projects->find($owner->id, CurrentProject::id());
 
         // Asked for by themselves, so that the limit cannot push one of them out
-        $offers = $project
-            ? $this->offers($owner, $project, own: true)->concat($this->offers($owner, $project, own: false))
-            : $this->offers($owner);
+        if ($project) {
+            $assigned = $this->resources->assigned($project);
+            $offers = $this->offers($owner, $assigned, own: true)->concat($this->offers($owner, $assigned, own: false));
+        } else {
+            $offers = $this->offers($owner);
+        }
 
         if ($offers->isEmpty()) {
             return self::NOTHING;
@@ -60,15 +62,16 @@ final class ListOffers extends ReadTool
     /**
      * The offers as the model reads them, each provider's by name.
      *
-     * @param  ?bool  $own  only the project's products, or only the others; all without a project
+     * @param  ?array<string, int[]>  $assigned  what the project holds, by type; null without a project
+     * @param  bool  $own  only the project's products, or only the others
      * @return Collection<int, string>
      */
-    private function offers(User $owner, ?BrainProject $project = null, ?bool $own = null): Collection
+    private function offers(User $owner, ?array $assigned = null, bool $own = true): Collection
     {
-        return collect(self::PRODUCTS)->flatMap(function (string $model, string $provider) use ($owner, $project, $own) {
+        return collect(self::PRODUCTS)->flatMap(function (string $model, string $provider) use ($owner, $assigned, $own) {
             $products = $model::forUser($owner->id)
                 ->active()
-                ->when($project, fn ($query) => $query->whereIn('id', $this->resources->ids($project, "{$provider}_product"), not: ! $own))
+                ->when($assigned !== null, fn ($query) => $query->whereIn('id', $assigned["{$provider}_product"], not: ! $own))
                 ->orderBy('name')
                 ->orderBy('id')
                 ->limit(self::LIMIT + 1)

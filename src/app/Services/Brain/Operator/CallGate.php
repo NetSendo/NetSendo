@@ -64,7 +64,8 @@ final class CallGate
         $stored = $tool->kind === ResolvedTool::EXTERNAL ? BrainConnectionTool::find($tool->connectionToolId) : null;
         $schema = $tool->kind === ResolvedTool::EXTERNAL
             ? $stored?->input_schema
-            : $this->internalTools->find((string) $tool->internalKey)?->spec()->schema;
+            // With the owner, as the toolbox was built: an argument may be declared only for some
+            : $this->internalTools->find((string) $tool->internalKey)?->spec($task->user)->schema;
 
         $errors = $this->argumentErrors($schema ?? [], $call);
         $recipientFields = $level === ToolLevel::Send

@@ -17,8 +17,10 @@ use App\Services\Brain\Operator\ToolboxBuilder;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectResources;
 use App\Services\Brain\Tools\Enums\ToolLevel;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\Feature\Brain\Operator\Concerns\RunsOperatorTasks;
 use Tests\Feature\Brain\Projects\Concerns\WorksWithProjects;
@@ -395,6 +397,51 @@ PROMPT;
         $this->assertSame([['{"source":"[project: GAPLI] Gapli price","text":"Gapli price"}', false]], $this->results());
     }
 
+    /**
+     * The search called by the model, so through the gate.
+     *
+     * @return array{list<string>, bool} the lines of the result, sorted, and whether it is an error
+     */
+    private function askedByTheModel(?BrainProject $project, mixed $allProjects): array
+    {
+        $task = $this->startIn($project);
+        $this->model->then($this->calls(['ns_search_knowledge', ['query' => 'price', 'all_projects' => $allProjects]]), $this->says('Done'));
+        $this->advance($task);
+
+        [[$text, $isError]] = $this->results();
+        $lines = explode("\n", $text);
+        sort($lines);
+
+        return [$lines, $isError];
+    }
+
+    public function test_a_task_may_ask_for_the_knowledge_of_all_projects(): void
+    {
+        [$gapli, $netsendo] = [$this->project('GAPLI'), $this->project('NetSendo')];
+        $this->entry('Gapli price', $gapli);
+        $this->entry('NetSendo price', $netsendo);
+
+        $this->assertSame([[
+            '{"source":"[project: GAPLI] Gapli price","text":"Gapli price"}',
+            '{"source":"[project: NetSendo] NetSendo price","text":"NetSendo price"}',
+        ], false], $this->askedByTheModel($gapli, true));
+
+        // The schema the model was given says boolean, and the gate holds it to that
+        [$lines, $isError] = $this->askedByTheModel($gapli, 'true');
+        $this->assertTrue($isError);
+        $this->assertSame(['The arguments are not valid. all_projects: must be boolean, string given'], $lines);
+    }
+
+    public function test_without_projects_all_projects_is_an_unknown_argument(): void
+    {
+        $this->entry('Shared price', null);
+
+        // As any argument the tool does not declare: let through by the gate and ignored
+        foreach ([true, 'true', 'anything'] as $value) {
+            $this->assertSame([['{"source":"Shared price","text":"Shared price"}'], false], $this->askedByTheModel(null, $value));
+        }
+    }
+
     public function test_search_knowledge_of_an_account_without_projects_is_as_before(): void
     {
         $this->entry('Shared price', null);
@@ -449,6 +496,22 @@ PROMPT;
         $this->assertSame('Zebra', $this->rows($result)[0]['name']);
         $this->assertSame('Product 001', $this->rows($result)[1]['name']);
         $this->assertStringEndsWith("\nThere are more offers than shown here.", $result);
+    }
+
+    public function test_list_offers_reads_the_resources_of_the_project_once(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $this->resources()->sync($gapli, 'stripe_product', [$this->product(StripeProduct::class, 'Course')->id]);
+        $this->resources()->forget($this->user->id);
+        $queries = 0;
+        DB::listen(function (QueryExecuted $query) use (&$queries) {
+            $queries += (int) str_contains($query->sql, 'brain_project_resources');
+        });
+
+        $this->runTool('list_offers', [], $gapli);
+
+        // The project's own resources, then whose each provider's products are
+        $this->assertSame(4, $queries);
     }
 
     public function test_list_offers_of_an_account_without_projects_is_as_before(): void
