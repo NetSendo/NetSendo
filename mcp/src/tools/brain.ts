@@ -48,6 +48,13 @@ interface ApiProject {
   autonomous: boolean;
   archived: boolean;
   counts: Record<string, number>;
+  // Not for an archived project
+  stats?: {
+    revenue_30d: Array<{ currency: string; amount: number }>;
+    sales_30d: number;
+    sends_this_week: number;
+    sends_limit: number | null;
+  };
 }
 
 interface Paginated<T> {
@@ -57,10 +64,10 @@ interface Paginated<T> {
   total: number;
 }
 
-/** By type of resource: the ids that exist, and what could be assigned and where it is now */
+/** By type of resource: the ids that exist, and (with brain:write) what could be assigned and where it is now */
 interface ApiProjectResources {
   assigned: Record<string, number[]>;
-  options: Record<string, Array<{ id: number; name: string; detail: string; project: string | null; default?: boolean }>>;
+  options?: Record<string, Array<{ id: number; name: string; detail: string; project: string | null; default?: boolean }>>;
 }
 
 /** A Brain reply waits for an AI model, sometimes with several agent steps. */
@@ -320,13 +327,13 @@ Requires brain:write.`,
 
   server.tool(
     'list_brain_projects',
-    `List Brain's projects: the separate businesses of the owner. A project gives Brain its own description, rules, knowledge and default mailbox; it steers Brain and does not forbid anything. Each project has id, name, aliases, description, rules, default_mailbox_id, brand_id, autonomous, archived and counts. Requires brain:read.`,
+    `List Brain's projects: the separate businesses of the owner. A project gives Brain its own description, rules, knowledge and default mailbox; it steers Brain and does not forbid anything. Each project has id, name, aliases, description, rules, default_mailbox_id, brand_id, autonomous, archived and counts; unless archived also stats: revenue_30d by currency, sales_30d, sends_this_week and sends_limit (null = no limit). Requires brain:read.`,
     {
       active: z.boolean().optional().describe('Only projects that are not archived'),
     },
     async ({ active }) => {
       try {
-        // Sent as 1: the API does not read the text "true" of a query string as a boolean
+        // Left out rather than sent as false: without it the API gives the archived ones too
         return ok(await api.request<{ projects: ApiProject[] }>('get', '/brain/projects', { params: active ? { active: 1 } : {} }));
       } catch (error) {
         return fail(error);
@@ -407,7 +414,7 @@ Requires brain:write.`,
 
   server.tool(
     'get_brain_project_resources',
-    `Read what belongs to a Brain project: its contact lists, mailboxes, products and tool connections. assigned holds the ids of the project by type: list, mailbox, stripe_product, polar_product, tpay_product, connection. options names, by the same types, everything that can be assigned: id, name, detail and project: the name of the other project that holds it, never an id (several names joined by ", " for a tool connection), or null. A mailbox option also has default: true if it is this project's default sending mailbox. A list, mailbox or product belongs to at most one project; a tool connection may serve several. Requires brain:read.`,
+    `Read what belongs to a Brain project: its contact lists, mailboxes, products and tool connections. assigned holds the ids of the project by type: list, mailbox, stripe_product, polar_product, tpay_product, connection. options is there only for a key with brain:write and names, by the same types, everything that can be assigned: id, name, detail and project: the name of the other project that holds it, never an id (several names joined by ", " for a tool connection), or null. A mailbox option also has default: true if it is this project's default sending mailbox. A list, mailbox or product belongs to at most one project; a tool connection may serve several. Requires brain:read.`,
     {
       project_id: z.number().int().describe('Project ID (from list_brain_projects)'),
     },

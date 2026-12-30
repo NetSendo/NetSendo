@@ -438,7 +438,7 @@ A project is one of the owner's separate businesses, with its own description, r
 | `get_brain_project`           | One project                                                                                   |
 | `create_brain_project`        | Create a project: `name`, and optionally aliases, description, rules, mailbox, brand          |
 | `update_brain_project`        | Change the fields you pass; `archived` archives (keeps project and knowledge) or restores     |
-| `get_brain_project_resources` | Lists, mailboxes, products and tool connections of a project, and what can be assigned        |
+| `get_brain_project_resources` | Lists, mailboxes, products and tool connections of a project; with `brain:write` also what can be assigned |
 | `set_brain_project_resources` | Replace them by type; a list, mailbox or product moves from the project that held it          |
 | `delete_brain_project`        | Delete for good, only with the user's explicit decision; its `knowledge` is shared or deleted |
 
