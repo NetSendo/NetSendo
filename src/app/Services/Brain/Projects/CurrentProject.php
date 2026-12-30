@@ -42,16 +42,17 @@ final class CurrentProject
 
     /**
      * Like run(), for a stored id. A deleted project runs as none; an archived one as itself,
-     * because work that was started for it still belongs to it.
+     * because work that was started for it still belongs to it. A project of another account is
+     * not refused here: an id from a request goes through ProjectDirectory::find() and run().
      *
      * @template T
      *
      * @param  callable(): T  $callback
      * @return T
      */
-    public static function runId(?int $projectId, callable $callback): mixed
+    public static function runId(?int $projectId, callable $callback, ?bool $background = null): mixed
     {
-        return self::run($projectId === null ? null : BrainProject::find($projectId), $callback);
+        return self::run($projectId === null ? null : BrainProject::find($projectId), $callback, $background);
     }
 
     /**

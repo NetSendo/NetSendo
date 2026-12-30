@@ -110,14 +110,21 @@ class BrainProjectController extends Controller
         return response()->json(['project' => self::present($project)]);
     }
 
-    /** What belongs to the project, and what could. */
+    /**
+     * What belongs to the project, and what could.
+     *
+     * The options name every list, mailbox, product and tool server of the account, so over the
+     * public API only a key that may assign them gets them.
+     */
     public function resources(Request $request, int $id): JsonResponse
     {
         $project = $this->ownProject($request, $id);
+        // Put there by ApiKeyAuth, over anything the caller sent under this name
+        $maySeeOptions = ! $request->routeIs('api.v1.*') || $request->input('api_key')->hasPermission('brain:write');
 
         return response()->json([
             'assigned' => $this->resources->assignedExisting($project),
-            'options' => $this->resources->options($project),
+            ...$maySeeOptions ? ['options' => $this->resources->options($project)] : [],
         ]);
     }
 
@@ -220,7 +227,8 @@ class BrainProjectController extends Controller
             'aliases' => array_values($project->aliases ?? []),
             'description' => $project->description,
             'rules' => $project->rules,
-            'default_mailbox_id' => $project->default_mailbox_id === null ? null : (int) $project->default_mailbox_id,
+            // Through the relation: a deleted mailbox leaves its id behind, which no save would accept
+            'default_mailbox_id' => $project->defaultMailbox?->id,
             'brand_id' => $project->brand_id === null ? null : (int) $project->brand_id,
             'autonomous' => $project->autonomous,
             'archived' => $project->archived_at !== null,
@@ -338,6 +346,7 @@ class BrainProjectController extends Controller
     {
         $projects = BrainProject::forUser($request->user()->id)
             ->when($activeOnly, fn ($query) => $query->active())
+            ->with('defaultMailbox:id')
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get();
@@ -381,13 +390,20 @@ class BrainProjectController extends Controller
                 ...($project ? ['sometimes'] : []),
                 'required', 'string', 'max:'.BrainProject::NAME_MAX,
                 function (string $attribute, mixed $value, Closure $fail) use ($userId, $project) {
-                    if (is_string($value) && $this->nameTaken($userId, $value, $project)) {
+                    if (is_string($value) && ($this->nameTaken($userId, $value, $project) || $this->isAliasOfAnother($userId, $value, $project))) {
                         $fail('validation.unique')->translate();
                     }
                 },
             ],
             'aliases' => 'nullable|array|max:10',
-            'aliases.*' => 'string|min:2|max:80',
+            'aliases.*' => [
+                'string', 'min:2', 'max:80',
+                function (string $attribute, mixed $value, Closure $fail) use ($userId, $project) {
+                    if (is_string($value) && $this->isNameOfAnother($userId, $value, $project)) {
+                        $fail('validation.unique')->translate();
+                    }
+                },
+            ],
             'description' => 'nullable|string|max:'.BrainProject::DESCRIPTION_MAX,
             'rules' => 'nullable|string|max:'.BrainProject::RULES_MAX,
             'default_mailbox_id' => [
@@ -477,20 +493,48 @@ class BrainProjectController extends Controller
 
     /**
      * MySQL's unique index ignores case and accents and SQLite's ignores neither, so the check
-     * is made here. Only Latin letters lose their accents: other alphabets have no safe plain form.
+     * is made here.
      */
     private function nameTaken(int $userId, string $name, ?BrainProject $except): bool
     {
-        $fold = fn (string $value) => preg_replace_callback(
+        return BrainProject::forUser($userId)
+            ->when($except, fn ($query) => $query->whereKeyNot($except->id))
+            ->pluck('name')
+            ->contains(fn (string $other) => $this->plain($other) === $this->plain($name));
+    }
+
+    /**
+     * A word that is one project's name and another's alias would name both, and recognition would
+     * then take neither, without a word. Two projects may share an alias.
+     */
+    private function isNameOfAnother(int $userId, string $alias, ?BrainProject $except): bool
+    {
+        return $this->activeOthers($userId, $except)
+            ->contains(fn (BrainProject $other) => $this->plain($other->name) === $this->plain($alias));
+    }
+
+    /** The other half of isNameOfAnother(). */
+    private function isAliasOfAnother(int $userId, string $name, ?BrainProject $except): bool
+    {
+        return $this->activeOthers($userId, $except)
+            ->flatMap(fn (BrainProject $other) => is_array($other->aliases) ? $other->aliases : [])
+            ->contains(fn (mixed $alias) => is_string($alias) && $this->plain($alias) === $this->plain($name));
+    }
+
+    /** @return Collection<int, BrainProject> the projects recognition can take, without the one that is saved */
+    private function activeOthers(int $userId, ?BrainProject $except): Collection
+    {
+        return app(ProjectDirectory::class)->active($userId)->where('id', '!=', $except?->id);
+    }
+
+    /** For comparing names. Only Latin letters lose their accents: other alphabets have no safe plain form. */
+    private function plain(string $value): string
+    {
+        return preg_replace_callback(
             '/\p{Latin}/u',
             fn (array $letter) => Str::ascii($letter[0]),
             mb_strtolower(trim($value)),
         );
-
-        return BrainProject::forUser($userId)
-            ->when($except, fn ($query) => $query->whereKeyNot($except->id))
-            ->pluck('name')
-            ->contains(fn (string $other) => $fold($other) === $fold($name));
     }
 
     /** Saves the project. A default mailbox that was just chosen and that no project holds becomes its own. */

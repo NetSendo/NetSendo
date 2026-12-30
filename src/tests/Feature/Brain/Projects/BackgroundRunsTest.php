@@ -11,6 +11,7 @@ use App\Models\AiGoal;
 use App\Models\AiIntegration;
 use App\Models\AiPendingApproval;
 use App\Models\AiPerformanceSnapshot;
+use App\Models\ApiKey;
 use App\Models\BrainProject;
 use App\Models\ContactList;
 use App\Models\CrmContact;
@@ -514,9 +515,34 @@ class BackgroundRunsTest extends TestCase
         $this->assertNull($this->promptOfRun($netsendo));
     }
 
+    public static function accountsWithoutActiveProjects(): array
+    {
+        return ['no project at all' => [false], 'only an archived one' => [true]];
+    }
+
+    /** Without an active project the panel has no switch to bring general work back with. */
+    #[DataProvider('accountsWithoutActiveProjects')]
+    public function test_the_switch_of_general_work_counts_only_beside_an_active_project(bool $archived): void
+    {
+        $settings = $this->settings();
+        $settings->update(['general_work_enabled' => false]);
+        if ($archived) {
+            $this->project('Old', ['autonomous' => true, 'archived_at' => now()]);
+        }
+        $this->fakeBackgroundModel();
+
+        $this->assertSame([['project' => null, 'initiative' => true]], app(ProjectRuns::class)->for($this->user, $settings));
+        $this->runCron();
+
+        $this->assertNotNull($this->promptWith(self::ANALYSIS));
+        $this->assertNotNull($this->promptWith(self::CALENDAR));
+        $this->assertCount(1, $this->sentWith('CRON Report'));
+    }
+
     public function test_with_general_work_off_only_the_owners_goals_move(): void
     {
         $this->settings()->update(['general_work_enabled' => false]);
+        $this->project('Shop');
         $this->listIn(null, 'Newsletter', 20);
         $goal = $this->goal(null);
         $entry = $this->dueEntry(null);
@@ -531,9 +557,9 @@ class BackgroundRunsTest extends TestCase
         $this->assertSame([$goal->id], AiGoal::pluck('id')->all());
         $this->assertNotNull($this->settings()->last_cron_run_at);
 
-        // The report has the goals and says nothing of tasks nobody looked for
+        // The report has the goals and the calendar, and says nothing of tasks nobody looked for
         $this->assertSame(
-            ["🧠 *Brain CRON Report*\n\n🎯 *1 goals continued*\n  ▶️ Grow the newsletter (0%)\n\n⏰ Next run: ~11:00"],
+            ["🧠 *Brain CRON Report*\n\n🎯 *1 goals continued*\n  ▶️ Grow the newsletter (0%)\n\n📅 *Campaign calendar*\n  📩 Planned — handed over for approval\n\n⏰ Next run: ~11:00"],
             $this->sentWith('CRON Report'),
         );
     }
@@ -603,6 +629,63 @@ class BackgroundRunsTest extends TestCase
         $this->assertSame([[$big->id]], $audience($gapli));
     }
 
+    /** The approval mode: the plan is made in the background and runs hours later, from a job. */
+    public function test_an_approved_plan_of_general_work_still_leaves_those_lists_alone(): void
+    {
+        $gapli = $this->project('GAPLI', ['autonomous' => true]);
+        $this->listIn($gapli, 'GAPLI big', 90);
+        $loose = $this->listIn(null, 'Loose', 10);
+        $this->fakeBackgroundModel();
+        $this->runCron();
+        $plan = AiActionPlan::whereNull('brain_project_id')->orderBy('id')->firstOrFail();
+        $this->assertSame('pending_approval', $plan->status);
+
+        $this->actingAs($this->user)
+            ->postJson(route('brain.api.plans.approve', $plan->id), ['approved' => true])->assertOk();
+
+        $this->assertSame('completed', $plan->fresh()->status);
+        $this->assertSame([$loose->id], $plan->steps()->first()->result['selected_lists']);
+        $this->assertFalse(CurrentProject::inBackground());
+    }
+
+    public function test_a_plan_asked_for_in_the_chat_may_take_any_list(): void
+    {
+        $gapli = $this->project('GAPLI', ['autonomous' => true]);
+        $big = $this->listIn($gapli, 'GAPLI big', 90);
+        $plan = $this->planIn(null, 'campaign', [['select_audience', []]]);
+
+        app(AgentOrchestrator::class)->executePlan($plan, $this->user);
+
+        $this->assertContains($big->id, $plan->steps()->first()->result['selected_lists']);
+    }
+
+    public function test_that_a_plan_is_background_work_is_kept_only_with_projects_and_never_shown(): void
+    {
+        $this->listIn(null, 'Loose', 10);
+        $this->fakeBackgroundModel();
+        $this->runCron();
+        $this->assertSame([['steps']], AiActionPlan::all()->map(fn (AiActionPlan $plan) => array_keys($plan->plan_data))->unique()->values()->all());
+
+        $this->project('Shop');
+        $this->travel(2)->hours();
+        $this->runCron();
+        $plan = AiActionPlan::latest('id')->first();
+        $this->assertTrue($plan->madeInBackground());
+
+        $key = ApiKey::generate($this->user->id, 'Reader', ['brain:read'])['key'];
+        foreach ([
+            $this->withToken($key)->getJson("/api/v1/brain/plans/{$plan->id}")->assertOk()->json(),
+            $this->withToken($key)->getJson('/api/v1/brain/plans')->assertOk()->json('data.0'),
+            $this->actingAs($this->user)->getJson(route('brain.api.plans.index'))->assertOk()->json('data.0'),
+        ] as $shown) {
+            $this->assertSame($plan->id, $shown['id']);
+            $this->assertSame(['steps'], array_keys($shown['plan_data']));
+        }
+        $this->assertStringNotContainsString('background', json_encode(AgentOrchestrator::planCard($plan)));
+        // Showing it does not take it away
+        $this->assertTrue($plan->fresh()->madeInBackground());
+    }
+
     // --- Limits of one cycle ---
 
     public function test_the_limits_of_a_cycle_are_those_of_one_run(): void
@@ -648,6 +731,25 @@ class BackgroundRunsTest extends TestCase
         $this->assertSame(['draft', 'draft', 'draft', 'draft'], $status($held));
         $this->assertSame(['pending_approval'], $status([$ofShop]));
         $this->assertSame(['pending_approval', 'pending_approval', 'draft'], $status($loose));
+    }
+
+    public function test_entries_of_a_full_week_take_no_place_in_the_calendar(): void
+    {
+        $shop = $this->project('Shop');
+        foreach (range(1, 5) as $i) {
+            $this->dueEntry($shop, "Sent {$i}", ['status' => 'completed']);
+        }
+        foreach (range(1, 3) as $i) {
+            $held[] = $this->dueEntry($shop, "Held {$i}", ['planned_date' => now()->subDays(3)]);
+        }
+        $loose = $this->dueEntry(null, 'Loose');
+
+        $this->artisan('brain:run-cron')
+            ->expectsOutputToContain('3 calendar entries skipped — weekly limit (5) reached.')
+            ->assertSuccessful();
+
+        $this->assertSame(['draft', 'draft', 'draft'], array_map(fn (AiCampaignCalendar $entry) => $entry->fresh()->status, $held));
+        $this->assertSame('pending_approval', $loose->fresh()->status);
     }
 
     public function test_a_due_entry_of_a_switched_off_project_runs_in_that_project(): void
@@ -920,24 +1022,51 @@ class BackgroundRunsTest extends TestCase
         $this->assertSame([], $this->telegram);
     }
 
-    public function test_what_ends_the_command_in_a_later_run_does_not_repeat_the_first_one(): void
+    public function test_an_error_in_a_run_stops_neither_the_next_run_nor_the_report(): void
     {
-        $gapli = $this->project('GAPLI', ['autonomous' => true]);
+        $a = $this->project('Alpha', ['autonomous' => true, 'sort_order' => 1]);
+        $b = $this->project('Beta', ['autonomous' => true, 'sort_order' => 2]);
         $this->fakeBackgroundModel();
-        $this->breakRunsOf(fn (?int $projectId) => $projectId === $gapli->id, new Error('Out of the catch'));
+        $this->breakRunsOf(fn (?int $projectId) => $projectId === $a->id, new Error('Not an exception'));
 
-        try {
-            $this->artisan('brain:run-cron')->run();
-            $this->fail('The error was caught');
-        } catch (Error $error) {
-            $this->assertSame('Out of the catch', $error->getMessage());
-        }
+        $this->runCron();
 
+        $this->assertSame([null, $b->id], $this->projectsOf(AiActionPlan::class));
+        $error = AiBrainActivityLog::where('event_type', 'cron_error')->sole();
+        $this->assertSame([$a->id, ['error' => 'Not an exception']], [$error->brain_project_id, $error->metadata]);
+        $this->assertCount(1, $this->sentWith('CRON Report'));
+
+        // The cycle counts as done, so what the other runs did is not repeated
         $this->assertNotNull($this->settings()->last_cron_run_at);
         $asked = count($this->prompts);
         $this->travel(5)->minutes();
         $this->runCron();
         $this->assertCount($asked, $this->prompts);
+    }
+
+    public function test_an_error_around_the_runs_of_one_account_does_not_stop_the_next_account(): void
+    {
+        $next = $this->brainUser();
+        AiBrainSettings::getForUser($next->id)->update(['cron_enabled' => true, 'cron_interval_minutes' => 60]);
+        $this->fakeBackgroundModel();
+        $runs = app(ProjectRuns::class);
+        // Asked for once per account, before any run of it
+        $this->app->bind(ProjectRuns::class, function () use ($runs) {
+            static $broken = false;
+            if (! $broken) {
+                $broken = true;
+                throw new Error('Not an exception');
+            }
+
+            return $runs;
+        });
+
+        $this->runCron();
+
+        $error = AiBrainActivityLog::where('event_type', 'cron_error')->sole();
+        $this->assertSame([$this->user->id, ['error' => 'Not an exception']], [$error->user_id, $error->metadata]);
+        $this->assertNull($this->settings()->last_cron_run_at);
+        $this->assertNotNull(AiBrainSettings::getForUser($next->id)->fresh()->last_cron_run_at);
     }
 
     public function test_the_time_is_written_after_the_first_run_that_finishes(): void

@@ -534,7 +534,8 @@ class BrainController extends Controller
     public function bulkMoveKnowledge(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $request->validate([
-            'ids' => 'required|array|min:1',
+            // One query takes them all, and MySQL limits the values of a query
+            'ids' => 'required|array|min:1|max:1000',
             'ids.*' => 'integer',
             'project_id' => ['present', 'nullable', $this->activeProject($request, $projects)],
         ]);
@@ -1314,8 +1315,11 @@ class BrainController extends Controller
     {
         $chosen = $this->chosenProject($request, $projects);
 
-        // NO_PROJECT is no id
-        return CurrentProject::runId($chosen ?: null, fn () => $this->monitorData($request, $projects, $chosen));
+        // NO_PROJECT is no id, so it finds none
+        return CurrentProject::run(
+            $projects->find($request->user()->id, $chosen),
+            fn () => $this->monitorData($request, $projects, $chosen),
+        );
     }
 
     /** @param  ?int  $chosen  as chosenProject() gives it, for the lists; the numbers follow the current project */
@@ -1647,9 +1651,9 @@ class BrainController extends Controller
      */
     public function kpi(Request $request, ProjectDirectory $projects): JsonResponse
     {
-        // NO_PROJECT is no id
-        return CurrentProject::runId(
-            $this->chosenProject($request, $projects) ?: null,
+        // NO_PROJECT is no id, so it finds none
+        return CurrentProject::run(
+            $projects->find($request->user()->id, $this->chosenProject($request, $projects)),
             fn () => $this->kpiFigures($request->user()),
         );
     }

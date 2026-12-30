@@ -1222,7 +1222,7 @@ PROMPT;
         return CurrentProject::runId($plan->brain_project_id, fn () => TaskTokenBudget::run(
             $user,
             fn () => $this->runPlan($plan, $user),
-        ));
+        ), $plan->madeInBackground() ?: null);
     }
 
     /**

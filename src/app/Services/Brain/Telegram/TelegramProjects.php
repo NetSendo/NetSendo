@@ -135,7 +135,7 @@ final class TelegramProjects
         $fold = fn (string $name) => mb_strtolower(Str::squish($name));
         $typed = $fold($argument);
 
-        $exact = $this->directory->active($user->id)->filter(fn (BrainProject $project) => collect([$project->name, ...$project->aliases ?? []])
+        $exact = $this->directory->active($user->id)->filter(fn (BrainProject $project) => collect([$project->name, ...is_array($project->aliases) ? $project->aliases : []])
             ->contains(fn (mixed $name) => is_string($name) && $fold($name) === $typed));
 
         return $exact->isNotEmpty() ? $exact->values() : $this->directory->named($user->id, $argument);

@@ -86,7 +86,8 @@ class RunBrainCronCommand extends Command
                 if ($this->processUserCron($orchestrator, $user, $setting)) {
                     $processed++;
                 }
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
+                // An Error as well: it must not end the command for the accounts after this one
                 $this->logFailure($user, $e);
             }
         }
@@ -96,7 +97,7 @@ class RunBrainCronCommand extends Command
     }
 
     /** @param  ?BrainProject  $project  whose run failed */
-    private function logFailure(User $user, \Exception $e, ?BrainProject $project = null): void
+    private function logFailure(User $user, \Throwable $e, ?BrainProject $project = null): void
     {
         $whose = "user #{$user->id}" . ($project ? ", project {$project->name}" : '');
         $this->error("[Brain CRON] Error for {$whose}: {$e->getMessage()}");
@@ -156,8 +157,8 @@ class RunBrainCronCommand extends Command
                 if ($part !== null) {
                     $parts[] = ['project' => $project, 'text' => $part];
                 }
-            } catch (\Exception $e) {
-                // The other runs go on, and what they did is still reported
+            } catch (\Throwable $e) {
+                // The other runs go on, also after an Error, and what they did is still reported
                 $this->logFailure($user, $e, $project);
             }
         }
@@ -827,22 +828,6 @@ class RunBrainCronCommand extends Command
     ): array {
         $executed = [];
 
-        try {
-            $dueEntries = AiCampaignCalendar::forUser($user->id)
-                ->where('status', 'draft')
-                ->where('planned_date', '<=', now()->endOfDay())
-                ->inAnyProject(app(ProjectRuns::class)->looksAfter($user, $run))
-                ->orderBy('planned_date')
-                ->limit(3) // Safety: max 3 per run
-                ->get();
-        } catch (\Exception $e) {
-            return []; // Table may not exist
-        }
-
-        if ($dueEntries->isEmpty()) {
-            return [];
-        }
-
         // Check weekly send limits from strategy
         $strategy = $settings->getStrategyForAgent('campaign');
         $maxPerWeek = $strategy['max_sends_per_week'] ?? 5;
@@ -853,13 +838,46 @@ class RunBrainCronCommand extends Command
         $remainingSlots = [];
         $skippedCount = 0;
 
+        try {
+            $due = AiCampaignCalendar::forUser($user->id)
+                ->where('status', 'draft')
+                ->where('planned_date', '<=', now()->endOfDay())
+                ->inAnyProject(app(ProjectRuns::class)->looksAfter($user, $run));
+
+            // One row per project (or none) that has something due
+            $numbers = (clone $due)
+                ->groupBy('brain_project_id')
+                ->selectRaw('brain_project_id, count(*) as number')
+                ->get();
+            $open = [];
+
+            foreach ($numbers as $row) {
+                $left = max(0, $maxPerWeek - AiCampaignCalendar::forUser($user->id)
+                    ->where('status', 'completed')
+                    ->where('planned_date', '>=', $weekStart)
+                    ->inProject($row->brain_project_id)
+                    ->count());
+                $remainingSlots[(int) $row->brain_project_id] = $left;
+
+                if ($left === 0) {
+                    $skippedCount += (int) $row->number;
+                } else {
+                    $open[] = $row->brain_project_id;
+                }
+            }
+
+            // Left out before the limit: entries that have to wait must not take the places of others
+            $dueEntries = $open === [] ? collect() : $due
+                ->inAnyProject($open)
+                ->orderBy('planned_date')
+                ->limit(3) // Safety: max 3 per run
+                ->get();
+        } catch (\Exception $e) {
+            return []; // Table may not exist
+        }
+
         foreach ($dueEntries as $entry) {
             $group = (int) $entry->brain_project_id;
-            $remainingSlots[$group] ??= max(0, $maxPerWeek - AiCampaignCalendar::forUser($user->id)
-                ->where('status', 'completed')
-                ->where('planned_date', '>=', $weekStart)
-                ->inProject($entry->brain_project_id)
-                ->count());
 
             if ($remainingSlots[$group] === 0) {
                 $skippedCount++;

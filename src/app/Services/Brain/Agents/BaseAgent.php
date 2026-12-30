@@ -14,6 +14,8 @@ use App\Services\AI\ChatGptPlan\PlanException;
 use App\Services\AI\ChatGptPlan\PlanState;
 use App\Services\Brain\KnowledgeBaseService;
 use App\Services\Brain\PlaybookService;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Brain\Projects\ProjectSender;
 use App\Services\Brain\WebResearchService;
@@ -343,7 +345,11 @@ abstract class BaseAgent
             'intent' => mb_strcut($intent, 0, 60_000, 'UTF-8'),
             'title' => $title,
             'description' => $description,
-            'plan_data' => ['steps' => $steps, ...$this->aboutProjects($user, $steps)],
+            'plan_data' => [
+                'steps' => $steps,
+                ...$this->aboutProjects($user, $steps),
+                ...CurrentProject::inBackground() && app(ProjectDirectory::class)->hasAny($user->id) ? [AiActionPlan::BACKGROUND => true] : [],
+            ],
             'work_mode' => $settings->work_mode,
             'status' => 'draft',
             'total_steps' => count($steps),

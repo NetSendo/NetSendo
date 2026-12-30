@@ -56,7 +56,7 @@ final class ProjectSender
      * first send alone can fill the daily limit, and the old address must not follow to other lists.
      * A changed project default or a list moved meanwhile is not seen: the old mailbox stays.
      *
-     * @param  Closure(): int[]  $currentListIds  read only when the answer depends on them
+     * @param  Closure(): int[]  $currentListIds  also the deleted ones; read only when the answer depends on them
      * @param  int[]  $newListIds
      * @return array{0: ?int, 1: bool} the mailbox, and whether the rule wrote it now
      */
@@ -70,7 +70,8 @@ final class ProjectSender
         }
 
         if ($message->mailbox_id) {
-            $lists = $this->listsOf($user, $currentListIds());
+            // A deleted list still tells whose mailbox was written: its project keeps it
+            $lists = $this->listsOf($user, $currentListIds(), withDeleted: true);
 
             if (! $lists || (int) $message->mailbox_id !== $this->projectDefault($user, $lists)) {
                 return $kept;
@@ -82,11 +83,13 @@ final class ProjectSender
         return [$mailboxId, $mailboxId !== null];
     }
 
-    /** The lists of these ids, or null when one of them is not an existing list of the user. */
-    private function listsOf(User $user, array $listIds): ?Collection
+    /** The lists of these ids, or null when one of them is no list of the user. */
+    private function listsOf(User $user, array $listIds, bool $withDeleted = false): ?Collection
     {
         $listIds = array_values(array_unique(array_map('intval', $listIds)));
-        $lists = ContactList::where('user_id', $user->id)->whereIn('id', $listIds)->get();
+        $lists = ContactList::where('user_id', $user->id)->whereIn('id', $listIds)
+            ->when($withDeleted, fn ($query) => $query->withTrashed())
+            ->get();
 
         return $lists->count() === count($listIds) ? $lists : null;
     }

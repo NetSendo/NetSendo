@@ -10,6 +10,7 @@ use App\Models\Mailbox;
 use App\Models\User;
 use App\Services\Brain\Projects\ProjectDirectory;
 use Closure;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
@@ -237,6 +238,67 @@ class ProjectHttpTest extends TestCase
         $this->assertFalse($project->autonomous);
         $this->assertSame(['alias'], $project->aliases);
         $this->assertSame(4, $project->sort_order);
+    }
+
+    public function test_a_deleted_default_mailbox_is_none_so_that_a_project_can_be_sent_back_as_it_was_read(): void
+    {
+        $gone = $this->mailbox('gone@example.com');
+        $kept = $this->mailbox('kept@example.com');
+        $project = $this->project('A', ['default_mailbox_id' => $gone->id]);
+        $this->project('B', ['default_mailbox_id' => $kept->id]);
+        $gone->delete();
+        $url = "/api/v1/brain/projects/{$project->id}";
+        $key = $this->key(['brain:write']);
+
+        $read = $this->withToken($key)->getJson($url)->assertOk()->assertJsonPath('project.default_mailbox_id', null)->json('project');
+        $this->withToken($key)->getJson('/api/v1/brain/projects')->assertOk()
+            ->assertJsonPath('projects.0.default_mailbox_id', null)->assertJsonPath('projects.1.default_mailbox_id', $kept->id);
+
+        $this->withToken($key)->putJson($url, $read)->assertOk()->assertExactJson(['project' => $read]);
+    }
+
+    public function test_the_mailboxes_of_a_list_of_projects_are_read_in_one_query(): void
+    {
+        $this->actingAs($this->user);
+        $queries = 0;
+        DB::listen(function (QueryExecuted $query) use (&$queries) {
+            $queries += preg_match('/from [`"]mailboxes[`"] where [`"]mailboxes[`"]\.[`"]id[`"] in/', $query->sql);
+        });
+        foreach (['A', 'B', 'C'] as $name) {
+            $this->project($name, ['default_mailbox_id' => $this->mailbox("{$name}@example.com")->id]);
+        }
+
+        $this->getJson(route('brain.api.projects.index'))->assertOk()->assertJsonCount(3, 'projects');
+
+        $this->assertSame(1, $queries);
+    }
+
+    public function test_another_name_and_the_name_of_another_project_exclude_each_other(): void
+    {
+        $shop = $this->project('Sklep Żółty', ['aliases' => ['zolty.pl', 'Łódka']]);
+        $other = $this->project('Other', ['aliases' => ['shared']]);
+        $this->project('Old', ['aliases' => ['former'], 'archived_at' => now()]);
+        $this->foreignProject()->update(['aliases' => ['theirs']]);
+        $this->actingAs($this->user);
+        $store = fn (array $data) => $this->postJson(route('brain.api.projects.store'), $data);
+        $update = fn (BrainProject $project, array $data) => $this->putJson(route('brain.api.projects.update', $project->id), $data);
+
+        // An alias that is the name of another project
+        $store(['name' => 'New', 'aliases' => ['fine', ' SKLEP zolty ']])
+            ->assertStatus(422)->assertJsonValidationErrors(['aliases.1' => 'The other name has already been taken.']);
+        $update($other, ['aliases' => ['Sklep Żółty']])->assertStatus(422)->assertJsonValidationErrors('aliases.0');
+
+        // A name that is an alias of another project
+        $store(['name' => 'Zolty.PL'])->assertStatus(422)->assertJsonValidationErrors(['name' => 'The name has already been taken.']);
+        $update($other, ['name' => 'lodka'])->assertStatus(422)->assertJsonValidationErrors('name');
+        $this->assertSame(['Other', ['shared']], [$other->fresh()->name, $other->fresh()->aliases]);
+
+        // Its own name may stand among its other names, and two projects may share one
+        $update($shop, ['name' => 'zolty.pl', 'aliases' => ['zolty.pl', 'Sklep Żółty', 'shared']])->assertOk();
+
+        // Nobody is recognised by an archived project or by one of another account
+        $store(['name' => 'Former', 'aliases' => ['Old', 'Foreign']])->assertCreated();
+        $store(['name' => 'Theirs'])->assertCreated();
     }
 
     public function test_the_mailbox_and_the_brand_must_be_the_users_own(): void

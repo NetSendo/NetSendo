@@ -57,7 +57,11 @@ class ExecuteBrainPlanJob implements ShouldQueue
             return;
         }
 
-        CurrentProject::runId($plan->brain_project_id, fn () => $this->execute($plan, $user, $orchestrator));
+        CurrentProject::runId(
+            $plan->brain_project_id,
+            fn () => $this->execute($plan, $user, $orchestrator),
+            $plan->madeInBackground() ?: null,
+        );
     }
 
     /** The work of handle(), in the project of the plan. */

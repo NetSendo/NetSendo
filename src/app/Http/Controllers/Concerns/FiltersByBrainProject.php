@@ -7,6 +7,7 @@ use App\Services\Brain\Projects\ProjectDirectory;
 use Closure;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 
 /** The `project` parameter of the Monitor: an active project of the user, `none`, or absent for everything. */
 trait FiltersByBrainProject
@@ -37,9 +38,14 @@ trait FiltersByBrainProject
             return KnowledgeBaseService::NO_PROJECT;
         }
 
-        $request->validate(['project' => ['nullable', $this->activeProject($request, $projects)]]);
+        if ($project === null) {
+            return null;
+        }
 
-        return $project === null ? null : (int) $project;
+        // The value that is used, and not $request->validate(): that one reads the body of a GET first
+        Validator::validate(['project' => $project], ['project' => [$this->activeProject($request, $projects)]]);
+
+        return $projects->find($request->user()->id, $project)->id;
     }
 
     /** Narrows the rows of a list to what chosenProject() gave. */

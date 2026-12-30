@@ -11,6 +11,9 @@ use App\Models\User;
  *
  * A project's switch decides about Brain's own initiative. What the owner planned in a project
  * goes on without it, so every active project is looked after by exactly one run.
+ *
+ * The switch of general work counts only beside an active project: without one the panel does not
+ * show it, and the single run works as it did before projects.
  */
 final class ProjectRuns
 {
@@ -21,7 +24,10 @@ final class ProjectRuns
     /** @return list<array{project: ?BrainProject, initiative: bool}> the general run first */
     public function for(User $user, AiBrainSettings $settings): array
     {
-        $runs = [['project' => null, 'initiative' => $settings->general_work_enabled]];
+        $runs = [[
+            'project' => null,
+            'initiative' => $settings->general_work_enabled || ! $this->directory->hasAny($user->id),
+        ]];
 
         foreach ($this->directory->active($user->id)->where('autonomous', true) as $project) {
             $runs[] = ['project' => $project, 'initiative' => true];

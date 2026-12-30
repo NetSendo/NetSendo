@@ -485,9 +485,34 @@ class ProjectResourcesTest extends TestCase
 
         $this->withToken($this->key(['brain:write']))->putJson($url, ['list' => [$list->id, $theirs->id]])->assertOk()
             ->assertJsonPath('project.counts.lists', 1)->assertJsonPath('assigned.list', [$list->id]);
-        $this->withToken($this->key(['brain:read']))->getJson($url)->assertOk()
+        $this->withToken($this->key(['brain:write']))->getJson($url)->assertOk()
             ->assertJsonPath('assigned.list', [$list->id])->assertJsonPath('options.list.0.name', 'L');
         $this->withToken($this->key(['brain:write']))->putJson($url, ['nothing' => []])->assertUnprocessable();
+    }
+
+    /** The options name every list, mailbox, product and tool server of the account, not only the project's. */
+    public function test_a_key_that_only_reads_does_not_see_what_could_be_assigned(): void
+    {
+        $a = $this->project('A');
+        $list = $this->listIn($a, 'L');
+        $this->listIn(null, 'Elsewhere');
+        $url = "/api/v1/brain/projects/{$a->id}/resources";
+
+        // Nor does it by saying that it is another key
+        foreach ([$url, "{$url}?api_key=x"] as $address) {
+            $body = $this->withToken($this->key(['brain:read', 'lists:write']))->getJson($address)->assertOk()->json();
+            $this->assertSame(['assigned'], array_keys($body));
+            $this->assertSame([$list->id], $body['assigned']['list']);
+        }
+
+        $body = $this->withToken($this->key(['brain:write']))->getJson($url)->assertOk()->json();
+        $this->assertSame(['assigned', 'options'], array_keys($body));
+        $this->assertSame(['Elsewhere', 'L'], array_column($body['options']['list'], 'name'));
+
+        // The panel needs them for its picker
+        $this->app['auth']->forgetGuards();
+        $panel = $this->withoutToken()->actingAs($this->user)->getJson(route('brain.api.projects.resources', $a->id))->assertOk()->json();
+        $this->assertSame($body, $panel);
     }
 
     public function test_a_public_save_of_one_type_leaves_the_others_and_an_empty_list_empties_it(): void

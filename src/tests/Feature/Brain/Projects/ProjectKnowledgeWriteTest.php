@@ -172,6 +172,22 @@ class ProjectKnowledgeWriteTest extends TestCase
         $this->assertNotNull($entry->fresh()->brain_project_id);
     }
 
+    /** MySQL takes about 65,000 values in one query, and a bulk move is one query. */
+    public function test_a_bulk_move_takes_at_most_a_thousand_entries(): void
+    {
+        $entry = $this->entry('Note', $this->project('A'));
+        $this->actingAs($this->user);
+        $move = fn (int $number) => $this->postJson(route('brain.api.knowledge.bulk-move'), [
+            'ids' => range($entry->id, $entry->id + $number - 1), 'project_id' => null,
+        ]);
+
+        $move(1001)->assertStatus(422)->assertJsonValidationErrors('ids');
+        $this->assertNotNull($entry->fresh()->brain_project_id);
+
+        $move(1000)->assertOk()->assertExactJson(['moved' => 1]);
+        $this->assertNull($entry->fresh()->brain_project_id);
+    }
+
     public function test_the_list_the_summary_and_the_search_are_filtered_by_project(): void
     {
         [$a, $b] = [$this->project('A'), $this->project('B')];

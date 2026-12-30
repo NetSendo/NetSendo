@@ -326,6 +326,19 @@ class TelegramProjectTest extends TestCase
         }
     }
 
+    public function test_a_stored_row_with_broken_other_names_does_not_break_the_choice_by_name(): void
+    {
+        $broken = $this->project('Broken');
+        DB::table('brain_projects')->where('id', $broken->id)->update(['aliases' => json_encode('not a list')]);
+        $shop = $this->project('Shop');
+
+        foreach (['shop' => $shop, 'broken' => $broken] as $argument => $project) {
+            $this->telegram("/project {$argument}");
+
+            $this->assertSame($project->id, $this->current()->brain_project_id, $argument);
+        }
+    }
+
     public function test_a_name_that_fits_no_project_or_several_answers_with_the_list(): void
     {
         $this->project('GAPLI');

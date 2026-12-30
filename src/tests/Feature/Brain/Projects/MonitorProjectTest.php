@@ -189,6 +189,25 @@ class MonitorProjectTest extends TestCase
         }
     }
 
+    public static function filteredEndpoints(): array
+    {
+        return [...self::endpoints(), 'numbers' => ['brain.api.kpi']];
+    }
+
+    /** A GET may carry a body, and input() of such a request prefers it to the address. */
+    #[DataProvider('filteredEndpoints')]
+    public function test_the_project_of_the_address_is_the_one_that_is_checked(string $route): void
+    {
+        $own = $this->project('A');
+        $foreign = $this->foreignProject();
+        $this->actingAs($this->user);
+        $get = fn (int $address, int $body) => $this->json('GET', route($route, ['project' => $address]), ['project' => $body]);
+
+        $refused = $this->getJson(route($route, ['project' => 999999]))->assertUnprocessable()->json();
+        $this->assertSame($refused, $get($foreign->id, $own->id)->assertUnprocessable()->json());
+        $get($own->id, $foreign->id)->assertOk();
+    }
+
     public function test_goals_and_approvals_name_their_project(): void
     {
         $a = $this->project('A');

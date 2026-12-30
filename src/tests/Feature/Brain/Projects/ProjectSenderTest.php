@@ -352,19 +352,30 @@ class ProjectSenderTest extends TestCase
         $this->assertSame('b@b.example', $step->result['sender']);
     }
 
-    public function test_a_mailbox_stays_when_a_list_the_message_had_is_deleted(): void
+    /** @return array<string, array{0: bool}> */
+    public static function deletedLists(): array
+    {
+        return ['one of its lists' => [false], 'all of its lists' => [true]];
+    }
+
+    /** A deleted list still says whose mailbox the rule wrote: its project keeps it. */
+    #[DataProvider('deletedLists')]
+    public function test_the_mailbox_of_the_first_project_does_not_follow_a_message_whose_list_was_deleted(bool $all): void
     {
         [$a, $boxA, $inA] = $this->business('A', 'a@a.example');
-        [, , $inB] = $this->business('B', 'b@b.example');
+        [, $boxB, $inB] = $this->business('B', 'b@b.example');
         $gone = $this->listIn($a, 'Gone', 0);
         $message = $this->draft($boxA);
         $message->contactLists()->sync([$inA->id, $gone->id]);
         $gone->delete();
+        if ($all) {
+            $inA->delete();
+        }
 
         $step = $this->address($message, [$inB]);
 
-        $this->assertSame($boxA->id, $message->fresh()->mailbox_id);
-        $this->assertArrayNotHasKey('sender', $step->result);
+        $this->assertSame($boxB->id, $message->fresh()->mailbox_id);
+        $this->assertSame('b@b.example', $step->result['sender']);
     }
 
     public function test_a_mailbox_the_owner_chose_stays_when_the_message_is_addressed_again(): void

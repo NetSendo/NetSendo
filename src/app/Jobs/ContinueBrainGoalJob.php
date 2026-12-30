@@ -43,6 +43,12 @@ class ContinueBrainGoalJob implements ShouldQueue
             return;
         }
 
+        // The goals of an archived project stand still, as in the cron. Nothing is marked: once the
+        // project is back, the next cycle or the next finished plan goes on with the goal
+        if ($goal->project?->archived_at !== null) {
+            return;
+        }
+
         CurrentProject::runId($goal->brain_project_id, fn () => $this->startNextStep($goal, $user, $orchestrator, $goalPlanner));
     }
 

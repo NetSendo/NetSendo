@@ -360,6 +360,29 @@ class EntryPointsTest extends TestCase
         $this->assertSame([$a->id], array_values(array_unique($this->activityProjects())));
     }
 
+    public function test_the_goal_job_leaves_the_goal_of_an_archived_project_until_it_is_back(): void
+    {
+        $a = $this->project('A', ['archived_at' => now()]);
+        $goal = AiGoal::create([
+            ...$this->goalFields(), 'status' => 'active', 'brain_project_id' => $a->id,
+            'context' => ['decomposition' => [['order' => 1, 'agent' => 'analytics', 'title' => 'Stats']]],
+        ]);
+        $before = $goal->fresh()->getAttributes();
+        $run = fn () => $this->app->call([new ContinueBrainGoalJob($goal->id, $this->user->id), 'handle']);
+
+        $run();
+
+        $this->assertSame(0, AiActionPlan::count());
+        $this->assertSame([], $this->prompts);
+        $this->assertSame(0, AiBrainActivityLog::count());
+        $this->assertSame($before, $goal->fresh()->getAttributes());
+
+        $a->update(['archived_at' => null]);
+        $run();
+
+        $this->assertSame([$a->id], AiActionPlan::where('ai_goal_id', $goal->id)->pluck('brain_project_id')->all());
+    }
+
     public function test_a_project_deleted_during_a_plan_does_not_break_the_run(): void
     {
         $a = $this->project('A');
