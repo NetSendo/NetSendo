@@ -17,6 +17,7 @@ use App\Models\Message;
 use App\Models\MessageAttachment;
 use App\Models\PageVisit;
 use App\Models\PixelEvent;
+use App\Models\SalesReactionItem;
 use App\Models\Subscriber;
 use App\Models\SubscriberDevice;
 use App\Models\Webinar;
@@ -160,7 +161,8 @@ class ErasureScope
      *
      * @return array{
      *     subscriber_ids: array<int, int>, contact_ids: array<int, int>, task_ids: array<int, int>,
-     *     message_ids: array<int, int>, registration_ids: array<int, int>, phones: array<int, string>,
+     *     message_ids: array<int, int>, registration_ids: array<int, int>, reaction_item_ids: array<int, int>,
+     *     phones: array<int, string>,
      *     outside: array<int, array<string, int|string|null>>, files: array<int, array{disk: string, path: string}>
      * }
      */
@@ -176,6 +178,11 @@ class ErasureScope
             'task_ids' => $taskIds,
             'message_ids' => $messageIds,
             'registration_ids' => $this->findRegistrationIds(),
+            // Swept later, but the link to the subscriber is gone by then
+            'reaction_item_ids' => SalesReactionItem::whereIn('user_id', $this->userIds)
+                ->whereIn('subscriber_id', $this->subscriberIds)
+                ->pluck('id')
+                ->all(),
             'phones' => $this->findPhones(),
             'outside' => CrmTaskExternalCleanup::linksAmong($taskIds),
             'files' => $this->findFiles($this->findCards($contactIds)['scans'], $messageIds),

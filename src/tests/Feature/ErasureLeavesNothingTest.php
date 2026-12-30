@@ -449,6 +449,12 @@ class ErasureLeavesNothingTest extends TestCase
             'latest_scan_id' => $scan, 'crm_contact_id' => $contact, 'merged_profile_json' => $data,
         ] + $at);
 
+        // What did not get paid
+        $add('sales_reaction_items', [
+            'user_id' => $u, 'source' => 'stripe', 'kind' => 'payment_failed', 'external_key' => Str::random(20),
+            'subscriber_id' => $s, 'customer_email' => self::EMAIL, 'customer_name' => self::NAME,
+        ] + $at);
+
         // Logs
         $add('notifications', ['user_id' => $u, 'title' => 'Note', 'message' => $text] + $at);
         $add('webhook_logs', [

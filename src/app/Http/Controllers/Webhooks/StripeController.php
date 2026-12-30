@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\StripeConnection;
 use App\Models\StripeEvent;
 use App\Services\Stripe\EventOutcome;
+use App\Services\Stripe\StripeAttention;
 use App\Services\Stripe\StripeConnections;
 use App\Services\Stripe\StripeEventJournal;
 use App\Services\Stripe\StripePayments;
@@ -168,6 +169,13 @@ class StripeController extends Controller
                     app(StripeSideEffects::class)->afterRefund($transaction);
                 }
                 break;
+
+            case 'payment_intent.payment_failed':
+            case 'invoice.payment_failed':
+            case 'invoice.paid':
+            case 'checkout.session.expired':
+            case 'checkout.session.async_payment_failed':
+                return app(StripeAttention::class)->record($connection, $event);
 
             case 'payment_intent.succeeded':
                 // The charge of the payment has events of its own

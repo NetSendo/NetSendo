@@ -101,6 +101,7 @@ final class PersonalDataMap
         'brain_tool_calls' => 'logs',
         'affiliate_clicks' => 'logs',
         'failed_jobs' => 'logs',
+        'sales_reaction_items' => 'logs',
     ];
 
     public const KEPT = [

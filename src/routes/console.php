@@ -389,7 +389,8 @@ Schedule::command('sales:sync-ledger')
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/cron-sales-ledger.log'));
 
-// Stripe events older than 90 days leave the journal (every licence)
+// Stripe events older than 90 days leave the journal, reaction items older than
+// 12 months go (every licence)
 Schedule::command('stripe:prune')
     ->dailyAt('04:10')
     ->withoutOverlapping();

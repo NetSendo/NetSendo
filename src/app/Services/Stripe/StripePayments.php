@@ -8,7 +8,9 @@ use App\Models\StripeEvent;
 use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
 use App\Models\User;
+use App\Models\SalesReactionItem;
 use App\Services\Sales\BuyerMatcher;
+use App\Services\Sales\ReactionItems;
 use App\Services\Sales\SalesLedger;
 use Closure;
 use Illuminate\Support\Carbon;
@@ -50,7 +52,8 @@ class StripePayments
     public function __construct(
         private StripeConnections $connections,
         private BuyerMatcher $buyers,
-        private SalesLedger $ledger
+        private SalesLedger $ledger,
+        private ReactionItems $reactions
     ) {}
 
     /**
@@ -141,6 +144,9 @@ class StripePayments
             $this->raiseRefund($transaction, $charge, $apiVersion);
             $transaction->save();
             $this->ledger->syncTransaction($transaction);
+            if ($transaction->wasRecentlyCreated) {
+                $this->resolveFailure($connection, $transaction->stripe_payment_intent_id);
+            }
 
             return $transaction;
         }, 3);
@@ -243,6 +249,19 @@ class StripePayments
                 $this->ledger->correctSale($transaction);
             }
             $transaction->firstSeenSession = $fromCharge || $transaction->wasRecentlyCreated;
+            if ($transaction->firstSeenSession) {
+                // The row of the session may come before the one of its charge
+                $this->resolveFailure($connection, $transaction->stripe_payment_intent_id);
+                if ($transaction->customer_email !== null) {
+                    $this->reactions->resolveMatching(
+                        $connection->id,
+                        SalesReactionItem::KIND_CHECKOUT_EXPIRED,
+                        $transaction->customer_email,
+                        (int) ($session->amount_total ?? 0),
+                        'paid'
+                    );
+                }
+            }
 
             return $transaction;
         }, 3);
@@ -278,6 +297,14 @@ class StripePayments
         $invoice = $payments?->data[0]->invoice ?? null;
 
         return $invoice ? InvoiceFacts::from($invoice) : null;
+    }
+
+    /** A payment that went through after all needs no reaction. */
+    private function resolveFailure(StripeConnection $connection, ?string $paymentIntentId): void
+    {
+        if ($paymentIntentId) {
+            $this->reactions->resolve("stripe:{$paymentIntentId}:failed", 'paid', $connection->id);
+        }
     }
 
     private function skip(string $reason): null
@@ -406,9 +433,7 @@ class StripePayments
         $customer = $charge->customer ?? null;
 
         if (is_string($customer)) {
-            $customer = $email === null
-                ? $this->ask($connection, 'customer', $customer, fn (StripeClient $stripe) => $stripe->customers->retrieve($customer))
-                : null;
+            $customer = $email === null ? $this->customerOf($connection, $customer) : null;
         }
 
         return [
@@ -418,8 +443,19 @@ class StripePayments
         ];
     }
 
+    /**
+     * The customer at Stripe; null when Stripe refuses to tell.
+     *
+     * @throws ApiErrorException when the same question may be answered later
+     * @throws StripeConnectionUnusable
+     */
+    public function customerOf(StripeConnection $connection, string $customerId): ?StripeObject
+    {
+        return $this->ask($connection, 'customer', $customerId, fn (StripeClient $stripe) => $stripe->customers->retrieve($customerId));
+    }
+
     /** A product NetSendo sells through the connection; one that is archived was still paid for. */
-    private function ownProduct(StripeConnection $connection, mixed $id): ?StripeProduct
+    public function ownProduct(StripeConnection $connection, mixed $id): ?StripeProduct
     {
         // Text from outside: MySQL would read "12abc" as 12
         return ctype_digit((string) $id)
@@ -427,7 +463,7 @@ class StripePayments
             : null;
     }
 
-    private function productNamedByStripe(StripeConnection $connection, ?string $stripeProductId): ?StripeProduct
+    public function productNamedByStripe(StripeConnection $connection, ?string $stripeProductId): ?StripeProduct
     {
         return $stripeProductId === null ? null : StripeProduct::withTrashed()
             ->where('stripe_connection_id', $connection->id)
@@ -573,7 +609,7 @@ class StripePayments
     }
 
     /** A cut address would be somebody else's, so one that does not fit is left out. */
-    private function address(?string $email): ?string
+    public function address(?string $email): ?string
     {
         $email = trim((string) $email);
 
