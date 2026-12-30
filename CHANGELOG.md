@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
-## [2.17.0] – Files in the Brain chat and projects in Brain - 2026-12-29
+## [2.17.0] – Files in the Brain chat and projects in Brain - 2026-12-30
 
-**Release date:** 2026-12-29
+**Release date:** 2026-12-30
 
 ### Security
 
