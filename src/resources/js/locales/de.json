@@ -5966,7 +5966,9 @@
         "platform_secret_key": "Geheimer Schlüssel der Plattform",
         "platform_secret_key_help": "Beginnt mit sk_. Wird verschlüsselt gespeichert; ein leeres Feld behält den gespeicherten Schlüssel.",
         "secret_saved": "Gespeichert",
-        "open_connect_settings": "Connect-Einstellungen in Stripe öffnen"
+        "open_connect_settings": "Connect-Einstellungen in Stripe öffnen",
+        "platform_used_by_others": "Über diese Einstellungen ist ein anderes Konto dieser Installation bei Stripe angemeldet. Sie können daher nur in der Serverkonfiguration geändert werden (STRIPE_CLIENT_ID und STRIPE_SECRET).",
+        "added_on": "Hinzugefügt"
     },
     "polar": {
         "title": "Polar",

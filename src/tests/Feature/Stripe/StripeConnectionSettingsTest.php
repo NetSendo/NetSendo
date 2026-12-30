@@ -66,6 +66,7 @@ class StripeConnectionSettingsTest extends TestCase
                 ->where('legacy_webhook_url', null)
                 ->where('products_count', 0)
                 ->has('created_at')
+                ->has('updated_at')
                 ->where('owner_name', $this->owner->name)
                 ->where('can_manage', true))
             ->where('connections.1.name', 'Courses')
@@ -201,6 +202,18 @@ class StripeConnectionSettingsTest extends TestCase
         $this->assertSame(1, StripeConnection::count());
     }
 
+    public function test_same_key_cannot_be_added_twice_when_it_stopped_naming_its_account(): void
+    {
+        $this->accounts(['rk_test_1' => null]);
+        $this->connection(['secret_key' => 'rk_test_1', 'stripe_account_id' => 'acct_1']);
+
+        $duplicate = ['secret_key' => __('stripe.connection_duplicate')];
+        $this->add(['secret_key' => 'rk_test_1'])->assertSessionHasErrors($duplicate);
+        $this->add(['secret_key' => 'rk_test_1'], User::factory()->create())->assertSessionHasErrors($duplicate);
+
+        $this->assertSame(1, StripeConnection::count());
+    }
+
     public function test_test_and_live_keys_of_one_account_are_two_connections(): void
     {
         $this->accounts(['sk_test_A' => 'acct_1', 'sk_live_A' => 'acct_1']);
@@ -264,6 +277,9 @@ class StripeConnectionSettingsTest extends TestCase
     {
         $this->accounts(['sk_test_2' => 'acct_1']);
         $connection = $this->connection();
+        $shown = fn () => $this->page()->viewData('page')['props']['connections'][0]['updated_at'];
+        $before = $shown();
+        $this->travel(5)->seconds();
 
         $this->change($connection, ['secret_key' => 'sk_test_bad'])
             ->assertSessionHasErrors(['secret_key' => __('stripe.invalid_api_key')]);
@@ -275,11 +291,12 @@ class StripeConnectionSettingsTest extends TestCase
         $this->assertSame('whsec_2', $connection->webhook_secret);
         $this->assertSame('pk_test_2', $connection->publishable_key);
         $this->assertSame('acct_1', $connection->stripe_account_id);
+        $this->assertNotSame($before, $shown());
     }
 
     public function test_new_key_has_to_belong_to_the_same_account_and_mode(): void
     {
-        $this->accounts(['sk_test_2' => 'acct_2', 'rk_test_1' => null]);
+        $this->accounts(['sk_test_2' => 'acct_2']);
         $connection = $this->connection(['stripe_account_id' => 'acct_1']);
 
         $this->change($connection, ['secret_key' => 'sk_test_2'])
@@ -287,11 +304,32 @@ class StripeConnectionSettingsTest extends TestCase
         $this->change($connection, ['secret_key' => 'sk_live_1'])
             ->assertSessionHasErrors(['secret_key' => __('stripe.key_other_mode')]);
         $this->assertSame('sk_test_1', $connection->refresh()->secret_key);
+    }
 
-        // A restricted key may be unable to say whose it is
-        $this->change($connection, ['secret_key' => 'rk_test_1'])->assertSessionHasNoErrors();
-        $this->assertSame('rk_test_1', $connection->refresh()->secret_key);
-        $this->assertSame('acct_1', $connection->stripe_account_id);
+    public function test_new_key_that_cannot_name_its_account_is_refused_when_the_account_is_known(): void
+    {
+        $this->accounts(['rk_test_1' => null]);
+        $known = $this->connection(['stripe_account_id' => 'acct_1']);
+        $unknown = $this->connection(['secret_key' => 'rk_test_2']);
+
+        $this->change($known, ['secret_key' => 'rk_test_1'])
+            ->assertSessionHasErrors(['secret_key' => __('stripe.key_account_unreadable')]);
+        $this->assertSame(['Stripe', 'sk_test_1'], [$known->refresh()->name, $known->secret_key]);
+
+        $this->change($unknown, ['secret_key' => 'rk_test_1'])->assertSessionHasNoErrors();
+        $this->assertSame('rk_test_1', $unknown->refresh()->secret_key);
+    }
+
+    public function test_new_key_of_another_connection_is_refused_when_it_cannot_name_its_account(): void
+    {
+        $this->accounts(['rk_test_1' => null]);
+        $this->connection(['secret_key' => 'rk_test_1', 'stripe_account_id' => 'acct_1']);
+        $unknown = $this->connection(['secret_key' => 'rk_test_2']);
+
+        $this->change($unknown, ['secret_key' => 'rk_test_1'])
+            ->assertSessionHasErrors(['secret_key' => __('stripe.connection_duplicate')]);
+
+        $this->assertSame('rk_test_2', $unknown->refresh()->secret_key);
     }
 
     public function test_new_key_cannot_make_a_second_connection_of_one_account(): void
@@ -402,6 +440,18 @@ class StripeConnectionSettingsTest extends TestCase
             ->assertExactJson(['success' => false, 'message' => __('stripe.api_key_missing')]);
     }
 
+    public function test_check_of_a_signed_in_connection_asks_to_sign_in_again(): void
+    {
+        $signInAgain = ['success' => false, 'message' => __('stripe.sign_in_again')];
+
+        $this->check($this->connection(['mode' => 'oauth', 'secret_key' => null]))->assertUnprocessable()->assertExactJson($signInAgain);
+
+        foreach ([401, 403] as $status) {
+            $this->stripeAnswers(fn () => $this->stripeError($status));
+            $this->check($this->connection(['mode' => 'oauth']))->assertUnprocessable()->assertExactJson($signInAgain);
+        }
+    }
+
     // --- Disconnecting ---
 
     public function test_disconnecting_wipes_the_keys_and_keeps_the_payments(): void
@@ -488,6 +538,7 @@ class StripeConnectionSettingsTest extends TestCase
                 'has_platform_secret' => true,
                 'redirect_uri' => route('settings.stripe.oauth.callback'),
                 'can_manage' => true,
+                'used_by_others' => false,
             ]));
         $this->assertStringNotContainsString('sk_test_', json_encode($response->viewData('page')));
     }
@@ -502,6 +553,64 @@ class StripeConnectionSettingsTest extends TestCase
 
         $connections = app(StripeConnections::class);
         $this->assertSame(['ca_2', 'sk_test_platform'], [$connections->platformClientId(), $connections->platformSecret()]);
+    }
+
+    public function test_platform_another_account_is_signed_in_through_cannot_be_changed(): void
+    {
+        $this->platform();
+        $this->connection(['user_id' => User::factory()->create()->id, 'mode' => 'oauth', 'stripe_account_id' => 'acct_1']);
+        $member = User::factory()->create(['admin_user_id' => $this->owner->id]);
+
+        $this->savePlatform(['client_id' => 'ca_2', 'platform_secret_key' => 'sk_test_other'])
+            ->assertSessionHasErrors(['client_id' => __('stripe.platform_in_use')]);
+
+        $connections = app(StripeConnections::class);
+        $this->assertSame(['ca_1', 'sk_test_platform'], [$connections->platformClientId(), $connections->platformSecret()]);
+        $this->page()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('platform.can_manage', false)
+            ->where('platform.used_by_others', true)
+            ->where('can_create', true));
+        $this->page($member)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('platform.can_manage', false)
+            ->where('platform.used_by_others', false));
+    }
+
+    public function test_platform_can_be_changed_while_no_other_account_is_signed_in_through_it(): void
+    {
+        $this->platform();
+        $other = User::factory()->create()->id;
+        $this->connection(['mode' => 'oauth', 'stripe_account_id' => 'acct_1']);
+        $this->connection(['user_id' => $other, 'mode' => 'oauth', 'stripe_account_id' => 'acct_2', 'disconnected_at' => now()]);
+        $this->connection(['user_id' => $other, 'stripe_account_id' => 'acct_3']);
+
+        $this->savePlatform(['client_id' => 'ca_2'])->assertSessionHasNoErrors();
+
+        $this->assertSame('ca_2', app(StripeConnections::class)->platformClientId());
+        $this->page()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('platform.can_manage', true)
+            ->where('platform.used_by_others', false));
+    }
+
+    // --- Refused forms ---
+
+    public function test_a_refused_form_leaves_no_secret_in_the_session(): void
+    {
+        $connection = $this->connection();
+        $secrets = ['secret_key' => 'sk_test_bad key', 'webhook_secret' => 'whsec_typed'];
+
+        $refused = [
+            fn () => $this->add($secrets),
+            fn () => $this->change($connection, $secrets),
+            fn () => $this->savePlatform(['client_id' => 'wrong', 'platform_secret_key' => 'sk_test_typed']),
+        ];
+
+        foreach ($refused as $send) {
+            $send()->assertSessionHasErrors();
+
+            $old = session()->getOldInput();
+            $this->assertNotEmpty($old);
+            $this->assertSame([], array_intersect_key($old, array_flip(['secret_key', 'webhook_secret', 'platform_secret_key'])));
+        }
     }
 
     // --- Helpers ---

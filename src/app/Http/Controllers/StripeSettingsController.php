@@ -9,6 +9,7 @@ use App\Services\Stripe\StripeConnections;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -24,6 +25,7 @@ class StripeSettingsController extends Controller
 
         $user = $request->user();
         $canCreate = $user->can('create', StripeConnection::class);
+        $usedByOthers = $canCreate && $connections->platformServesOthers($user);
 
         return Inertia::render('Settings/StripeSettings/Index', [
             'connections' => $connections->forAccount($user)
@@ -35,7 +37,8 @@ class StripeSettingsController extends Controller
                 'client_id' => $connections->platformClientId(),
                 'has_platform_secret' => $connections->platformSecret() !== null,
                 'redirect_uri' => route('settings.stripe.oauth.callback'),
-                'can_manage' => $canCreate,
+                'can_manage' => $canCreate && !$usedByOthers,
+                'used_by_others' => $usedByOthers,
             ],
             'can_create' => $canCreate,
         ]);
@@ -43,10 +46,15 @@ class StripeSettingsController extends Controller
 
     /**
      * Saves the platform's client id and secret key. An empty secret key keeps the stored one.
+     * The whole installation shares them, so they stay as they are while another account needs them.
      */
-    public function updatePlatform(Request $request): RedirectResponse
+    public function updatePlatform(Request $request, StripeConnections $connections): RedirectResponse
     {
         $this->authorize('create', StripeConnection::class);
+
+        if ($connections->platformServesOthers($request->user())) {
+            throw ValidationException::withMessages(['client_id' => __('stripe.platform_in_use')]);
+        }
 
         $validated = $request->validate([
             'client_id' => ['nullable', 'string', 'max:255', 'regex:/^ca_[\x21-\x7E]+$/D'],
@@ -87,6 +95,8 @@ class StripeSettingsController extends Controller
             'legacy_webhook_url' => $connection->answers_legacy_url ? route('webhooks.stripe') : null,
             'products_count' => $connection->products_count,
             'created_at' => $connection->created_at->toISOString(),
+            // Tells the page that a key was replaced, which nothing else here shows
+            'updated_at' => $connection->updated_at->toISOString(),
             'owner_name' => $connection->owner->name,
             'can_manage' => $user->can('update', $connection),
         ];

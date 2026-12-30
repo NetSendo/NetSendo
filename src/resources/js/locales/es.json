@@ -6317,7 +6317,9 @@
         "platform_secret_key": "Clave secreta de la plataforma",
         "platform_secret_key_help": "Empieza por sk_. Se guarda cifrada; deja el campo vacío para mantener la guardada.",
         "secret_saved": "Guardada",
-        "open_connect_settings": "Abrir los ajustes de Connect en Stripe"
+        "open_connect_settings": "Abrir los ajustes de Connect en Stripe",
+        "platform_used_by_others": "Otra cuenta de esta instalación ha iniciado sesión en Stripe con estos ajustes, así que solo se pueden cambiar en la configuración del servidor (STRIPE_CLIENT_ID y STRIPE_SECRET).",
+        "added_on": "Añadida"
     },
     "polar": {
         "title": "Polar",

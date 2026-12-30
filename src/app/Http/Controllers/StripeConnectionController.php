@@ -126,7 +126,14 @@ class StripeConnectionController extends Controller
         try {
             $accountId = $connections->accountId($connections->client($connection));
         } catch (ApiErrorException|StripeConnectionUnusable $e) {
-            return response()->json(['success' => false, 'message' => $this->describe($e)], 422);
+            // There is no key to type in for a connection made by signing in
+            $signInAgain = $connection->mode === StripeConnection::MODE_OAUTH
+                && ($e instanceof StripeConnectionUnusable || $e instanceof AuthenticationException || $e instanceof PermissionException);
+
+            return response()->json([
+                'success' => false,
+                'message' => $signInAgain ? __('stripe.sign_in_again') : $this->describe($e),
+            ], 422);
         }
 
         if ($accountId && !$connection->stripe_account_id) {
@@ -178,9 +185,11 @@ class StripeConnectionController extends Controller
 
         $accountId = $this->accountOf($key, $connections);
 
-        // A restricted key may be unable to say whose it is
-        if ($accountId && $connection->stripe_account_id && $accountId !== $connection->stripe_account_id) {
-            throw ValidationException::withMessages(['secret_key' => __('stripe.key_other_account')]);
+        if ($connection->stripe_account_id && $accountId !== $connection->stripe_account_id) {
+            throw ValidationException::withMessages([
+                // A restricted key may be unable to say whose it is
+                'secret_key' => __($accountId ? 'stripe.key_other_account' : 'stripe.key_account_unreadable'),
+            ]);
         }
 
         if ($connections->isKeyInUse($key, $connection)) {

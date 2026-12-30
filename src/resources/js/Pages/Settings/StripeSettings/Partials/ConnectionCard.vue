@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import ConfirmModal from "@/Components/ConfirmModal.vue";
@@ -44,6 +44,28 @@ const checking = ref(false);
 // { success, message } of the last check
 const result = ref(null);
 
+// The page is being reloaded because of the check itself
+let learning = false;
+
+// A changed connection makes the last result out of date
+watch(
+    () => props.connection.updated_at,
+    () => {
+        if (!learning) result.value = null;
+    },
+);
+
+const learnAccount = () => {
+    learning = true;
+    router.reload({
+        only: ["connections"],
+        onFinish: async () => {
+            await nextTick();
+            learning = false;
+        },
+    });
+};
+
 const check = async () => {
     checking.value = true;
     result.value = null;
@@ -52,7 +74,7 @@ const check = async () => {
         const { data } = await window.axios.post(route("settings.stripe.connections.test", props.connection.id));
         result.value = data;
         // The check may have learned which Stripe account this is
-        if (!props.connection.stripe_account_id) router.reload({ only: ["connections"] });
+        if (!props.connection.stripe_account_id) learnAccount();
     } catch (error) {
         result.value = {
             success: false,
@@ -123,8 +145,12 @@ const disconnect = () => {
             <div class="min-w-0">
                 <dt class="text-slate-600 dark:text-slate-400">{{ t("stripe.way") }}</dt>
                 <dd class="mt-0.5 text-slate-900 dark:text-white">
-                    {{ connection.mode === "oauth" ? t("stripe.way_sign_in") : t("stripe.way_key") }}, {{ addedOn }}
+                    {{ connection.mode === "oauth" ? t("stripe.way_sign_in") : t("stripe.way_key") }}
                 </dd>
+            </div>
+            <div class="min-w-0">
+                <dt class="text-slate-600 dark:text-slate-400">{{ t("stripe.added_on") }}</dt>
+                <dd class="mt-0.5 text-slate-900 dark:text-white">{{ addedOn }}</dd>
             </div>
             <div class="min-w-0">
                 <dt class="text-slate-600 dark:text-slate-400">{{ t("stripe.payments_go_to") }}</dt>

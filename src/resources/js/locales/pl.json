@@ -6791,7 +6791,9 @@
         "platform_secret_key": "Tajny klucz platformy",
         "platform_secret_key_help": "Zaczyna się od sk_. Zapisywany zaszyfrowany; puste pole zostawia zapisany klucz.",
         "secret_saved": "Zapisany",
-        "open_connect_settings": "Otwórz ustawienia Connect w Stripe"
+        "open_connect_settings": "Otwórz ustawienia Connect w Stripe",
+        "platform_used_by_others": "Przez te ustawienia jest zalogowane do Stripe inne konto tej instalacji, dlatego można je zmienić tylko w konfiguracji serwera (STRIPE_CLIENT_ID i STRIPE_SECRET).",
+        "added_on": "Dodano"
     },
     "polar": {
         "title": "Polar",

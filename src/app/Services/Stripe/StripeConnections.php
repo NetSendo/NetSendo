@@ -77,13 +77,12 @@ class StripeConnections
     }
 
     /**
-     * Whether an active connection whose Stripe account is unknown uses this very
-     * key. Where the account is known, the database keeps it from coming twice.
+     * Whether an active connection uses this very key. The database keeps one Stripe
+     * account from coming twice, but only when the key can name its account.
      */
     public function isKeyInUse(string $key, ?StripeConnection $except = null): bool
     {
         return StripeConnection::active()
-            ->whereNull('stripe_account_id')
             ->whereNotNull('secret_key')
             ->when($except, fn ($query) => $query->whereKeyNot($except->id))
             ->get()
@@ -148,6 +147,18 @@ class StripeConnections
         }
 
         return new StripeClient($config);
+    }
+
+    /**
+     * Whether another NetSendo account is signed in to Stripe through the platform,
+     * so that a change of its settings would reach that account's payments.
+     */
+    public function platformServesOthers(User $user): bool
+    {
+        return StripeConnection::active()
+            ->where('mode', StripeConnection::MODE_OAUTH)
+            ->where('user_id', '!=', $user->getAdminUserId())
+            ->exists();
     }
 
     /** The client id of the platform that "Sign in with Stripe" runs on. */

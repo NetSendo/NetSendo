@@ -83,7 +83,7 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Secrets typed into a form: a refused request must not leave them in the session
-        $exceptions->dontFlash(['token', 'client_secret']);
+        $exceptions->dontFlash(['token', 'client_secret', 'secret_key', 'webhook_secret', 'platform_secret_key']);
     })
     ->booting(function (Application $app): void {
         // Configure API rate limiting

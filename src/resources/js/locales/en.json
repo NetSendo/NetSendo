@@ -6680,7 +6680,7 @@
         "no_accounts_description": "Connect one to sell products and record their payments. Each of your businesses can have its own Stripe account.",
         "connect": "Connect",
         "checking_key": "Checking the key…",
-        "way": "How to connect",
+        "way": "Connection method",
         "way_key": "Key",
         "way_sign_in": "Sign in with Stripe",
         "go_to_stripe": "Go to Stripe",
@@ -6732,7 +6732,9 @@
         "platform_secret_key": "Secret key of the platform",
         "platform_secret_key_help": "Starts with sk_. Stored encrypted; leave it empty to keep the saved one.",
         "secret_saved": "Saved",
-        "open_connect_settings": "Open Connect settings in Stripe"
+        "open_connect_settings": "Open Connect settings in Stripe",
+        "platform_used_by_others": "Another account of this installation is signed in to Stripe through these settings, so they can only be changed in the server configuration (STRIPE_CLIENT_ID and STRIPE_SECRET).",
+        "added_on": "Added"
     },
     "polar": {
         "title": "Polar",

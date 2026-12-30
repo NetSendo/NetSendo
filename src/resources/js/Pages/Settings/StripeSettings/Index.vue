@@ -19,7 +19,7 @@ import ConnectionForm from "./Partials/ConnectionForm.vue";
 
 const props = defineProps({
     connections: { type: Array, required: true },
-    // What "Sign in with Stripe" runs on: { client_id, has_platform_secret, redirect_uri, can_manage }
+    // What "Sign in with Stripe" runs on: { client_id, has_platform_secret, redirect_uri, can_manage, used_by_others }
     platform: { type: Object, required: true },
     can_create: { type: Boolean, required: true },
 });
@@ -99,7 +99,7 @@ const savePlatform = () =>
             />
 
             <!-- Set up once, by those who connect accounts by signing in instead of with a key -->
-            <div v-if="platform.can_manage" ref="platformSection">
+            <div v-if="platform.can_manage || platform.used_by_others" ref="platformSection">
                 <Panel>
                     <template #title>
                         {{ t("stripe.platform_title") }}
@@ -107,7 +107,7 @@ const savePlatform = () =>
                             {{ platformReady ? t("stripe.platform_ready") : t("stripe.platform_not_ready") }}
                         </StatusPill>
                     </template>
-                    <template #actions>
+                    <template v-if="platform.can_manage" #actions>
                         <SecondaryButton
                             type="button"
                             :aria-expanded="platformOpen"
@@ -120,7 +120,10 @@ const savePlatform = () =>
 
                     <p class="text-sm text-slate-600 dark:text-slate-400">{{ t("stripe.platform_description") }}</p>
 
-                    <form v-if="platformOpen" id="stripe-platform" class="mt-5 space-y-4" @submit.prevent="savePlatform">
+                    <p v-if="platform.used_by_others" class="mt-3 text-sm text-slate-600 dark:text-slate-400">
+                        {{ t("stripe.platform_used_by_others") }}
+                    </p>
+                    <form v-else-if="platformOpen" id="stripe-platform" class="mt-5 space-y-4" @submit.prevent="savePlatform">
                         <CopyField
                             :label="t('stripe.redirect_uri')"
                             :value="platform.redirect_uri"
