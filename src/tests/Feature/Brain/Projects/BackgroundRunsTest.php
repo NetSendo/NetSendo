@@ -13,17 +13,27 @@ use App\Models\AiPendingApproval;
 use App\Models\AiPerformanceSnapshot;
 use App\Models\BrainProject;
 use App\Models\ContactList;
+use App\Models\CrmContact;
+use App\Models\CrmDeal;
+use App\Models\CrmPipeline;
+use App\Models\CrmStage;
 use App\Models\Message;
+use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Brain\AgentOrchestrator;
+use App\Services\Brain\GoalOutcomeService;
 use App\Services\Brain\ModeController;
+use App\Services\Brain\PerformanceTracker;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Brain\Projects\ProjectResources;
 use App\Services\Brain\Projects\ProjectRuns;
 use App\Services\Brain\SituationAnalyzer;
+use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\TaskScorer;
 use App\Services\Brain\WeeklyDigestService;
 use Closure;
+use Error;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -35,6 +45,7 @@ use RuntimeException;
 use Tests\Feature\Brain\Projects\Concerns\WorksWithProjects;
 use Tests\Feature\Concerns\ActivatesGold;
 use Tests\TestCase;
+use Throwable;
 
 /** One cycle of Brain's background work: a general run and one for each project that works by itself. */
 class BackgroundRunsTest extends TestCase
@@ -198,6 +209,17 @@ class BackgroundRunsTest extends TestCase
         $this->runCron();
 
         $this->assertStringEqualsFile(base_path("tests/Fixtures/brain-cycles/{$cycle}.txt"), $this->whatTheCycleDid());
+        $this->assertStringEqualsFile(base_path("tests/Fixtures/brain-cycles/prompts/{$cycle}.txt"), $this->everyPrompt());
+    }
+
+    /** The whole text of every model call, without the ids of the rows and the types drawn at random. */
+    private function everyPrompt(): string
+    {
+        return preg_replace(
+            ['/((?:\bID|ids?")\W{1,4})\d+/', '/(?:^- \w+: \d+ send\(s\) \(untested — exploration slot\)\n)+/m'],
+            ['$1#', "- (types drawn at random)\n"],
+            implode("\n=====\n", $this->prompts),
+        );
     }
 
     /** The analysis prompt of a run: of the project, or of general work. */
@@ -633,12 +655,87 @@ class BackgroundRunsTest extends TestCase
         $entry = $this->dueEntry($shop, 'Sale');
         $this->settings()->setWorkMode('autonomous');
         $this->settings()->update(['general_work_enabled' => false]);
+        $this->listIn($shop, 'Shoppers', 3);
         $this->fakeBackgroundModel();
 
         $this->runCron();
 
         $this->assertSame('completed', $entry->fresh()->status);
         $this->assertSame([$shop->id], $this->projectsOf(AiActionPlan::class));
+        $this->assertSame(
+            ["🧠 *Brain CRON Report*\n\n📅 *Campaign calendar*\n  ✅ Sale (project: Shop) — campaign carried out\n\n⏰ Next run: ~11:00"],
+            $this->sentWith('CRON Report'),
+        );
+    }
+
+    public static function whatBecomesOfAnEntry(): array
+    {
+        $plan = fn (string $action) => json_encode(['title' => 'Sale', 'description' => 'Sale', 'steps' => [
+            ['action_type' => $action, 'title' => 'The step', 'config' => (object) []],
+        ]]);
+
+        return [
+            'carried out' => ['autonomous', $plan('select_audience'), '✅ Summer\\_sale — campaign carried out'],
+            'handed over by the mode' => ['semi_auto', $plan('select_audience'), '📩 Summer\\_sale — handed over for approval'],
+            'without a plan' => ['autonomous', 'no plan', '❌ Summer\\_sale — failed'],
+            'with a plan that failed' => ['autonomous', $plan('schedule_send'), '❌ Summer\\_sale — failed'],
+        ];
+    }
+
+    #[DataProvider('whatBecomesOfAnEntry')]
+    public function test_a_run_whose_only_action_was_a_due_entry_is_reported(string $mode, string $plan, string $line): void
+    {
+        $gapli = $this->project('GAPLI', ['autonomous' => true]);
+        $this->dueEntry($gapli, 'Summer_sale');
+        $this->listIn($gapli, 'Newsletter', 3);
+        // With a campaign this week no other one is suggested
+        $this->planIn($gapli, 'campaign', []);
+        $this->settings()->setWorkMode($mode);
+        $this->fakeBackgroundModel([self::ANALYSIS => 'no report', self::PLAN => $plan]);
+
+        $this->runCron();
+
+        // Under the project's own part its name would only repeat
+        $this->assertSame(
+            ["🧠 *Brain CRON Report*\n\n📅 *Campaign calendar*\n  {$line}\n\n✅ Cycle complete — no high-priority tasks.\n⏰ Next run: ~11:00"],
+            $this->sentWith('CRON Report'),
+        );
+    }
+
+    public function test_an_entry_that_throws_is_reported_as_failed(): void
+    {
+        $this->dueEntry($this->project('Shop'), 'Sale');
+        $this->settings()->setWorkMode('autonomous');
+        $this->partialMock(AgentOrchestrator::class, fn ($mock) => $mock->shouldReceive('executeCronTask')->andThrow(new RuntimeException('Broken')));
+        $this->fakeBackgroundModel([self::ANALYSIS => 'no report']);
+
+        $this->runCron();
+
+        $this->assertStringContainsString('❌ Sale (project: Shop) — failed', $this->sentWith('CRON Report')[0]);
+    }
+
+    public function test_the_words_about_the_calendar_are_in_every_language(): void
+    {
+        $words = array_map(fn (string $locale) => __('brain.projects.report', [], $locale), ['en', 'pl', 'de', 'es']);
+
+        foreach ($words as $texts) {
+            $this->assertSame(['calendar', 'calendar_done', 'calendar_for_approval', 'calendar_failed'], array_keys($texts));
+        }
+        $this->assertCount(16, array_unique(array_merge(...array_map('array_values', $words))));
+    }
+
+    public function test_a_goal_of_a_switched_off_project_is_named_with_it(): void
+    {
+        $shop = $this->project('Shop_1');
+        $this->goal($shop, 'Sell more');
+        $this->goal(null, 'Write more');
+        $this->fakeBackgroundModel([self::ANALYSIS => 'no report']);
+
+        $this->runCron();
+
+        $report = $this->sentWith('CRON Report')[0];
+        $this->assertMatchesRegularExpression('/ Sell more \(project: Shop\\\\_1\) \(\d+%\)\n/', $report);
+        $this->assertMatchesRegularExpression('/ Write more \(\d+%\)\n/', $report);
     }
 
     public function test_goals_are_proposed_to_a_project_that_has_none(): void
@@ -692,7 +789,7 @@ class BackgroundRunsTest extends TestCase
             ['Campaign of none' => null, 'Campaign of Shop' => $shop->id, 'Campaign of GAPLI' => $gapli->id],
             AiPerformanceSnapshot::orderBy('id')->pluck('brain_project_id', 'campaign_title')->all(),
         );
-        [$general, $ofGapli] = explode('*GAPLI*', $this->sentWith('CRON Report')[0]);
+        [$general, $ofGapli] = explode('📌 GAPLI', $this->sentWith('CRON Report')[0]);
         $this->assertStringContainsString('Campaign of Shop', $general);
         $this->assertStringNotContainsString('Campaign of GAPLI', $general);
         $this->assertStringContainsString('Campaign of GAPLI', $ofGapli);
@@ -714,7 +811,7 @@ class BackgroundRunsTest extends TestCase
         $reports = $this->sentWith('CRON Report');
         $this->assertCount(1, $reports);
         $this->assertSame(
-            "🧠 *Brain CRON Report*\n\n*Whole account*\n{$part(83)}\n\n*GAPLI*\n{$part(68)}\n\n⏰ Next run: ~11:00",
+            "🧠 *Brain CRON Report*\n\n📌 Whole account\n{$part(83)}\n\n📌 GAPLI\n{$part(68)}\n\n⏰ Next run: ~11:00",
             $reports[0],
         );
     }
@@ -743,14 +840,18 @@ class BackgroundRunsTest extends TestCase
         $this->assertNotNull($this->settings()->last_cron_run_at);
     }
 
-    public function test_a_name_with_markdown_in_it_is_escaped_in_the_report(): void
+    /** Telegram reads an escaped sign only outside bold, so the name stands on a plain line. */
+    public function test_a_name_with_markdown_in_it_survives_in_the_report(): void
     {
         $this->project('GAPLI_shop', ['autonomous' => true]);
+        $this->project('Five*Star', ['autonomous' => true]);
         $this->fakeBackgroundModel();
 
         $this->runCron();
 
-        $this->assertStringContainsString("\n*GAPLI\\_shop*\n", $this->sentWith('CRON Report')[0]);
+        $report = $this->sentWith('CRON Report')[0];
+        $this->assertStringContainsString("\n📌 GAPLI\\_shop\n", $report);
+        $this->assertStringContainsString("\n📌 Five\\*Star\n", $report);
     }
 
     // --- One cycle ---
@@ -770,11 +871,11 @@ class BackgroundRunsTest extends TestCase
     }
 
     /** The scorer is outside every catch of a run, so an exception in it ends the run. */
-    private function breakRunsOf(Closure $broken): void
+    private function breakRunsOf(Closure $broken, Throwable $with = new RuntimeException('The scorer broke')): void
     {
         $scorer = new TaskScorer;
-        $this->mock(TaskScorer::class, fn ($mock) => $mock->shouldReceive('scoreAll')->andReturnUsing(function (...$arguments) use ($scorer, $broken) {
-            throw_if($broken(CurrentProject::id()), new RuntimeException('The scorer broke'));
+        $this->mock(TaskScorer::class, fn ($mock) => $mock->shouldReceive('scoreAll')->andReturnUsing(function (...$arguments) use ($scorer, $broken, $with) {
+            throw_if($broken(CurrentProject::id()), $with);
 
             return $scorer->scoreAll(...$arguments);
         }));
@@ -794,8 +895,8 @@ class BackgroundRunsTest extends TestCase
         $this->assertSame([$a->id, 'error', ['error' => 'The scorer broke']], [$error->brain_project_id, $error->status, $error->metadata]);
 
         $report = $this->sentWith('CRON Report')[0];
-        $this->assertStringContainsString('*Whole account*', $report);
-        $this->assertStringContainsString('*Beta*', $report);
+        $this->assertStringContainsString('📌 Whole account', $report);
+        $this->assertStringContainsString('📌 Beta', $report);
         $this->assertStringNotContainsString('Alpha', $report);
         $this->assertNotNull($this->settings()->last_cron_run_at);
         $this->assertCount(1, $this->sentWith('Weekly Digest'));
@@ -816,6 +917,183 @@ class BackgroundRunsTest extends TestCase
         $this->assertSame(1, AiBrainActivityLog::where('event_type', 'cron_error')->count());
         $this->assertNull($this->settings()->last_cron_run_at);
         $this->assertSame([], $this->telegram);
+    }
+
+    public function test_what_ends_the_command_in_a_later_run_does_not_repeat_the_first_one(): void
+    {
+        $gapli = $this->project('GAPLI', ['autonomous' => true]);
+        $this->fakeBackgroundModel();
+        $this->breakRunsOf(fn (?int $projectId) => $projectId === $gapli->id, new Error('Out of the catch'));
+
+        try {
+            $this->artisan('brain:run-cron')->run();
+            $this->fail('The error was caught');
+        } catch (Error $error) {
+            $this->assertSame('Out of the catch', $error->getMessage());
+        }
+
+        $this->assertNotNull($this->settings()->last_cron_run_at);
+        $asked = count($this->prompts);
+        $this->travel(5)->minutes();
+        $this->runCron();
+        $this->assertCount($asked, $this->prompts);
+    }
+
+    public function test_the_time_is_written_after_the_first_run_that_finishes(): void
+    {
+        $gapli = $this->project('GAPLI', ['autonomous' => true]);
+        $this->fakeBackgroundModel();
+        $before = [];
+        $this->breakRunsOf(function (?int $projectId) use (&$before) {
+            $before[] = $this->settings()->last_cron_run_at;
+
+            return $projectId === null;
+        });
+
+        $this->runCron();
+
+        $this->assertSame([null, null], $before);
+        $this->assertSame([$gapli->id], $this->projectsOf(AiActionPlan::class));
+        $this->assertNotNull($this->settings()->last_cron_run_at);
+    }
+
+    public function test_no_time_is_written_when_the_run_of_every_project_fails(): void
+    {
+        $this->project('GAPLI', ['autonomous' => true]);
+        $this->fakeBackgroundModel();
+        $this->breakRunsOf(fn () => true);
+
+        $this->runCron();
+
+        $this->assertSame(2, AiBrainActivityLog::where('event_type', 'cron_error')->count());
+        $this->assertNull($this->settings()->last_cron_run_at);
+    }
+
+    /** General work also keeps the books of the projects that are switched off, one after the other. */
+    public function test_a_project_whose_books_fail_does_not_stop_the_next_one(): void
+    {
+        $a = $this->project('Alpha', ['sort_order' => 1]);
+        $b = $this->project('Beta', ['sort_order' => 2]);
+        $this->fakeBackgroundModel([self::ANALYSIS => 'no report']);
+        $reviewed = $measured = [];
+        $step = function (string $class, string $method, array &$seen, array $result) use ($a): void {
+            $answer = function () use (&$seen, $result, $a) {
+                $seen[] = CurrentProject::id();
+                throw_if(CurrentProject::id() === $a->id, new RuntimeException('Broken books'));
+
+                return $result;
+            };
+            $this->mock($class, fn ($mock) => $mock->shouldReceive($method)->andReturnUsing($answer));
+        };
+        $step(PerformanceTracker::class, 'reviewCompletedCampaigns', $reviewed, ['reviewed' => 1, 'lessons' => []]);
+        $step(GoalOutcomeService::class, 'evaluateForUser', $measured, ['evaluated' => 0, 'completed' => 0]);
+
+        $this->runCron();
+
+        $this->assertEqualsCanonicalizing([null, $a->id, $b->id], $reviewed);
+        $this->assertEqualsCanonicalizing([null, $a->id, $b->id], $measured);
+        $this->assertSame($b->id, end($reviewed));
+        // What the others gave is still in the report
+        $this->assertStringContainsString(__('brain.monitor.performance_reviewed', ['count' => 2]), $this->sentWith('CRON Report')[0]);
+    }
+
+    // --- The tasks a run is offered ---
+
+    /** @return list<string> the kinds of the tasks, in the order they are offered */
+    private function offered(?BrainProject $project, ?bool $background = true): array
+    {
+        return CurrentProject::run(
+            $project,
+            fn () => array_map(fn (array $task) => preg_replace('/^suggest_|_\d+$/', '', $task['id']), MarketingSalesSkill::getSuggestedTasks($this->user)),
+            $background,
+        );
+    }
+
+    /** A CRM with one hot lead and enough open deals to review. */
+    private function busyCrm(): void
+    {
+        $person = Subscriber::create(['user_id' => $this->user->id, 'email' => 'lead@example.com', 'status' => 'active', 'is_active_global' => true]);
+        CrmContact::create(['user_id' => $this->user->id, 'subscriber_id' => $person->id, 'status' => 'lead', 'score' => 80]);
+        $pipeline = CrmPipeline::create(['user_id' => $this->user->id, 'name' => 'Sales', 'is_default' => true]);
+        $stage = CrmStage::create(['crm_pipeline_id' => $pipeline->id, 'name' => 'New', 'order' => 1]);
+        foreach (range(1, 4) as $i) {
+            CrmDeal::create([
+                'user_id' => $this->user->id, 'owner_id' => $this->user->id, 'crm_pipeline_id' => $pipeline->id,
+                'crm_stage_id' => $stage->id, 'name' => "Deal {$i}", 'value' => 100, 'currency' => 'PLN', 'status' => 'open',
+            ]);
+        }
+    }
+
+    private function executions(?BrainProject $project, int $count, string $agent = 'campaign'): void
+    {
+        foreach (range(1, $count) as $i) {
+            AiExecutionLog::create(['user_id' => $this->user->id, 'agent_type' => $agent, 'action' => 'step', 'status' => 'success', 'brain_project_id' => $project?->id]);
+        }
+    }
+
+    public function test_without_projects_the_same_tasks_are_offered_as_before(): void
+    {
+        $this->listIn(null, 'Newsletter', 101);
+        $this->busyCrm();
+        $this->executions(null, 11);
+        $all = ['campaign', 'drip', 'hot_leads', 'pipeline_review', 'segmentation', 'analytics', 'hygiene'];
+
+        $this->assertSame($all, $this->offered(null));
+        $this->assertSame($all, $this->offered(null, background: null));
+
+        $this->planIn(null, 'campaign', [])->update(['intent' => 'A drip for new readers']);
+        $this->executions(null, 1, 'analytics');
+        $this->assertSame(['hot_leads', 'pipeline_review', 'segmentation', 'hygiene'], $this->offered(null));
+    }
+
+    public function test_the_crm_is_offered_to_general_work_only(): void
+    {
+        $gapli = $this->project('GAPLI', ['autonomous' => true]);
+        $this->busyCrm();
+
+        $this->assertSame(['hot_leads', 'pipeline_review'], $this->offered(null));
+        $this->assertSame([], $this->offered($gapli));
+    }
+
+    public function test_the_hot_leads_are_followed_up_once_in_a_cycle(): void
+    {
+        $this->project('GAPLI', ['autonomous' => true]);
+        $this->project('Telofia', ['autonomous' => true]);
+        $this->busyCrm();
+        $this->settings()->setWorkMode('autonomous');
+        $this->fakeBackgroundModel();
+
+        $this->runCron();
+
+        $started = AiBrainActivityLog::where('event_type', 'cron_task_dispatch')->get()
+            ->where('metadata.task_title', __('brain.suggested.hot_leads_title', ['count' => 1]));
+        $this->assertSame([null], $started->pluck('brain_project_id')->all());
+    }
+
+    public function test_the_history_of_a_project_hides_tasks_in_that_project_only(): void
+    {
+        $a = $this->project('Alpha', ['autonomous' => true]);
+        $b = $this->project('Beta', ['autonomous' => true]);
+        foreach ([$a, $b, null] as $project) {
+            $this->listIn($project, 'List of '.($project?->name ?? 'none'), 50);
+        }
+
+        $this->planIn($a, 'campaign', [])->update(['intent' => 'A drip for new readers', 'created_at' => now()->subDays(6)]);
+        $this->assertSame(['segmentation'], $this->offered($a));
+        $this->assertSame(['campaign', 'drip', 'segmentation'], $this->offered($b));
+        $this->assertSame(['campaign', 'drip', 'segmentation'], $this->offered(null));
+        // A chat about no project still sees the whole account
+        $this->assertSame(['segmentation', 'hygiene'], $this->offered(null, background: null));
+
+        $this->executions($b, 11);
+        $this->assertSame(['segmentation'], $this->offered($a));
+        $this->assertSame(['campaign', 'drip', 'segmentation', 'analytics'], $this->offered($b));
+        $this->assertSame(['campaign', 'drip', 'segmentation'], $this->offered(null));
+
+        $this->executions($a, 1, 'analytics');
+        $this->assertSame(['campaign', 'drip', 'segmentation', 'analytics'], $this->offered($b));
+        $this->executions($b, 1, 'analytics');
+        $this->assertSame(['campaign', 'drip', 'segmentation'], $this->offered($b));
     }
 
     public static function projectsThatGo(): array
@@ -864,12 +1142,12 @@ class BackgroundRunsTest extends TestCase
         $this->assertSame(0, AiBrainActivityLog::where('event_type', 'cron_error')->count());
 
         $report = $this->sentWith('CRON Report')[0];
-        $ofGone = str($report)->between("*Gone*\n", "\n\n*Next*")->toString();
+        $ofGone = str($report)->between("📌 Gone\n", "\n\n📌 Next")->toString();
         $after === 'cron_task'
             ? $this->assertMatchesRegularExpression('/✅ \[\d+\] First\n⏭️ \[\d+\] Second\n\n📊 Executed: 1\/2$/u', $ofGone)
             : $this->assertSame('📋 Busy.', $ofGone);
         // A suggested task that counts the whole account may join them, so the total is open
-        $this->assertStringContainsString('📊 Executed: 2/', str($report)->after('*Next*')->toString());
+        $this->assertStringContainsString('📊 Executed: 2/', str($report)->after('📌 Next')->toString());
     }
 
     public function test_a_project_that_goes_before_its_run_has_none(): void

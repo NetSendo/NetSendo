@@ -764,5 +764,12 @@ return [
         ],
         // Above the part of general work in a report with parts of projects
         'whole_account' => 'Całe konto',
+        // What became of the calendar entries of a run
+        'report' => [
+            'calendar' => 'Kalendarz kampanii',
+            'calendar_done' => 'kampania wykonana',
+            'calendar_for_approval' => 'przekazano do zatwierdzenia',
+            'calendar_failed' => 'nie powiodło się',
+        ],
     ],
 ];

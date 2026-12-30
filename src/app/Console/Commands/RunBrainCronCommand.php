@@ -145,7 +145,13 @@ class RunBrainCronCommand extends Command
                     fn () => $this->processRun($orchestrator, $user, $settings, $project, $initiative),
                     background: true,
                 );
-                $finished = true;
+
+                // At once, and only here: whatever ends the command in a later run must not make
+                // this one due again, it may have sent mail
+                if (!$finished) {
+                    $settings->update(['last_cron_run_at' => now()]);
+                    $finished = true;
+                }
 
                 if ($part !== null) {
                     $parts[] = ['project' => $project, 'text' => $part];
@@ -159,8 +165,6 @@ class RunBrainCronCommand extends Command
         if (!$finished) {
             return false;
         }
-
-        $settings->update(['last_cron_run_at' => now()]);
 
         $this->sendTelegramReport($settings, $user, $parts);
         $this->sendWeeklyDigestIfDue($user);
@@ -201,7 +205,7 @@ class RunBrainCronCommand extends Command
             $tasks = null;
         }
 
-        return $this->reportPart($user, $settings, $tasks, $cronResults['tasks_executed'], $cronResults);
+        return $this->reportPart($user, $settings, $project, $tasks, $cronResults['tasks_executed'], $cronResults);
     }
 
     /**
@@ -527,11 +531,9 @@ class RunBrainCronCommand extends Command
     {
         $reviewed = null;
 
-        try {
-            $performanceTracker = app(PerformanceTracker::class);
-
-            foreach ($lookedAfter as $projectId) {
-                $performanceReview = $this->inProjectOf($projectId, fn () => $performanceTracker->reviewCompletedCampaigns($user));
+        foreach ($lookedAfter as $projectId) {
+            try {
+                $performanceReview = $this->inProjectOf($projectId, fn () => app(PerformanceTracker::class)->reviewCompletedCampaigns($user));
 
                 if (($performanceReview['reviewed'] ?? 0) > 0) {
                     $this->info("[Brain CRON] User #{$user->id}: Reviewed {$performanceReview['reviewed']} campaign(s) performance.");
@@ -540,13 +542,13 @@ class RunBrainCronCommand extends Command
                         'lessons' => [...$reviewed['lessons'] ?? [], ...$performanceReview['lessons'] ?? []],
                     ];
                 }
+            } catch (\Exception $e) {
+                $this->warn("[Brain CRON] User #{$user->id}: Performance review failed: {$e->getMessage()}");
+                Log::warning('Brain CRON performance review failed', [
+                    'user_id' => $user->id,
+                    'error' => $e->getMessage(),
+                ]);
             }
-        } catch (\Exception $e) {
-            $this->warn("[Brain CRON] User #{$user->id}: Performance review failed: {$e->getMessage()}");
-            Log::warning('Brain CRON performance review failed', [
-                'user_id' => $user->id,
-                'error' => $e->getMessage(),
-            ]);
         }
 
         return $reviewed;
@@ -560,15 +562,15 @@ class RunBrainCronCommand extends Command
      */
     private function measureGoals(User $user, array $lookedAfter): void
     {
-        try {
-            foreach ($lookedAfter as $projectId) {
+        foreach ($lookedAfter as $projectId) {
+            try {
                 $outcome = $this->inProjectOf($projectId, fn () => app(\App\Services\Brain\GoalOutcomeService::class)->evaluateForUser($user));
                 if (($outcome['evaluated'] ?? 0) > 0) {
                     $this->info("[Brain CRON] User #{$user->id}: Evaluated {$outcome['evaluated']} metric goals ({$outcome['completed']} completed).");
                 }
+            } catch (\Exception $e) {
+                $this->warn("[Brain CRON] User #{$user->id}: Goal metric evaluation failed: {$e->getMessage()}");
             }
-        } catch (\Exception $e) {
-            $this->warn("[Brain CRON] User #{$user->id}: Goal metric evaluation failed: {$e->getMessage()}");
         }
     }
 
@@ -879,7 +881,7 @@ class RunBrainCronCommand extends Command
         return array_values(array_filter($executed));
     }
 
-    /** @return ?array{calendar_id: int, topic: string, status: string} null when it failed or was skipped */
+    /** @return ?array{calendar_id: int, project_id: ?int, topic: string, status: string} null when it was skipped */
     private function executeCalendarEntry(
         AgentOrchestrator $orchestrator,
         User $user,
@@ -933,13 +935,21 @@ class RunBrainCronCommand extends Command
 
                 $executed = [
                     'calendar_id' => $entry->id,
+                    'project_id' => $entry->brain_project_id,
                     'topic' => $entry->topic,
-                    'status' => $status,
+                    // The entry counts as completed even then, but the report must not call it done
+                    'status' => empty($result['failed']) ? $status : 'error',
                 ];
 
                 $this->line("[Brain CRON]   ✓ Calendar campaign {$status}: {$entry->topic}");
             } catch (\Exception $e) {
                 $entry->update(['status' => 'failed']);
+                $executed = [
+                    'calendar_id' => $entry->id,
+                    'project_id' => $entry->brain_project_id,
+                    'topic' => $entry->topic,
+                    'status' => 'error',
+                ];
                 Log::warning('Calendar execution failed', [
                     'calendar_id' => $entry->id,
                     'error' => $e->getMessage(),
@@ -949,6 +959,7 @@ class RunBrainCronCommand extends Command
             $entry->update(['status' => 'pending_approval']);
             $executed = [
                 'calendar_id' => $entry->id,
+                'project_id' => $entry->brain_project_id,
                 'topic' => $entry->topic,
                 'status' => 'pending_approval',
             ];
@@ -996,7 +1007,7 @@ class RunBrainCronCommand extends Command
         return array_values(array_filter($continued));
     }
 
-    /** @return ?array{title: string, status: string, progress: int} null when nothing was done for it */
+    /** @return ?array{title: string, project_id: ?int, status: string, progress: int} null when nothing was done for it */
     private function continueGoal(
         AgentOrchestrator $orchestrator,
         User $user,
@@ -1016,6 +1027,7 @@ class RunBrainCronCommand extends Command
 
             return [
                 'title' => $goal->title,
+                'project_id' => $goal->brain_project_id,
                 'status' => 'completed',
                 'progress' => 100,
             ];
@@ -1134,6 +1146,7 @@ class RunBrainCronCommand extends Command
 
             $continued = [
                 'title' => $goal->title,
+                'project_id' => $goal->brain_project_id,
                 'status' => $goal->status === 'completed' ? 'completed' : 'in_progress',
                 'progress' => $goal->progress_percent,
             ];
@@ -1252,10 +1265,22 @@ class RunBrainCronCommand extends Command
      * @param  ?\Illuminate\Support\Collection  $tasks  null when the run looked for none
      * @return ?string null when there is nothing to say; an account without projects gets its report anyway
      */
-    private function reportPart(User $user, AiBrainSettings $settings, $tasks, array $taskResults, array $cronResults): ?string
-    {
+    private function reportPart(
+        User $user,
+        AiBrainSettings $settings,
+        ?BrainProject $project,
+        $tasks,
+        array $taskResults,
+        array $cronResults,
+    ): ?string {
+        // Without projects the report says what it always said, which leaves the calendar out
+        $withProjects = app(ProjectDirectory::class)->hasAny($user->id);
+
         try {
-            $lines = $this->reportLines($settings, $tasks, $taskResults, $cronResults);
+            $lines = $this->reportLines($user, $settings, $project, $tasks, $taskResults, [
+                ...$cronResults,
+                'calendar_executed' => $withProjects ? $cronResults['calendar_executed'] ?? [] : [],
+            ]);
         } catch (\Exception $e) {
             // The run itself has done its work, so it must not count as a failed one
             Log::warning('Brain CRON Telegram report failed', [
@@ -1266,7 +1291,7 @@ class RunBrainCronCommand extends Command
             return null;
         }
 
-        if ($lines === [] && ($tasks === null || app(ProjectDirectory::class)->hasAny($user->id))) {
+        if ($lines === [] && ($tasks === null || $withProjects)) {
             return null;
         }
 
@@ -1277,11 +1302,26 @@ class RunBrainCronCommand extends Command
         return implode("\n", $lines);
     }
 
-    /** @return list<string> empty when the run did nothing and found no tasks */
-    private function reportLines(AiBrainSettings $settings, $tasks, array $taskResults, array $cronResults): array
-    {
+    /** @return list<string> empty when none of what $cronResults and $tasks hold is worth a line */
+    private function reportLines(
+        User $user,
+        AiBrainSettings $settings,
+        ?BrainProject $project,
+        $tasks,
+        array $taskResults,
+        array $cronResults,
+    ): array {
         $workMode = $settings->work_mode;
         $lines = [];
+
+        // The general run also continues what belongs to projects without a run of their own
+        $whose = function (array $row) use ($user, $project): string {
+            $other = $project ? null : app(ProjectDirectory::class)->find($user->id, $row['project_id'] ?? null);
+
+            return $other
+                ? TelegramBotService::escapeMarkdown(__('brain.projects.lists.suffix', ['project' => ProjectContext::printedName($other)]))
+                : '';
+        };
 
         // Include AI situation analysis summary
         $analysisReport = $cronResults['analysis'] ?? null;
@@ -1321,7 +1361,22 @@ class RunBrainCronCommand extends Command
             $lines[] = "🎯 *" . __('brain.monitor.goals_continued', ['count' => count($goalsContinued)]) . "*";
             foreach ($goalsContinued as $gc) {
                 $icon = ($gc['status'] === 'completed') ? '✅' : '▶️';
-                $lines[] = "  {$icon} {$gc['title']} ({$gc['progress']}%)";
+                $lines[] = "  {$icon} {$gc['title']}{$whose($gc)} ({$gc['progress']}%)";
+            }
+            $lines[] = "";
+        }
+
+        // Report the campaigns the calendar had for today
+        if (!empty($cronResults['calendar_executed'])) {
+            $lines[] = "📅 *" . __('brain.projects.report.calendar') . "*";
+            foreach ($cronResults['calendar_executed'] as $entry) {
+                [$icon, $outcome] = match ($entry['status']) {
+                    'success' => ['✅', 'calendar_done'],
+                    'pending_approval' => ['📩', 'calendar_for_approval'],
+                    default => ['❌', 'calendar_failed'],
+                };
+                $lines[] = "  {$icon} " . TelegramBotService::escapeMarkdown($entry['topic']) . $whose($entry)
+                    . ' — ' . __("brain.projects.report.{$outcome}");
             }
             $lines[] = "";
         }
@@ -1391,7 +1446,8 @@ class RunBrainCronCommand extends Command
                     ? ProjectContext::printedName($part['project'])
                     : __('brain.projects.whole_account');
 
-                return '*' . TelegramBotService::escapeMarkdown($name) . "*\n" . rtrim($part['text']) . "\n";
+                // Not bold: Telegram reads no escapes inside bold, so a name with "_" or "*" would break
+                return '📌 ' . TelegramBotService::escapeMarkdown($name) . "\n" . rtrim($part['text']) . "\n";
             }, $parts);
 
             $lines = ["🧠 *Brain CRON Report*\n", ...$texts];
