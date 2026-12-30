@@ -1080,6 +1080,84 @@
         "voxiora": {
             "hero_subtitle": "Una recepcionista con IA para teléfonos de empresa para la que NetSendo Brain puede recibir herramientas.",
             "hero_description": "Voxiora atiende el teléfono de tu empresa, anota las citas en tu calendario, las confirma por SMS y te pasa la llamada en directo. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, NetSendo ve las herramientas de tu cuenta, desde leer las llamadas hasta pedir una llamada saliente, y tú decides qué puede hacer cada una. Inicias sesión en la página de Voxiora, sin pegar claves."
+        },
+        "gapli": {
+            "hero_subtitle": "Dropshipping en marketplaces y en tu propia tienda para el que NetSendo Brain puede recibir herramientas.",
+            "hero_description": "GAPLI es una plataforma de dropshipping para vendedores online: eliges productos de mayoristas asociados, los vendes en marketplaces o en tu propia tienda, y el mayorista envía cada pedido directamente al cliente. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, NetSendo ve las herramientas de tu cuenta de vendedor, desde la búsqueda en el catálogo hasta la lectura de pedidos, y tú decides qué puede hacer cada una. Inicias sesión en la página de GAPLI, sin pegar claves.",
+            "features": {
+                "catalog": {
+                    "title": "Productos y mayoristas",
+                    "description": "Buscar en el catálogo, consultar productos por EAN o SKU y comprobar si un producto se puede vender."
+                },
+                "offers": {
+                    "title": "Ofertas en marketplaces",
+                    "description": "Comprobar una oferta antes de publicarla, publicar ofertas en los marketplaces de tu cuenta, finalizarlas y reanudarlas."
+                },
+                "orders": {
+                    "title": "Pedidos y liquidaciones",
+                    "description": "Listar los pedidos y leer sus detalles, el resumen de ventas, el monedero y las facturas."
+                },
+                "store": {
+                    "title": "Tu tienda online",
+                    "description": "Listar los productos de la tienda, añadirle productos y leer sus estadísticas."
+                }
+            },
+            "features_note": "Las herramientas que ves dependen de los permisos, las tiendas y los marketplaces que apruebes al conectar.",
+            "account_step": "Una cuenta de vendedor, con la tienda o las cuentas de marketplace a las que quieres dar acceso.",
+            "channels_link": "Canales de venta en GAPLI",
+            "api_link": "API pública de GAPLI"
+        },
+        "social_hub": {
+            "hero_subtitle": "Publicaciones y respuestas en redes sociales para las que NetSendo Brain puede recibir herramientas.",
+            "hero_description": "AI Agent HUB Social Media es la parte de redes sociales de la plataforma AI Agent HUB: un calendario de publicaciones escritas por IA y la publicación en Facebook, Instagram, LinkedIn, X, YouTube, TikTok, Pinterest y el Perfil de Empresa de Google. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, NetSendo ve las herramientas de tu cuenta, desde planificar una publicación hasta responder a un comentario, y tú decides qué puede hacer cada una. Inicias sesión en la página de AI Agent HUB, sin pegar claves.",
+            "features": {
+                "publishing": {
+                    "title": "Publicaciones, Reels y Stories",
+                    "description": "Publicar publicaciones, Stories y vídeos ya preparados, al momento o a una hora fijada, en las cuentas conectadas en el HUB."
+                },
+                "calendar": {
+                    "title": "Calendario de publicaciones",
+                    "description": "Encargar una publicación para la fecha elegida: el HUB escribe el texto y prepara la imagen por sí mismo."
+                },
+                "comments": {
+                    "title": "Comentarios",
+                    "description": "Leer los comentarios de tus publicaciones y responderlos."
+                },
+                "stats": {
+                    "title": "Estadísticas",
+                    "description": "Resultados de las publicaciones, datos de las cuentas y las mejores horas para publicar."
+                }
+            },
+            "features_note": "Las herramientas que ves dependen de los permisos que apruebes al conectar. Publicar y generar consume los créditos de tu cuenta de AI Agent HUB.",
+            "account_step": "Con las cuentas de redes sociales en las que quieres publicar ya conectadas.",
+            "tools_link": "Herramientas de AI Agent HUB Social Media",
+            "platform_link": "La plataforma AI Agent HUB"
+        },
+        "higgsfield": {
+            "hero_subtitle": "Imágenes, animaciones y vídeos de IA para los que NetSendo Brain puede recibir herramientas.",
+            "hero_description": "Higgsfield es una plataforma de IA para crear imágenes, vídeos y sonido. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, Brain puede crear gráficos, animaciones y vídeos profesionales, es decir, material para tus correos, campañas, publicaciones y reels. Tú decides qué puede hacer cada herramienta. Inicias sesión en la página de Higgsfield, sin pegar claves.",
+            "features": {
+                "images": {
+                    "title": "Gráficos e imágenes",
+                    "description": "Crear imágenes a partir de una descripción o de tu propio material, para un correo, una campaña o una publicación."
+                },
+                "video": {
+                    "title": "Vídeos y animaciones",
+                    "description": "Crear vídeos cortos y animar imágenes, para reels y anuncios."
+                },
+                "editing": {
+                    "title": "Edición",
+                    "description": "Aumentar la resolución, cambiar el formato del encuadre y quitar el fondo."
+                },
+                "audio": {
+                    "title": "Voz y sonido",
+                    "description": "Generar una locución y efectos de sonido."
+                }
+            },
+            "features_note": "Crear consume los créditos de tu cuenta de Higgsfield, así que da a las herramientas que crean un nivel en el que Brain te pregunte antes. Higgsfield es un servicio aparte, con sus propias condiciones y precios.",
+            "account_step": "Con créditos para lo que Brain vaya a crear.",
+            "video_link": "Vídeo con IA en Higgsfield",
+            "image_link": "Imágenes con IA en Higgsfield"
         }
     },
     "deliverability": {
@@ -9803,6 +9881,9 @@
                     "aderlo-cloud": "Alojamiento, correo y dominios: buzones, registros DNS, archivos y copias de seguridad.",
                     "telofia": "Asistente telefónico con IA: llamadas, llamadas salientes, contactos y ajustes del asistente.",
                     "voxiora": "Recepcionista con IA para teléfonos de empresa: llamadas, llamadas salientes, contactos y ajustes del asistente.",
+                    "gapli": "Dropshipping: productos de mayoristas, ofertas en marketplaces, pedidos y tu tienda online.",
+                    "aiagenthub-social": "Redes sociales: publicaciones, Reels y Stories en un calendario, comentarios y estadísticas.",
+                    "higgsfield": "Imágenes, animaciones y vídeos para correos, campañas, publicaciones y reels.",
                     "stripe": "Pagos: clientes, pagos, facturas y suscripciones. En la página de Stripe eliges las cuentas y los permisos."
                 }
             }

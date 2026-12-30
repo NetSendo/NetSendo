@@ -170,6 +170,9 @@ const SERVICE_LOOKS = {
     "aderlo-cloud": { icon: "☁️", page: "marketplace.aderlo-cloud" },
     telofia: { icon: "📞", page: "marketplace.telofia" },
     voxiora: { icon: "🎙️", page: "marketplace.voxiora" },
+    gapli: { icon: "🛒", page: "marketplace.gapli" },
+    "aiagenthub-social": { icon: "📣", page: "marketplace.aiagenthub-social" },
+    higgsfield: { icon: "🎬", page: "marketplace.higgsfield" },
     stripe: { icon: "💳" },
 };
 

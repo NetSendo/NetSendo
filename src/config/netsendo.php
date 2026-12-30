@@ -141,6 +141,9 @@ return [
             'aderlo-cloud' => ['name' => 'Aderlo Cloud', 'url' => 'https://aderlo.cloud/api/mcp'],
             'telofia' => ['name' => 'Telofia', 'url' => 'https://telofia.com/api/mcp'],
             'voxiora' => ['name' => 'Voxiora', 'url' => 'https://voxiora.com/api/mcp'],
+            'gapli' => ['name' => 'GAPLI', 'url' => 'https://gapli.com/mcp'],
+            'aiagenthub-social' => ['name' => 'AI Agent HUB Social Media', 'url' => 'https://sms.aiagenthub.pl/mcp'],
+            'higgsfield' => ['name' => 'Higgsfield', 'url' => 'https://mcp.higgsfield.ai/mcp'],
             // Tools for Brain only. Payments and sales are connected under Settings → Stripe.
             'stripe' => ['name' => 'Stripe', 'url' => 'https://mcp.stripe.com'],
         ],

@@ -3960,7 +3960,7 @@
             "setup_title": "How to connect",
             "steps": {
                 "account": {
-                    "title": "Have a {name} account"
+                    "title": "Have an account with {name}"
                 },
                 "connect": {
                     "title": "Press “Connect {name}”",
@@ -3983,7 +3983,7 @@
             "off_text": "The server administrator switches them on with BRAIN_TOOLS_ENABLED=true (see the guide on Brain tool connections). Only the account owner sees NetSendo Brain → Tools.",
             "requirements_title": "Requirements",
             "requirements": {
-                "account": "A {name} account",
+                "account": "An account with {name}",
                 "gold": "The GOLD plan in NetSendo",
                 "enabled": "Brain tool connections switched on"
             },
@@ -4052,6 +4052,84 @@
         "voxiora": {
             "hero_subtitle": "An AI receptionist for business phones that NetSendo Brain can get tools for.",
             "hero_description": "Voxiora answers your business phone, books appointments in your calendar, confirms them by SMS and hands the call over to you live. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your account, from reading calls to ordering an outbound call, and you decide what each of them may do. You sign in on the Voxiora page, with no keys to paste."
+        },
+        "gapli": {
+            "hero_subtitle": "Dropshipping on marketplaces and in your own store that NetSendo Brain can get tools for.",
+            "hero_description": "GAPLI is a dropshipping platform for online sellers: you pick products from partner wholesalers, sell them on marketplaces or in your own store, and the wholesaler ships each order straight to the customer. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your seller account, from searching the catalogue to reading orders, and you decide what each of them may do. You sign in on the GAPLI page, with no keys to paste.",
+            "features": {
+                "catalog": {
+                    "title": "Products and wholesalers",
+                    "description": "Search the catalogue, look products up by EAN or SKU and check whether a product can be sold."
+                },
+                "offers": {
+                    "title": "Marketplace offers",
+                    "description": "Check an offer before it is listed, list offers on the marketplaces of your account, end and resume them."
+                },
+                "orders": {
+                    "title": "Orders and settlements",
+                    "description": "List orders and read their details, the sales summary, the wallet and invoices."
+                },
+                "store": {
+                    "title": "Your online store",
+                    "description": "List the store's products, add products to it and read its statistics."
+                }
+            },
+            "features_note": "Which tools you see depends on the permissions, stores and marketplaces you approve when connecting.",
+            "account_step": "A seller account, with the store or the marketplace accounts you want to give access to.",
+            "channels_link": "Sales channels in GAPLI",
+            "api_link": "GAPLI public API"
+        },
+        "social_hub": {
+            "hero_subtitle": "Social media posts and replies that NetSendo Brain can get tools for.",
+            "hero_description": "AI Agent HUB Social Media is the social media part of the AI Agent HUB platform: a calendar of posts written by AI and publishing on Facebook, Instagram, LinkedIn, X, YouTube, TikTok, Pinterest and Google Business Profile. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your account, from planning a post to answering a comment, and you decide what each of them may do. You sign in on the AI Agent HUB page, with no keys to paste.",
+            "features": {
+                "publishing": {
+                    "title": "Posts, Reels and Stories",
+                    "description": "Publish ready posts, Stories and videos, at once or at a set time, on the accounts connected in the HUB."
+                },
+                "calendar": {
+                    "title": "Publication calendar",
+                    "description": "Order a post for a chosen time: the HUB writes the text and prepares the image itself."
+                },
+                "comments": {
+                    "title": "Comments",
+                    "description": "Read the comments under your posts and answer them."
+                },
+                "stats": {
+                    "title": "Statistics",
+                    "description": "Results of posts, figures of the accounts and the best times to publish."
+                }
+            },
+            "features_note": "Which tools you see depends on the permissions you approve when connecting. Publishing and generating use the credits of your AI Agent HUB account.",
+            "account_step": "With the social media accounts you want to publish on connected in it.",
+            "tools_link": "Tools of AI Agent HUB Social Media",
+            "platform_link": "The AI Agent HUB platform"
+        },
+        "higgsfield": {
+            "hero_subtitle": "AI images, animations and videos that NetSendo Brain can get tools for.",
+            "hero_description": "Higgsfield is an AI platform for creating images, videos and sound. It has its own tool server for AI agents: once connected, Brain can create professional graphics, animations and videos, material for your e-mails, campaigns, posts and reels. You decide what each tool may do. You sign in on the Higgsfield page, with no keys to paste.",
+            "features": {
+                "images": {
+                    "title": "Graphics and images",
+                    "description": "Create images from a description or from your own material, for an e-mail, a campaign or a post."
+                },
+                "video": {
+                    "title": "Videos and animations",
+                    "description": "Create short videos and animate images, for reels and adverts."
+                },
+                "editing": {
+                    "title": "Editing",
+                    "description": "Raise the resolution, change the format of the frame and remove the background."
+                },
+                "audio": {
+                    "title": "Voice and sound",
+                    "description": "Generate a voice-over and sound effects."
+                }
+            },
+            "features_note": "Creating uses the credits of your Higgsfield account, so give the tools that create a level at which Brain asks you first. Higgsfield is a separate service with its own terms and prices.",
+            "account_step": "With credits for what Brain is to create.",
+            "video_link": "AI video in Higgsfield",
+            "image_link": "AI images in Higgsfield"
         }
     },
     "mcp": {
@@ -10225,6 +10303,9 @@
                     "aderlo-cloud": "Hosting, mail and domains: mailboxes, DNS records, files and backups.",
                     "telofia": "AI phone assistant: calls, outbound calling, contacts and the assistant's settings.",
                     "voxiora": "AI receptionist for business phones: calls, outbound calling, contacts and the assistant's settings.",
+                    "gapli": "Dropshipping: products from wholesalers, marketplace offers, orders and your online store.",
+                    "aiagenthub-social": "Social media: posts, Reels and Stories on a calendar, comments and statistics.",
+                    "higgsfield": "Images, animations and videos for e-mails, campaigns, posts and reels.",
                     "stripe": "Payments: customers, payments, invoices and subscriptions. On Stripe's page you choose the accounts and the permissions."
                 }
             }

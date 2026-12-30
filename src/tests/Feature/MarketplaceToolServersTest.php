@@ -12,8 +12,8 @@ use Tests\TestCase;
 
 /**
  * Marketplace pages of services that have a tool server of their own (Aderlo Cloud, Telofia,
- * Voxiora). Each page connects its service with one button: it knows the service by a key, and
- * only the server knows the address that belongs to the key. Stripe is connected the same way
+ * Voxiora, GAPLI, AI Agent HUB Social Media, Higgsfield). Each page connects its service with one
+ * button: it knows the service by a key, and only the server knows the address that belongs to the key. Stripe is connected the same way
  * from Brain → Tools and has no page here.
  */
 class MarketplaceToolServersTest extends TestCase
@@ -27,6 +27,9 @@ class MarketplaceToolServersTest extends TestCase
             'Aderlo Cloud' => ['marketplace.aderlo-cloud', 'AderloCloud', 'aderlo-cloud', 'https://aderlo.cloud/api/mcp'],
             'Telofia' => ['marketplace.telofia', 'Telofia', 'telofia', 'https://telofia.com/api/mcp'],
             'Voxiora' => ['marketplace.voxiora', 'Voxiora', 'voxiora', 'https://voxiora.com/api/mcp'],
+            'Gapli' => ['marketplace.gapli', 'Gapli', 'gapli', 'https://gapli.com/mcp'],
+            'AI Agent HUB Social Media' => ['marketplace.aiagenthub-social', 'AiAgentHubSocial', 'aiagenthub-social', 'https://sms.aiagenthub.pl/mcp'],
+            'Higgsfield' => ['marketplace.higgsfield', 'Higgsfield', 'higgsfield', 'https://mcp.higgsfield.ai/mcp'],
         ];
     }
 
@@ -51,6 +54,8 @@ class MarketplaceToolServersTest extends TestCase
     public function test_the_list_of_integrations_links_to_the_page(string $route): void
     {
         $this->assertStringContainsString("route: \"{$route}\"", $this->source('Pages/Marketplace/Index.vue'));
+        // The row of the service on Brain → Tools leads to the same page
+        $this->assertStringContainsString("page: \"{$route}\"", $this->source('Pages/Brain/Tools/Index.vue'));
     }
 
     #[DataProvider('services')]
@@ -69,13 +74,23 @@ class MarketplaceToolServersTest extends TestCase
             'Pages/Marketplace/AderloCloud.vue',
             'Pages/Marketplace/Telofia.vue',
             'Pages/Marketplace/Voxiora.vue',
+            'Pages/Marketplace/Gapli.vue',
+            'Pages/Marketplace/AiAgentHubSocial.vue',
+            'Pages/Marketplace/Higgsfield.vue',
             'Pages/Brain/Tools/Index.vue',
+            'locales/en.json',
+            'locales/pl.json',
+            'locales/de.json',
+            'locales/es.json',
         ];
         $addresses = ['/api/mcp', ...array_column(config('netsendo.brain_tools.services'), 'url')];
 
         foreach ($files as $file) {
+            // A locale file writes a slash as it is or escaped
+            $source = str_replace('\\/', '/', $this->source($file));
+
             foreach ($addresses as $address) {
-                $this->assertStringNotContainsString($address, $this->source($file), $file);
+                $this->assertStringNotContainsString($address, $source, $file);
             }
         }
     }
@@ -152,7 +167,10 @@ class MarketplaceToolServersTest extends TestCase
     {
         $services = array_keys(config('netsendo.brain_tools.services'));
 
-        $this->assertSame(['aderlo-cloud', 'telofia', 'voxiora', 'stripe'], $services);
+        $this->assertSame(['aderlo-cloud', 'telofia', 'voxiora', 'gapli', 'aiagenthub-social', 'higgsfield', 'stripe'], $services);
+        $this->assertSame('https://gapli.com/mcp', config('netsendo.brain_tools.services.gapli.url'));
+        $this->assertSame('https://sms.aiagenthub.pl/mcp', config('netsendo.brain_tools.services.aiagenthub-social.url'));
+        $this->assertSame('https://mcp.higgsfield.ai/mcp', config('netsendo.brain_tools.services.higgsfield.url'));
         $this->assertSame('https://mcp.stripe.com', config('netsendo.brain_tools.services.stripe.url'));
 
         foreach (['en', 'pl', 'de', 'es'] as $language) {
@@ -170,7 +188,7 @@ class MarketplaceToolServersTest extends TestCase
 
     public function test_every_text_exists_in_all_four_languages(): void
     {
-        $groups = ['tool_server', 'aderlo', 'voice', 'telofia', 'voxiora'];
+        $groups = ['tool_server', 'aderlo', 'voice', 'telofia', 'voxiora', 'gapli', 'social_hub', 'higgsfield'];
         $english = $this->texts('en');
 
         foreach ($groups as $group) {
@@ -207,6 +225,9 @@ class MarketplaceToolServersTest extends TestCase
             'Components/Marketplace/VoiceAssistantPage.vue',
             'Components/Brain/Tools/ServiceConnect.vue',
             'Pages/Marketplace/AderloCloud.vue',
+            'Pages/Marketplace/Gapli.vue',
+            'Pages/Marketplace/AiAgentHubSocial.vue',
+            'Pages/Marketplace/Higgsfield.vue',
         ];
 
         foreach ($files as $file) {

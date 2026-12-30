@@ -1135,6 +1135,84 @@
         "voxiora": {
             "hero_subtitle": "Eine KI-Rezeptionistin für Geschäftstelefone, für die NetSendo Brain Werkzeuge bekommen kann.",
             "hero_description": "Voxiora nimmt die Anrufe deines Unternehmens an, trägt Termine in deinen Kalender ein, bestätigt sie per SMS und übergibt dir das Gespräch live. Voxiora hat einen eigenen Werkzeugserver für KI-Agenten: Nach dem Verbinden sieht NetSendo die Werkzeuge deines Kontos, vom Lesen der Anrufe bis zum Auftrag für einen ausgehenden Anruf, und du entscheidest, was jedes davon darf. Du meldest dich auf der Seite von Voxiora an, ohne Schlüssel einzufügen."
+        },
+        "gapli": {
+            "hero_subtitle": "Dropshipping auf Marktplätzen und im eigenen Shop, für das NetSendo Brain Werkzeuge bekommen kann.",
+            "hero_description": "GAPLI ist eine Dropshipping-Plattform für Onlinehändler: Du wählst Produkte von Partner-Großhändlern, verkaufst sie auf Marktplätzen oder im eigenen Shop, und der Großhändler schickt jede Bestellung direkt an den Kunden. GAPLI hat einen eigenen Werkzeugserver für KI-Agenten: Nach dem Verbinden sieht NetSendo die Werkzeuge deines Verkäuferkontos, von der Suche im Katalog bis zum Lesen der Bestellungen, und du entscheidest, was jedes davon darf. Du meldest dich auf der Seite von GAPLI an, ohne Schlüssel einzufügen.",
+            "features": {
+                "catalog": {
+                    "title": "Produkte und Großhändler",
+                    "description": "Den Katalog durchsuchen, Produkte per EAN oder SKU nachschlagen und prüfen, ob ein Produkt verkauft werden kann."
+                },
+                "offers": {
+                    "title": "Marktplatz-Angebote",
+                    "description": "Ein Angebot vor dem Einstellen prüfen, Angebote auf den Marktplätzen deines Kontos einstellen, beenden und fortsetzen."
+                },
+                "orders": {
+                    "title": "Bestellungen und Abrechnungen",
+                    "description": "Bestellungen auflisten und ihre Details lesen, dazu die Verkaufsübersicht, das Wallet und die Rechnungen."
+                },
+                "store": {
+                    "title": "Eigener Onlineshop",
+                    "description": "Die Produkte des Shops auflisten, Produkte hinzufügen und seine Statistik lesen."
+                }
+            },
+            "features_note": "Welche Werkzeuge du siehst, hängt von den Berechtigungen, Shops und Marktplätzen ab, die du beim Verbinden bestätigst.",
+            "account_step": "Ein Verkäuferkonto mit dem Shop oder den Marktplatz-Konten, auf die du Zugriff geben willst.",
+            "channels_link": "Vertriebskanäle in GAPLI",
+            "api_link": "Öffentliche API von GAPLI"
+        },
+        "social_hub": {
+            "hero_subtitle": "Beiträge und Antworten in sozialen Medien, für die NetSendo Brain Werkzeuge bekommen kann.",
+            "hero_description": "AI Agent HUB Social Media ist der Social-Media-Teil der Plattform AI Agent HUB: ein Kalender mit Beiträgen, die eine KI schreibt, und das Veröffentlichen auf Facebook, Instagram, LinkedIn, X, YouTube, TikTok, Pinterest und im Google-Unternehmensprofil. Der Dienst hat einen eigenen Werkzeugserver für KI-Agenten: Nach dem Verbinden sieht NetSendo die Werkzeuge deines Kontos, vom Planen eines Beitrags bis zur Antwort auf einen Kommentar, und du entscheidest, was jedes davon darf. Du meldest dich auf der Seite von AI Agent HUB an, ohne Schlüssel einzufügen.",
+            "features": {
+                "publishing": {
+                    "title": "Beiträge, Reels und Stories",
+                    "description": "Fertige Beiträge, Stories und Videos veröffentlichen, sofort oder zu einer festen Zeit, auf den im HUB verbundenen Konten."
+                },
+                "calendar": {
+                    "title": "Veröffentlichungskalender",
+                    "description": "Einen Beitrag für einen gewählten Termin bestellen: Der HUB schreibt den Text und bereitet das Bild selbst vor."
+                },
+                "comments": {
+                    "title": "Kommentare",
+                    "description": "Die Kommentare unter deinen Beiträgen lesen und beantworten."
+                },
+                "stats": {
+                    "title": "Statistiken",
+                    "description": "Ergebnisse der Beiträge, Zahlen der Konten und die besten Zeiten zum Veröffentlichen."
+                }
+            },
+            "features_note": "Welche Werkzeuge du siehst, hängt von den Berechtigungen ab, die du beim Verbinden bestätigst. Veröffentlichen und Generieren verbrauchen die Credits deines Kontos bei AI Agent HUB.",
+            "account_step": "Mit den Social-Media-Konten, auf denen du veröffentlichen willst, darin verbunden.",
+            "tools_link": "Werkzeuge von AI Agent HUB Social Media",
+            "platform_link": "Die Plattform AI Agent HUB"
+        },
+        "higgsfield": {
+            "hero_subtitle": "KI-Bilder, Animationen und Videos, für die NetSendo Brain Werkzeuge bekommen kann.",
+            "hero_description": "Higgsfield ist eine KI-Plattform zum Erstellen von Bildern, Videos und Ton. Der Dienst hat einen eigenen Werkzeugserver für KI-Agenten: Nach dem Verbinden kann Brain professionelle Grafiken, Animationen und Videos erstellen, also Material für deine E-Mails, Kampagnen, Beiträge und Reels. Du entscheidest, was jedes Werkzeug darf. Du meldest dich auf der Seite von Higgsfield an, ohne Schlüssel einzufügen.",
+            "features": {
+                "images": {
+                    "title": "Grafiken und Bilder",
+                    "description": "Bilder aus einer Beschreibung oder aus deinem eigenen Material erstellen, für eine E-Mail, eine Kampagne oder einen Beitrag."
+                },
+                "video": {
+                    "title": "Videos und Animationen",
+                    "description": "Kurze Videos erstellen und Bilder animieren, für Reels und Anzeigen."
+                },
+                "editing": {
+                    "title": "Bearbeitung",
+                    "description": "Die Auflösung erhöhen, das Bildformat ändern und den Hintergrund entfernen."
+                },
+                "audio": {
+                    "title": "Stimme und Ton",
+                    "description": "Eine Sprecherstimme und Soundeffekte generieren."
+                }
+            },
+            "features_note": "Das Erstellen verbraucht die Credits deines Higgsfield-Kontos. Gib den Werkzeugen, die erstellen, deshalb eine Stufe, bei der Brain dich zuerst fragt. Higgsfield ist ein eigener Dienst mit eigenen Bedingungen und Preisen.",
+            "account_step": "Mit Credits für das, was Brain erstellen soll.",
+            "video_link": "KI-Videos bei Higgsfield",
+            "image_link": "KI-Bilder bei Higgsfield"
         }
     },
     "deliverability": {
@@ -9452,7 +9530,10 @@
                     "aderlo-cloud": "Hosting, E-Mail und Domains: Postfächer, DNS-Einträge, Dateien und Backups.",
                     "telofia": "KI-Telefonassistent: Gespräche, ausgehende Anrufe, Kontakte und Einstellungen des Assistenten.",
                     "voxiora": "KI-Rezeptionistin für Geschäftstelefone: Gespräche, ausgehende Anrufe, Kontakte und Einstellungen des Assistenten.",
-                    "stripe": "Zahlungen: Kunden, Zahlungen, Rechnungen und Abonnements. Auf der Seite von Stripe wählen Sie die Konten und die Berechtigungen."
+                    "gapli": "Dropshipping: Produkte von Großhändlern, Marktplatz-Angebote, Bestellungen und dein Onlineshop.",
+                    "aiagenthub-social": "Soziale Medien: Beiträge, Reels und Stories im Kalender, Kommentare und Statistiken.",
+                    "higgsfield": "Bilder, Animationen und Videos für E-Mails, Kampagnen, Beiträge und Reels.",
+                    "stripe": "Zahlungen: Kunden, Zahlungen, Rechnungen und Abonnements. Auf der Seite von Stripe wählst du die Konten und die Berechtigungen."
                 }
             }
         },

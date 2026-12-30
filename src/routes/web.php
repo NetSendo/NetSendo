@@ -655,7 +655,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
     Route::get('/marketplace/mcp', fn() => Inertia::render('Marketplace/MCP'))->name('marketplace.mcp');
 
     // Services with a tool server of their own (hosting, phone assistants): connected with one button
-    foreach (['aderlo-cloud', 'telofia', 'voxiora'] as $service) {
+    foreach (['aderlo-cloud', 'telofia', 'voxiora', 'gapli', 'aiagenthub-social', 'higgsfield'] as $service) {
         Route::get("/marketplace/{$service}", \App\Http\Controllers\MarketplaceToolServerController::class)
             ->defaults('service', $service)
             ->name("marketplace.{$service}");

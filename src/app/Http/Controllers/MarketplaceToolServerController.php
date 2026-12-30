@@ -18,6 +18,9 @@ class MarketplaceToolServerController extends Controller
         'aderlo-cloud' => 'Marketplace/AderloCloud',
         'telofia' => 'Marketplace/Telofia',
         'voxiora' => 'Marketplace/Voxiora',
+        'gapli' => 'Marketplace/Gapli',
+        'aiagenthub-social' => 'Marketplace/AiAgentHubSocial',
+        'higgsfield' => 'Marketplace/Higgsfield',
     ];
 
     public function __invoke(Request $request, KnownServices $services, string $service): Response

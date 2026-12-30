@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Ready integrations in Brain → Tools** (GOLD). Aderlo Cloud, Telofia, Voxiora and Stripe are connected with one button, with no server address to enter. NetSendo opens the service's own sign-in page, and after the sign-in you come back to the tool list of the new connection.
+- **Ready integrations in Brain → Tools** (GOLD). Aderlo Cloud, Telofia, Voxiora, GAPLI, AI Agent HUB Social Media, Higgsfield and Stripe are connected with one button, with no server address to enter. NetSendo opens the service's own sign-in page, and after the sign-in you come back to the tool list of the new connection.
   - The same button is on the Marketplace pages of Aderlo Cloud, Telofia and Voxiora, which no longer show a server address. The pages also say whether the service is connected or its sign-in was not finished.
+  - New Marketplace pages: **GAPLI** (dropshipping: products, marketplace offers, orders, your store), **AI Agent HUB Social Media** (posts, Reels and Stories on a calendar, comments, statistics) and **Higgsfield** (AI images, animations and videos, as material for e-mails, campaigns, posts and reels). Higgsfield and AI Agent HUB Social Media charge the credits of your account there, so give the tools that create or publish a level at which Brain asks you first.
   - A service is asked for every permission it announces, so that its own sign-in page can offer all of them. What a connection may do is chosen there and by the level of each tool.
   - Stripe here is Brain's access to Stripe's tool server, separate from *Settings → Stripe* (payments and sales). Stripe ends such a sign-in after 14 days; the connection then asks to be connected again.
   - Guide: [`docs/BRAIN_TOOL_CONNECTIONS.md`](docs/BRAIN_TOOL_CONNECTIONS.md).
@@ -21,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **After signing in to a tool server you land on its tool list.** The return from a server's sign-in page opens the tools of the new connection, where each tool gets its level.
 - **The Marketplace pages of Aderlo Cloud, Telofia and Voxiora no longer open *Add connection* with an address filled in.** A link of the form `/brain/tools?add=<key>` now opens the tools page without a dialog.
+
+### Fixed
+
+- **Brain → Tools took some servers with a sign-in for servers that need a pasted token.** A server may name, in its refusal, the sign-in document of its whole site and keep the one of the tool server at the standard place for its address (GAPLI does). NetSendo now reads that one; it counts only when it names the address of the tool server itself.
 
 ## [2.17.0] – Files in the Brain chat and projects in Brain - 2026-12-30
 

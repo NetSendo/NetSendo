@@ -15,7 +15,7 @@ import { useI18n } from "vue-i18n";
 const props = defineProps({
     name: { type: String, required: true },
     icon: { type: String, required: true },
-    tone: { type: String, default: "sky", validator: (value) => ["sky", "teal", "violet"].includes(value) },
+    tone: { type: String, default: "sky", validator: (value) => ["sky", "teal", "violet", "orange", "rose", "lime"].includes(value) },
     // The key the panel connects this service by (`netsendo.brain_tools.services`)
     serviceKey: { type: String, required: true },
     siteUrl: { type: String, required: true },
@@ -97,6 +97,28 @@ const TONES = {
         link: "text-violet-600 hover:text-violet-500 dark:text-violet-400 dark:hover:text-violet-300",
         step: "bg-violet-100 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400 ring-violet-500/20",
         button: "bg-violet-600 hover:bg-violet-500",
+    },
+    // Orange and lime take darker shades than the others: white text on the light ones is hard to read
+    orange: {
+        band: "from-orange-500/10 to-amber-500/10 dark:from-orange-500/20 dark:to-amber-500/20",
+        badge: "from-amber-500 to-orange-600 ring-orange-500/20",
+        link: "text-orange-700 hover:text-orange-600 dark:text-orange-400 dark:hover:text-orange-300",
+        step: "bg-orange-100 dark:bg-orange-500/10 text-orange-700 dark:text-orange-400 ring-orange-500/20",
+        button: "bg-orange-700 hover:bg-orange-800",
+    },
+    rose: {
+        band: "from-rose-500/10 to-pink-500/10 dark:from-rose-500/20 dark:to-pink-500/20",
+        badge: "from-pink-500 to-rose-600 ring-rose-500/20",
+        link: "text-rose-600 hover:text-rose-500 dark:text-rose-400 dark:hover:text-rose-300",
+        step: "bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 ring-rose-500/20",
+        button: "bg-rose-600 hover:bg-rose-700",
+    },
+    lime: {
+        band: "from-lime-500/10 to-emerald-500/10 dark:from-lime-500/20 dark:to-emerald-500/20",
+        badge: "from-lime-500 to-green-600 ring-lime-500/20",
+        link: "text-lime-700 hover:text-lime-600 dark:text-lime-400 dark:hover:text-lime-300",
+        step: "bg-lime-100 dark:bg-lime-500/10 text-lime-700 dark:text-lime-400 ring-lime-500/20",
+        button: "bg-lime-700 hover:bg-lime-800",
     },
 };
 const look = computed(() => TONES[props.tone]);
