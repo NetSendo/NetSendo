@@ -396,7 +396,8 @@ Schedule::command('stripe:prune')
     ->withoutOverlapping();
 
 // What no Stripe event brought is added, and the sums are compared with Stripe (every
-// licence). A connection whose event delivery NetSendo did not set up is read every hour.
+// licence). A connection whose event delivery NetSendo did not set up is read every hour, and
+// once a week every one further back: a payment can go through days after it was made.
 // The lock lasts an hour: a killed run must not stop the net for a day, and two runs at
 // once do no harm
 Schedule::command('stripe:reconcile')
@@ -407,6 +408,12 @@ Schedule::command('stripe:reconcile')
 
 Schedule::command('stripe:reconcile --days=1 --without-events')
     ->hourly()
+    ->withoutOverlapping(60)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/cron-stripe-reconcile.log'));
+
+Schedule::command('stripe:reconcile --days=35')
+    ->weeklyOn(0, '04:10')
     ->withoutOverlapping(60)
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/cron-stripe-reconcile.log'));

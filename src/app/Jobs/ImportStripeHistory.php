@@ -4,10 +4,12 @@ namespace App\Jobs;
 
 use App\Models\StripeConnection;
 use App\Services\Stripe\StripeHistoryImport;
+use App\Services\Stripe\StripeRequestFailed;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use PDOException;
+use Stripe\Exception\ExceptionInterface;
 use Stripe\Exception\RateLimitException;
 use Throwable;
 
@@ -57,6 +59,8 @@ class ImportStripeHistory implements ShouldQueue, ShouldBeUnique
             $this->release(self::RATE_LIMIT_WAIT_SECONDS);
 
             return;
+        } catch (ExceptionInterface $e) {
+            throw StripeRequestFailed::from($e);
         } catch (PDOException $e) {
             // The queue logs what it gets, and a database error quotes the values, the buyer's address among them
             throw new PDOException("The history of Stripe connection {$this->connectionId} could not be stored (SQLSTATE {$e->getCode()}).");
@@ -70,6 +74,8 @@ class ImportStripeHistory implements ShouldQueue, ShouldBeUnique
 
     public function failed(?Throwable $e): void
     {
+        $error = $e instanceof StripeRequestFailed ? $e->error : ($e ? class_basename($e) : null);
+
         // Past the model, like the import itself does it. Another run may have finished meanwhile
         StripeConnection::active()
             ->historyUnfinished()
@@ -78,7 +84,7 @@ class ImportStripeHistory implements ShouldQueue, ShouldBeUnique
             ->update([
                 'history_state' => StripeConnection::HISTORY_FAILED,
                 // The class only: a message can quote the buyer's address
-                'history_error' => $e ? mb_substr(class_basename($e), 0, 60) : null,
+                'history_error' => $error === null ? null : mb_substr($error, 0, 60),
             ]);
     }
 }

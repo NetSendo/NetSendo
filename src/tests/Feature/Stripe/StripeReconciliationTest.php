@@ -14,6 +14,7 @@ use App\Models\Webhook;
 use App\Services\AffiliateConversionService;
 use App\Services\Sales\SalesLedger;
 use App\Services\Stripe\StripeConnectionUnusable;
+use App\Services\Stripe\StripePayments;
 use App\Services\Stripe\StripeReconciliation;
 use App\Services\Stripe\StripeSideEffects;
 use Carbon\CarbonInterface;
@@ -21,14 +22,18 @@ use Closure;
 use Illuminate\Console\Command;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Mockery\MockInterface;
 use PDOException;
+use RuntimeException;
+use Stripe\Charge;
 use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\PermissionException;
 use Tests\Feature\Stripe\Concerns\TalksToStripe;
@@ -80,6 +85,7 @@ class StripeReconciliationTest extends TestCase
             return ($this->instead ? ($this->instead)($path, $params, $headers) : null) ?? match (true) {
                 $method !== 'get' => $this->fail("Stripe was asked to change something: {$path}"),
                 $path === '/v1/charges' => $this->page($path, $this->charges, $params),
+                $path === '/v1/refunds' => $this->page($path, $this->refundsMade(), $params),
                 $path === '/v1/checkout/sessions' => $this->page($path, $this->sessions, $params),
                 $path === '/v1/invoice_payments' => $this->stripeList(
                     isset($this->invoices[$params['payment']['payment_intent']])
@@ -125,7 +131,11 @@ class StripeReconciliationTest extends TestCase
         $this->assertSame(5, StripeTransaction::whereNotNull('stripe_session_id')->whereNotNull('stripe_charge_id')->count());
         $window = ['gte' => now()->subDays(3)->getTimestamp(), 'lt' => now()->getTimestamp()];
         foreach ($this->asked('/v1/charges') as $asked) {
+            $this->assertSame([$window, 100, ['data.refunds']], [$asked['created'], $asked['limit'], $asked['expand']]);
+        }
+        foreach ($this->asked('/v1/refunds') as $asked) {
             $this->assertSame([$window, 100], [$asked['created'], $asked['limit']]);
+            $this->assertContains('data.charge', $asked['expand']);
         }
         foreach ($this->asked('/v1/checkout/sessions') as $asked) {
             $this->assertSame([$window, 'complete', 100], [$asked['created'], $asked['status'], $asked['limit']]);
@@ -135,9 +145,10 @@ class StripeReconciliationTest extends TestCase
 
     public function test_refund_no_event_brought_is_added(): void
     {
-        $this->charges = [$this->charge('ch_1', 2)];
+        $ofProduct = ['metadata' => ['netsendo_product_id' => (string) $this->product()->id]];
+        $this->charges = [$this->charge('ch_1', 2, $ofProduct)];
         $this->reconcile();
-        $this->charges = [$this->charge('ch_1', 2, ['amount_refunded' => 4000])];
+        $this->charges = [$this->charge('ch_1', 2, $ofProduct + ['amount_refunded' => 4000])];
 
         $result = $this->reconcile();
 
@@ -207,28 +218,193 @@ class StripeReconciliationTest extends TestCase
     public function test_purchase_refunded_before_the_run_is_announced_before_its_refund(): void
     {
         $affiliates = $this->announceForReal();
-        $this->charges = [$this->charge('ch_1', 1, ['amount_refunded' => 10000, 'refunded' => true])];
-        $this->sessions = [$this->checkout('cs_1', 'ch_1', 1)];
+        $this->sellAndRefund();
 
         $this->reconcile();
         $this->reconcile();
 
-        $announced = Queue::pushed(DispatchWebhookJob::class)->map(fn (DispatchWebhookJob $job) => $job->event)->all();
-        $this->assertSame(['stripe.purchase_completed', 'stripe.payment_refunded'], $announced);
+        $this->assertSame(['stripe.purchase_completed', 'stripe.payment_refunded'], $this->announced());
         $affiliates->shouldHaveReceived('recordRefund')->once()->with('cs_1', 10000);
         $this->assertSame([10000, -10000], $this->amounts());
     }
 
-    public function test_refund_is_announced_although_the_run_fails_later(): void
+    public function test_refund_waits_for_its_purchase_when_the_sessions_cannot_be_read(): void
     {
-        $this->charges = [$this->charge('ch_1', 1, ['amount_refunded' => 4000])];
+        $affiliates = $this->announceForReal();
+        $this->sellAndRefund();
         $this->instead = fn (string $path) => $path === '/v1/checkout/sessions' ? $this->stripeError(500) : null;
 
         $this->assertReconcileThrows(ApiErrorException::class);
+
+        $this->assertSame([], $this->announced());
+        $affiliates->shouldNotHaveReceived('recordRefund');
+        $this->assertTrue(StripeTransaction::sole()->hasRefundToAnnounce());
+        $this->assertSame([10000, -10000], $this->amounts());
+
+        $this->instead = null;
+        $this->reconcile();
+        $this->reconcile();
+
+        $this->assertSame(['stripe.purchase_completed', 'stripe.payment_refunded'], $this->announced());
+        $affiliates->shouldHaveReceived('processStripeCheckoutSession')->once();
+        $affiliates->shouldHaveReceived('recordRefund')->once()->with('cs_1', 10000);
+        $this->assertFalse(StripeTransaction::sole()->hasRefundToAnnounce());
+        $this->assertSame([10000, -10000], $this->amounts());
+    }
+
+    public function test_run_killed_after_the_charges_leaves_the_announcement_to_the_next_one(): void
+    {
+        $affiliates = $this->announceForReal();
+        $this->sellAndRefund();
+        $this->instead = fn (string $path) => $path === '/v1/checkout/sessions' ? throw new RuntimeException('Killed') : null;
+        $this->assertReconcileThrows(RuntimeException::class);
+
         $this->instead = null;
         $this->reconcile();
 
-        $this->sideEffects->shouldHaveReceived('afterRefund')->once();
+        $this->assertSame(['stripe.purchase_completed', 'stripe.payment_refunded'], $this->announced());
+        $affiliates->shouldHaveReceived('recordRefund')->once();
+    }
+
+    public function test_refund_left_by_a_run_is_announced_once_by_its_event(): void
+    {
+        $affiliates = $this->announceForReal();
+        $this->sellAndRefund();
+        $this->instead = fn (string $path) => $path === '/v1/checkout/sessions' ? $this->stripeError(500) : null;
+        $this->assertReconcileThrows(ApiErrorException::class);
+        $this->instead = null;
+
+        $this->deliver($this->event('evt_1', 'checkout.session.completed', $this->sessions[0]), $this->connection)->assertOk();
+        $this->deliver($this->event('evt_2', 'charge.refunded', $this->charges[0]), $this->connection)->assertOk();
+        $this->reconcile();
+
+        $this->assertSame(['stripe.purchase_completed', 'stripe.payment_refunded'], $this->announced());
+        $affiliates->shouldHaveReceived('recordRefund')->once()->with('cs_1', 10000);
+    }
+
+    public function test_event_with_a_further_refund_announces_what_was_owed_as_well(): void
+    {
+        $affiliates = $this->announceForReal();
+        $this->sellAndRefund(4000);
+        $this->instead = fn (string $path) => $path === '/v1/checkout/sessions' ? $this->stripeError(500) : null;
+        $this->assertReconcileThrows(ApiErrorException::class);
+        $this->instead = null;
+        $this->sellAndRefund(10000);
+
+        $this->deliver($this->event('evt_1', 'checkout.session.completed', $this->sessions[0]), $this->connection)->assertOk();
+        $this->deliver($this->event('evt_2', 'charge.refunded', $this->charges[0]), $this->connection)->assertOk();
+        $this->assertFalse(StripeTransaction::sole()->hasRefundToAnnounce());
+        $this->reconcile();
+
+        $this->assertSame(['stripe.purchase_completed', 'stripe.payment_refunded'], $this->announced());
+        $affiliates->shouldHaveReceived('recordRefund')->once();
+        $this->assertSame([10000, -4000, -6000], $this->amounts());
+    }
+
+    public function test_owed_announcement_is_found_outside_the_window_of_the_run(): void
+    {
+        $charge = $this->charge('ch_1', 2, [
+            'amount_refunded' => 4000, 'metadata' => ['netsendo_product_id' => (string) $this->product()->id],
+        ]);
+        $stored = app(StripePayments::class)->recordCharge(
+            $this->connection, Charge::constructFrom($charge), announced: false
+        );
+        $free = null;
+        $this->sideEffects->shouldReceive('afterRefund')->andReturnUsing(function () use (&$free) {
+            $free = Cache::lock("stripe:connection:{$this->connection->id}", 5)->get();
+        });
+
+        $this->reconcile(from: now()->subDay());
+        $this->reconcile(from: now()->subDay());
+
+        $this->sideEffects->shouldHaveReceived('afterRefund')->once()
+            ->withArgs(fn (StripeTransaction $payment, bool $inFull) => $payment->is($stored) && !$inFull);
+        $this->assertFalse($free, 'Announced without the lock of the connection');
+    }
+
+    public function test_refund_of_a_payment_without_a_product_stays_owed(): void
+    {
+        // Its checkout may still name the product, and the refund is announced after the purchase then
+        $this->announceForReal();
+        $this->sellAndRefund();
+        [$session, $this->sessions] = [$this->sessions[0], []];
+        $this->reconcile();
+        $this->assertTrue(StripeTransaction::sole()->hasRefundToAnnounce());
+
+        $this->deliver($this->event('evt_1', 'checkout.session.completed', $session), $this->connection)->assertOk();
+        $this->reconcile();
+
+        $this->assertSame(['stripe.purchase_completed', 'stripe.payment_refunded'], $this->announced());
+    }
+
+    // --- When a refund was made ---
+
+    public function test_old_refund_found_by_a_month_belongs_to_the_month_it_was_made_in(): void
+    {
+        $refundedAt = Carbon::parse('2026-11-20 10:00:00');
+        $this->charges = [$this->charge('ch_1', 40, [
+            'amount_refunded' => 4000,
+            'refunds' => $this->refunds([
+                ['created' => now()->subDay()->getTimestamp(), 'status' => 'failed'],
+                ['created' => $refundedAt->getTimestamp()],
+            ]),
+        ])];
+
+        $this->artisan('stripe:reconcile', ['--month' => '2026-11'])->assertSuccessful();
+
+        $refund = RevenueEvent::where('amount', '<', 0)->sole();
+        $this->assertEquals($refundedAt, $refund->occurred_at);
+        $this->assertTrue($refund->from_history);
+        $this->assertSame([6000, 0], [$this->revenueOf('2026-11'), $this->revenueOf('2026-12')]);
+    }
+
+    public function test_refund_made_late_on_the_last_day_belongs_to_that_month(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-01 03:40:00'));
+        $refundedAt = Carbon::parse('2026-11-30 23:00:00');
+        $this->charges = [$this->charge('ch_1', 2, [
+            'amount_refunded' => 4000, 'refunds' => $this->refunds([['created' => $refundedAt->getTimestamp()]]),
+        ])];
+
+        $result = $this->reconcile();
+
+        // The charge is in both lists and counted once
+        $this->assertSame(
+            ['stripe_paid' => 10000, 'netsendo_paid' => 10000, 'stripe_refunded' => 4000, 'netsendo_refunded' => 4000],
+            $result['currencies']['PLN']
+        );
+
+        $refund = RevenueEvent::where('amount', '<', 0)->sole();
+        $this->assertEquals($refundedAt, $refund->occurred_at);
+        $this->assertFalse($refund->from_history);
+    }
+
+    public function test_refund_of_an_older_payment_is_found_on_the_day_it_was_made(): void
+    {
+        $charge = $this->charge('ch_1', 20, ['metadata' => ['netsendo_product_id' => (string) $this->product()->id]]);
+        $this->travelTo(now()->subDays(20));
+        $this->deliver($this->event('evt_1', 'charge.succeeded', $charge), $this->connection)->assertOk();
+        $this->travelTo(Carbon::parse('2026-12-15 12:00:00'));
+        $refunds = ['amount_refunded' => 4000, 'refunds' => $this->refunds([
+            ['created' => now()->subHours(20)->getTimestamp(), 'amount' => 1000],
+            ['created' => now()->subDay()->getTimestamp(), 'amount' => 3000],
+        ])];
+        $this->charges = [$refunds + $charge, $this->charge('ch_2', 1)];
+
+        $result = $this->reconcile();
+        $this->reconcile();
+
+        $this->assertSame([1, false], [$result['added'], $result['differences']]);
+        // The older payment is outside the window, so neither side counts it
+        $this->assertSame(
+            ['stripe_paid' => 10000, 'netsendo_paid' => 10000, 'stripe_refunded' => 0, 'netsendo_refunded' => 0],
+            $result['currencies']['PLN']
+        );
+        $refund = RevenueEvent::where('amount', '<', 0)->sole();
+        $this->assertSame(-4000, $refund->amount);
+        $this->assertEquals(now()->subHours(20), $refund->occurred_at);
+        $this->assertFalse($refund->from_history);
+        $this->assertNoActions();
     }
 
     public function test_running_twice_changes_nothing(): void
@@ -399,6 +575,28 @@ class StripeReconciliationTest extends TestCase
         $this->assertTrue($this->connection->refresh()->reconcile_result['differences']);
     }
 
+    public function test_event_between_the_reading_and_the_comparison_is_no_difference(): void
+    {
+        $this->charges = [$this->charge('ch_1', 1)];
+        $this->instead = function (string $path) {
+            if ($path === '/v1/checkout/sessions') {
+                $this->instead = null;
+                $this->charges = [$this->charge('ch_1', 1, ['amount_refunded' => 4000])];
+                $this->deliver($this->event('evt_1', 'charge.refunded', $this->charges[0]), $this->connection)->assertOk();
+            }
+
+            return null;
+        };
+
+        $result = $this->reconcile();
+
+        $this->assertSame([1, false], [$result['added'], $result['differences']]);
+        $this->assertSame(
+            ['stripe_paid' => 10000, 'netsendo_paid' => 10000, 'stripe_refunded' => 4000, 'netsendo_refunded' => 4000],
+            $result['currencies']['PLN']
+        );
+    }
+
     public function test_payment_of_another_connection_is_no_difference(): void
     {
         $this->charges = [$this->charge('ch_1', 1)];
@@ -502,7 +700,7 @@ class StripeReconciliationTest extends TestCase
         try {
             (new ReconcileStripeConnection($this->connection->id))->handle(app(StripeReconciliation::class));
             $this->fail('The run did not stop');
-        } catch (\RuntimeException $e) {
+        } catch (RuntimeException $e) {
             $this->assertSame('SessionsNotCompleted', class_basename($e));
         }
 
@@ -599,6 +797,7 @@ class StripeReconciliationTest extends TestCase
         foreach ([['--month' => '2026-13'], ['--month' => '11-2026'], ['--month' => '2027-01'], ['--days' => 'x'], ['--days' => '0']] as $options) {
             $this->artisan('stripe:reconcile', $options)->assertFailed();
         }
+        $this->artisan('stripe:reconcile', ['--connection' => "{$this->connection->id}abc"])->assertExitCode(Command::FAILURE);
         $this->artisan('stripe:reconcile', ['--connection' => 999999])->assertExitCode(Command::FAILURE);
         $this->connection->update(['disconnected_at' => now()]);
         $this->artisan('stripe:reconcile', ['--connection' => $this->connection->id])->assertExitCode(Command::FAILURE);
@@ -644,14 +843,15 @@ class StripeReconciliationTest extends TestCase
         }
     }
 
-    public function test_is_scheduled_daily_and_hourly_and_sleeps_with_the_installation(): void
+    public function test_is_scheduled_hourly_daily_and_weekly_and_sleeps_with_the_installation(): void
     {
         $events = collect(app(Schedule::class)->events())
             ->filter(fn ($event) => str_contains((string) $event->command, 'stripe:reconcile'))->values();
 
-        $this->assertSame(['40 3 * * *', '0 * * * *'], $events->pluck('expression')->all());
+        $this->assertSame(['40 3 * * *', '0 * * * *', '10 4 * * 0'], $events->pluck('expression')->all());
         $this->assertStringEndsWith('stripe:reconcile', $events[0]->command);
         $this->assertStringEndsWith('stripe:reconcile --days=1 --without-events', $events[1]->command);
+        $this->assertStringEndsWith('stripe:reconcile --days=35', $events[2]->command);
         foreach ($events as $event) {
             $this->assertTrue($event->withoutOverlapping);
             $this->assertTrue($event->runInBackground);
@@ -700,7 +900,95 @@ class StripeReconciliationTest extends TestCase
         $this->assertSame('PDOException', $this->connection->refresh()->reconcile_result['error']);
     }
 
+    public function test_job_that_was_killed_leaves_an_error(): void
+    {
+        $this->reconcile();
+        $reconciledAt = $this->connection->refresh()->reconciled_at;
+        $updatedAt = $this->connection->updated_at;
+        $this->travel(5)->minutes();
+
+        (new ReconcileStripeConnection($this->connection->id))->failed(new TimeoutExceededException('Timed out'));
+
+        $this->connection->refresh();
+        $this->assertEquals(
+            ['error' => 'TimeoutExceededException', 'failed_at' => now()->toISOString()],
+            $this->connection->reconcile_result
+        );
+        $this->assertEquals([$reconciledAt, $updatedAt], [$this->connection->reconciled_at, $this->connection->updated_at]);
+
+        // An error of an earlier run is not the one of this run
+        $this->travel(5)->minutes();
+        (new ReconcileStripeConnection($this->connection->id))->failed(new RuntimeException());
+        $this->assertSame('RuntimeException', $this->connection->refresh()->reconcile_result['error']);
+    }
+
+    public function test_failed_job_keeps_the_error_of_its_run_and_nothing_of_stripes_text(): void
+    {
+        config(['queue.default' => 'database']);
+        $this->instead = fn () => $this->stripeError(403);
+
+        ReconcileStripeConnection::dispatch($this->connection->id);
+        $this->artisan('queue:work', ['--once' => true]);
+
+        $result = $this->connection->refresh()->reconcile_result;
+        $this->assertSame('PermissionException', $result['error']);
+        $this->assertArrayHasKey('from', $result);
+        $exception = DB::table('failed_jobs')->sole()->exception;
+        $this->assertStringContainsString('PermissionException (HTTP 403)', $exception);
+        $this->assertStringNotContainsString('Refused', $exception);
+    }
+
+    public function test_listed_checkout_of_something_else_is_no_warning(): void
+    {
+        $this->sessions = [$this->checkout('cs_1', null, 1, ['metadata' => []])];
+        Log::spy();
+
+        $this->reconcile();
+
+        Log::shouldNotHaveReceived('warning');
+    }
+
     // --- Helpers ---
+
+    /** The product is bought in a checkout and the money returned, and no event says so. */
+    private function sellAndRefund(int $refunded = 10000): void
+    {
+        $this->charges = [$this->charge('ch_1', 1, ['amount_refunded' => $refunded, 'refunded' => $refunded === 10000])];
+        $this->sessions = [$this->checkout('cs_1', 'ch_1', 1)];
+    }
+
+    /** @return list<string> the outgoing webhooks, in their order */
+    private function announced(): array
+    {
+        return Queue::pushed(DispatchWebhookJob::class)->map(fn (DispatchWebhookJob $job) => $job->event)->all();
+    }
+
+    private function revenueOf(string $month): int
+    {
+        $from = Carbon::parse("{$month}-01");
+
+        return (int) RevenueEvent::where('occurred_at', '>=', $from)->where('occurred_at', '<', $from->copy()->addMonth())->sum('amount');
+    }
+
+    private function refunds(array $refunds): array
+    {
+        return ['object' => 'list', 'has_more' => false, 'data' => array_map(
+            fn (array $refund, int $i) => $refund + ['id' => "re_{$i}", 'object' => 'refund', 'status' => 'succeeded'],
+            $refunds,
+            array_keys($refunds)
+        )];
+    }
+
+    /** @return list<array> the refunds of all charges, the newest first, each with its charge */
+    private function refundsMade(): array
+    {
+        return collect($this->charges)
+            ->flatMap(fn (array $charge) => array_map(
+                fn (array $refund) => ['id' => "{$charge['id']}_{$refund['id']}", 'charge' => $charge] + $refund,
+                $charge['refunds']['data'] ?? []
+            ))
+            ->sortByDesc('created')->values()->all();
+    }
 
     private function reconcile(?StripeConnection $connection = null, ?CarbonInterface $from = null): array
     {

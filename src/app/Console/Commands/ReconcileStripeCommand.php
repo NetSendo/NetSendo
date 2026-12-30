@@ -6,10 +6,10 @@ use App\Models\StripeConnection;
 use App\Services\Stripe\StripeConnections;
 use App\Services\Stripe\StripeConnectionUnusable;
 use App\Services\Stripe\StripeReconciliation;
+use App\Services\Stripe\StripeRequestFailed;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Collection;
-use Stripe\Exception\ApiErrorException;
 use Throwable;
 
 /**
@@ -34,6 +34,11 @@ class ReconcileStripeCommand extends Command
         }
 
         $id = $this->option('connection');
+        if ($id !== null && !ctype_digit((string) $id)) {
+            $this->error('--connection takes the ID of a connection.');
+
+            return self::FAILURE;
+        }
         $chosen = $this->chosen($id);
         if ($id !== null && $chosen->isEmpty()) {
             $this->error("There is no active Stripe connection {$id}.");
@@ -52,8 +57,7 @@ class ReconcileStripeCommand extends Command
             } catch (Throwable $e) {
                 $failed = true;
                 // Without the message: it can quote what Stripe or the database was given
-                $status = $e instanceof ApiErrorException && $e->getHttpStatus() ? " (HTTP {$e->getHttpStatus()})" : '';
-                $this->error("Stripe connection {$connection->id}: " . class_basename($e) . $status);
+                $this->error("Stripe connection {$connection->id}: " . StripeRequestFailed::describe($e));
             }
         }
 

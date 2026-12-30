@@ -207,7 +207,7 @@ class StripeTransaction extends Model implements LedgerTransaction, TwinsWithOrd
         );
     }
 
-    /** Whether a refund was read from a list, and its own event has not come yet. */
+    /** Whether a refund is in the ledger and what follows it is still owed. */
     public function hasRefundToAnnounce(): bool
     {
         return ($this->metadata['refund_to_announce'] ?? false) === true;

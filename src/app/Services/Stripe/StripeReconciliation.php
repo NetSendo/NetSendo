@@ -6,8 +6,10 @@ use App\Models\StripeConnection;
 use App\Models\StripeTransaction;
 use Carbon\CarbonInterface;
 use Closure;
+use Generator;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Stripe\Exception\ApiErrorException;
 use Stripe\StripeObject;
 use Throwable;
@@ -22,9 +24,6 @@ use Throwable;
 class StripeReconciliation
 {
     private const PAGE_SIZE = 100;
-
-    /** @var list<array{int, bool}> payments with a refund to announce, and whether it returned what was left */
-    private array $refundsToAnnounce = [];
 
     public function __construct(
         private StripeConnections $connections,
@@ -90,33 +89,40 @@ class StripeReconciliation
         }
 
         $period = ['created' => ['gte' => $from->getTimestamp(), 'lt' => $to->getTimestamp()]];
-        $this->refundsToAnnounce = [];
         $this->room->startWork();
 
-        try {
-            [$added, $atStripe] = $this->readCharges($connection, $period);
-            $added += $this->readSessions($connection, $period);
-        } finally {
-            // Stored already, so no later run would see that they are new
-            $this->announceRefunds();
+        [$added, $atStripe] = $this->readPayments($connection, $period);
+        $added += $this->readSessions($connection, $period);
+        // Only now: a purchase is announced before its refund
+        $this->announceRefunds($connection);
+
+        $here = $this->sumsHere($connection, $from, $to);
+        if ($atStripe != $here) {
+            // What changed since the first reading, and was stored from its event, is no difference
+            [$changed, $atStripe] = $this->readPayments($connection, $period);
+            $added += $changed;
+            $here = $this->sumsHere($connection, $from, $to);
         }
 
-        return ['added' => $added] + $this->compare($atStripe, $this->sumsHere($connection, $from, $to));
+        return ['added' => $added] + $this->compare($atStripe, $here);
     }
 
-    /** @return array{int, array<string, array{paid: int, refunded: int}>} new payments, and the sums per currency */
-    private function readCharges(StripeConnection $connection, array $period): array
+    /**
+     * Take the charges of the period, and those of the refunds made in it: a payment may
+     * be much older than its refund. Only the charges of the period are counted.
+     *
+     * @return array{int, array<string, array{paid: int, refunded: int}>} new payments, and the sums per currency
+     */
+    private function readPayments(StripeConnection $connection, array $period): array
     {
         $added = 0;
         $sums = [];
-        $charges = $this->connections->client($connection)->charges
-            ->all($period + ['limit' => self::PAGE_SIZE])
-            ->autoPagingIterator();
 
-        foreach ($charges as $charge) {
+        foreach ($this->chargesOf($connection, $period) as $charge) {
             $payment = $this->locked(
                 $connection,
-                fn (StripeConnection $connection) => $this->recordCharge($connection, $charge)
+                // Stored as owed, so that the announcement outlives a run that ends too early
+                fn (StripeConnection $connection) => $this->payments->recordCharge($connection, $charge, announced: false)
             );
             // Not a payment, or one that another connection has already
             if (!$payment) {
@@ -124,6 +130,9 @@ class StripeReconciliation
             }
 
             $added += (int) $payment->wasRecentlyCreated;
+            if ($charge->created < $period['created']['gte'] || $charge->created >= $period['created']['lt']) {
+                continue;
+            }
             $currency = strtoupper($charge->currency);
             $sums[$currency] ??= ['paid' => 0, 'refunded' => 0];
             $sums[$currency]['paid'] += (int) $charge->amount_captured;
@@ -133,21 +142,30 @@ class StripeReconciliation
         return [$added, $sums];
     }
 
-    private function recordCharge(StripeConnection $connection, StripeObject $charge): ?StripeTransaction
+    /** @return Generator<int, StripeObject> each charge once */
+    private function chargesOf(StripeConnection $connection, array $period): Generator
     {
-        $payment = $this->payments->recordCharge($connection, $charge);
+        $stripe = $this->connections->client($connection);
+        $taken = [];
 
-        if ($payment?->wasChanged('amount_refunded') && $this->isRecent($payment, $charge)) {
-            $inFull = $payment->wasChanged('status') && $payment->isRefunded();
-            if ($payment->stripe_session_id === null) {
-                // Its checkout may be read after the charges, and a purchase is announced before its refund
-                $this->refundsToAnnounce[] = [$payment->id, $inFull];
-            } else {
-                $this->sideEffects->afterRefund($payment, $inFull);
-            }
+        $charges = $stripe->charges->all($period + ['limit' => self::PAGE_SIZE, 'expand' => ['data.refunds']]);
+        foreach ($charges->autoPagingIterator() as $charge) {
+            $taken[$charge->id] = true;
+            yield $charge;
         }
 
-        return $payment;
+        $refunds = $stripe->refunds->all($period + [
+            'limit' => self::PAGE_SIZE,
+            // The refunds of the charge say when the last one was made
+            'expand' => ['data.charge', 'data.charge.refunds'],
+        ]);
+        foreach ($refunds->autoPagingIterator() as $refund) {
+            $charge = $refund->charge ?? null;
+            if ($charge instanceof StripeObject && !isset($taken[$charge->id])) {
+                $taken[$charge->id] = true;
+                yield $charge;
+            }
+        }
     }
 
     /** @return int new payments */
@@ -173,19 +191,27 @@ class StripeReconciliation
         return $added;
     }
 
-    private function announceRefunds(): void
+    /** Announce what this run found, and what an earlier one or the import left. */
+    private function announceRefunds(StripeConnection $connection): void
     {
-        foreach ($this->refundsToAnnounce as [$id, $inFull]) {
-            if ($payment = StripeTransaction::find($id)) {
-                $this->sideEffects->afterRefund($payment, $inFull);
-            }
+        foreach ($this->payments->refundsToAnnounce($connection)->pluck('id') as $id) {
+            $this->locked($connection, function () use ($id) {
+                $payment = DB::transaction(function () use ($id) {
+                    $payment = StripeTransaction::whereKey($id)->lockForUpdate()->first();
+
+                    return $payment && $this->payments->takeRefundToAnnounce($payment) ? $payment : null;
+                }, 3);
+
+                if ($payment) {
+                    $this->sideEffects->afterRefund($payment, $payment->isRefunded());
+                }
+            });
         }
-        $this->refundsToAnnounce = [];
     }
 
     /**
      * An old payment can be stored as one that was reported in time, and only its
-     * checkout or refund was missed: that is too late to announce as well.
+     * checkout was missed: that is too late to announce as well.
      */
     private function isRecent(StripeTransaction $payment, StripeObject $source): bool
     {

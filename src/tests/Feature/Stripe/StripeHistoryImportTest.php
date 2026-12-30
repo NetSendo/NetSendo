@@ -928,6 +928,9 @@ class StripeHistoryImportTest extends TestCase
         $this->assertSame(['ch_1', 'ch_2'], StripeTransaction::pluck('stripe_charge_id')->all());
         $this->assertSame(2, RevenueEvent::count());
         $this->assertSame(0, DB::table('jobs')->count());
+        $exception = DB::table('failed_jobs')->sole()->exception;
+        $this->assertStringContainsString('PermissionException (HTTP 403)', $exception);
+        $this->assertStringNotContainsString('Refused', $exception);
 
         // Repaired and started by hand: goes on from there, with three new attempts
         $this->instead = fn () => $this->stripeError(500);

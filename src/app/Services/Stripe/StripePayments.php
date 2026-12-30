@@ -76,10 +76,10 @@ class StripePayments
     /**
      * Store a charge, or bring its stored payment up to date.
      *
-     * @param bool $fromHistory read from the past of the account: a refund is dated when it was made
+     * @param bool $fromHistory read from the past of the account
      * @param string|null $apiVersion the version of Stripe's API the charge is written in, null for the current one
-     * @param bool $announced whether the caller announces a refund first seen here; when not, it is left
-     *                        to the event of the refund
+     * @param bool $announced whether the caller announces a refund first seen here, and with it what was
+     *                        still owed; when not, the payment is marked as having one to announce
      * @return StripeTransaction|null null when the charge is not a sale of this connection.
      *                                wasRecentlyCreated says whether it is new, and
      *                                wasChanged('amount_refunded') whether more was returned
@@ -209,7 +209,8 @@ class StripePayments
         $productId = $session->metadata['netsendo_product_id'] ?? null;
         $product = $this->ownProduct($connection, $productId);
         if (!$product) {
-            Log::warning('Stripe checkout session names no product of the connection', [
+            // Reported once by its event, but read from a list again and again
+            Log::log($fromList ? 'debug' : 'warning', 'Stripe checkout session names no product of the connection', [
                 'session_id' => $session->id,
                 'product_id' => $productId,
                 'connection_id' => $connection->id,
@@ -303,7 +304,7 @@ class StripePayments
     }
 
     /**
-     * Take the mark of a refund whose event has not come yet, so that only one caller announces it.
+     * Take the mark of a refund that is still to be announced, so that only one caller does it.
      *
      * @return bool whether there was one
      */
@@ -318,6 +319,20 @@ class StripePayments
         $transaction->save();
 
         return true;
+    }
+
+    /**
+     * The recent payments of a connection with a refund still to be announced. One without a
+     * product is left out: its checkout may name it later, and nothing would be announced now.
+     */
+    public function refundsToAnnounce(StripeConnection $connection): Builder
+    {
+        return StripeTransaction::where('stripe_connection_id', $connection->id)
+            ->where('from_history', false)
+            ->where('paid_at', '>=', now()->subDays(self::HISTORY_AFTER_DAYS))
+            ->whereNotNull('stripe_product_id')
+            ->where('metadata->refund_to_announce', true)
+            ->orderBy('id');
     }
 
     /** The payments of a connection of which only the checkout session is known, unless Stripe had no more to say. */
@@ -578,12 +593,16 @@ class StripePayments
         $transaction->metadata = array_merge($transaction->metadata ?? [], [
             'refund_id' => $charge->refunds->data[0]->id ?? null,
         ]);
-        $transaction->noteReturn($fromHistory ? $this->lastRefundAt($transaction, $charge) : now(), $fromHistory);
+        $madeAt = $this->lastRefundAt($charge);
+        $transaction->noteReturn(
+            $madeAt ?? ($fromHistory ? $transaction->paid_at : now()),
+            $fromHistory || ($madeAt && $this->isPast($madeAt))
+        );
         $transaction->keepRefundToAnnounce(!$announced);
     }
 
-    /** When the newest refund of the charge was made; without the list of them, when the charge was. */
-    private function lastRefundAt(StripeTransaction $transaction, StripeObject $charge): CarbonInterface
+    /** When the newest refund of the charge was made; null when the charge comes without the list of them. */
+    private function lastRefundAt(StripeObject $charge): ?CarbonInterface
     {
         $times = [];
         foreach ($charge->refunds->data ?? [] as $refund) {
@@ -594,7 +613,7 @@ class StripePayments
         }
         $newest = max([0, ...$times]);
 
-        return $newest > 0 ? Carbon::createFromTimestamp($newest) : $transaction->paid_at;
+        return $newest > 0 ? Carbon::createFromTimestamp($newest) : null;
     }
 
     /**
