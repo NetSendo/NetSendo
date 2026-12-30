@@ -1322,8 +1322,8 @@ PUT  /api/v1/brain/projects/{id}
 
 | Pole                 | Typ     | Opis                                                                          |
 | -------------------- | ------- | ----------------------------------------------------------------------------- |
-| `name`               | string  | Nazwa (wymagana przy POST), do 80 znaków, niepowtarzalna na koncie (bez względu na wielkość liter i polskie znaki) |
-| `aliases`            | array   | Inne nazwy, najwyżej 10, każda od 2 do 80 znaków                              |
+| `name`               | string  | Nazwa (wymagana przy POST), do 80 znaków, niepowtarzalna na koncie (bez względu na wielkość liter i polskie znaki); nie może być też inną nazwą aktywnego projektu |
+| `aliases`            | array   | Inne nazwy, najwyżej 10, każda od 2 do 80 znaków; żadna nie może być nazwą innego aktywnego projektu |
 | `description`        | string  | Co projekt sprzedaje i komu, do 2000 znaków                                   |
 | `rules`              | string  | Zasady pisania, do 3000 znaków                                                |
 | `default_mailbox_id` | integer | Domyślna skrzynka projektu; wolna skrzynka zostaje przy tym przypisana do projektu |
@@ -1342,12 +1342,13 @@ GET /api/v1/brain/projects/{id}/resources
 PUT /api/v1/brain/projects/{id}/resources
 ```
 
-`GET` wymaga `brain:read`, `PUT` wymaga `brain:write`.
+`GET` wymaga `brain:read`, `PUT` wymaga `brain:write`. Klucz bez `brain:write` dostaje z `GET`
+tylko `assigned`, bez `options`.
 
 Rodzaje zasobów: `list`, `mailbox`, `stripe_product`, `polar_product`, `tpay_product`, `connection`
 (podłączone narzędzie).
 
-**Odpowiedź `GET`:**
+**Odpowiedź `GET`** (klucz z `brain:write`):
 
 ```json
 {
