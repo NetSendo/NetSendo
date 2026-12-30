@@ -13,20 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Several Stripe accounts per NetSendo account** (every licence plan). *Settings → Stripe* lists them, each with its own name, its own key or *Sign in with Stripe*, test or live mode and its own webhook address. A product is created under one of them and sold through it. The owner of the account can disconnect a connection or hand it over to another main account of the installation.
 - **Every payment of a connected Stripe account is a sale in the sales ledger**, also one made outside NetSendo products: renewals of subscriptions, held payments once captured, payment methods that pay days later, refunds and lost disputes, which reduce revenue. Recording a payment creates no contact; purchases of NetSendo products run their purchase actions as before.
-- **A shop order and its Stripe payment count as one sale** when buyer address, amount and currency match within 15 minutes.
+- **A shop order and its Stripe payment count as one sale** when buyer e-mail address, amount and currency match within 15 minutes.
 - **Event delivery set up by NetSendo.** With a key that may write *Webhook Endpoints*, NetSendo adds the delivery at Stripe and there is no signing secret to paste. It needs a public `https://` address; adding the delivery by hand stays possible, and is how it works with *Sign in with Stripe*.
 - **Journal of Stripe events** on the settings page: each event is handled once and shown as accepted, skipped with the reason, or failed. Entries are kept for 90 days and hold neither the content of the event nor e-mail addresses.
-- **Payments of the last 12 months** are imported when an account is connected, or with *Import the history* for one connected earlier. They are marked as history and run no purchase actions, outgoing webhooks or commissions. An import that stops can be continued.
+- **Payments of the last 12 months** are imported when an account is connected. They are marked as history and run no purchase actions, outgoing webhooks or commissions. An import that stops can be continued.
 - **Comparison with Stripe**: every night for the last 3 days, weekly for the last 35 days, every hour for connections whose event delivery NetSendo did not set up, and with *Compare with Stripe now*. It adds payments and refunds that no event brought and shows the differences per currency. Disputes are not part of the comparison.
-- **State of Stripe subscriptions** is kept with the person who pays.
-- **Records for follow-up** of failed payments, abandoned checkouts, disputes and subscriptions that are ending are stored, for 12 months. A screen for them is not part of this release.
 - **State of each connection** on the settings page: event delivery, history import and the last comparison.
 
 ### Changed
 
 - **Stripe connections belong to a NetSendo account and are managed by its owner;** the team sees them.
-- **Existing Stripe settings become the first connection during the update,** with its products and payments, and `/webhooks/stripe` keeps working with the signing secret it had. A delivery added by hand sends only the events selected at Stripe: to get renewals, disputes, failed payments and subscription changes, set up the event delivery from the settings page or add the listed events at Stripe.
-- **A restricted key needs more permissions.** Read: *Charges and Refunds, Invoices, Subscriptions, Customers, Disputes, Checkout Sessions, PaymentIntents, Balance*. Write: *Checkout Sessions, Products, Prices*, and *Webhook Endpoints* if NetSendo is to set up the event delivery.
+- **Existing Stripe settings become the first connection during the update,** with its products and payments, and `/webhooks/stripe` keeps working with the signing secret it had. On an installation with several main accounts the connection belongs to the first main account, which can pass it to another one with *Hand over to another account* on the connection's card; payments recorded so far stay with the account they were recorded for, and new payments without a product go to the new owner.
+- **After the update,** for the connection made from the existing settings:
+  1. A restricted key needs more permissions; widen it at Stripe. Read: *Charges and Refunds, Invoices, Subscriptions, Customers, Disputes, Checkout Sessions, PaymentIntents, Balance*. Write: *Checkout Sessions, Products, Prices*, and *Webhook Endpoints* if NetSendo is to set up the event delivery.
+  2. Press *Set up event delivery* on the connection's card, or add the listed event types to your own delivery at Stripe. Disputes, failed payments and subscription changes arrive only as events; payments and renewals are also picked up by the hourly comparison.
+  3. Press *Import the history* to bring in the payments of the last 12 months.
+- **NetSendo now also stores the state of Stripe subscriptions and cases to follow up:** failed payments, abandoned checkouts, disputes and subscriptions that are ending. No screen shows them yet. The cases are kept for 12 months, and those of a person are deleted on an erasure request; the subscription state is kept for the accounts and possible claims.
 - **The update adds database tables and columns** through the usual migrations. The history import and the comparison need the queue worker and the scheduler.
 
 ## [2.16.0] – Brain works on your ChatGPT plan - 2026-12-29
