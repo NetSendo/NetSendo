@@ -549,6 +549,14 @@ class ErasureLeavesNothingTest extends TestCase
         $sale = ['user_id' => $u, 'customer_email' => self::EMAIL, 'customer_name' => self::NAME, 'amount' => 100];
 
         $this->insert('stripe_transactions', $sale);
+        $this->insert('stripe_subscriptions', [
+            'user_id' => $u, 'stripe_subscription_id' => 'sub_'.Str::random(12), 'customer_email' => self::EMAIL,
+            'customer_name' => self::NAME, 'status' => 'active', 'amount' => 100, 'currency' => 'PLN',
+            'livemode' => false, 'state_as_of' => $now,
+            'stripe_connection_id' => $this->insert('stripe_connections', [
+                'user_id' => $u, 'name' => 'Stripe', 'webhook_key' => Str::random(40),
+            ]),
+        ]);
         $this->insert('polar_transactions', $sale + ['metadata' => json_encode(['address' => self::EMAIL])]);
         $this->insert('tpay_transactions', $sale);
         $this->insert('revenue_events', $sale + ['source' => 'stripe', 'source_id' => Str::random(8), 'occurred_at' => $now]);

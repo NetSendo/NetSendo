@@ -114,6 +114,7 @@ final class PersonalDataMap
         'crm_companies' => 'It describes a company, not the person who worked with it.',
         'suppression_list' => 'The address stays blocked, so that an import cannot bring the person back.',
         'erasure_requests' => 'The register shows that the request was carried out, and for whom.',
+        'stripe_subscriptions' => 'Subscriptions are kept for the accounts and possible claims.',
     ];
 
     public const NOT_SEARCHED = [

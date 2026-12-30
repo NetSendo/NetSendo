@@ -60,6 +60,7 @@ class StripeConnectionMigrationTest extends TestCase
             require database_path('migrations/2026_12_31_100010_create_stripe_events_table.php'),
             require database_path('migrations/2026_12_31_100020_add_payment_facts_to_stripe_transactions_table.php'),
             require database_path('migrations/2026_12_31_100030_create_sales_reaction_items_table.php'),
+            require database_path('migrations/2026_12_31_100040_create_stripe_subscriptions_table.php'),
         ];
     }
 

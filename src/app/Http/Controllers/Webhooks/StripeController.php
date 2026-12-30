@@ -13,9 +13,11 @@ use App\Services\Stripe\StripeEventJournal;
 use App\Services\Stripe\StripePayments;
 use App\Services\Stripe\StripeServices;
 use App\Services\Stripe\StripeSideEffects;
+use App\Services\Stripe\StripeSubscriptions;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
 class StripeController extends Controller
@@ -182,6 +184,17 @@ class StripeController extends Controller
             case 'charge.dispute.updated':
             case 'charge.dispute.closed':
                 return app(StripeDisputes::class)->record($connection, $object, $event->created ?? null);
+
+            case 'customer.subscription.created':
+            case 'customer.subscription.updated':
+            case 'customer.subscription.deleted':
+            case 'customer.subscription.paused':
+            case 'customer.subscription.resumed':
+                return app(StripeSubscriptions::class)->record(
+                    $connection,
+                    $object,
+                    Carbon::createFromTimestamp($event->created ?? time())
+                );
 
             case 'payment_intent.succeeded':
                 // The charge of the payment has events of its own
