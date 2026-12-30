@@ -313,7 +313,8 @@ class StripePayments
 
     /**
      * The buyer may have paid by another attempt than the one that failed or was given up.
-     * A failed renewal is closed by its invoice only.
+     * A failed renewal is closed by its invoice only, and a renewal is not such an attempt:
+     * it closes nothing by address and amount.
      */
     private function resolveLeftBehind(
         StripeConnection $connection,
@@ -322,7 +323,10 @@ class StripePayments
         string $currency,
         Carbon $paidAt
     ): void {
-        if ($transaction->customer_email === null) {
+        if (
+            $transaction->customer_email === null
+            || $transaction->payment_kind === RevenueEvent::PAYMENT_SUBSCRIPTION_RENEWAL
+        ) {
             return;
         }
 
