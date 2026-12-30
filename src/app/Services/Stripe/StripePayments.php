@@ -7,6 +7,7 @@ use App\Models\StripeConnection;
 use App\Models\StripeEvent;
 use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
+use App\Models\User;
 use App\Services\Sales\BuyerMatcher;
 use App\Services\Sales\SalesLedger;
 use Closure;
@@ -118,8 +119,9 @@ class StripePayments
             ? null
             : $identifiers + $this->describeCharge($connection, $charge, $invoice, $identifiers['paid_at'], $fromHistory);
 
-        $transaction = DB::transaction(function () use ($connection, $charge, $apiVersion, $invoice, $identifiers, $values) {
-            $this->ledger->lockAccount($connection->user_id);
+        $accountOwnerId = User::accountUserIdsOf($connection->user_id)[0];
+        $transaction = DB::transaction(function () use ($connection, $charge, $apiVersion, $invoice, $identifiers, $values, $accountOwnerId) {
+            $this->ledger->lockAccount($accountOwnerId);
 
             // Searched again: Stripe may have answered so slowly that the checkout session of
             // the payment was stored in the meantime
@@ -217,13 +219,18 @@ class StripePayments
             ],
         ];
 
-        $transaction = DB::transaction(function () use ($connection, $session, $identifiers, $values) {
-            $this->ledger->lockAccount($connection->user_id);
+        $accountOwnerId = User::accountUserIdsOf($connection->user_id)[0];
+        $transaction = DB::transaction(function () use ($connection, $session, $identifiers, $values, $accountOwnerId) {
+            $this->ledger->lockAccount($accountOwnerId);
             $transaction = $this->findOfSession($connection, $session->id, $identifiers);
             $fromCharge = $transaction && $transaction->stripe_session_id === null;
 
             if ($fromCharge) {
                 $this->attachSession($transaction, $session->id, $identifiers, $values);
+                // A payment for a NetSendo product is never the one of a shop order
+                if ($transaction->counted_in_revenue_event_id !== null) {
+                    $this->ledger->separateFromOrder($transaction);
+                }
             }
             $transaction ??= StripeTransaction::createOrFirst(['stripe_session_id' => $session->id], $values);
 

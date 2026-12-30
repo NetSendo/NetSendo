@@ -225,7 +225,7 @@ class SalesLedger
         );
 
         return DB::transaction(function () use ($owner, $source, $externalOrderId, $facts, $details) {
-            $this->lockAccount($owner->id);
+            $this->lockAccount($owner->getAdminUserId());
             $order = $this->bookSale($source, $this->orderKey($owner, $externalOrderId), $facts, $details['metadata'] ?? null);
 
             if ($order->wasRecentlyCreated && in_array($source, RevenueEvent::ORDER_SOURCES, true)) {
@@ -528,10 +528,7 @@ class SalesLedger
     private function credit(RevenueEvent $sale, LedgerFacts $facts): void
     {
         if ($sale->attribution_type === null && $facts->attributionFromSourceId !== null) {
-            $named = RevenueEvent::sales()
-                ->where('source', $sale->source)
-                ->where('source_id', $facts->attributionFromSourceId)
-                ->first();
+            $named = $this->saleNamedIn($facts, $sale->source);
 
             if ($named && !$named->is($sale)) {
                 $this->attribution->attribute($named);
@@ -550,13 +547,34 @@ class SalesLedger
      *
      * A transaction that also writes gateway rows calls this first: an insert
      * takes a shared lock on its user, and two of those cannot both be raised.
+     *
+     * @param int $ownerId the owner of the account, looked up before the transaction. Never
+     *                     a team member: everybody has to lock the same row, and only that one
      */
-    public function lockAccount(int $userId): void
+    public function lockAccount(int $ownerId): void
     {
-        $ownerId = User::whereKey($userId)->lockForUpdate()->value('admin_user_id');
-        if ($ownerId !== null) {
-            User::whereKey($ownerId)->lockForUpdate()->value('id');
+        User::whereKey($ownerId)->lockForUpdate()->value('id');
+    }
+
+    /**
+     * Take a payment out of the order it is counted in, because it turned out to
+     * be for something else. It can be booked then, and the order is free for
+     * another payment. The caller holds the lock of the account.
+     */
+    public function separateFromOrder(StripeTransaction $payment): void
+    {
+        $order = RevenueEvent::whereKey($payment->counted_in_revenue_event_id)->lockForUpdate()->first();
+        if ($order) {
+            $metadata = $order->metadata ?? [];
+            unset($metadata['stripe_transaction_id']);
+            $order->update(['metadata' => $metadata ?: null]);
         }
+        $payment->markCountedIn(null);
+
+        DB::afterCommit(fn () => Log::info('SalesLedger: payment no longer counted as a shop order', [
+            'transaction_id' => $payment->id,
+            'entry_id' => $order?->id,
+        ]));
     }
 
     /**
@@ -567,8 +585,10 @@ class SalesLedger
      */
     private function syncUnlessOrdered(LedgerTransaction&TwinsWithOrders $transaction): array
     {
-        return DB::transaction(function () use ($transaction) {
-            $this->lockAccount($transaction->ledgerFacts()->ownerUserId);
+        $ownerId = User::accountUserIdsOf($transaction->ledgerFacts()->ownerUserId)[0];
+
+        return DB::transaction(function () use ($transaction, $ownerId) {
+            $this->lockAccount($ownerId);
 
             // The row as it is now: an order may have taken the payment over since it was read
             $transaction->setRawAttributes(
@@ -580,11 +600,15 @@ class SalesLedger
                 return [];
             }
 
-            $order = $facts->mayTwinWithOrder ? $this->orderPaidWith($facts) : null;
-            if ($order && !$this->hasEntry($transaction)) {
-                $this->join($order, $transaction);
+            // Asked without a lock first, which most repeated runs end with. A locking read of
+            // a missing entry would lock the gap where other new payments are to be inserted.
+            if ($facts->mayTwinWithOrder && !$this->hasEntry($transaction)) {
+                $order = $this->orderPaidWith($facts);
+                if ($order && !$this->hasEntry($transaction, lock: true)) {
+                    $this->join($order, $transaction, $this->saleNamedIn($facts, $transaction->ledgerSource()));
 
-                return [];
+                    return [];
+                }
             }
 
             return $this->bookTransaction($transaction, $facts);
@@ -629,7 +653,7 @@ class SalesLedger
             }
 
             $entry->delete();
-            $this->join($order, $payment);
+            $this->join($order, $payment, $entry);
 
             return;
         }
@@ -676,16 +700,48 @@ class SalesLedger
             ->filter(fn (RevenueEvent $sale) => $sale->customer_email === $email);
     }
 
-    private function hasEntry(LedgerTransaction $transaction): bool
+    private function hasEntry(LedgerTransaction $transaction, bool $lock = false): bool
     {
         return RevenueEvent::where('source', $transaction->ledgerSource())
             ->where('source_id', (string) $transaction->getKey())
-            ->lockForUpdate()
+            ->when($lock, fn ($query) => $query->lockForUpdate())
             ->first() !== null;
     }
 
-    private function join(RevenueEvent $order, LedgerTransaction&TwinsWithOrders $transaction): void
+    /**
+     * The sale whose credit a payment takes over. When its payment is counted in
+     * a shop order, that is the order.
+     */
+    private function saleNamedIn(LedgerFacts $facts, string $source): ?RevenueEvent
     {
+        if ($facts->attributionFromSourceId === null) {
+            return null;
+        }
+
+        $named = RevenueEvent::sales()
+            ->where('source', $source)
+            ->where('source_id', $facts->attributionFromSourceId)
+            ->first();
+
+        return $named ?? ($source !== RevenueEvent::SOURCE_STRIPE ? null : RevenueEvent::sales()
+            ->whereIn('id', StripeTransaction::whereKey($facts->attributionFromSourceId)->select('counted_in_revenue_event_id'))
+            ->first());
+    }
+
+    /**
+     * @param RevenueEvent|null $credited the sale that says what led to the payment. An order
+     *                                    with no click of its own takes its credit over
+     */
+    private function join(RevenueEvent $order, LedgerTransaction&TwinsWithOrders $transaction, ?RevenueEvent $credited): void
+    {
+        if ($credited && in_array($order->attribution_type, [null, RevenueEvent::ATTRIBUTION_NONE], true)) {
+            if ($credited->exists) {
+                $this->attribution->attribute($credited);
+            }
+            $order->fill($credited->only(self::CREDIT))->save();
+            $order->refunds()->update($order->only(self::CREDIT));
+        }
+
         $order->update(['metadata' => [...$order->metadata ?? [], 'stripe_transaction_id' => $transaction->getKey()]]);
         $transaction->markCountedIn($order);
 

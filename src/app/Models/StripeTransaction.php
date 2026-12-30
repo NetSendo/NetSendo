@@ -186,11 +186,11 @@ class StripeTransaction extends Model implements LedgerTransaction, TwinsWithOrd
         );
     }
 
-    public function markCountedIn(RevenueEvent $order): void
+    public function markCountedIn(?RevenueEvent $order): void
     {
         // Past save(): wasChanged() has to go on telling what the caller changed
-        $this->newQuery()->whereKey($this->getKey())->update(['counted_in_revenue_event_id' => $order->id]);
-        $this->setAttribute('counted_in_revenue_event_id', $order->id)
+        $this->newQuery()->whereKey($this->getKey())->update(['counted_in_revenue_event_id' => $order?->id]);
+        $this->setAttribute('counted_in_revenue_event_id', $order?->id)
             ->syncOriginalAttribute('counted_in_revenue_event_id');
     }
 

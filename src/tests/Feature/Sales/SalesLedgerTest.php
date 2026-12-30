@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -301,6 +302,73 @@ class SalesLedgerTest extends TestCase
         // Without the sale it names, a renewal is credited like any other
         [$alone] = $this->ledger()->syncTransaction($this->stripe($owner, ['stripe_subscription_id' => 'sub_2'] + $renewal));
         $this->assertSame(RevenueEvent::ATTRIBUTION_NONE, $alone->refresh()->attribution_type);
+    }
+
+    public function test_order_that_replaces_a_renewal_keeps_the_credit_of_the_subscription(): void
+    {
+        [$owner, $message, $subscription] = $this->clickedSubscription();
+        $this->ledger()->syncTransaction($this->stripe($owner, $subscription + ['payment_kind' => 'subscription_first', 'paid_at' => now()]));
+        [$renewal] = $this->ledger()->syncTransaction($this->stripe($owner, $subscription + $this->renewal()));
+        $this->assertSame($message->id, $renewal->refresh()->attributed_message_id);
+
+        $order = $this->renewalOrder($owner);
+
+        $this->assertNull($renewal->fresh());
+        $this->assertCredited($message, $order);
+    }
+
+    public function test_order_paid_by_a_renewal_takes_the_credit_of_the_subscription(): void
+    {
+        [$owner, $message, $subscription] = $this->clickedSubscription();
+        $this->ledger()->syncTransaction($this->stripe($owner, $subscription + ['payment_kind' => 'subscription_first', 'paid_at' => now()]));
+        $order = $this->renewalOrder($owner);
+        $refund = $this->ledger()->recordOrderRefund($owner, 'woocommerce', 'renewal', 300);
+        $this->assertSame(RevenueEvent::ATTRIBUTION_NONE, $order->refresh()->attribution_type);
+
+        $this->assertSame([], $this->ledger()->syncTransaction($this->stripe($owner, $subscription + $this->renewal())));
+
+        $this->assertCredited($message, $order);
+        $this->assertCredited($message, $refund);
+    }
+
+    public function test_renewal_is_credited_like_the_order_its_first_payment_is_counted_in(): void
+    {
+        [$owner, $message, $subscription] = $this->clickedSubscription();
+        $order = $this->ledger()->recordOrder($owner, 'woocommerce', 'first', 1000, 'PLN', 'anna@example.com');
+        $first = $this->stripe($owner, $subscription + ['payment_kind' => 'subscription_first', 'paid_at' => now()]);
+        $this->assertSame([], $this->ledger()->syncTransaction($first));
+        $this->assertSame($order->id, $first->counted_in_revenue_event_id);
+
+        [$renewal] = $this->ledger()->syncTransaction($this->stripe($owner, $subscription + $this->renewal()));
+        $this->assertCredited($message, $renewal);
+
+        // And the order of that renewal takes it over in turn
+        $this->assertCredited($message, $this->renewalOrder($owner));
+    }
+
+    #[DataProvider('bothOrders')]
+    public function test_order_with_a_click_of_its_own_keeps_that_credit(bool $orderFirst): void
+    {
+        [$owner, , $subscription] = $this->clickedSubscription();
+        $this->ledger()->syncTransaction($this->stripe($owner, $subscription + ['payment_kind' => 'subscription_first', 'paid_at' => now()]));
+        $this->travel(29)->days();
+        $later = $this->click($owner, Subscriber::sole());
+        $this->travelBack();
+
+        $renewal = $this->stripe($owner, $subscription + $this->renewal());
+        $steps = [fn () => $this->renewalOrder($owner), fn () => $this->ledger()->syncTransaction($renewal)];
+        foreach ($orderFirst ? $steps : array_reverse($steps) as $step) {
+            $step();
+        }
+
+        $order = RevenueEvent::where('source', 'woocommerce')->sole();
+        $this->assertSame($order->id, $renewal->refresh()->counted_in_revenue_event_id);
+        $this->assertCredited($later, $order);
+    }
+
+    public static function bothOrders(): array
+    {
+        return ['order first' => [true], 'payment first' => [false]];
     }
 
     public function test_renewal_stored_before_the_first_payment_still_names_the_oldest_one(): void
@@ -924,6 +992,35 @@ class SalesLedgerTest extends TestCase
     private function stripeProduct(User $user, string $name): StripeProduct
     {
         return StripeProduct::create(['user_id' => $user->id, 'name' => $name, 'price' => 1000, 'currency' => 'PLN']);
+    }
+
+    /** @return array{User, Message, array<string, string>} the owner, the message that sold, and what its payments share */
+    private function clickedSubscription(): array
+    {
+        $owner = User::factory()->create();
+        $message = $this->click($owner, $this->contact($owner, 'anna@example.com'));
+
+        return [$owner, $message, ['stripe_subscription_id' => 'sub_1', 'customer_email' => 'anna@example.com']];
+    }
+
+    private function renewal(): array
+    {
+        return ['payment_kind' => 'subscription_renewal', 'paid_at' => now()->addDays(30)];
+    }
+
+    /** The order the shop reports for the renewal, outside the window of the click that sold. */
+    private function renewalOrder(User $owner): RevenueEvent
+    {
+        return $this->ledger()->recordOrder($owner, 'woocommerce', 'renewal', 1000, 'PLN', 'anna@example.com', details: [
+            'occurred_at' => now()->addDays(30),
+        ]);
+    }
+
+    private function assertCredited(Message $message, RevenueEvent $sale): void
+    {
+        $this->assertSame($message->id, $sale->refresh()->attributed_message_id);
+        $this->assertSame(RevenueEvent::ATTRIBUTION_LAST_CLICK, $sale->attribution_type);
+        $this->assertNotNull($sale->attributed_at);
     }
 
     private function stripe(User $user, array $attributes = []): StripeTransaction

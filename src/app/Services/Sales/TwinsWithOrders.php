@@ -10,6 +10,6 @@ use App\Models\RevenueEvent;
  */
 interface TwinsWithOrders
 {
-    /** Remember the ledger entry of the order that this money is counted in. */
-    public function markCountedIn(RevenueEvent $order): void;
+    /** Remember the ledger entry of the order that this money is counted in; null when it is a sale of its own. */
+    public function markCountedIn(?RevenueEvent $order): void;
 }

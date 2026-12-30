@@ -11,9 +11,11 @@ use App\Models\User;
 use App\Services\Sales\SalesLedger;
 use App\Services\Stripe\StripePayments;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Stripe\Charge;
@@ -176,13 +178,7 @@ class OrderPaymentTwinTest extends TestCase
 
     public function test_payment_for_a_netsendo_product_is_never_joined(): void
     {
-        $product = StripeProduct::create([
-            'user_id' => $this->owner->id,
-            'stripe_connection_id' => $this->connection->id,
-            'name' => 'Course',
-            'price' => 19900,
-            'currency' => 'PLN',
-        ]);
+        $product = $this->product($this->owner);
         $ofProduct = ['metadata' => ['netsendo_product_id' => (string) $product->id]];
 
         $this->order('1');
@@ -193,6 +189,46 @@ class OrderPaymentTwinTest extends TestCase
         $this->pay('ch_2', $ofProduct);
         $this->order('2');
         $this->assertSame(4, RevenueEvent::sales()->count());
+    }
+
+    #[DataProvider('joinedEitherWay')]
+    public function test_joined_payment_that_turns_out_to_be_for_a_netsendo_product_is_separated(bool $orderFirst): void
+    {
+        $this->stripeAnswers(fn () => $this->stripeList([]));
+        $product = $this->product($this->owner);
+        $steps = [
+            fn () => $this->order('1', ['details' => ['metadata' => ['product_id' => 7]]]),
+            fn () => $this->pay('ch_1', ['payment_intent' => 'pi_1', 'amount_refunded' => 500]),
+        ];
+        if (!$orderFirst) {
+            $steps = [fn () => $this->pay('ch_1', ['payment_intent' => 'pi_1']), $steps[0]];
+        }
+        foreach ($steps as $step) {
+            $step();
+        }
+        $order = RevenueEvent::sole();
+        $this->assertJoined($order, 'ch_1');
+
+        $this->deliver($this->event('evt_s', 'checkout.session.completed', $this->checkout($product)), $this->connection)->assertOk();
+
+        $this->assertJournal(StripeEvent::STATE_ACCEPTED);
+        $payment = StripeTransaction::sole();
+        $this->assertNull($payment->counted_in_revenue_event_id);
+        $this->assertSame($product->id, $payment->stripe_product_id);
+        $this->assertSame(['product_id' => 7], $order->refresh()->metadata);
+        $sale = RevenueEvent::sales()->where('source', 'stripe')->sole();
+        $this->assertSame([(string) $payment->id, 'Course', 19900], [$sale->source_id, $sale->product_name, $sale->amount]);
+        $this->assertSame($orderFirst ? -500 : 0, (int) $sale->refunds()->sum('amount'));
+
+        // The order is free for the payment that is really its own
+        $this->pay('ch_2');
+        $this->assertSame(2, RevenueEvent::sales()->count());
+        $this->assertSame($order->id, StripeTransaction::where('stripe_charge_id', 'ch_2')->sole()->counted_in_revenue_event_id);
+    }
+
+    public static function joinedEitherWay(): array
+    {
+        return ['order first' => [true], 'payment first' => [false]];
     }
 
     public function test_same_address_in_another_account_is_not_joined(): void
@@ -289,26 +325,79 @@ class OrderPaymentTwinTest extends TestCase
     public function test_order_stored_while_the_payment_is_being_stored_is_the_same_sale(): void
     {
         $order = null;
-        $this->whenATransactionBegins(function () use (&$order) {
+        $this->afterTheInsertInto('stripe_transactions', function () use (&$order) {
             $order = $this->order('1');
         });
 
         $this->pay('ch_1');
 
+        $this->assertNotNull($order);
         $this->assertJoined($order, 'ch_1');
         $this->assertJournal(StripeEvent::STATE_SKIPPED, StripeEvent::REASON_SHOP_ORDER);
     }
 
     public function test_payment_stored_while_the_order_is_being_stored_is_the_same_sale(): void
     {
-        $this->whenATransactionBegins(fn () => app(StripePayments::class)->recordCharge(
-            $this->connection,
-            Charge::constructFrom($this->charge('ch_1'))
-        ));
+        // Written past the ledger: the other request cannot see an order that is not committed
+        $this->afterTheInsertInto('revenue_events', function () {
+            $row = ['user_id' => $this->owner->id, 'amount' => 19900, 'currency' => 'PLN', 'customer_email' => 'anna@example.com'];
+            $payment = DB::table('stripe_transactions')->insertGetId($row + [
+                'stripe_connection_id' => $this->connection->id,
+                'stripe_charge_id' => 'ch_1',
+                'status' => 'completed',
+                'paid_at' => now(),
+            ]);
+            DB::table('revenue_events')->insert($row + [
+                'source' => 'stripe',
+                'source_id' => (string) $payment,
+                'occurred_at' => now(),
+            ]);
+        });
 
         $order = $this->order('1');
 
         $this->assertJoined($order, 'ch_1');
+    }
+
+    #[DataProvider('writers')]
+    public function test_every_writer_locks_the_account_before_anything_else(string $writer): void
+    {
+        $member = User::factory()->create();
+        $member->forceFill(['admin_user_id' => $this->owner->id])->save();
+        $product = $this->product($member);
+        $unbooked = StripeTransaction::create([
+            'user_id' => $member->id,
+            'stripe_connection_id' => $this->connection->id,
+            'amount' => 19900,
+            'currency' => 'PLN',
+            'status' => 'completed',
+        ]);
+        $ofMember = $this->stripeConnection(['user_id' => $member->id]);
+
+        $transactions = $this->transactionsOf(fn () => match ($writer) {
+            'order' => $this->order('1', ['owner' => $member]),
+            'charge' => $this->pay('ch_1', to: $ofMember),
+            'checkout session' => $this->deliver($this->event('evt_s', 'checkout.session.completed', $this->checkout($product)), $this->connection),
+            'later run' => app(SalesLedger::class)->syncTransaction($unbooked),
+        });
+
+        $writing = array_filter($transactions, fn (array $queries) => preg_grep('/^insert into .(revenue_events|stripe_transactions)/', array_column($queries, 0)));
+        $this->assertCount(1, $writing);
+        [$sql, $bindings] = reset($writing)[0];
+        $this->assertMatchesRegularExpression('/^select .id. from .users. where /', $sql);
+        $this->assertSame($this->owner->id, $bindings[0]);
+        // SQLite has no row locks, so the clause is left out there
+        if (DB::getDriverName() === 'mysql') {
+            $this->assertStringEndsWith('for update', $sql);
+            foreach (preg_grep('/^select .* from .users. .*for update$/', array_column(reset($writing), 0)) as $lock) {
+                $this->assertSame($sql, $lock);
+            }
+        }
+    }
+
+    public static function writers(): array
+    {
+        return ['order' => ['order'], 'charge' => ['charge'], 'checkout session' => ['checkout session'], 'later run' => ['later run']];
     }
 
     public function test_payment_joined_after_it_was_read_is_not_booked_again(): void
@@ -340,16 +429,69 @@ class OrderPaymentTwinTest extends TestCase
         $this->assertStringNotContainsStringIgnoringCase('anna', $log);
     }
 
-    /** What the other request writes just before this one gets to write. */
-    private function whenATransactionBegins(callable $write): void
+    /** What the other request writes when this one has written its own row and not looked for the other yet. */
+    private function afterTheInsertInto(string $table, callable $write): void
     {
-        $written = false;
-        Event::listen(function (TransactionBeginning $event) use (&$written, $write) {
-            if (!$written) {
-                $written = true;
+        $state = 'waiting';
+        DB::listen(function (QueryExecuted $query) use (&$state, $table, $write) {
+            if ($state === 'waiting' && preg_match("/^insert into .{$table}/", $query->sql)) {
+                // Not yet: the ID of the inserted row is still to be read, and another insert would change it
+                $state = 'inserted';
+            } elseif ($state === 'inserted') {
+                $state = 'written';
                 $write();
             }
         });
+    }
+
+    /**
+     * The queries of each transaction the work opens, with their bindings. The
+     * test itself runs in one, so those are the ones at the second level.
+     *
+     * @return list<list<array{string, array}>>
+     */
+    private function transactionsOf(callable $work): array
+    {
+        $transactions = [];
+        Event::listen(function (TransactionBeginning $event) use (&$transactions) {
+            if ($event->connection->transactionLevel() === 2) {
+                $transactions[] = [];
+            }
+        });
+        DB::listen(function (QueryExecuted $query) use (&$transactions) {
+            if ($transactions && $query->connection->transactionLevel() >= 2) {
+                $transactions[array_key_last($transactions)][] = [$query->sql, $query->bindings];
+            }
+        });
+        $work();
+
+        return $transactions;
+    }
+
+    private function product(User $seller): StripeProduct
+    {
+        return StripeProduct::create([
+            'user_id' => $seller->id,
+            'stripe_connection_id' => $this->connection->id,
+            'name' => 'Course',
+            'price' => 19900,
+            'currency' => 'PLN',
+        ]);
+    }
+
+    private function checkout(StripeProduct $product): array
+    {
+        return [
+            'id' => 'cs_1',
+            'object' => 'checkout.session',
+            'amount_total' => 19900,
+            'currency' => 'pln',
+            'customer_details' => ['email' => 'anna@example.com', 'name' => 'Anna Nowak'],
+            'metadata' => ['netsendo_product_id' => (string) $product->id],
+            'mode' => 'payment',
+            'payment_intent' => 'pi_1',
+            'payment_status' => 'paid',
+        ];
     }
 
     private function useAnotherAccount(): void
