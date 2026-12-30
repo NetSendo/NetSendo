@@ -126,6 +126,8 @@ final class OperatorRunner
         $task = new BrainOperatorTask([
             'user_id' => $owner->id,
             'ai_conversation_id' => $conversation?->id,
+            // Set here and not on saving: the system text below is written from it
+            'brain_project_id' => CurrentProject::liveId(),
             'mode' => $settings->mode(),
             'dry_run' => $brain->isDryRun(),
             'status' => TaskStatus::Running,

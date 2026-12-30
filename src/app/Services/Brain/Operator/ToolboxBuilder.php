@@ -24,7 +24,7 @@ final class ToolboxBuilder
         $tools = [];
 
         foreach ($this->internalTools->all() as $tool) {
-            $spec = $tool->spec();
+            $spec = $tool->spec($owner);
             $tools[$spec->name] = [
                 new ResolvedTool($spec->name, ResolvedTool::INTERNAL, null, $tool->key(), $tool->level(), 'NetSendo · '.$tool->key()),
                 $spec,

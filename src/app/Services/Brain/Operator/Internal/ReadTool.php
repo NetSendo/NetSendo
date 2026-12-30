@@ -21,6 +21,12 @@ abstract class ReadTool implements InternalTool
     /** @return array<string, array<string, mixed>> the arguments as JSON Schema properties */
     abstract protected function arguments(): array;
 
+    /** @return array<string, array<string, mixed>> arguments that only some owners get */
+    protected function ownerArguments(User $owner): array
+    {
+        return [];
+    }
+
     /** @return string[] */
     protected function required(): array
     {
@@ -32,9 +38,10 @@ abstract class ReadTool implements InternalTool
         return ToolLevel::Read;
     }
 
-    final public function spec(): ToolSpec
+    final public function spec(?User $owner = null): ToolSpec
     {
-        $schema = ['type' => 'object', 'properties' => $this->arguments()];
+        $arguments = [...$this->arguments(), ...($owner ? $this->ownerArguments($owner) : [])];
+        $schema = ['type' => 'object', 'properties' => $arguments];
 
         // An empty list of required arguments is not valid in every version of JSON Schema
         if ($this->required() !== []) {

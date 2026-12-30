@@ -13,7 +13,8 @@ interface InternalTool
 
     public function level(): ToolLevel;
 
-    public function spec(): ToolSpec;
+    /** @param  ?User  $owner  whose task the tool is shown to; an argument may depend on what they have */
+    public function spec(?User $owner = null): ToolSpec;
 
     /**
      * Works on the data of $owner only.

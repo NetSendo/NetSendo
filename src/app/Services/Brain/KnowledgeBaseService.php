@@ -106,18 +106,27 @@ class KnowledgeBaseService
      *
      * @return Collection<int, array{title: string, text: string}>
      */
-    public function passages(User $user, string $query, int $limit = 5, ?KnowledgeScope $scope = null): Collection
+    public function passages(User $user, string $query, int $limit = 5, ?KnowledgeScope $scope = null, bool $labelled = false): Collection
     {
         $scope ??= KnowledgeScope::current($user, $query);
 
         $hits = $this->semanticSearch->search($user->id, $query, $limit, scope: $scope);
-        if ($hits !== null && $hits->isNotEmpty()) {
-            return $hits->map(fn (array $hit) => ['title' => $hit['entry']->title, 'text' => $hit['content']]);
+        $found = $hits !== null && $hits->isNotEmpty()
+            ? $hits->map(fn (array $hit) => ['entry' => $hit['entry'], 'text' => $hit['content']])
+            : $this->searchByWords($user, $query, null, $limit, $scope)
+                ->map(fn (KnowledgeEntry $entry) => ['entry' => $entry, 'text' => $this->around($entry->content, $query)])
+                ->values();
+
+        $labelled = $labelled && $scope->labelled;
+
+        if ($labelled) {
+            $this->loadProjects($found->pluck('entry'), $scope);
         }
 
-        return $this->searchByWords($user, $query, null, $limit, $scope)
-            ->map(fn (KnowledgeEntry $entry) => ['title' => $entry->title, 'text' => $this->around($entry->content, $query)])
-            ->values();
+        return $found->map(fn (array $passage) => [
+            'title' => ($labelled ? ProjectContext::label($passage['entry']).' ' : '').$passage['entry']->title,
+            'text' => $passage['text'],
+        ]);
     }
 
     /** The part of a text around the first place where a word of the query stands, else its start. */
