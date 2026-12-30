@@ -490,6 +490,17 @@ class StripePayments
         return $this->ask($connection, 'customer', $customerId, fn (StripeClient $stripe) => $stripe->customers->retrieve($customerId));
     }
 
+    /**
+     * The charge at Stripe; null when Stripe refuses to tell.
+     *
+     * @throws ApiErrorException when the same question may be answered later
+     * @throws StripeConnectionUnusable
+     */
+    public function chargeOf(StripeConnection $connection, string $chargeId): ?StripeObject
+    {
+        return $this->ask($connection, 'charge', $chargeId, fn (StripeClient $stripe) => $stripe->charges->retrieve($chargeId));
+    }
+
     /** A product NetSendo sells through the connection; one that is archived was still paid for. */
     public function ownProduct(StripeConnection $connection, mixed $id): ?StripeProduct
     {
@@ -577,7 +588,7 @@ class StripePayments
     }
 
     /**
-     * Ask Stripe about something a payment can do without. A lasting refusal would come
+     * Ask Stripe about something that may stay unknown. A lasting refusal would come
      * back every time, so it counts as "nothing known"; any other error is thrown: it may
      * pass, or the owner can repair the key.
      *

@@ -8,6 +8,7 @@ use App\Models\StripeEvent;
 use App\Services\Stripe\EventOutcome;
 use App\Services\Stripe\StripeAttention;
 use App\Services\Stripe\StripeConnections;
+use App\Services\Stripe\StripeDisputes;
 use App\Services\Stripe\StripeEventJournal;
 use App\Services\Stripe\StripePayments;
 use App\Services\Stripe\StripeServices;
@@ -176,6 +177,11 @@ class StripeController extends Controller
             case 'checkout.session.expired':
             case 'checkout.session.async_payment_failed':
                 return app(StripeAttention::class)->record($connection, $event);
+
+            case 'charge.dispute.created':
+            case 'charge.dispute.updated':
+            case 'charge.dispute.closed':
+                return app(StripeDisputes::class)->record($connection, $object, $event->created ?? null);
 
             case 'payment_intent.succeeded':
                 // The charge of the payment has events of its own
