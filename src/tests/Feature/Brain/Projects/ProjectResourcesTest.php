@@ -436,7 +436,8 @@ class ProjectResourcesTest extends TestCase
             }
         }
 
-        $this->assertSame($one, $this->queriesOf($index));
+        // The counts stay fixed; the weekly sends are counted for one project at a time, in two queries
+        $this->assertSame($one + 5 * 2, $this->queriesOf($index));
         $counts = collect($index()->json('projects'))->pluck('counts', 'name');
         $this->assertSame([1, 0], [$counts['P0']['lists'], $counts['P0']['knowledge']]);
         $this->assertSame([5, 1], [$counts['P5']['lists'], $counts['P5']['knowledge']]);

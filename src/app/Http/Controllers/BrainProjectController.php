@@ -2,13 +2,20 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\RecalculateSaleProjects;
 use App\Licensing\Feature;
+use App\Models\AiActionPlan;
+use App\Models\AiBrainSettings;
+use App\Models\AiGoal;
 use App\Models\BrainProject;
 use App\Models\Brand;
 use App\Models\KnowledgeEntry;
 use App\Models\Mailbox;
+use App\Models\RevenueEvent;
+use App\Models\User;
 use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\Projects\ProjectResources;
+use App\Services\Brain\Projects\SendQuota;
 use App\Services\LicenseService;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -50,9 +57,13 @@ class BrainProjectController extends Controller
     public function show(Request $request, int $id): Response
     {
         $tab = $request->query('tab');
+        $project = $this->ownProject($request, $id);
 
         return Inertia::render('Brain/Projects/Show', [
-            'project' => self::present($this->ownProject($request, $id)),
+            'project' => self::present($project),
+            // Closures: a reload that asks for the project alone does not read them
+            'goals' => fn () => $this->activeGoals($project),
+            'plans' => fn () => $this->lastPlans($project),
             'tab' => in_array($tab, self::TABS, true) ? $tab : self::TABS[0],
             // Set in the address by the form of a new project
             'suggest' => $request->boolean('suggest'),
@@ -160,6 +171,11 @@ class BrainProjectController extends Controller
         $project->archived_at = $request->boolean('archived') ? ($project->archived_at ?? now()) : null;
         $project->save();
 
+        // The sales of an archived project have none, and come back with it
+        if ($project->wasChanged('archived_at')) {
+            RecalculateSaleProjects::queueFor($project->user_id);
+        }
+
         return response()->json(['project' => self::present($project)]);
     }
 
@@ -182,6 +198,9 @@ class BrainProjectController extends Controller
             $project->delete();
         });
 
+        // Its sales may now belong to the project of the campaign that sold them
+        RecalculateSaleProjects::queueFor($project->user_id);
+
         return response()->json(['success' => true]);
     }
 
@@ -189,9 +208,12 @@ class BrainProjectController extends Controller
      * A project as the panel and the API get it.
      *
      * @param  array<string, int>|null  $counts  from countsOf(), when they were read for a whole list
+     * @param  array<string, mixed>|null  $stats  from statsOf(), likewise; empty leaves the key out
      */
-    public static function present(BrainProject $project, ?array $counts = null): array
+    public static function present(BrainProject $project, ?array $counts = null, ?array $stats = null): array
     {
+        $stats ??= self::statsOf(collect([$project]))[$project->id] ?? [];
+
         return [
             'id' => $project->id,
             'name' => $project->name,
@@ -203,7 +225,88 @@ class BrainProjectController extends Controller
             'autonomous' => $project->autonomous,
             'archived' => $project->archived_at !== null,
             'counts' => $counts ?? self::countsOf(collect([$project]))[$project->id],
+            ...($stats ? ['stats' => $stats] : []),
         ];
+    }
+
+    /**
+     * What the projects of one user have sold and sent. One read for the money of all of them,
+     * two for the sends of each. An archived project has no figures: it holds no sale and no list
+     * of its own while it is archived.
+     *
+     * @param  Collection<int, BrainProject>  $projects
+     * @return array<int, array<string, mixed>> by project id
+     */
+    private static function statsOf(Collection $projects): array
+    {
+        $active = $projects->whereNull('archived_at');
+
+        if ($active->isEmpty()) {
+            return [];
+        }
+
+        $user = User::findOrFail($active->first()->user_id);
+        // As PreSendSafetyService reads it: nothing above zero means no limit
+        $limit = (int) (AiBrainSettings::getForUser($user->id)->getStrategyForAgent('campaign')['max_sends_per_week'] ?? 5);
+
+        // The same rows as the revenue of BrainController::kpi: sales and refunds, no licence asked
+        $money = RevenueEvent::visibleTo($user)
+            ->money()
+            ->recent(30)
+            ->whereIn('brain_project_id', $active->pluck('id'))
+            ->groupBy('brain_project_id', 'currency')
+            ->orderBy('currency')
+            ->selectRaw('brain_project_id, currency, sum(amount) as total, sum(case when kind = ? then 1 else 0 end) as sales', [RevenueEvent::KIND_SALE])
+            ->toBase()
+            ->get()
+            ->groupBy('brain_project_id');
+
+        $quota = app(SendQuota::class);
+
+        return $active->mapWithKeys(function (BrainProject $project) use ($money, $quota, $user, $limit) {
+            $rows = $money->get($project->id, collect());
+
+            return [$project->id => [
+                'revenue_30d' => $rows->map(fn (object $row) => [
+                    'currency' => $row->currency,
+                    'amount' => round((int) $row->total / 100, 2),
+                ])->values()->all(),
+                'sales_30d' => (int) $rows->sum('sales'),
+                'sends_this_week' => $quota->sentThisWeek($user, $project),
+                'sends_limit' => $limit > 0 ? $limit : null,
+            ]];
+        })->all();
+    }
+
+    /** @return list<array{id: int, title: string, progress: int}> */
+    private function activeGoals(BrainProject $project): array
+    {
+        return AiGoal::forUser($project->user_id)
+            ->active()
+            ->inProject($project->id)
+            ->latest()
+            ->orderByDesc('id')
+            ->get(['id', 'title', 'progress_percent'])
+            ->map(fn (AiGoal $goal) => ['id' => $goal->id, 'title' => $goal->title, 'progress' => (int) $goal->progress_percent])
+            ->all();
+    }
+
+    /** @return list<array{id: int, title: ?string, status: string, created_at: ?string}> the newest first */
+    private function lastPlans(BrainProject $project): array
+    {
+        return AiActionPlan::forUser($project->user_id)
+            ->inProject($project->id)
+            ->latest()
+            ->orderByDesc('id')
+            ->limit(5)
+            ->get(['id', 'title', 'intent', 'status', 'created_at'])
+            ->map(fn (AiActionPlan $plan) => [
+                'id' => $plan->id,
+                'title' => $plan->title ?: $plan->intent,
+                'status' => $plan->status,
+                'created_at' => $plan->created_at?->toIso8601String(),
+            ])
+            ->all();
     }
 
     /**
@@ -239,8 +342,9 @@ class BrainProjectController extends Controller
             ->orderBy('name')
             ->get();
         $counts = self::countsOf($projects);
+        $stats = self::statsOf($projects);
 
-        return $projects->map(fn (BrainProject $project) => self::present($project, $counts[$project->id]))->all();
+        return $projects->map(fn (BrainProject $project) => self::present($project, $counts[$project->id], $stats[$project->id] ?? []))->all();
     }
 
     /** What the project form offers to choose from. */

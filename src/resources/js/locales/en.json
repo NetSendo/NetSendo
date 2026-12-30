@@ -10360,7 +10360,36 @@
             },
             "stats": {
                 "revenue": "30 days: {amount}",
-                "sends": "sends this week {count} of {limit}"
+                "sends": "sends {count} of {limit}",
+                "sends_unlimited": "sends {count}",
+                "no_sales": "No sales in the last 30 days"
+            },
+            "results": {
+                "figures": "Results of the project",
+                "revenue": "Revenue, 30 days",
+                "refunds_taken_off": "Sales minus refunds",
+                "sales": "Sales, 30 days",
+                "sends": "Sends this week",
+                "limit": "Weekly send limit",
+                "limit_hint": "Set in the settings of Brain",
+                "no_limit": "No limit",
+                "archived": "An archived project has no figures. Restore it to see them.",
+                "goals": "Active goals",
+                "no_goals": "This project has no active goals.",
+                "goals_in_monitor": "Goals in the Monitor",
+                "progress": "{percent}% done",
+                "plans": "Last plans",
+                "no_plans": "Brain has no plans for this project yet.",
+                "plans_in_monitor": "Plans in the Monitor",
+                "plan_status": {
+                    "draft": "Draft",
+                    "pending_approval": "Waits for approval",
+                    "approved": "Approved",
+                    "executing": "Running",
+                    "completed": "Done",
+                    "failed": "Failed",
+                    "cancelled": "Cancelled"
+                }
             },
             "autonomous": {
                 "title": "Background work",
@@ -10382,9 +10411,6 @@
                 "offer": "Offer",
                 "tools": "Tools",
                 "results": "Work and results"
-            },
-            "soon": {
-                "results": "What Brain has done for this project and how much it has sold will be here."
             },
             "form": {
                 "name": "Name",

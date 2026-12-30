@@ -4,7 +4,6 @@ namespace Tests\Feature\Brain\Projects;
 
 use App\Models\BrainProject;
 use App\Models\BrainProjectResource;
-use App\Models\EmailClick;
 use App\Models\Message;
 use App\Models\PolarProduct;
 use App\Models\PolarTransaction;
@@ -18,21 +17,23 @@ use App\Models\User;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectResources;
 use App\Services\Brain\Projects\SaleProject;
-use App\Services\Sales\LedgerTransaction;
 use App\Services\Sales\SaleAttribution;
 use App\Services\Sales\SalesLedger;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Tests\Feature\Brain\Projects\Concerns\MakesSales;
 use Tests\Feature\Brain\Projects\Concerns\WorksWithProjects;
 use Tests\TestCase;
 
 /** Every sale in the ledger belongs to the project of what was sold, or of the campaign that sold it. */
 class SaleProjectTest extends TestCase
 {
+    use MakesSales;
     use RefreshDatabase;
     use WorksWithProjects;
 
@@ -51,6 +52,8 @@ class SaleProjectTest extends TestCase
         $this->user = User::factory()->create();
         $this->resources = app(ProjectResources::class);
         $this->ledger = app(SalesLedger::class);
+        // These tests settle by hand; a save of assignments would recalculate at once on the sync queue
+        Queue::fake();
     }
 
     public function test_a_sale_of_a_projects_product_belongs_to_the_project_and_so_does_its_refund(): void
@@ -508,69 +511,5 @@ class SaleProjectTest extends TestCase
             // The ledger's own inserts and copies name the column; only reads and changes of projects count
             fn (string $sql) => str_contains($sql, 'brain_project') && ! str_starts_with($sql, 'insert'),
         ));
-    }
-
-    private function stripeProduct(string $name): StripeProduct
-    {
-        return StripeProduct::create(['user_id' => $this->user->id, 'name' => $name, 'price' => 1000, 'currency' => 'PLN']);
-    }
-
-    private function paidStripeTransaction(StripeProduct $product, array $attributes = []): LedgerTransaction
-    {
-        return StripeTransaction::create($attributes + [
-            'user_id' => $this->user->id, 'stripe_product_id' => $product->id,
-            'amount' => 1000, 'currency' => 'PLN', 'status' => 'completed',
-        ]);
-    }
-
-    /** The sale's transaction as the gateway reports it after a refund. */
-    private function refunded(RevenueEvent $sale, int $amount = 1000): LedgerTransaction
-    {
-        $transaction = StripeTransaction::findOrFail((int) $sale->source_id);
-        $transaction->update(['status' => $amount < 1000 ? 'completed' : 'refunded', 'amount_refunded' => $amount]);
-
-        return $transaction;
-    }
-
-    /** @param  int[]  $listIds */
-    private function sentCampaign(array $listIds, ?User $sender = null): Message
-    {
-        $message = Message::factory()->create(['user_id' => ($sender ?? $this->user)->id, 'status' => 'sent']);
-        $message->contactLists()->attach($listIds);
-
-        return $message;
-    }
-
-    /** @param  int[]  $listIds */
-    private function subscriberOn(array $listIds, string $status = 'active'): Subscriber
-    {
-        $subscriber = Subscriber::factory()->create(['user_id' => $this->user->id]);
-        $subscriber->contactLists()->attach($listIds, ['status' => $status, 'subscribed_at' => now()]);
-
-        return $subscriber;
-    }
-
-    private function clickOn(Message $message, Subscriber $contact): void
-    {
-        EmailClick::create([
-            'message_id' => $message->id, 'subscriber_id' => $contact->id,
-            'url' => 'https://example.com/offer', 'clicked_at' => now()->subDays(2),
-        ]);
-    }
-
-    private function shopOrderAfterClickOn(Message $message, ?Subscriber $buyer = null): RevenueEvent
-    {
-        $buyer ??= $this->subscriberOn([]);
-        $this->clickOn($message, $buyer);
-
-        return $this->ledger->recordOrder(
-            $this->user,
-            RevenueEvent::SOURCE_WOOCOMMERCE,
-            'order-'.++$this->sequence,
-            1000,
-            'PLN',
-            $buyer->email,
-            $buyer->id,
-        )->fresh();
     }
 }

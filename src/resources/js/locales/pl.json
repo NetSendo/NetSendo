@@ -10355,7 +10355,36 @@
             },
             "stats": {
                 "revenue": "30 dni: {amount}",
-                "sends": "wysyłki w tym tygodniu {count} z {limit}"
+                "sends": "wysyłki {count} z {limit}",
+                "sends_unlimited": "wysyłki {count}",
+                "no_sales": "Brak sprzedaży z ostatnich 30 dni"
+            },
+            "results": {
+                "figures": "Wyniki projektu",
+                "revenue": "Przychód, 30 dni",
+                "refunds_taken_off": "Sprzedaż po odjęciu zwrotów",
+                "sales": "Sprzedaż, 30 dni",
+                "sends": "Wysyłki w tym tygodniu",
+                "limit": "Tygodniowy limit wysyłek",
+                "limit_hint": "Ustawisz go w ustawieniach Braina",
+                "no_limit": "Bez limitu",
+                "archived": "Projekt w archiwum nie ma wyników. Przywróć go, żeby je zobaczyć.",
+                "goals": "Aktywne cele",
+                "no_goals": "Ten projekt nie ma aktywnych celów.",
+                "goals_in_monitor": "Cele w Monitorze",
+                "progress": "wykonano {percent}%",
+                "plans": "Ostatnie plany",
+                "no_plans": "Brain nie ma jeszcze planów dla tego projektu.",
+                "plans_in_monitor": "Plany w Monitorze",
+                "plan_status": {
+                    "draft": "Szkic",
+                    "pending_approval": "Czeka na zatwierdzenie",
+                    "approved": "Zatwierdzony",
+                    "executing": "W trakcie",
+                    "completed": "Wykonany",
+                    "failed": "Nieudany",
+                    "cancelled": "Anulowany"
+                }
             },
             "autonomous": {
                 "title": "Praca w tle",
@@ -10377,9 +10406,6 @@
                 "offer": "Oferta",
                 "tools": "Narzędzia",
                 "results": "Praca i wyniki"
-            },
-            "soon": {
-                "results": "Tu będzie widać, co Brain zrobił dla tego projektu i ile projekt sprzedał."
             },
             "form": {
                 "name": "Nazwa",

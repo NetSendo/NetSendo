@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import ProjectAutonomy from "@/Components/Brain/Projects/ProjectAutonomy.vue";
 import ProjectForm from "@/Components/Brain/Projects/ProjectForm.vue";
+import { revenueText } from "@/Components/Brain/Projects/results";
 import { leaveNote, takeNote } from "@/Components/Brain/Projects/nextPageNote";
 import { askProjects, reloadProps } from "@/Components/Brain/Projects/requests";
 import { useProjectForm } from "@/Components/Brain/Projects/useProjectForm";
@@ -48,18 +49,21 @@ const countsOf = ({ counts }) =>
         { key: "tools", label: t("brain.projects.counts.tools") },
     ].filter(({ key }) => counts[key] !== undefined);
 
-const money = ({ amount, currency }) =>
-    new Intl.NumberFormat(locale.value, { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
+/** "30 days: PLN 12,400 · sends 2 of 5". An archived project has no figures. */
+const resultsOf = ({ stats }) => {
+    if (!stats) return "";
 
-/** "30 days: PLN 12,400 · sends 2 of 5"; revenue is left out where the licence does not show it. */
-const resultsOf = ({ stats }) =>
-    [
-        stats?.revenue_30d?.length && t("brain.projects.stats.revenue", { amount: stats.revenue_30d.map(money).join(", ") }),
-        stats?.sends_limit !== undefined &&
-            t("brain.projects.stats.sends", { count: stats.sends_this_week, limit: stats.sends_limit }),
-    ]
-        .filter(Boolean)
-        .join(" · ");
+    const { revenue_30d: revenue, sends_this_week: count, sends_limit: limit } = stats;
+
+    return [
+        revenue.length
+            ? t("brain.projects.stats.revenue", { amount: revenueText(revenue, locale.value) })
+            : t("brain.projects.stats.no_sales"),
+        limit === null
+            ? t("brain.projects.stats.sends_unlimited", { count })
+            : t("brain.projects.stats.sends", { count, limit }),
+    ].join(" · ");
+};
 
 const sync = () => reloadProps("projects");
 

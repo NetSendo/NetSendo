@@ -2,6 +2,7 @@
 
 namespace App\Services\Brain\Projects;
 
+use App\Jobs\RecalculateSaleProjects;
 use App\Models\BrainConnection;
 use App\Models\BrainProject;
 use App\Models\BrainProjectResource;
@@ -30,6 +31,9 @@ final class ProjectResources
 
     /** The only type that may belong to several projects: one tool server serves many businesses. */
     private const SHARED = 'connection';
+
+    /** The types that can decide whose a sale is. All of them are soft-deleted. */
+    private const SALE_TYPES = ['list', 'stripe_product', 'polar_product', 'tpay_product'];
 
     /** All have a user_id and a name; the soft-deleted ones are left out by their own scope. */
     private const MODELS = [
@@ -77,30 +81,50 @@ final class ProjectResources
             ->all();
     }
 
-    /** Makes these the project's resources of one type. Ids that are not the user's are dropped. */
+    /**
+     * Makes these the project's resources of one type. Ids that are not the user's are dropped.
+     *
+     * A deleted list or product stays where it is: it is in no picker, so a save cannot mean to
+     * take it away, and the money it earned before stays with the business that earned it.
+     */
     public function sync(BrainProject $project, string $type, array $ids): void
     {
         $this->ensureKnown($type);
         $userId = (int) $project->user_id;
 
-        $this->writing($project, function () use ($project, $type, $ids, $userId) {
+        $changed = false;
+
+        $this->writing($project, function () use ($project, $type, $ids, $userId, &$changed) {
             $ids = $this->owned($userId, $type, $ids);
+            $removed = 0;
 
             if ($type !== self::SHARED) {
-                BrainProjectResource::where('user_id', $userId)
+                $removed += BrainProjectResource::where('user_id', $userId)
                     ->where('resource_type', $type)
                     ->whereIn('resource_id', $ids)
                     ->where('brain_project_id', '!=', $project->id)
                     ->delete();
             }
 
-            BrainProjectResource::where('brain_project_id', $project->id)
+            $removed += BrainProjectResource::where('brain_project_id', $project->id)
                 ->where('resource_type', $type)
                 ->whereNotIn('resource_id', $ids)
+                ->when(in_array($type, self::SALE_TYPES, true), fn (Builder $query) => $query->whereNotIn(
+                    'resource_id',
+                    self::MODELS[$type]::onlyTrashed()->where('user_id', $userId)->select('id'),
+                ))
                 ->delete();
 
-            $this->add($project, $type, array_diff($ids, $this->ids($project, $type)));
+            $added = array_diff($ids, $this->ids($project, $type));
+            $this->add($project, $type, $added);
+
+            $changed = $removed > 0 || $added !== [];
         });
+
+        // The history of sales follows what was assigned
+        if ($changed && in_array($type, self::SALE_TYPES, true)) {
+            RecalculateSaleProjects::queueFor($userId);
+        }
     }
 
     /** Gives the project a resource that no project holds yet; one that is held stays where it is. */

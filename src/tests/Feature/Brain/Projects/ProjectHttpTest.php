@@ -222,6 +222,7 @@ class ProjectHttpTest extends TestCase
             'id' => $project->id, 'name' => 'A', 'aliases' => ['alias'], 'description' => 'New', 'rules' => 'Rules',
             'default_mailbox_id' => $mailbox->id, 'brand_id' => $brand->id, 'autonomous' => false, 'archived' => false,
             'counts' => ['knowledge' => 0, 'lists' => 0, 'mailboxes' => 0, 'offers' => 0, 'tools' => 0],
+            'stats' => ['revenue_30d' => [], 'sales_30d' => 0, 'sends_this_week' => 0, 'sends_limit' => 5],
         ]);
 
         $this->putJson(route('brain.api.projects.update', $project->id), [

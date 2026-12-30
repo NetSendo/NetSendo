@@ -37,6 +37,9 @@ final class SaleProject
         RevenueEvent::SOURCE_TPAY => TpayTransaction::class,
     ];
 
+    /** Sales read at once by a recalculation. */
+    private const CHUNK = 500;
+
     public function __construct(
         private readonly ProjectResources $resources,
         private readonly ProjectDirectory $directory,
@@ -88,6 +91,49 @@ final class SaleProject
         $this->store($sale, $projectId);
 
         return $projectId;
+    }
+
+    /**
+     * Work the project of every sale of the user out again, after what decides it has changed.
+     * The answer is the one a redelivery of the sale would give.
+     *
+     * @return int how many sales have another project now
+     */
+    public function recalculate(int $userId): int
+    {
+        return $this->recalculateFrom($userId, 0)['changed'];
+    }
+
+    /**
+     * The same in parts, for the job: a queued run has to end before the queue takes it for lost.
+     * At least one sale is settled before the time is looked at, so every part gets further.
+     *
+     * @return array{changed: int, next: ?int} next: the id after which sales are left, null when done
+     */
+    public function recalculateFrom(int $userId, int $afterId, ?int $seconds = null): array
+    {
+        $deadline = $seconds === null ? null : now()->addSeconds($seconds);
+        $changed = $seen = 0;
+
+        $sales = RevenueEvent::forUser($userId)->sales()->where('id', '>', $afterId)->lazyById(self::CHUNK);
+
+        foreach ($sales as $sale) {
+            // Read anew for each chunk: a long run must not keep writing what has been saved over since
+            if ($seen++ % self::CHUNK === 0) {
+                $this->directory->forget($userId);
+                $this->resources->forget($userId);
+            }
+
+            $before = $sale->brain_project_id;
+            self::settleQuietly($sale);
+            $changed += (int) ($sale->brain_project_id !== $before);
+
+            if ($deadline && now()->greaterThanOrEqualTo($deadline)) {
+                return ['changed' => $changed, 'next' => $sale->id];
+            }
+        }
+
+        return ['changed' => $changed, 'next' => null];
     }
 
     private function projectFor(RevenueEvent $sale, ?Model $product): ?BrainProject

@@ -9940,7 +9940,36 @@
             },
             "stats": {
                 "revenue": "30 días: {amount}",
-                "sends": "envíos esta semana {count} de {limit}"
+                "sends": "envíos {count} de {limit}",
+                "sends_unlimited": "envíos {count}",
+                "no_sales": "Sin ventas en los últimos 30 días"
+            },
+            "results": {
+                "figures": "Resultados del proyecto",
+                "revenue": "Ingresos, 30 días",
+                "refunds_taken_off": "Ventas menos reembolsos",
+                "sales": "Ventas, 30 días",
+                "sends": "Envíos de esta semana",
+                "limit": "Límite semanal de envíos",
+                "limit_hint": "Se fija en los ajustes de Brain",
+                "no_limit": "Sin límite",
+                "archived": "Un proyecto archivado no tiene cifras. Restáuralo para verlas.",
+                "goals": "Objetivos activos",
+                "no_goals": "Este proyecto no tiene objetivos activos.",
+                "goals_in_monitor": "Objetivos en el Monitor",
+                "progress": "{percent}% hecho",
+                "plans": "Últimos planes",
+                "no_plans": "Brain aún no tiene planes para este proyecto.",
+                "plans_in_monitor": "Planes en el Monitor",
+                "plan_status": {
+                    "draft": "Borrador",
+                    "pending_approval": "Pendiente de aprobación",
+                    "approved": "Aprobado",
+                    "executing": "En curso",
+                    "completed": "Hecho",
+                    "failed": "Fallido",
+                    "cancelled": "Cancelado"
+                }
             },
             "autonomous": {
                 "title": "Trabajo en segundo plano",
@@ -9962,9 +9991,6 @@
                 "offer": "Oferta",
                 "tools": "Herramientas",
                 "results": "Trabajo y resultados"
-            },
-            "soon": {
-                "results": "Aquí verás qué ha hecho Brain para este proyecto y cuánto ha vendido."
             },
             "form": {
                 "name": "Nombre",

@@ -9589,7 +9589,36 @@
             },
             "stats": {
                 "revenue": "30 Tage: {amount}",
-                "sends": "Sendungen diese Woche {count} von {limit}"
+                "sends": "Sendungen {count} von {limit}",
+                "sends_unlimited": "Sendungen {count}",
+                "no_sales": "Keine Verkäufe in den letzten 30 Tagen"
+            },
+            "results": {
+                "figures": "Ergebnisse des Projekts",
+                "revenue": "Umsatz, 30 Tage",
+                "refunds_taken_off": "Verkäufe abzüglich Erstattungen",
+                "sales": "Verkäufe, 30 Tage",
+                "sends": "Sendungen diese Woche",
+                "limit": "Wöchentliches Versandlimit",
+                "limit_hint": "In den Brain-Einstellungen festgelegt",
+                "no_limit": "Kein Limit",
+                "archived": "Ein archiviertes Projekt hat keine Zahlen. Stellen Sie es wieder her, um sie zu sehen.",
+                "goals": "Aktive Ziele",
+                "no_goals": "Dieses Projekt hat keine aktiven Ziele.",
+                "goals_in_monitor": "Ziele im Monitor",
+                "progress": "{percent}% erledigt",
+                "plans": "Letzte Pläne",
+                "no_plans": "Brain hat noch keine Pläne für dieses Projekt.",
+                "plans_in_monitor": "Pläne im Monitor",
+                "plan_status": {
+                    "draft": "Entwurf",
+                    "pending_approval": "Wartet auf Freigabe",
+                    "approved": "Freigegeben",
+                    "executing": "Läuft",
+                    "completed": "Erledigt",
+                    "failed": "Fehlgeschlagen",
+                    "cancelled": "Abgebrochen"
+                }
             },
             "autonomous": {
                 "title": "Arbeit im Hintergrund",
@@ -9611,9 +9640,6 @@
                 "offer": "Angebot",
                 "tools": "Werkzeuge",
                 "results": "Arbeit und Ergebnisse"
-            },
-            "soon": {
-                "results": "Hier sehen Sie künftig, was Brain für dieses Projekt getan hat und wie viel es verkauft hat."
             },
             "form": {
                 "name": "Name",

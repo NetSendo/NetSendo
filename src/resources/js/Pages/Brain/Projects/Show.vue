@@ -6,12 +6,12 @@ import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import ProjectKnowledge from "@/Components/Brain/Projects/ProjectKnowledge.vue";
 import ProjectProfile from "@/Components/Brain/Projects/ProjectProfile.vue";
 import ProjectResources from "@/Components/Brain/Projects/ProjectResources.vue";
+import ProjectResults from "@/Components/Brain/Projects/ProjectResults.vue";
 import { takeNote } from "@/Components/Brain/Projects/nextPageNote";
 import { askProjects, reloadProps } from "@/Components/Brain/Projects/requests";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
 import Notice from "@/Components/Ui/Notice.vue";
 import PageHeader from "@/Components/Ui/PageHeader.vue";
-import Panel from "@/Components/Ui/Panel.vue";
 import SegmentedControl from "@/Components/Ui/SegmentedControl.vue";
 import Toast from "@/Components/Ui/Toast.vue";
 import { useToast } from "@/Composables/useToast";
@@ -26,6 +26,9 @@ const props = defineProps({
     brands: { type: Array, required: true },
     // The project was just made: tick what its name points to
     suggest: { type: Boolean, default: false },
+    // [{ id, title, progress }] and [{ id, title, status, created_at }], for the tab of results
+    goals: { type: Array, required: true },
+    plans: { type: Array, required: true },
 });
 
 const { t } = useI18n();
@@ -33,17 +36,14 @@ const { toast, showToast, dismiss } = useToast({ flash: true });
 
 const logo = computed(() => props.brands.find(({ id }) => id === props.project.brand_id)?.logo_url);
 
-// `text` says what will be on a tab that has no component of its own yet
 const tabs = computed(() => [
     { value: "profile", label: t("brain.projects.tabs.profile") },
     { value: "knowledge", label: t("brain.projects.tabs.knowledge") },
     { value: "resources", label: t("brain.projects.tabs.resources") },
     { value: "offer", label: t("brain.projects.tabs.offer") },
     { value: "tools", label: t("brain.projects.tabs.tools") },
-    { value: "results", label: t("brain.projects.tabs.results"), text: t("brain.projects.soon.results") },
+    { value: "results", label: t("brain.projects.tabs.results") },
 ]);
-
-const current = computed(() => tabs.value.find(({ value }) => value === props.tab));
 
 const RESOURCE_TABS = ["resources", "offer", "tools"];
 
@@ -59,7 +59,11 @@ const showAddress = (tab) => {
 };
 
 const openTab = (tab) => {
-    if (tab !== props.tab) showAddress(tab);
+    if (tab === props.tab) return;
+
+    showAddress(tab);
+    // Sales get their project in the background, so the figures are asked for again
+    if (tab === "results") reloadProps("project", "goals", "plans");
 };
 
 // What a tab shows is asked for when it is first opened, and stays on the way back
@@ -180,10 +184,15 @@ const archive = async (archived) => {
                 />
             </template>
 
-            <!-- The component of a finished tab goes before this one, with its own v-if -->
-            <Panel v-if="current.text" :title="current.label">
-                <p class="text-sm text-slate-600 dark:text-slate-400">{{ current.text }}</p>
-            </Panel>
+            <ProjectResults
+                v-if="opened.has('results')"
+                v-show="tab === 'results'"
+                :project="project"
+                :goals="goals"
+                :plans="plans"
+                @changed="sync"
+                @notify="showToast"
+            />
         </div>
 
         <Toast :toast="toast" @close="dismiss" />
