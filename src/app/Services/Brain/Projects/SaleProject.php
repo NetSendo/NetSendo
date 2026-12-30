@@ -11,9 +11,12 @@ use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
 use App\Models\TpayProduct;
 use App\Models\TpayTransaction;
+use Illuminate\Database\ConcurrencyErrorDetector;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Which project a sale of the ledger belongs to: what was sold decides, then the campaign that sold it.
@@ -38,6 +41,29 @@ final class SaleProject
         private readonly ProjectResources $resources,
         private readonly ProjectDirectory $directory,
     ) {}
+
+    /**
+     * settle() for the paths that book money: the project is a label, and failing to write it
+     * must not stop them. The row keeps the project it had.
+     */
+    public static function settleQuietly(RevenueEvent $sale, ?Model $product = null): void
+    {
+        try {
+            app(self::class)->settle($sale, $product);
+        } catch (Throwable $e) {
+            // A deadlock has already undone the caller's transaction: going on would write outside it
+            if (DB::transactionLevel() > 0 && (new ConcurrencyErrorDetector)->causedByConcurrencyError($e)) {
+                throw $e;
+            }
+
+            // Not the message: a database error quotes the values
+            Log::warning('SaleProject: sale not settled', [
+                'entry_id' => $sale->id,
+                'exception' => $e::class,
+                'code' => $e->getCode(),
+            ]);
+        }
+    }
 
     /**
      * Work the project out and store it on the sale and on its refunds. A row that is not a sale

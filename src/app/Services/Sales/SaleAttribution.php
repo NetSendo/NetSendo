@@ -65,7 +65,7 @@ class SaleAttribution
                 'attributed_at' => now(),
             ])->save();
             // The campaign may decide the sale's project, and only now is it known
-            app(SaleProject::class)->settle($event);
+            SaleProject::settleQuietly($event);
             return true;
         }
 

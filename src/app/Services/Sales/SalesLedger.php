@@ -345,7 +345,7 @@ class SalesLedger
         // Also an older entry nobody attributed yet: its refunds copy the result
         $this->attribution->attribute($sale);
         // After the attribution: without a product the campaign decides
-        app(SaleProject::class)->settle($sale, $product);
+        SaleProject::settleQuietly($sale, $product);
 
         return $sale;
     }

@@ -24,7 +24,9 @@ use App\Services\Sales\SalesLedger;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Feature\Brain\Projects\Concerns\WorksWithProjects;
 use Tests\TestCase;
 
@@ -376,6 +378,68 @@ class SaleProjectTest extends TestCase
 
         $this->assertSame($gapli->id, $sale->fresh()->brain_project_id);
         $this->assertSame($gapli->id, $refund->fresh()->brain_project_id);
+    }
+
+    public function test_a_failing_project_step_does_not_stop_the_sale_or_its_refund(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $buyer = $this->subscriberOn([]);
+        $message = $this->sentCampaign([$this->listIn($gapli, 'GAPLI')->id]);
+        $this->clickOn($message, $buyer);
+        $transaction = $this->paidStripeTransaction($this->stripeProduct('Course'), [
+            'customer_email' => $buyer->email, 'status' => 'refunded', 'amount_refunded' => 1000,
+        ]);
+        $this->failingProjectStep();
+        Log::spy();
+
+        $created = $this->ledger->syncTransaction($transaction);
+
+        $this->assertSame([RevenueEvent::KIND_SALE, RevenueEvent::KIND_REFUND], array_column($created, 'kind'));
+        $sale = $created[0]->fresh();
+        $this->assertSame($message->id, $sale->attributed_message_id);
+        $this->assertSame([1000, -1000], RevenueEvent::orderBy('id')->pluck('amount')->all());
+        $this->assertNull($sale->brain_project_id);
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $text, array $context) => $text === 'SaleProject: sale not settled'
+            && $context['entry_id'] === $sale->id && $context['exception'] === RuntimeException::class);
+    }
+
+    public function test_a_failing_project_step_does_not_undo_or_hide_a_later_credit(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $buyer = $this->subscriberOn([]);
+        [$sale] = $this->uncreditedSale($buyer);
+        $sale->forceFill(['brain_project_id' => $gapli->id])->save();
+        $message = $this->sentCampaign([]);
+        $this->clickOn($message, $buyer);
+        $this->failingProjectStep();
+        Log::spy();
+
+        $this->assertSame(1, app(SaleAttribution::class)->attributePending($this->user->id));
+
+        $this->assertSame($message->id, $sale->fresh()->attributed_message_id);
+        // The row keeps the project it had
+        $this->assertSame($gapli->id, $sale->fresh()->brain_project_id);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $text, array $context) => $text === 'SaleProject: sale not settled'
+            && $context['entry_id'] === $sale->id);
+        Log::shouldNotHaveReceived('warning', fn (string $text) => $text === 'SaleAttribution: entry not attributed');
+    }
+
+    /** MySQL has undone the whole transaction by then: the caller has to start it over. */
+    public function test_a_deadlock_inside_a_transaction_is_left_to_the_transaction(): void
+    {
+        $this->project('GAPLI');
+        $transaction = $this->paidStripeTransaction($this->stripeProduct('Course'));
+        $this->failingProjectStep('Deadlock found when trying to get lock');
+
+        $this->assertThrows(
+            fn () => DB::transaction(fn () => $this->ledger->syncTransaction($transaction)),
+            RuntimeException::class,
+        );
+    }
+
+    private function failingProjectStep(string $error = 'unknown column'): void
+    {
+        $this->app->bind(SaleProject::class, fn () => throw new RuntimeException($error));
     }
 
     /**
