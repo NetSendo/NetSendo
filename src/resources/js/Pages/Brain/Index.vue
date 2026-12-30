@@ -241,6 +241,17 @@ const followedTasks = computed(() => [...taskUnder.value.values()]);
 let sending = 0;
 let reloadWhenSent = false;
 
+/**
+ * Shows the open conversation as the server has it now, with its project: an answer that came
+ * while another thread was on the screen may have moved it.
+ *
+ * @param {string|number} choice  the switch when the request was sent; one made since is newer
+ */
+const showAgain = (conversation, choice) => {
+    messages.value = conversation.messages || [];
+    if (choice === switchValue.value) showProjectOf(conversation);
+};
+
 const reloadAfterTask = async () => {
     if (sending) {
         reloadWhenSent = true;
@@ -251,10 +262,11 @@ const reloadAfterTask = async () => {
     const conversationId = activeConversationId.value;
     if (!conversationId) return;
 
+    const choice = switchValue.value;
     try {
         const { data } = await axios.get(`/brain/api/conversations/${conversationId}`);
         if (sending) reloadWhenSent = true;
-        else if (conversationId === activeConversationId.value) messages.value = data.messages || [];
+        else if (conversationId === activeConversationId.value) showAgain(data, choice);
     } catch (error) {
         // The calls stay on the page; the answer is there when the conversation is opened again
     }
@@ -862,6 +874,8 @@ const loadConversation = async (conversationId) => {
     }
 
     thread++;
+    // Another conversation can be opened before this one answers, and must not get its messages
+    const onScreen = threadOnScreen();
     activeConversationId.value = conversationId;
     isLoadingConversation.value = true;
     showMobileConversations.value = false;
@@ -872,12 +886,13 @@ const loadConversation = async (conversationId) => {
         const response = await axios.get(
             `/brain/api/conversations/${conversationId}`,
         );
+        if (!onScreen()) return;
         messages.value = response.data.messages || [];
         showProjectOf(response.data);
     } catch (error) {
-        messages.value = [];
+        if (onScreen()) messages.value = [];
     } finally {
-        isLoadingConversation.value = false;
+        if (onScreen()) isLoadingConversation.value = false;
     }
 };
 
@@ -885,6 +900,8 @@ const startNewConversation = () => {
     thread++;
     activeConversationId.value = null;
     isNewConversation.value = true;
+    // The one that was still loading does not end this any more
+    isLoadingConversation.value = false;
     messages.value = [];
     showMobileConversations.value = false;
     startNewProject();
@@ -950,13 +967,12 @@ const decidePlan = async (msg, approved) => {
 
 const refreshActiveConversation = async (conversationId) => {
     if (conversationId !== activeConversationId.value) return;
+    const choice = switchValue.value;
     try {
         const response = await axios.get(
             `/brain/api/conversations/${conversationId}`,
         );
-        if (conversationId === activeConversationId.value) {
-            messages.value = response.data.messages || [];
-        }
+        if (conversationId === activeConversationId.value) showAgain(response.data, choice);
     } catch (error) {
         // keep the current messages
     }

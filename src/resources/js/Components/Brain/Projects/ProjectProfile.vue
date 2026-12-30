@@ -79,7 +79,14 @@ const destroy = async () => {
     <div class="grid grid-cols-1 gap-4">
         <Panel :title="t('brain.projects.tabs.profile')">
             <form @submit.prevent="submit">
-                <ProjectForm :form="form" :errors="errors" :mailboxes="mailboxes" :brands="brands" />
+                <!-- Closed while a save runs: its answer replaces what is in the fields -->
+                <fieldset
+                    :disabled="processing"
+                    :aria-label="t('brain.projects.tabs.profile')"
+                    class="min-w-0 transition-opacity disabled:opacity-60"
+                >
+                    <ProjectForm :form="form" :errors="errors" :mailboxes="mailboxes" :brands="brands" />
+                </fieldset>
                 <Notice v-if="failure" tone="danger" class="mt-5">{{ failure }}</Notice>
                 <div class="mt-5 flex justify-end">
                     <PrimaryButton type="submit" :disabled="processing">

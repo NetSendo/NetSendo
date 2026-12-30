@@ -25,6 +25,8 @@ export function useProjectResources(project, types, t) {
         suggestedTypes: [],
     });
     let saved = [];
+    // Whether a reload was asked for while one was running
+    let again = false;
 
     const existing = (keys) => {
         const known = new Set(Object.values(state.options).flat().map(({ id }) => id));
@@ -51,7 +53,11 @@ export function useProjectResources(project, types, t) {
      * Suggestions are only for the first picture: later they would tick again what the owner refused.
      */
     const load = async ({ suggest = false } = {}) => {
-        if (state.loading) return;
+        if (state.loading) {
+            // The answer on its way may be older than what the reload is for
+            again = true;
+            return;
+        }
 
         const first = suggest && state.options === null;
         Object.assign(state, { loading: true, failure: "" });
@@ -60,6 +66,11 @@ export function useProjectResources(project, types, t) {
             first ? askForSuggestions() : {},
         ]);
         state.loading = false;
+
+        if (again) {
+            again = false;
+            return load({ suggest });
+        }
 
         if (failure) {
             state.failure = failure.message;

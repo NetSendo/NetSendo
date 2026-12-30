@@ -544,7 +544,7 @@ class MonitorProjectTest extends TestCase
         $this->postJson(route('brain.api.goals.store'), ['title' => 'Grow', 'project_id' => $a->id])->assertCreated();
         $this->postJson(route('brain.api.goals.store'), ['title' => 'Loose', 'project_id' => null])->assertCreated();
         $this->postJson(route('brain.api.goals.store'), ['title' => 'Wrong', 'project_id' => $this->foreignProject()->id])
-            ->assertUnprocessable()->assertJsonValidationErrorFor('project_id');
+            ->assertUnprocessable()->assertJsonValidationErrors(['project_id' => 'The selected project is invalid.']);
 
         $this->assertSame(['Grow'], $this->getJson(route('brain.api.goals.index', ['project' => $a->id]))->json('data.*.title'));
         $this->assertSame(['Loose'], $this->getJson(route('brain.api.goals.index', ['project' => 'none']))->json('data.*.title'));

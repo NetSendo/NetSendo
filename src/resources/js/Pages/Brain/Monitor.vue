@@ -13,8 +13,10 @@ import MonitorProjectNote from "@/Components/Brain/Projects/MonitorProjectNote.v
 import PlanProject from "@/Components/Brain/Projects/PlanProject.vue";
 import ProjectFilter from "@/Components/Brain/Projects/ProjectFilter.vue";
 import ProjectTag from "@/Components/Brain/Projects/ProjectTag.vue";
+import { askProjects } from "@/Components/Brain/Projects/requests";
 import { useMonitorProject } from "@/Components/Brain/Projects/useMonitorProject";
 import { useOperatorState } from "@/Components/Brain/Operator/useOperatorState";
+import Notice from "@/Components/Ui/Notice.vue";
 
 const { t } = useI18n();
 // Brain working on its own is GOLD; the chat in manual mode is SILVER
@@ -88,6 +90,8 @@ const goalsLoading = ref(false);
 const showAddGoalModal = ref(false);
 const showEditGoalModal = ref(false);
 const goalSaving = ref(false);
+// Why the server refused a new goal
+const goalRefusal = ref("");
 const addGoalForm = reactive({
     title: "",
     description: "",
@@ -233,30 +237,39 @@ async function updateGoalStatus(goalId, newStatus) {
 
 function openAddGoal() {
     addGoalForm.project = chosenProject.value?.id ?? null;
+    goalRefusal.value = "";
     showAddGoalModal.value = true;
 }
 
 async function createGoal() {
     goalSaving.value = true;
-    try {
-        await axios.post("/brain/api/goals", {
+    goalRefusal.value = "";
+
+    const { failure } = await askProjects(
+        axios.post("/brain/api/goals", {
             title: addGoalForm.title,
             description: addGoalForm.description || null,
             priority: addGoalForm.priority,
             ...(props.projects.length
                 ? { project_id: addGoalForm.project }
                 : {}),
-        });
-        showAddGoalModal.value = false;
-        addGoalForm.title = "";
-        addGoalForm.description = "";
-        addGoalForm.priority = "medium";
-        fetchGoals();
-    } catch (e) {
-        console.error("Goal creation failed:", e);
-    } finally {
-        goalSaving.value = false;
+        }),
+        t,
+    );
+    goalSaving.value = false;
+
+    if (failure) {
+        // The project may have been archived in another tab since the page was opened
+        goalRefusal.value =
+            Object.values(failure.fields)[0] ?? failure.message;
+        return;
     }
+
+    showAddGoalModal.value = false;
+    addGoalForm.title = "";
+    addGoalForm.description = "";
+    addGoalForm.priority = "medium";
+    fetchGoals();
 }
 
 function openEditGoal(goal) {
@@ -2862,6 +2875,9 @@ function trendClass(trend, higherIsBetter = true) {
                                         v-model="addGoalForm.project"
                                         :projects="projects"
                                     />
+                                    <Notice v-if="goalRefusal" tone="danger">{{
+                                        goalRefusal
+                                    }}</Notice>
                                 </div>
                                 <div class="mt-6 flex justify-end gap-3">
                                     <button

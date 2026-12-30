@@ -930,7 +930,7 @@ class BrainController extends Controller
                     $fail('validation.exists')->translate();
                 }
             }],
-        ]);
+        ], attributes: ['project_id' => __('brain.projects.fields.project_id')]); // The dialog shows the refusal
 
         try {
             $goal = AiGoal::create([
