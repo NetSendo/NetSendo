@@ -31,10 +31,13 @@ final class ProjectLists
 
     private const NOTE_LENGTH = 200;
 
-    /** @var array<int, array{label: string, note: string}> by list id; a list without a project has none */
+    /** @var array<int, array{label: string, note: string}> by list id; a list without a project has no label */
     private array $labels = [];
 
     private int $leftOut = 0;
+
+    /** Whether the lists left out are the current project's, for the words of moreLine(). */
+    private bool $leftOutOfProject = true;
 
     public function __construct(
         private readonly ProjectDirectory $directory,
@@ -48,6 +51,7 @@ final class ProjectLists
     public function arrange(Collection $lists, User $user): Collection
     {
         $this->leftOut = 0;
+        $this->leftOutOfProject = true;
 
         if (! $this->directory->hasAny($user->id)) {
             return $lists;
@@ -84,12 +88,48 @@ final class ProjectLists
         return $arranged;
     }
 
-    /** Empty for a list that did not go through arrange(). */
+    /**
+     * The lists a model may choose from when it plans work by itself: the current project's, or in
+     * general background work all but those of projects that work by themselves. Every one carries
+     * its note, because each of them may be written to. Null when the choice is not narrowed.
+     *
+     * @return ?Collection<int, ContactList> the largest first, with subscribers_count
+     */
+    public function toChooseFrom(User $user): ?Collection
+    {
+        if ($this->pickingFor($user)) {
+            // Beside no other lists only the project's own are arranged
+            return $this->arrange(collect(), $user);
+        }
+
+        if (! CurrentProject::inBackground() || ! $this->directory->hasAny($user->id)) {
+            return null;
+        }
+
+        $free = $this->bySize($user)->whereNotIn('id', $this->skippedNow($user))->get();
+        $shown = $free->take(self::MAX_OF_PROJECT)->values();
+        $this->leftOut = $free->count() - $shown->count();
+        $this->leftOutOfProject = false;
+
+        $holders = $this->resources->projectsOf($user->id, 'list', $shown->pluck('id')->all());
+
+        foreach ($shown as $list) {
+            $project = $holders[$list->id] ?? null;
+            $this->labels[$list->id] = [
+                'label' => $project ? ProjectContext::printedName($project) : '',
+                'note' => $this->note($list),
+            ];
+        }
+
+        return $shown;
+    }
+
+    /** Empty for a list that went through neither arrange() nor toChooseFrom(). */
     public function suffix(ContactList $list): string
     {
         $shown = $this->labels[$list->id] ?? null;
 
-        return $shown ? " [project: {$shown['label']}]{$shown['note']}" : '';
+        return $shown ? ($shown['label'] === '' ? '' : " [project: {$shown['label']}]").$shown['note'] : '';
     }
 
     /** Without the note: the owner wrote it and knows it. */
@@ -97,7 +137,7 @@ final class ProjectLists
     {
         $shown = $this->labels[$list->id] ?? null;
 
-        return $shown ? __('brain.projects.lists.suffix', ['project' => $shown['label']]) : '';
+        return ($shown['label'] ?? '') !== '' ? __('brain.projects.lists.suffix', ['project' => $shown['label']]) : '';
     }
 
     /**
@@ -116,7 +156,7 @@ final class ProjectLists
         return $this->arrange($lists, $user)->map(function (ContactList $list) {
             $shown = $this->labels[$list->id] ?? null;
 
-            return $list->name.($shown ? __('brain.projects.lists.taken', ['project' => $shown['label']]) : '');
+            return $list->name.(($shown['label'] ?? '') !== '' ? __('brain.projects.lists.taken', ['project' => $shown['label']]) : '');
         });
     }
 
@@ -179,7 +219,9 @@ final class ProjectLists
 
     public function moreLine(): string
     {
-        return $this->leftOut > 0 ? "(+ {$this->leftOut} more lists of this project not shown)" : '';
+        $whose = $this->leftOutOfProject ? ' of this project' : '';
+
+        return $this->leftOut > 0 ? "(+ {$this->leftOut} more lists{$whose} not shown)" : '';
     }
 
     public function ownerMoreLine(): string
@@ -295,8 +337,8 @@ final class ProjectLists
         return $project && $this->directory->hasAny((int) $project->user_id) ? $this->resources->ids($project, 'list') : null;
     }
 
-    /** @return int[] empty unless the running task is general background work */
-    private function skippedNow(User $user): array
+    /** @return int[] the lists the running task must not pick; empty unless it is general background work */
+    public function skippedNow(User $user): array
     {
         return CurrentProject::inBackground() && ! $this->pickingFor($user) ? $this->skippedByGeneralWork($user) : [];
     }

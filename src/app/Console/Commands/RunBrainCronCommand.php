@@ -171,7 +171,7 @@ class RunBrainCronCommand extends Command
     /**
      * One run of the cycle, inside its project (or in none).
      *
-     * @param  bool  $initiative  false when Brain should only go on with what the owner planned
+     * @param  bool  $initiative  false when Brain should only look after what is there already
      * @return ?string its part of the report; null when it has nothing to say
      */
     private function processRun(
@@ -181,7 +181,6 @@ class RunBrainCronCommand extends Command
         ?BrainProject $project,
         bool $initiative,
     ): ?string {
-        $workMode = $settings->work_mode;
         $lookedAfter = app(ProjectRuns::class)->looksAfter($user, $project);
         $cronResults = [
             'analysis' => null,
@@ -192,10 +191,39 @@ class RunBrainCronCommand extends Command
             'knowledge_saved' => false,
         ];
 
-        if (!$initiative) {
+        if ($initiative) {
+            $tasks = $this->takeInitiative($orchestrator, $user, $settings, $project, $lookedAfter, $cronResults);
+        } else {
+            // A goal the owner set is measured too, else it could never reach its end
+            $cronResults['performance_review'] = $this->reviewCampaigns($user, $lookedAfter);
+            $this->measureGoals($user, $lookedAfter);
             $cronResults = [...$cronResults, ...$this->continueOwnersPlans($orchestrator, $user, $settings, $project)];
+            $tasks = null;
+        }
 
-            return $this->reportPart($user, $settings, null, [], $cronResults);
+        return $this->reportPart($user, $settings, $tasks, $cronResults['tasks_executed'], $cronResults);
+    }
+
+    /**
+     * All steps of a run. It ends before the next step once its project is archived or deleted: going
+     * on would be general work, which the cycle has done already.
+     *
+     * @param  list<?int>  $lookedAfter
+     * @param  array<string, mixed>  $cronResults  what the report says, filled step by step
+     * @return ?\Illuminate\Support\Collection the tasks found; null when the run ended before it looked for any
+     */
+    private function takeInitiative(
+        AgentOrchestrator $orchestrator,
+        User $user,
+        AiBrainSettings $settings,
+        ?BrainProject $project,
+        array $lookedAfter,
+        array &$cronResults,
+    ): ?\Illuminate\Support\Collection {
+        $workMode = $settings->work_mode;
+
+        if ($this->isGone($project)) {
+            return null;
         }
 
         // Step 0: AI-powered situation analysis
@@ -219,27 +247,14 @@ class RunBrainCronCommand extends Command
             ]);
         }
 
-        // Step 0.5: Performance review — learn from completed campaigns
-        try {
-            $performanceTracker = app(PerformanceTracker::class);
+        if ($this->isGone($project)) {
+            return null;
+        }
 
-            foreach ($lookedAfter as $projectId) {
-                $performanceReview = CurrentProject::runId($projectId, fn () => $performanceTracker->reviewCompletedCampaigns($user));
+        $cronResults['performance_review'] = $this->reviewCampaigns($user, $lookedAfter);
 
-                if ($performanceReview['reviewed'] > 0) {
-                    $this->info("[Brain CRON] User #{$user->id}: Reviewed {$performanceReview['reviewed']} campaign(s) performance.");
-                    $cronResults['performance_review'] = [
-                        'reviewed' => ($cronResults['performance_review']['reviewed'] ?? 0) + $performanceReview['reviewed'],
-                        'lessons' => [...$cronResults['performance_review']['lessons'] ?? [], ...$performanceReview['lessons'] ?? []],
-                    ];
-                }
-            }
-        } catch (\Exception $e) {
-            $this->warn("[Brain CRON] User #{$user->id}: Performance review failed: {$e->getMessage()}");
-            Log::warning('Brain CRON performance review failed', [
-                'user_id' => $user->id,
-                'error' => $e->getMessage(),
-            ]);
+        if ($this->isGone($project)) {
+            return null;
         }
 
         // Step 1: Auto-create goals if none exist
@@ -252,22 +267,18 @@ class RunBrainCronCommand extends Command
             $this->warn("[Brain CRON] User #{$user->id}: Auto-goal creation failed: {$e->getMessage()}");
         }
 
-        // Step 1.5: Outcome-driven goal evaluation (Brain 2.0 Phase 4) —
-        // metric goals complete when the metric reaches target, not when
-        // sub-plans finish
-        try {
-            foreach ($lookedAfter as $projectId) {
-                $outcome = CurrentProject::runId($projectId, fn () => app(\App\Services\Brain\GoalOutcomeService::class)->evaluateForUser($user));
-                if ($outcome['evaluated'] > 0) {
-                    $this->info("[Brain CRON] User #{$user->id}: Evaluated {$outcome['evaluated']} metric goals ({$outcome['completed']} completed).");
-                }
-            }
-        } catch (\Exception $e) {
-            $this->warn("[Brain CRON] User #{$user->id}: Goal metric evaluation failed: {$e->getMessage()}");
+        if ($this->isGone($project)) {
+            return null;
         }
+
+        $this->measureGoals($user, $lookedAfter);
 
         // Step 2: Knowledge base enrichment — DISABLED
         // AI auto-additions to KB have been removed. Only users can add KB entries.
+
+        if ($this->isGone($project)) {
+            return null;
+        }
 
         // Step 2.5: Generate weekly campaign calendar (if not yet planned)
         try {
@@ -282,6 +293,10 @@ class RunBrainCronCommand extends Command
         }
 
         $cronResults = [...$cronResults, ...$this->continueOwnersPlans($orchestrator, $user, $settings, $project)];
+
+        if ($this->isGone($project)) {
+            return null;
+        }
 
         // Step 3: Convert AI priorities to executable tasks
         $aiTasks = [];
@@ -331,13 +346,17 @@ class RunBrainCronCommand extends Command
                 ],
             );
 
-            return $this->reportPart($user, $settings, collect(), [], $cronResults);
+            return $eligibleTasks;
         }
 
         $this->info("[Brain CRON] User #{$user->id}: Found {$eligibleTasks->count()} eligible tasks.");
 
         // Step 6: Route based on per-agent mode
         foreach ($eligibleTasks as $i => $task) {
+            if ($this->isGone($project)) {
+                break;
+            }
+
             $agentType = $task['agent'] ?? 'campaign';
             $agentMode = $settings->getAgentMode($agentType);
 
@@ -477,7 +496,80 @@ class RunBrainCronCommand extends Command
         $pendingCount = count($cronResults['tasks_pending_approval']);
         $this->info("[Brain CRON] User #{$user->id}: Executed: {$executedCount}, Pending approval: {$pendingCount}");
 
-        return $this->reportPart($user, $settings, $eligibleTasks, $cronResults['tasks_executed'], $cronResults);
+        return $eligibleTasks;
+    }
+
+    /** Whether the project was archived or deleted since the cycle began. General work is never gone. */
+    private function isGone(?BrainProject $project): bool
+    {
+        return $project !== null && !BrainProject::active()->whereKey($project->id)->exists();
+    }
+
+    /**
+     * Runs $work in the project of a stored row.
+     *
+     * @return mixed null, without running it, when the project is not active any more
+     */
+    private function inProjectOf(?int $projectId, callable $work): mixed
+    {
+        $project = $projectId === null ? null : BrainProject::active()->find($projectId);
+
+        return $projectId !== null && $project === null ? null : CurrentProject::run($project, $work);
+    }
+
+    /**
+     * Step 0.5: Performance review — learn from completed campaigns.
+     *
+     * @param  list<?int>  $lookedAfter
+     * @return ?array{reviewed: int, lessons: array} null when there was none to review
+     */
+    private function reviewCampaigns(User $user, array $lookedAfter): ?array
+    {
+        $reviewed = null;
+
+        try {
+            $performanceTracker = app(PerformanceTracker::class);
+
+            foreach ($lookedAfter as $projectId) {
+                $performanceReview = $this->inProjectOf($projectId, fn () => $performanceTracker->reviewCompletedCampaigns($user));
+
+                if (($performanceReview['reviewed'] ?? 0) > 0) {
+                    $this->info("[Brain CRON] User #{$user->id}: Reviewed {$performanceReview['reviewed']} campaign(s) performance.");
+                    $reviewed = [
+                        'reviewed' => ($reviewed['reviewed'] ?? 0) + $performanceReview['reviewed'],
+                        'lessons' => [...$reviewed['lessons'] ?? [], ...$performanceReview['lessons'] ?? []],
+                    ];
+                }
+            }
+        } catch (\Exception $e) {
+            $this->warn("[Brain CRON] User #{$user->id}: Performance review failed: {$e->getMessage()}");
+            Log::warning('Brain CRON performance review failed', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return $reviewed;
+    }
+
+    /**
+     * Step 1.5: Outcome-driven goal evaluation (Brain 2.0 Phase 4) — metric goals complete when the
+     * metric reaches target, not when sub-plans finish.
+     *
+     * @param  list<?int>  $lookedAfter
+     */
+    private function measureGoals(User $user, array $lookedAfter): void
+    {
+        try {
+            foreach ($lookedAfter as $projectId) {
+                $outcome = $this->inProjectOf($projectId, fn () => app(\App\Services\Brain\GoalOutcomeService::class)->evaluateForUser($user));
+                if (($outcome['evaluated'] ?? 0) > 0) {
+                    $this->info("[Brain CRON] User #{$user->id}: Evaluated {$outcome['evaluated']} metric goals ({$outcome['completed']} completed).");
+                }
+            }
+        } catch (\Exception $e) {
+            $this->warn("[Brain CRON] User #{$user->id}: Goal metric evaluation failed: {$e->getMessage()}");
+        }
     }
 
     /**
@@ -493,6 +585,10 @@ class RunBrainCronCommand extends Command
     ): array {
         $cronResults = [];
 
+        if ($this->isGone($project)) {
+            return $cronResults;
+        }
+
         // Step 2.7: Continue active goals — execute next sub-plans
         try {
             $cronResults['goals_continued'] = $this->continueActiveGoals($orchestrator, $user, $settings, $project);
@@ -501,6 +597,10 @@ class RunBrainCronCommand extends Command
             }
         } catch (\Exception $e) {
             $this->warn("[Brain CRON] User #{$user->id}: Goal continuation failed: {$e->getMessage()}");
+        }
+
+        if ($this->isGone($project)) {
+            return $cronResults;
         }
 
         // Step 2.6: Execute due campaign calendar entries
@@ -766,7 +866,7 @@ class RunBrainCronCommand extends Command
 
             $remainingSlots[$group]--;
 
-            $executed[] = CurrentProject::runId(
+            $executed[] = $this->inProjectOf(
                 $entry->brain_project_id,
                 fn () => $this->executeCalendarEntry($orchestrator, $user, $settings, $entry, $strategy),
             );
@@ -887,7 +987,7 @@ class RunBrainCronCommand extends Command
 
         $continued = [];
         foreach ($activeGoals as $goal) {
-            $continued[] = CurrentProject::runId(
+            $continued[] = $this->inProjectOf(
                 $goal->brain_project_id,
                 fn () => $this->continueGoal($orchestrator, $user, $settings, $goal),
             );

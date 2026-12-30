@@ -6,6 +6,7 @@ use App\Models\AiActionPlan;
 use App\Models\AiBrainActivityLog;
 use App\Models\AiBrainSettings;
 use App\Models\AiCampaignCalendar;
+use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
 use App\Models\AiIntegration;
 use App\Models\AiPendingApproval;
@@ -225,6 +226,15 @@ class BackgroundRunsTest extends TestCase
         return AiGoal::create([...$this->goalFields(), 'title' => $title, 'brain_project_id' => $project?->id, 'status' => 'active', ...$attributes]);
     }
 
+    /** A campaign of Brain old enough to be reviewed. */
+    private function completedCampaign(?BrainProject $project): void
+    {
+        $name = $project?->name ?? 'none';
+        $message = Message::factory()->create(['user_id' => $this->user->id, 'subject' => $name, 'status' => 'sent', 'sent_count' => 10]);
+        $this->planIn($project, 'campaign', [['create_message', ['message_id' => $message->id]]])
+            ->update(['status' => 'completed', 'completed_at' => now()->subHours(30), 'title' => "Campaign of {$name}"]);
+    }
+
     /** @return list<?int> the projects of the user's rows, in the order they were written */
     private function projectsOf(string $model): array
     {
@@ -366,20 +376,56 @@ class BackgroundRunsTest extends TestCase
         $this->assertSame([], $report['priorities'][0]['target_list_ids']);
     }
 
-    public function test_general_work_beside_projects_is_analysed_with_the_same_prompt(): void
+    public function test_general_work_chooses_from_the_lists_it_may_take(): void
     {
-        $this->listIn(null, 'Newsletter', 3);
-        $analyse = fn () => CurrentProject::run(null, fn () => app(SituationAnalyzer::class)->analyze($this->user), background: true);
-        $this->fakeModel([], 'no report');
+        $gapli = $this->project('GAPLI', ['autonomous' => true]);
+        $shop = $this->project('Shop');
+        $taken = $this->listIn($gapli, 'GAPLI buyers', 9);
+        $loose = $this->listIn(null, 'Loose', 5, ['description' => 'One mail a month']);
+        $ofShop = $this->listIn($shop, 'Shop buyers', 3, ['description' => 'Only sales']);
+        $this->fakeBackgroundModel([self::ANALYSIS => $this->analysisWithOneTask([
+            'target_list_ids' => [$taken->id, $ofShop->id, $loose->id, 999999],
+        ])]);
 
-        $analyse();
-        $this->project('GAPLI', ['autonomous' => true]);
-        $analyse();
+        $report = CurrentProject::run(null, fn () => app(SituationAnalyzer::class)->analyze($this->user), background: true);
 
-        $this->assertCount(2, $this->prompts);
-        // The numbers count what Brain did so far, and that is all that may differ
-        $withoutActivity = fn (string $prompt) => preg_replace('/"recent_activity": \{.*?\n    \}/s', '', $prompt);
-        $this->assertSame($withoutActivity($this->prompts[0]), $withoutActivity($this->prompts[1]));
+        $prompt = $this->promptOfRun(null);
+        $this->assertStringContainsString(
+            "\n\nCONTACT LISTS THIS WORK MAY USE:\n"
+            ."  - Loose (ID: {$loose->id}, 5 subscribers) — note: One mail a month\n"
+            ."  - Shop buyers (ID: {$ofShop->id}, 3 subscribers) [project: Shop] — note: Only sales\n\nCURRENT CONTEXT:\n",
+            $prompt,
+        );
+        $this->assertStringContainsString('11. In target_list_ids use only ids from CONTACT LISTS THIS WORK MAY USE;', $prompt);
+        $this->assertStringContainsString("\"target_list_ids\": [{$loose->id}, {$ofShop->id}]", $prompt);
+        $this->assertStringNotContainsString('GAPLI buyers', $prompt);
+        $this->assertSame([$ofShop->id, $loose->id], $report['priorities'][0]['target_list_ids']);
+    }
+
+    public function test_general_work_is_shown_no_more_lists_than_a_project(): void
+    {
+        $this->project('Shop');
+        foreach (range(1, 62) as $i) {
+            ContactList::create(['user_id' => $this->user->id, 'name' => "List {$i}", 'type' => 'email']);
+        }
+        $this->fakeBackgroundModel();
+
+        $this->runCron();
+
+        $this->assertSame(60, substr_count($this->promptOfRun(null), '  - List '));
+        $this->assertStringContainsString('(+ 2 more lists not shown)', $this->promptOfRun(null));
+    }
+
+    public function test_an_analysis_asked_for_in_the_chat_is_not_narrowed(): void
+    {
+        $gapli = $this->project('GAPLI', ['autonomous' => true]);
+        $list = $this->listIn($gapli, 'GAPLI buyers', 9);
+        $this->fakeBackgroundModel([self::ANALYSIS => $this->analysisWithOneTask(['target_list_ids' => [$list->id]])]);
+
+        $report = app(SituationAnalyzer::class)->analyze($this->user);
+
+        $this->assertStringNotContainsString('CONTACT LISTS', $this->promptOfRun(null));
+        $this->assertSame([$list->id], $report['priorities'][0]['target_list_ids']);
     }
 
     public function test_a_run_is_told_of_the_last_analysis_of_its_own(): void
@@ -468,6 +514,37 @@ class BackgroundRunsTest extends TestCase
             ["🧠 *Brain CRON Report*\n\n🎯 *1 goals continued*\n  ▶️ Grow the newsletter (0%)\n\n⏰ Next run: ~11:00"],
             $this->sentWith('CRON Report'),
         );
+    }
+
+    public function test_with_general_work_off_the_books_are_kept(): void
+    {
+        $this->settings()->update(['general_work_enabled' => false]);
+        $shop = $this->project('Shop');
+        $this->listIn(null, 'Newsletter', 20);
+        foreach ([null, $shop] as $project) {
+            $name = $project?->name ?? 'none';
+            $this->goal($project, "Goal of {$name}", ['target_metric' => 'subscribers', 'target_value' => 100]);
+            $this->completedCampaign($project);
+        }
+        $this->fakeBackgroundModel([self::ANALYSIS => $this->analysisWithOneTask(['priority' => 'high'])]);
+
+        $this->runCron();
+
+        $this->assertSame([null, $shop->id], AiBrainActivityLog::where('event_type', 'goal_metric_evaluated')->orderBy('id')->pluck('brain_project_id')->all());
+        $this->assertSame([20.0, 20.0], AiGoal::orderBy('id')->get()->map(fn (AiGoal $goal) => (float) $goal->baseline_value)->all());
+        $this->assertSame(
+            ['Campaign of none' => null, 'Campaign of Shop' => $shop->id],
+            AiPerformanceSnapshot::orderBy('id')->pluck('brain_project_id', 'campaign_title')->all(),
+        );
+        $this->assertStringContainsString('Campaign of Shop', $this->sentWith('CRON Report')[0]);
+
+        // One question to the model for each campaign, and none that would be initiative
+        $this->assertCount(2, array_filter($this->prompts, fn (string $prompt) => str_contains($prompt, 'You are a marketing performance analyst')));
+        $this->assertNull($this->promptWith(self::ANALYSIS));
+        $this->assertNull($this->promptWith(self::CALENDAR));
+        $this->assertSame(0, AiPendingApproval::whereNull('ai_action_plan_id')->count());
+        $this->assertSame(2, AiGoal::count());
+        $this->assertSame(0, AiActionPlan::where('status', '!=', 'completed')->whereNull('ai_goal_id')->count());
     }
 
     public function test_goals_and_entries_of_an_archived_project_stand_still(): void
@@ -606,10 +683,7 @@ class BackgroundRunsTest extends TestCase
         $gapli = $this->project('GAPLI', ['autonomous' => true]);
         $shop = $this->project('Shop');
         foreach ([null, $gapli, $shop] as $project) {
-            $name = $project?->name ?? 'none';
-            $message = Message::factory()->create(['user_id' => $this->user->id, 'subject' => $name, 'status' => 'sent', 'sent_count' => 10]);
-            $plan = $this->planIn($project, 'campaign', [['create_message', ['message_id' => $message->id]]]);
-            $plan->update(['status' => 'completed', 'completed_at' => now()->subHours(30), 'title' => "Campaign of {$name}"]);
+            $this->completedCampaign($project);
         }
 
         $this->runCron();
@@ -742,6 +816,92 @@ class BackgroundRunsTest extends TestCase
         $this->assertSame(1, AiBrainActivityLog::where('event_type', 'cron_error')->count());
         $this->assertNull($this->settings()->last_cron_run_at);
         $this->assertSame([], $this->telegram);
+    }
+
+    public static function projectsThatGo(): array
+    {
+        return [
+            'archived after the analysis' => ['archive', 'situation_analysis'],
+            'deleted after the analysis' => ['delete', 'situation_analysis'],
+            'archived after the first task' => ['archive', 'cron_task'],
+            'deleted after the first task' => ['delete', 'cron_task'],
+        ];
+    }
+
+    #[DataProvider('projectsThatGo')]
+    public function test_a_run_ends_when_its_project_goes(string $how, string $after): void
+    {
+        $gone = $this->project('Gone', ['autonomous' => true, 'sort_order' => 1]);
+        $next = $this->project('Next', ['autonomous' => true, 'sort_order' => 2]);
+        foreach ([null, $gone, $next] as $project) {
+            $this->listIn($project, 'List of '.($project?->name ?? 'none'), 5);
+        }
+        $this->settings()->setWorkMode('autonomous');
+        // The digest is general work of the cycle itself and would blur the counts
+        AiBrainActivityLog::logEvent($this->user->id, 'weekly_digest', 'completed');
+        $task = fn (string $title) => ['title' => $title, 'agent' => 'campaign', 'action' => $title, 'priority' => 'urgent'];
+        $this->fakeBackgroundModel([self::ANALYSIS => json_encode(['summary' => 'Busy.', 'priorities' => [$task('First'), $task('Second')]])]);
+
+        $generalRows = fn () => array_map(
+            fn (string $model) => $model::whereNull('brain_project_id')->count(),
+            [AiActionPlan::class, AiBrainActivityLog::class, AiCampaignCalendar::class, AiGoal::class, AiPendingApproval::class, AiExecutionLog::class],
+        );
+        $asked = $counted = null;
+        AiBrainActivityLog::created(function (AiBrainActivityLog $log) use ($gone, $how, $after, $generalRows, &$asked, &$counted) {
+            if ($counted === null && $log->event_type === $after && $log->brain_project_id === $gone->id) {
+                $how === 'archive' ? $gone->fresh()->update(['archived_at' => now()]) : $gone->fresh()->delete();
+                [$asked, $counted] = [count($this->prompts), $generalRows()];
+            }
+        });
+
+        $this->runCron();
+
+        // What came next was asked for the next project
+        $this->assertNotNull($asked);
+        $this->assertStringContainsString('--- PROJECT: Next ---', $this->prompts[$asked]);
+        $this->assertSame($counted, $generalRows());
+        $this->assertSame(2, AiActionPlan::inProject($next->id)->count());
+        $this->assertSame(0, AiBrainActivityLog::where('event_type', 'cron_error')->count());
+
+        $report = $this->sentWith('CRON Report')[0];
+        $ofGone = str($report)->between("*Gone*\n", "\n\n*Next*")->toString();
+        $after === 'cron_task'
+            ? $this->assertMatchesRegularExpression('/✅ \[\d+\] First\n⏭️ \[\d+\] Second\n\n📊 Executed: 1\/2$/u', $ofGone)
+            : $this->assertSame('📋 Busy.', $ofGone);
+        // A suggested task that counts the whole account may join them, so the total is open
+        $this->assertStringContainsString('📊 Executed: 2/', str($report)->after('*Next*')->toString());
+    }
+
+    public function test_a_project_that_goes_before_its_run_has_none(): void
+    {
+        $gone = $this->project('Gone', ['autonomous' => true]);
+        $this->fakeBackgroundModel();
+        AiBrainActivityLog::created(fn () => BrainProject::whereKey($gone->id)->update(['archived_at' => now()]));
+
+        $this->runCron();
+
+        $this->assertNotNull($this->promptOfRun(null));
+        $this->assertNull($this->promptOfRun($gone));
+    }
+
+    public function test_general_work_leaves_a_goal_whose_project_went_during_the_cycle(): void
+    {
+        $shop = $this->project('Shop');
+        $first = $this->goal(null, 'First', ['priority' => 'urgent']);
+        $second = $this->goal($shop, 'Second');
+        $this->settings()->setWorkMode('autonomous');
+        $this->fakeBackgroundModel();
+        AiBrainActivityLog::created(function (AiBrainActivityLog $log) use ($shop) {
+            if ($log->event_type === 'goal_sub_plan_executed') {
+                BrainProject::whereKey($shop->id)->delete();
+            }
+        });
+
+        $this->runCron();
+
+        // Both were chosen before it went, and the second is not continued as a goal of no project
+        $this->assertSame([$first->id], AiBrainActivityLog::where('event_type', 'goal_sub_plan_executed')->get()->pluck('metadata.goal_id')->all());
+        $this->assertNull($second->fresh()->context['decomposition'] ?? null);
     }
 
     // --- Approvals ---

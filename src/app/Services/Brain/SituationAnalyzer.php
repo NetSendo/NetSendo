@@ -278,12 +278,10 @@ class SituationAnalyzer
             $context['strategy_constraints'] = $learnerForStrategy->formatStrategyAsPromptContext($campaignStrategy, 'campaign');
         }
 
-        // 13. The lists of the project the analysis is for
+        // 13. The lists the tasks may choose from, for an account with projects
         $projectLists = app(ProjectLists::class);
-        if ($projectLists->pickingFor($user)) {
-            // Beside no other lists only the project's own are arranged
-            $lists = $projectLists->arrange(collect(), $user);
-            $context['project_lists'] = [
+        if ($lists = $projectLists->toChooseFrom($user)) {
+            $context['lists_to_choose_from'] = [
                 'ids' => $lists->pluck('id')->all(),
                 'lines' => $lists
                     ->map(fn (ContactList $list) => "  - {$list->name} (ID: {$list->id}, {$list->subscribers_count} subscribers)" . $projectLists->suffix($list))
@@ -372,20 +370,23 @@ class SituationAnalyzer
         $langCode = $settings->resolveLanguage($user);
         $langName = AiBrainSettings::getLanguageName($langCode);
 
-        // The project comes in text, not as one more number of the context
-        $projectLists = $context['project_lists'] ?? null;
-        unset($context['project_lists']);
+        // The project and the lists come in text, not as one more number of the context
+        $lists = $context['lists_to_choose_from'] ?? null;
+        unset($context['lists_to_choose_from']);
 
         $projectSection = '';
         $listRule = '';
         $exampleIds = '1, 2';
-        if ($projectLists !== null) {
-            $lines = implode("\n", $projectLists['lines']) ?: '  none';
-            $projectSection = ProjectContext::block(CurrentProject::get())
-                . "\n\nThis analysis is for that project only, not for the user's other businesses.\n"
-                . "THE PROJECT'S CONTACT LISTS:\n{$lines}\n\n";
-            $listRule = "\n11. In target_list_ids use only ids from THE PROJECT'S CONTACT LISTS; leave it empty when none of them fits";
-            $exampleIds = implode(', ', array_slice($projectLists['ids'], 0, 2));
+        if ($lists !== null) {
+            $project = CurrentProject::get();
+            $heading = $project ? "THE PROJECT'S CONTACT LISTS" : 'CONTACT LISTS THIS WORK MAY USE';
+            if ($project) {
+                $projectSection = ProjectContext::block($project)
+                    . "\n\nThis analysis is for that project only, not for the user's other businesses.\n";
+            }
+            $projectSection .= "{$heading}:\n" . (implode("\n", $lists['lines']) ?: '  none') . "\n\n";
+            $listRule = "\n11. In target_list_ids use only ids from {$heading}; leave it empty when none of them fits";
+            $exampleIds = implode(', ', array_slice($lists['ids'], 0, 2));
         }
 
         $contextJson = json_encode($context, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
@@ -475,8 +476,9 @@ PROMPT;
     }
 
     /**
-     * Drops the list ids of the answer that are no lists of the user. Only for an account with
-     * projects: without them the model is shown no lists, and its answer is used as it always was.
+     * Drops the list ids of the answer that are no lists of the user, and in general background work
+     * those of projects that work by themselves. Only for an account with projects: without them the
+     * model is shown no lists, and its answer is used as it always was.
      */
     protected function withOwnLists(?array $report, User $user): ?array
     {
@@ -490,6 +492,7 @@ PROMPT;
 
         $own = ContactList::where('user_id', $user->id)
             ->whereIn('id', collect($report['priorities'])->flatMap($asked)->unique()->all())
+            ->whereNotIn('id', app(ProjectLists::class)->skippedNow($user))
             ->pluck('id');
 
         foreach ($report['priorities'] as &$priority) {
