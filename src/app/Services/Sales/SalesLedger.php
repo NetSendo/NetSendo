@@ -558,18 +558,26 @@ class SalesLedger
 
     /**
      * Take a payment out of the order it is counted in, because it turned out to
-     * be for something else. It can be booked then, and the order is free for
-     * another payment. The caller holds the lock of the account.
+     * be for something else. It can be booked then. The order keeps only the credit
+     * it earns by itself, and takes the place of another payment it fits.
+     *
+     * The caller holds the lock of the account and has saved what the payment is
+     * for, so that the order does not take the same one again.
      */
     public function separateFromOrder(StripeTransaction $payment): void
     {
         $order = RevenueEvent::whereKey($payment->counted_in_revenue_event_id)->lockForUpdate()->first();
+        $payment->markCountedIn(null);
         if ($order) {
             $metadata = $order->metadata ?? [];
             unset($metadata['stripe_transaction_id']);
-            $order->update(['metadata' => $metadata ?: null]);
+            $order->fill(['metadata' => $metadata ?: null, ...array_fill_keys(self::CREDIT, null)]);
+            $this->attribution->attribute($order);
+            $order->save();
+            $order->refunds()->update($order->only(self::CREDIT));
+
+            $this->replacePayment($order);
         }
-        $payment->markCountedIn(null);
 
         DB::afterCommit(fn () => Log::info('SalesLedger: payment no longer counted as a shop order', [
             'transaction_id' => $payment->id,

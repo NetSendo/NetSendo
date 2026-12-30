@@ -2,11 +2,14 @@
 
 namespace Tests\Feature\Sales;
 
+use App\Models\EmailClick;
+use App\Models\Message;
 use App\Models\RevenueEvent;
 use App\Models\StripeConnection;
 use App\Models\StripeEvent;
 use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
+use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Sales\SalesLedger;
 use App\Services\Stripe\StripePayments;
@@ -229,6 +232,70 @@ class OrderPaymentTwinTest extends TestCase
     public static function joinedEitherWay(): array
     {
         return ['order first' => [true], 'payment first' => [false]];
+    }
+
+    public function test_order_freed_from_a_product_payment_pairs_with_a_payment_already_booked(): void
+    {
+        $this->stripeAnswers(fn () => $this->stripeList([]));
+        $product = $this->product($this->owner);
+        $order = $this->order('1');
+        $this->pay('ch_1', ['payment_intent' => 'pi_1']);
+        $this->pay('ch_2');
+        $this->assertSame(['woocommerce', 'stripe'], RevenueEvent::orderBy('id')->pluck('source')->all());
+
+        $this->deliver($this->event('evt_s', 'checkout.session.completed', $this->checkout($product)), $this->connection)->assertOk();
+
+        $ofProduct = StripeTransaction::where('stripe_charge_id', 'ch_1')->sole();
+        $ofOrder = StripeTransaction::where('stripe_charge_id', 'ch_2')->sole();
+        $this->assertNull($ofProduct->counted_in_revenue_event_id);
+        $this->assertSame($order->id, $ofOrder->counted_in_revenue_event_id);
+        $this->assertSame($ofOrder->id, $order->refresh()->metadata['stripe_transaction_id']);
+        $this->assertSame(2, RevenueEvent::sales()->count());
+        $this->assertSame((string) $ofProduct->id, RevenueEvent::where('source', 'stripe')->sole()->source_id);
+
+        $before = $this->ledgerNow();
+        $this->artisan('sales:sync-ledger', ['--all' => true])->assertSuccessful();
+        $this->assertSame($before, $this->ledgerNow());
+    }
+
+    #[DataProvider('ownPayments')]
+    public function test_separated_order_gives_back_the_credit_of_the_payment(bool $ownPaymentIsBooked): void
+    {
+        $this->stripeAnswers(fn () => $this->stripeList([]));
+        $product = $this->product($this->owner);
+        $orderedAt = now();
+        $contact = Subscriber::factory()->create(['user_id' => $this->owner->id, 'email' => 'anna@example.com']);
+        $message = Message::factory()->create(['user_id' => $this->owner->id]);
+        // The click came after the order and before the payments
+        EmailClick::create([
+            'message_id' => $message->id,
+            'subscriber_id' => $contact->id,
+            'url' => 'https://example.com/offer',
+            'clicked_at' => $orderedAt->copy()->addMinute(),
+        ]);
+        $this->travel(2)->minutes();
+        $this->pay('ch_1', ['payment_intent' => 'pi_1']);
+        $order = $this->order('1', ['details' => ['occurred_at' => $orderedAt]]);
+        $refund = app(SalesLedger::class)->recordOrderRefund($this->owner, 'woocommerce', '1', 500);
+        $this->assertSame($message->id, $order->attributed_message_id);
+        $this->assertSame($message->id, $refund->attributed_message_id);
+        if ($ownPaymentIsBooked) {
+            $this->pay('ch_2');
+        }
+
+        $this->deliver($this->event('evt_s', 'checkout.session.completed', $this->checkout($product)), $this->connection)->assertOk();
+
+        $this->assertSame($message->id, RevenueEvent::where('source', 'stripe')->sole()->attributed_message_id);
+        // Credited only through a payment that is its own
+        foreach ([$order, $refund] as $entry) {
+            $this->assertSame($ownPaymentIsBooked ? $message->id : null, $entry->refresh()->attributed_message_id);
+            $this->assertSame($ownPaymentIsBooked ? 'last_click' : 'none', $entry->attribution_type);
+        }
+    }
+
+    public static function ownPayments(): array
+    {
+        return ['not reported yet' => [false], 'booked before' => [true]];
     }
 
     public function test_same_address_in_another_account_is_not_joined(): void
