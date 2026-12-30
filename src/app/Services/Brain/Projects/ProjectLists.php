@@ -2,6 +2,7 @@
 
 namespace App\Services\Brain\Projects;
 
+use App\Models\AbTest;
 use App\Models\BrainProject;
 use App\Models\ContactList;
 use App\Models\Subscriber;
@@ -318,6 +319,32 @@ final class ProjectLists
         $skipped = $this->skippedNow($user);
 
         return $skipped === [] ? $query : $query->whereDoesntHave($relation, $this->among($skipped));
+    }
+
+    /**
+     * How many people Brain has in reach. In a project each person on its lists once; for the
+     * account the sum of the given lists, which counts a person on every list and also after they
+     * left it.
+     *
+     * @param  Collection<int, ContactList>  $lists  with subscribers_count
+     */
+    public function peopleTotal(User $user, Collection $lists): int
+    {
+        return $this->pickingFor($user)
+            ? $this->onProjectLists(Subscriber::where('user_id', $user->id))->count()
+            : (int) $lists->sum('subscribers_count');
+    }
+
+    /**
+     * The A/B tests on campaigns of the current project, or all of the account. A test on a message
+     * with no list yet counts too: Brain's own drafts get their lists only when they are sent.
+     */
+    public function abTests(User $user): Builder
+    {
+        return AbTest::forUser($user->id)->when(
+            $this->pickingFor($user),
+            fn (Builder $tests) => $tests->whereHas('message', fn (Builder $message) => $this->onProjectListsOrNone($message)),
+        );
     }
 
     /** Whom a pick is made from, as a model reads it after a heading; empty for the whole account. */

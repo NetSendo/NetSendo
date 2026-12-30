@@ -422,8 +422,8 @@ class ProjectNumbersTest extends TestCase
         [$gapli] = $this->twoBusinesses();
         $this->crm();
 
-        $this->assertStringContainsString('CRM Contacts: 1 (whole account), Automations: 0', $this->advice($gapli, SegmentationAgent::class));
-        $this->assertStringContainsString('CRM Contacts: 1, Automations: 0', $this->advice(null, SegmentationAgent::class));
+        $this->assertStringContainsString('- Tags: 0 (whole account), CRM Contacts: 1 (whole account), Automations: 0 (whole account)', $this->advice($gapli, SegmentationAgent::class));
+        $this->assertStringContainsString("- Tags: 0, CRM Contacts: 1, Automations: 0\n", $this->advice(null, SegmentationAgent::class));
 
         // What the owner reads says it in the owner's language
         $texts = [
@@ -460,6 +460,44 @@ class ProjectNumbersTest extends TestCase
 
         $this->assertStringContainsString('**vip**: 2 (28.6%)', $this->outcome($gapli, SegmentationAgent::class, 'analyze_tag_distribution')['message']);
         $this->assertStringContainsString('**vip**: 5 (33.3%)', $this->outcome(null, SegmentationAgent::class, 'analyze_tag_distribution')['message']);
+    }
+
+    public function test_the_tags_of_a_project_are_those_its_people_carry(): void
+    {
+        [$gapli, , $list, $shopList] = $this->twoBusinesses();
+        $tag = fn (string $name, $people) => Tag::create(['name' => $name, 'user_id' => $this->user->id])->subscribers()->attach($people->pluck('id'));
+        // More of the other business's tags than the prompt has room for, and all of them older
+        for ($i = 1; $i <= 11; $i++) {
+            $tag("shop{$i}", $shopList->subscribers()->get());
+        }
+        $tag('few', $list->subscribers()->limit(1)->get());
+        $tag('many', $list->subscribers()->limit(4)->get());
+        $tag('left', collect([$this->leaves($list)]));
+        $tags = function (?BrainProject $project) {
+            $this->prompts = [];
+            $this->outcome($project, SegmentationAgent::class, 'suggest_segments');
+
+            return str($this->promptWith('suggest segments'))->betweenFirst('Existing tags: ', "\n")->toString();
+        };
+
+        $this->assertSame('many: 4, few: 1', $tags($gapli));
+        $this->assertSame(implode(', ', array_map(fn (int $i) => "shop{$i}: 3", range(1, 10))), $tags(null), 'the first ten, as before');
+    }
+
+    public function test_a_person_on_two_lists_of_the_project_is_one_person(): void
+    {
+        [$gapli, , $list] = $this->twoBusinesses();
+        $second = $this->listIn($gapli, 'Second list', 1);
+        $second->subscribers()->attach($list->subscribers()->firstOrFail()->id, ['status' => 'active', 'subscribed_at' => now()]);
+        $goal = AiGoal::create([...$this->goalFields(), 'brain_project_id' => $gapli->id]);
+        $settings = AiBrainSettings::getForUser($this->user->id);
+
+        // 7 on the first list, 2 on the second, one of them on both
+        $this->assertSame(8, CurrentProject::run($gapli, fn () => $this->currentValue($goal)));
+        $this->assertSame(8, $this->autoContext($gapli, 'list')['total_subscribers']);
+        $this->assertSame(8, $this->in($gapli, app(SituationAnalyzer::class), 'gatherContext', $this->user, $settings)['marketing']['total_subscribers']);
+        $this->assertSame(8, $this->outcome($gapli, ListAgent::class, 'show_stats')['stats']['total_subscribers']);
+        $this->assertSame(16, $this->autoContext(null, 'list')['total_subscribers'], 'the account sums its lists, as before');
     }
 
     public function test_the_statistics_of_all_lists_are_those_of_the_project(): void
@@ -545,6 +583,30 @@ class ProjectNumbersTest extends TestCase
         $this->prompts = [];
         CurrentProject::run($gapli, fn () => $analyzer->analyze($this->user));
         $this->assertStringContainsString('"crm (whole account)": {', $this->prompts[0]);
+    }
+
+    public function test_the_open_plans_and_the_earning_campaigns_of_the_analysis_are_the_projects(): void
+    {
+        [$gapli, $shop, $list, $shopList] = $this->twoBusinesses();
+        foreach ([[$gapli, $list, 1], [$shop, $shopList, 2]] as [$project, $of, $number]) {
+            for ($i = 0; $i < $number; $i++) {
+                $this->plan($project, 'pending_approval');
+                $this->plan($project, 'failed');
+            }
+            $this->sale($project, $number * 1000, ['attributed_message_id' => $this->campaign("{$project->name} promo", [$of])->id, 'attribution_type' => 'click']);
+        }
+        $context = fn (?BrainProject $project) => $this->in($project, app(SituationAnalyzer::class), 'gatherContext', $this->user, AiBrainSettings::getForUser($this->user->id));
+
+        $own = $context($gapli);
+        $this->assertSame(1, $own['plans']['pending']);
+        $this->assertSame(1, $own['plans']['failed_recent']);
+        $this->assertSame(10.0, $own['revenue']['attributed_to_campaigns']);
+        $this->assertSame(['GAPLI promo'], array_column($own['revenue']['top_earning_campaigns'], 'subject'));
+
+        $all = $context(null);
+        $this->assertSame([3, 3], [$all['plans']['pending'], $all['plans']['failed_recent']]);
+        $this->assertSame(30.0, $all['revenue']['attributed_to_campaigns']);
+        $this->assertSame(['Shop promo', 'GAPLI promo'], array_column($all['revenue']['top_earning_campaigns'], 'subject'));
     }
 
     public function test_the_week_of_a_project_is_planned_from_its_numbers_and_linked_to_its_goal(): void
@@ -760,10 +822,12 @@ class ProjectNumbersTest extends TestCase
         $this->assertSame([1, 1, 1], [$own['hot_leads'], $own['open_deals'], $own['total_contacts']]);
         $this->assertSame('hot_leads, open_deals and total_contacts are CRM numbers (whole account)', $own['crm_note']);
         $this->assertSame(['running' => 1, 'completed' => 1], $own['ab_tests'], 'a draft without a list yet counts too');
-        $this->assertSame(0, $own['automations']['total']);
+        $this->assertSame(['total' => 0, 'active' => 0, 'rules' => []], $own['automations']);
+        $this->assertSame('automations are not divided by project (whole account)', $own['automations_note']);
 
-        // No CRM numbers, no note
+        // No such numbers, no note
         $this->assertArrayNotHasKey('crm_note', $this->autoContext($gapli, 'campaign'));
+        $this->assertArrayNotHasKey('automations_note', $this->autoContext($gapli, 'crm'));
 
         // The model reads it in the prompt of the plan
         $this->prompts = [];
@@ -772,6 +836,7 @@ class ProjectNumbersTest extends TestCase
             $this->user,
         ));
         $this->assertStringContainsString('CRM numbers (whole account)"', implode("\n", $this->prompts));
+        $this->assertStringContainsString('divided by project (whole account)"', implode("\n", $this->prompts));
     }
 
     /** The whole array, so that nothing is added, renamed or moved. */
@@ -965,6 +1030,25 @@ class ProjectNumbersTest extends TestCase
         $this->assertSame([$gapli->id, null], AiBrainActivityLog::where('event_type', 'weekly_digest')->orderBy('id')->pluck('brain_project_id')->all());
     }
 
+    public function test_the_activity_in_a_report_is_the_projects(): void
+    {
+        [$gapli, $shop] = $this->twoBusinesses();
+        foreach ([[$gapli, 1], [$shop, 2], [null, 4]] as [$project, $number]) {
+            for ($i = 0; $i < $number; $i++) {
+                CurrentProject::run($project, fn () => AiBrainActivityLog::logEvent($this->user->id, 'cron_cycle', 'completed'));
+            }
+        }
+        $activity = function (?BrainProject $project) {
+            $this->prompts = [];
+            CurrentProject::run($project, fn () => app(WeeklyDigestService::class)->generateDigest($this->user));
+
+            return $this->digestData()['brain_activity'];
+        };
+
+        $this->assertSame(1, $activity($gapli)['cron_cycles']);
+        $this->assertSame(7, $activity(null)['cron_cycles']);
+    }
+
     public function test_a_report_built_without_a_model_names_the_project_and_whose_the_crm_is(): void
     {
         [$gapli] = $this->twoWeeks();
@@ -1003,6 +1087,36 @@ class ProjectNumbersTest extends TestCase
         $this->assertEquals([3, 3, 1, 20, 100, 40, 20000, 1], $this->kpi(['project' => $shop->id]));
         $this->assertEquals($account, $this->kpi());
         $this->assertEquals($account, $this->kpi(['project' => 'none']));
+    }
+
+    public function test_the_comparisons_in_the_kpis_follow_the_project(): void
+    {
+        [$gapli, $shop, $list, $shopList] = $this->twoBusinesses();
+        foreach ([[$gapli, $list, 2, 10, 1000], [$shop, $shopList, 1, 30, 2000]] as [$project, $of, $joined, $rate, $amount]) {
+            // Joined last week
+            Subscriber::whereKey($of->subscribers()->limit($joined)->pluck('subscribers.id'))->update(['created_at' => now()->subDays(10)]);
+            $this->snapshot($project, 'Before', $rate, ['captured_at' => now()->subDays(45), 'click_rate' => $rate / 10]);
+            $this->sale($project, $amount);
+            $this->sale($project, $amount * 3, ['occurred_at' => now()->subDays(20), 'attributed_message_id' => $this->campaign('News', [$of])->id, 'attribution_type' => 'click']);
+            $this->sale($project, $amount * 5, ['occurred_at' => now()->subDays(45)]);
+        }
+        // Sold by general work, to no campaign
+        $this->sale(null, 4000);
+        $kpi = function (array $query = []) {
+            $data = $this->actingAs($this->user)->getJson(route('brain.api.kpi', $query))->assertOk()->json('data');
+
+            return [
+                'last week' => $data['subscribers']['growth_last_week'],
+                'previous opens' => $data['campaigns']['prev_avg_open_rate'],
+                'previous clicks' => $data['campaigns']['prev_avg_click_rate'],
+                '7 days' => $data['revenue']['total_7d'],
+                'previous 30 days' => $data['revenue']['prev_30d'],
+                'share' => $data['revenue']['attributed_share'],
+            ];
+        };
+
+        $this->assertEquals(['last week' => 2, 'previous opens' => 10, 'previous clicks' => 1, '7 days' => 10, 'previous 30 days' => 50, 'share' => 75], $kpi(['project' => $gapli->id]));
+        $this->assertEquals(['last week' => 3, 'previous opens' => 20, 'previous clicks' => 2, '7 days' => 70, 'previous 30 days' => 150, 'share' => 56.3], $kpi());
     }
 
     public function test_the_kpis_refuse_what_is_no_active_project_of_the_user(): void

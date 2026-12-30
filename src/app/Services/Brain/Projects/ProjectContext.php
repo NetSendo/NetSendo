@@ -41,8 +41,8 @@ final class ProjectContext
     }
 
     /**
-     * Follows a CRM number in a prompt: the CRM belongs to no project, so its numbers are always
-     * the account's. Empty without a current project, where every number is.
+     * Follows a number in a prompt that is the account's also in a project: the CRM, the tags and
+     * the automations belong to no project. Empty without a current project, where every number is.
      */
     public static function wholeAccount(User $user): string
     {

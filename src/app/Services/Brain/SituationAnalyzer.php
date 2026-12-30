@@ -9,7 +9,6 @@ use App\Models\AiBrainSettings;
 use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
 use App\Models\ContactList;
-use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\PerformanceLearner;
@@ -171,10 +170,7 @@ class SituationAnalyzer
         try {
             $projectLists = app(ProjectLists::class);
             $lists = $projectLists->ofProject(ContactList::where('user_id', $user->id))->withCount('subscribers')->get();
-            // The sum counts a person once per list, also after they left it
-            $totalSubscribers = $projectLists->pickingFor($user)
-                ? $projectLists->onProjectLists(Subscriber::where('user_id', $user->id))->count()
-                : $lists->sum('subscribers_count');
+            $totalSubscribers = $projectLists->peopleTotal($user, $lists);
             $listCount = $lists->count();
 
             $recentCampaigns = AiActionPlan::forUser($user->id)

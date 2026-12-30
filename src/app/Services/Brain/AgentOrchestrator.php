@@ -13,7 +13,6 @@ use App\Models\AiGoal;
 use App\Models\AiIntegration;
 use App\Models\BrainOperatorTask;
 use App\Models\BrainProject;
-use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\AI\ChatGptPlan\PlanException;
@@ -2679,10 +2678,7 @@ PROMPT;
                 ...array_filter(['suffix' => $projectLists->suffix($l)]),
             ])->toArray();
 
-            // The sum counts a person once per list, also after they left it
-            $context['total_subscribers'] = $projectLists->pickingFor($user)
-                ? $projectLists->onProjectLists(Subscriber::where('user_id', $user->id))->count()
-                : $lists->sum('subscribers_count');
+            $context['total_subscribers'] = $projectLists->peopleTotal($user, $lists);
         } catch (\Exception $e) {
             $context['lists'] = [];
             $context['total_subscribers'] = 0;
@@ -2757,6 +2753,10 @@ PROMPT;
                     'trigger' => $r->trigger_event,
                     'active' => $r->is_active,
                 ])->toArray();
+
+                if ($ofAccount = ProjectContext::wholeAccount($user)) {
+                    $context['automations_note'] = "automations are not divided by project{$ofAccount}";
+                }
             } catch (\Exception $e) {
                 // AutomationRule table may not exist
             }
@@ -2765,14 +2765,8 @@ PROMPT;
         // A/B test context
         if (in_array($agentName, ['campaign', 'message', 'analytics'])) {
             try {
-                // As the campaign agent lists them
-                $projectLists = app(ProjectLists::class);
-                $tests = \App\Models\AbTest::forUser($user->id)->when(
-                    $projectLists->pickingFor($user),
-                    fn ($query) => $query->whereHas('message', fn ($message) => $projectLists->onProjectListsOrNone($message)),
-                );
-                $runningTests = (clone $tests)->running()->count();
-                $completedTests = (clone $tests)->completed()->count();
+                $runningTests = app(ProjectLists::class)->abTests($user)->running()->count();
+                $completedTests = app(ProjectLists::class)->abTests($user)->completed()->count();
                 $context['ab_tests'] = [
                     'running' => $runningTests,
                     'completed' => $completedTests,

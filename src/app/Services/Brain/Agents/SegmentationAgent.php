@@ -143,13 +143,13 @@ PROMPT;
         $tagCount = Tag::where('user_id', $user->id)->count();
         $contactCount = CrmContact::forUser($user->id)->count();
         $rulesCount = AutomationRule::forUser($user->id)->count();
-        $ofCrm = ProjectContext::wholeAccount($user);
+        $ofAccount = ProjectContext::wholeAccount($user);
 
         $langInstruction = $this->getLanguageInstruction($user);
 
         $prompt = <<<PROMPT
 You are a segmentation expert. Current state:
-- Tags: {$tagCount}, CRM Contacts: {$contactCount}{$ofCrm}, Automations: {$rulesCount}
+- Tags: {$tagCount}{$ofAccount}, CRM Contacts: {$contactCount}{$ofAccount}, Automations: {$rulesCount}{$ofAccount}
 
 Question: {$intent['intent']}
 {$knowledgeContext}
@@ -268,6 +268,10 @@ PROMPT;
         $activeSubs = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->active()->count();
         $tagCount = Tag::where('user_id', $user->id)
             ->withCount(['subscribers' => fn($q) => app(ProjectLists::class)->onProjectLists($q->where('subscribers.user_id', $user->id))])->get();
+        if (app(ProjectLists::class)->pickingFor($user)) {
+            // The tags of the account's other businesses would crowd out the project's own
+            $tagCount = $tagCount->where('subscribers_count', '>', 0)->sortByDesc('subscribers_count');
+        }
         $crmCount = CrmContact::forUser($user->id)->count();
         $hotLeads = CrmContact::forUser($user->id)->hotLeads()->count();
         $ofCrm = ProjectContext::wholeAccount($user);
