@@ -407,7 +407,7 @@ Requires brain:write.`,
 
   server.tool(
     'get_brain_project_resources',
-    `Read what belongs to a Brain project: its contact lists, mailboxes, products and tool connections. assigned holds the ids of the project by type: list, mailbox, stripe_product, polar_product, tpay_product, connection. options names, by the same types, everything that can be assigned: id, name, detail and project, the other project that holds it now (null if none). A list, mailbox or product belongs to at most one project; a tool connection may serve several. Requires brain:read.`,
+    `Read what belongs to a Brain project: its contact lists, mailboxes, products and tool connections. assigned holds the ids of the project by type: list, mailbox, stripe_product, polar_product, tpay_product, connection. options names, by the same types, everything that can be assigned: id, name, detail and project: the name of the other project that holds it, never an id (several names joined by ", " for a tool connection), or null. A mailbox option also has default: true if it is this project's default sending mailbox. A list, mailbox or product belongs to at most one project; a tool connection may serve several. Requires brain:read.`,
     {
       project_id: z.number().int().describe('Project ID (from list_brain_projects)'),
     },
@@ -422,7 +422,7 @@ Requires brain:write.`,
 
   server.tool(
     'set_brain_project_resources',
-    `Set the contact lists, mailboxes, products and tool connections of a Brain project. Each type you pass is REPLACED by the ids given: an empty array removes all of that type, and a type you leave out is not touched. A list, mailbox or product belongs to at most one project, so one assigned to another project moves to this one; a tool connection may serve several. Read the current state with get_brain_project_resources first. Ids that are not in the account are ignored: check assigned in the result. Requires brain:write.`,
+    `Set the contact lists, mailboxes, products and tool connections of a Brain project. Each type you pass is REPLACED by the ids given: an empty array removes all of that type, and a type you leave out is not touched. A list, mailbox or product belongs to at most one project, so one assigned to another project moves to this one; a tool connection may serve several. Changing lists or products also moves the project of past sales in the background. Read the current state with get_brain_project_resources first. A given type is replaced by those of its ids that exist in the account, so a list of only wrong ids leaves the type empty: check assigned in the result. Requires brain:write.`,
     {
       project_id: z.number().int().describe('Project ID (from list_brain_projects)'),
       ...resourceFields,
