@@ -6345,6 +6345,7 @@
         "events_old_removable": "Ya puedes eliminar en Stripe la recepción anterior en /webhooks/stripe.",
         "events_set_up": "Configurar la recepción",
         "events_replaces": "Sustituirá la configuración hecha a mano.",
+        "events_manual_may_lack": "A una recepción configurada a mano pueden faltarle tipos de eventos añadidos en versiones más recientes de NetSendo; «Configurar la recepción» los incluye todos.",
         "events_by_hand": "Quiero configurarlo yo en Stripe",
         "events_by_hand_hide": "Ocultar los pasos manuales",
         "secret_save": "Guardar el secreto",
@@ -6373,7 +6374,8 @@
         "event_state_skipped": "Omitido",
         "event_state_error": "Error",
         "event_state_received": "Sin procesar",
-        "failed_hint_owner": "El propietario de la cuenta puede arreglarlo en estos ajustes.",
+        "failed_hint_owner": "El propietario de la cuenta puede ocuparse de ello en estos ajustes.",
+        "failed_hint_twice": "Una cuenta de Stripe se conecta una sola vez: desconecta una de las dos conexiones.",
         "failed_try_again": "Inténtalo de nuevo en un momento.",
         "events_outdated_fix": "Vuelve a configurarla para actualizarla.",
         "events_secret_takes_over": "Al guardar tu propio secreto de firma, la recepción queda en tus manos: NetSendo deja de gestionar su endpoint, que permanece en Stripe hasta que lo elimines allí."

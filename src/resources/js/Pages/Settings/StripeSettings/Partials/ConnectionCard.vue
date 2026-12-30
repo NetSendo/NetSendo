@@ -138,6 +138,7 @@ const ACCESS_ERRORS = ["PermissionException", "AuthenticationException", "Stripe
 // What to do after something could not be read; only the owner is told how
 const advice = (error) => {
     if (!props.connection.can_manage) return t("stripe.failed_hint_owner");
+    if (error === "StripeAccountConnectedTwice") return t("stripe.failed_hint_twice");
     if (!ACCESS_ERRORS.includes(error)) return t("stripe.failed_try_again");
 
     return props.connection.mode === "oauth" ? t("stripe.failed_hint_sign_in") : t("stripe.failed_hint_key");
@@ -385,6 +386,9 @@ const disconnect = () => {
 
             <template v-if="connection.can_manage">
                 <div v-if="offersSetup">
+                    <p v-if="eventsSetup.state === 'manual'" class="mb-3 text-slate-600 dark:text-slate-400">
+                        {{ t("stripe.events_manual_may_lack") }}
+                    </p>
                     <SecondaryButton type="button" :disabled="starting['events-setup']" @click="start('events-setup')">
                         {{ t("stripe.events_set_up") }}
                     </SecondaryButton>

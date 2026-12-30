@@ -75,6 +75,10 @@ class StripeDisputes
             if ($transaction->wasChanged('amount_refunded')) {
                 app(StripeSideEffects::class)->afterRefund($transaction);
             }
+            // The connection that has the payment gets its dispute as well
+            if ($transaction->stripe_connection_id !== $connection->id) {
+                return EventOutcome::skipped(StripeEvent::REASON_OTHER_CONNECTION, $dispute->id);
+            }
         }
 
         $status = $dispute->status ?? null;

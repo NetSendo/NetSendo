@@ -6760,6 +6760,7 @@
         "events_old_removable": "The earlier delivery to /webhooks/stripe can now be removed at Stripe.",
         "events_set_up": "Set up event delivery",
         "events_replaces": "It replaces the setting made by hand.",
+        "events_manual_may_lack": "A delivery set up by hand may lack event types added by newer versions of NetSendo; “Set up event delivery” brings them all.",
         "events_by_hand": "I want to set it up at Stripe myself",
         "events_by_hand_hide": "Hide the manual steps",
         "secret_save": "Save the secret",
@@ -6788,7 +6789,8 @@
         "event_state_skipped": "Skipped",
         "event_state_error": "Error",
         "event_state_received": "Not handled yet",
-        "failed_hint_owner": "The account owner can repair this in these settings.",
+        "failed_hint_owner": "The account owner can take care of this in these settings.",
+        "failed_hint_twice": "A Stripe account is connected once: disconnect one of the two connections.",
         "failed_try_again": "Try again in a moment.",
         "events_outdated_fix": "Set it up again to update it.",
         "events_secret_takes_over": "Saving your own signing secret hands the delivery over to you: NetSendo stops managing its endpoint, which stays at Stripe until you remove it there."

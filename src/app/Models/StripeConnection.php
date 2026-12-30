@@ -99,9 +99,15 @@ class StripeConnection extends Model
         // connected twice, and a disconnected row does not stand in the way.
         static::saving(function (self $connection) {
             $connection->account_key = $connection->isActive() && $connection->stripe_account_id
-                ? $connection->stripe_account_id . ($connection->livemode ? ':live' : ':test')
+                ? $connection->accountKeyOf($connection->stripe_account_id)
                 : null;
         });
+    }
+
+    /** What the database keeps from coming twice: a Stripe account in the mode of the connection. */
+    public function accountKeyOf(string $stripeAccountId): string
+    {
+        return $stripeAccountId . ($this->livemode ? ':live' : ':test');
     }
 
     public function owner(): BelongsTo

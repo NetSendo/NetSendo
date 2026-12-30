@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\StripeConnection;
+use App\Services\Stripe\StripeAccountConnectedTwice;
 use App\Services\Stripe\StripeHistoryImport;
 use App\Services\Stripe\StripeRequestFailed;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -57,6 +58,11 @@ class ImportStripeHistory implements ShouldQueue, ShouldBeUnique
             $finished = $import->run($connection);
         } catch (RateLimitException) {
             $this->release(self::RATE_LIMIT_WAIT_SECONDS);
+
+            return;
+        } catch (StripeAccountConnectedTwice $e) {
+            // Stays so until the owner disconnects one of the two
+            $this->fail($e);
 
             return;
         } catch (ExceptionInterface $e) {

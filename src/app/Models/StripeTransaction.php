@@ -55,6 +55,7 @@ class StripeTransaction extends Model implements LedgerTransaction, TwinsWithOrd
     ];
 
     protected $casts = [
+        'stripe_connection_id' => 'integer',
         'amount' => 'integer',
         'amount_refunded' => 'integer',
         'metadata' => 'array',

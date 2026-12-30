@@ -7,8 +7,10 @@ use App\Models\StripeConnection;
 use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Crypt;
 use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\ExceptionInterface;
 use Stripe\Exception\PermissionException;
 use Stripe\HttpClient\CurlClient;
 use Stripe\StripeClient;
@@ -113,6 +115,77 @@ class StripeConnections
             $client->balance->retrieve();
 
             return null;
+        }
+    }
+
+    /**
+     * Have a connection that does not know its Stripe account ask for it. When its key may
+     * not tell or Stripe does not answer, the account stays unknown.
+     *
+     * @throws StripeAccountConnectedTwice when another active connection has the account
+     */
+    public function learnAccount(StripeConnection $connection): void
+    {
+        if ($connection->stripe_account_id !== null) {
+            return;
+        }
+
+        try {
+            $accountId = $this->client($connection)->accounts->retrieve()->id ?? null;
+        } catch (ExceptionInterface|StripeConnectionUnusable) {
+            return;
+        }
+
+        if ($accountId) {
+            $this->keepAccount($connection, $accountId);
+        }
+    }
+
+    /**
+     * Keep whose key an active connection has, unless the key was changed in the meantime.
+     *
+     * @throws StripeAccountConnectedTwice when another active connection has the account
+     */
+    public function keepAccount(StripeConnection $connection, string $accountId): void
+    {
+        $values = ['stripe_account_id' => $accountId, 'account_key' => $connection->accountKeyOf($accountId)];
+
+        try {
+            // Past the model: to the settings page a newer "updated_at" means that the keys changed
+            $kept = StripeConnection::active()
+                ->whereKey($connection->id)
+                ->whereNull('stripe_account_id')
+                ->where('secret_key', $connection->getRawOriginal('secret_key'))
+                ->toBase()
+                ->update($values);
+        } catch (UniqueConstraintViolationException) {
+            // Without the database's own error: it quotes the values
+            throw new StripeAccountConnectedTwice("The account of Stripe connection {$connection->id} has another active connection.");
+        }
+
+        if ($kept) {
+            $connection->forceFill($values)->syncOriginalAttributes(array_keys($values));
+        }
+    }
+
+    /**
+     * Have the active connections of this installation learn their Stripe accounts, so that one
+     * of them is recognised when its account is connected again.
+     */
+    public function learnAccounts(bool $livemode): void
+    {
+        $unknown = StripeConnection::active()
+            ->whereNull('stripe_account_id')
+            ->whereNotNull('secret_key')
+            ->where('livemode', $livemode)
+            ->get();
+
+        foreach ($unknown as $connection) {
+            try {
+                $this->learnAccount($connection);
+            } catch (StripeAccountConnectedTwice) {
+                // The other connection of the account is recognised
+            }
         }
     }
 

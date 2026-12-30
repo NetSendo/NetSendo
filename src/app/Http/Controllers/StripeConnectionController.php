@@ -7,6 +7,7 @@ use App\Jobs\ReconcileStripeConnection;
 use App\Models\StripeConnection;
 use App\Models\StripeEvent;
 use App\Models\User;
+use App\Services\Stripe\StripeAccountConnectedTwice;
 use App\Services\Stripe\StripeConnections;
 use App\Services\Stripe\StripeConnectionUnusable;
 use App\Services\Stripe\StripeWebhookSetup;
@@ -47,9 +48,21 @@ class StripeConnectionController extends Controller
         $key = $validated['secret_key'];
         $livemode = $this->isLive($key);
         $accountId = $this->accountOf($key, $connections);
-        $known = $accountId ? $connections->ofStripeAccount($request->user(), $accountId, $livemode) : null;
+        $known = null;
+        if ($accountId) {
+            $connections->learnAccounts($livemode);
+            $known = $connections->ofStripeAccount($request->user(), $accountId, $livemode);
+        }
 
-        if ($known?->isActive() || $connections->isKeyInUse($key)) {
+        if ($known?->isActive()) {
+            throw ValidationException::withMessages(['secret_key' => __(
+                $known->mode === StripeConnection::MODE_OAUTH
+                    ? 'stripe.connection_duplicate_signed_in'
+                    : 'stripe.connection_duplicate_named',
+                ['name' => $known->name]
+            )]);
+        }
+        if ($connections->isKeyInUse($key)) {
             throw $this->duplicate();
         }
 
@@ -268,9 +281,9 @@ class StripeConnectionController extends Controller
 
         if ($accountId && !$connection->stripe_account_id) {
             try {
-                $connection->update(['stripe_account_id' => $accountId]);
-            } catch (UniqueConstraintViolationException) {
-                // Another connection has this account already; this one works, but stays without its id
+                $connections->keepAccount($connection, $accountId);
+            } catch (StripeAccountConnectedTwice) {
+                return response()->json(['success' => false, 'message' => __('stripe.connection_twice')], 422);
             }
         }
 
@@ -288,7 +301,13 @@ class StripeConnectionController extends Controller
         $this->authorize('delete', $connection);
         $this->requireActive($connection);
 
-        // While the key is still there
+        // While the key is still there. The account is what the connection is recognised by
+        // when it is connected again
+        try {
+            $connections->learnAccount($connection);
+        } catch (StripeAccountConnectedTwice) {
+            // Disconnecting one of the two is what helps
+        }
         $setup->remove($connection);
 
         $connection->update([

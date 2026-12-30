@@ -507,7 +507,7 @@ class StripeWebhookSetupTest extends TestCase
 
     public function test_disconnecting_asks_nothing_when_netsendo_made_no_delivery(): void
     {
-        $this->disconnect($this->connection())->assertSessionHasNoErrors();
+        $this->disconnect($this->connection(['stripe_account_id' => 'acct_1']))->assertSessionHasNoErrors();
 
         $this->assertSame([], $this->stripeRequests);
     }

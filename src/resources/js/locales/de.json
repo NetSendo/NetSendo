@@ -5994,6 +5994,7 @@
         "events_old_removable": "Den früheren Empfang an /webhooks/stripe können Sie jetzt bei Stripe entfernen.",
         "events_set_up": "Empfang einrichten",
         "events_replaces": "Das ersetzt die von Hand vorgenommene Einrichtung.",
+        "events_manual_may_lack": "Einem von Hand eingerichteten Empfang können Ereignistypen aus neueren NetSendo-Versionen fehlen; „Empfang einrichten“ bringt alle mit.",
         "events_by_hand": "Ich möchte es selbst bei Stripe einrichten",
         "events_by_hand_hide": "Manuelle Schritte ausblenden",
         "secret_save": "Signaturgeheimnis speichern",
@@ -6022,7 +6023,8 @@
         "event_state_skipped": "Übersprungen",
         "event_state_error": "Fehler",
         "event_state_received": "Unbearbeitet",
-        "failed_hint_owner": "Der Kontoinhaber kann das in diesen Einstellungen beheben.",
+        "failed_hint_owner": "Der Kontoinhaber kann sich in diesen Einstellungen darum kümmern.",
+        "failed_hint_twice": "Ein Stripe-Konto wird einmal verbunden: Trennen Sie eine der beiden Verbindungen.",
         "failed_try_again": "Versuchen Sie es gleich noch einmal.",
         "events_outdated_fix": "Richten Sie ihn erneut ein, um ihn zu aktualisieren.",
         "events_secret_takes_over": "Wenn Sie ein eigenes Signaturgeheimnis speichern, liegt der Empfang in Ihrer Hand: NetSendo verwaltet seinen Endpunkt nicht mehr; er bleibt bei Stripe, bis Sie ihn dort entfernen."

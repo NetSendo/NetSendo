@@ -46,6 +46,7 @@ class StripeReconciliation
      *
      * @throws ApiErrorException when Stripe cannot be asked now
      * @throws StripeConnectionUnusable when there is no key to ask with, or the connection was disconnected
+     * @throws StripeAccountConnectedTwice when another active connection has the same Stripe account
      * @throws SessionsNotCompleted when the time for them was up
      * @throws LockTimeoutException when the connection stays busy
      */
@@ -60,6 +61,7 @@ class StripeReconciliation
         $period = ['from' => $from->toISOString(), 'to' => $to->toISOString()];
 
         try {
+            $this->connections->learnAccount($connection);
             $result = $period + $this->reconcile($connection, $from, $to, $completeUntil);
         } catch (Throwable $e) {
             $this->keep($connection, ['reconcile_result' => $period + [

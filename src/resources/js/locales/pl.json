@@ -6819,6 +6819,7 @@
         "events_old_removable": "Wcześniejszy odbiór na adres /webhooks/stripe możesz już usunąć w Stripe.",
         "events_set_up": "Ustaw odbiór zdarzeń",
         "events_replaces": "Zastąpi to ustawienie zrobione ręcznie.",
+        "events_manual_may_lack": "Odbiór ustawiony ręcznie może nie obejmować typów zdarzeń dodanych w nowszych wersjach NetSendo; „Ustaw odbiór zdarzeń” dodaje je wszystkie.",
         "events_by_hand": "Chcę ustawić to w Stripe samodzielnie",
         "events_by_hand_hide": "Ukryj instrukcję ręczną",
         "secret_save": "Zapisz sekret",
@@ -6847,10 +6848,11 @@
         "event_state_skipped": "Pominięte",
         "event_state_error": "Błąd",
         "event_state_received": "Nieobsłużone",
-        "failed_hint_owner": "Właściciel konta może to naprawić w tych ustawieniach.",
+        "failed_hint_owner": "Właściciel konta może się tym zająć w tych ustawieniach.",
+        "failed_hint_twice": "Jedno konto Stripe podłącza się raz: odłącz jedno z tych dwóch połączeń.",
         "failed_try_again": "Spróbuj ponownie za chwilę.",
         "events_outdated_fix": "Ustaw go ponownie, żeby go zaktualizować.",
-        "events_secret_takes_over": "Zapisanie własnego sekretu przekazuje odbiór zdarzeń w Twoje ręce: NetSendo przestaje zarządzać swoim adresem odbioru w Stripe, który zostaje tam, dopóki go nie usuniesz."
+        "events_secret_takes_over": "Zapisanie własnego sekretu przekazuje odbiór zdarzeń w Twoje ręce: NetSendo przestaje zarządzać adresem odbioru, który sam utworzył. Adres zostaje w Stripe, dopóki go tam nie usuniesz."
     },
     "polar": {
         "title": "Polar",

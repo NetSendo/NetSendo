@@ -78,8 +78,15 @@ class StripeOAuthController extends Controller
         }
 
         $owner = $request->user();
-        $connection = $connections->ofStripeAccount($owner, $access->stripe_user_id, $access->livemode)
-            ?? new StripeConnection(['user_id' => $owner->id]);
+        $connections->learnAccounts($access->livemode);
+        $known = $connections->ofStripeAccount($owner, $access->stripe_user_id, $access->livemode);
+
+        // Signing in again renews a connection made by signing in; one with a key keeps it
+        if ($known?->isActive() && $known->mode === StripeConnection::MODE_API_KEY) {
+            return $this->back('error', 'stripe.connection_duplicate_named', ['name' => $known->name]);
+        }
+
+        $connection = $known ?? new StripeConnection(['user_id' => $owner->id]);
         if (!$connection->isActive()) {
             // Nobody reported what was paid and refunded while it was disconnected
             $connection->forgetHistory();
@@ -117,8 +124,9 @@ class StripeOAuthController extends Controller
         };
     }
 
-    private function back(string $outcome, string $message): RedirectResponse
+    /** @param array<string, string> $values for the placeholders of the message */
+    private function back(string $outcome, string $message, array $values = []): RedirectResponse
     {
-        return redirect()->route('settings.stripe.index')->with($outcome, __($message));
+        return redirect()->route('settings.stripe.index')->with($outcome, __($message, $values));
     }
 }

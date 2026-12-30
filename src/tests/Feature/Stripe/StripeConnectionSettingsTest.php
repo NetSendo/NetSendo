@@ -193,9 +193,11 @@ class StripeConnectionSettingsTest extends TestCase
         $this->accounts(['sk_test_A' => 'acct_1', 'sk_test_B' => 'acct_1']);
         $this->add()->assertSessionHasNoErrors();
 
-        $duplicate = ['secret_key' => __('stripe.connection_duplicate')];
-        $this->add(['secret_key' => 'sk_test_B'])->assertSessionHasErrors($duplicate);
-        $this->add(['secret_key' => 'sk_test_B'], User::factory()->create())->assertSessionHasErrors($duplicate);
+        $this->add(['secret_key' => 'sk_test_B'])->assertSessionHasErrors([
+            'secret_key' => __('stripe.connection_duplicate_named', ['name' => StripeConnection::sole()->name]),
+        ]);
+        $this->add(['secret_key' => 'sk_test_B'], User::factory()->create())
+            ->assertSessionHasErrors(['secret_key' => __('stripe.connection_duplicate')]);
 
         $this->assertSame('sk_test_A', StripeConnection::sole()->secret_key);
     }
@@ -433,7 +435,8 @@ class StripeConnectionSettingsTest extends TestCase
         $this->connection(['stripe_account_id' => 'acct_1']);
         $connection = $this->connection();
 
-        $this->check($connection)->assertOk();
+        $this->check($connection)->assertUnprocessable()
+            ->assertExactJson(['success' => false, 'message' => __('stripe.connection_twice')]);
 
         $this->assertNull($connection->refresh()->stripe_account_id);
     }
@@ -465,6 +468,7 @@ class StripeConnectionSettingsTest extends TestCase
 
     public function test_disconnecting_wipes_the_keys_and_keeps_the_payments(): void
     {
+        $this->stripeAnswers(fn () => $this->stripeError(403));
         $connection = $this->connection(['refresh_token' => 'rt_1', 'legacy_webhook_secret' => 'whsec_old']);
         $transaction = $this->transaction($connection);
         $entry = RevenueEvent::create([

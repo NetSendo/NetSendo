@@ -797,6 +797,36 @@ class StripeAllPaymentsTest extends TestCase
 
     // --- Helpers ---
 
+    public function test_sale_known_from_its_checkout_is_dated_at_the_payment(): void
+    {
+        $paidAt = now()->startOfMonth()->subMinutes(2);
+        $this->travelTo(now()->startOfMonth()->addMinutes(2));
+        $this->send('checkout.session.completed', $this->checkout())->assertOk();
+        $this->assertEquals(now(), RevenueEvent::sole()->occurred_at);
+
+        $this->send('charge.succeeded', $this->charge(['created' => $paidAt->getTimestamp()]))->assertOk();
+        $this->assertEquals($paidAt, RevenueEvent::sole()->occurred_at);
+
+        // A later event finds the time known, and the refund has its own
+        $this->travel(5)->days();
+        $this->send('charge.refunded', $this->charge([
+            'created' => $paidAt->getTimestamp(), 'amount_refunded' => 5000, 'refunded' => true,
+        ]))->assertOk();
+        $this->assertEquals($paidAt, RevenueEvent::query()->sales()->sole()->occurred_at);
+        $this->assertEquals(now(), RevenueEvent::query()->refunds()->sole()->occurred_at);
+    }
+
+    public function test_refund_that_comes_without_its_list_keeps_the_known_refund(): void
+    {
+        $this->stripeAnswers(fn () => $this->stripeList([]));
+        $this->send('charge.refunded', $this->charge([
+            'amount_refunded' => 1000, 'refunds' => ['object' => 'list', 'data' => [['id' => 're_1', 'object' => 'refund']]],
+        ]))->assertOk();
+        $this->send('charge.refunded', $this->charge(['amount_refunded' => 2000]))->assertOk();
+
+        $this->assertSame([2000, 're_1'], [StripeTransaction::sole()->amount_refunded, StripeTransaction::sole()->metadata['refund_id']]);
+    }
+
     private function send(string $type, array $object, ?StripeConnection $to = null): \Illuminate\Testing\TestResponse
     {
         return $this->deliver($this->event('evt_' . ++$this->events, $type, $object), $to ?? $this->connection);

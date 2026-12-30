@@ -100,6 +100,8 @@ class StripeReconciliationTest extends TestCase
                 str_starts_with($path, '/v1/checkout/sessions/') => [
                     json_encode(collect($this->sessions)->firstOrFail('id', basename($path))), 200, [],
                 ],
+                // A key that may not name its account
+                $path === '/v1/account' => $this->stripeError(403),
                 default => $this->fail("Stripe was asked for something: {$path}"),
             };
         });

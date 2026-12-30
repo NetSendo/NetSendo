@@ -63,6 +63,7 @@ class StripeHistoryImport
      *
      * @throws ApiErrorException when Stripe cannot be asked now
      * @throws StripeConnectionUnusable when there is no key to ask with
+     * @throws StripeAccountConnectedTwice when another active connection has the same Stripe account
      * @throws LockTimeoutException when the connection stays busy
      */
     public function run(StripeConnection $connection, int $maxPages = 10): bool
@@ -71,6 +72,7 @@ class StripeHistoryImport
             return true;
         }
 
+        $this->connections->learnAccount($connection);
         $this->keep($connection, [
             'history_state' => StripeConnection::HISTORY_RUNNING,
             'history_from' => $connection->history_from ?? now()->subMonths(self::MONTHS),

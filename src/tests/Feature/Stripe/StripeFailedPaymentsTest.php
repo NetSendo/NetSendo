@@ -392,6 +392,25 @@ class StripeFailedPaymentsTest extends TestCase
         $this->assertSame(SalesReactionItem::STATE_RESOLVED, SalesReactionItem::sole()->state);
     }
 
+    public function test_late_invoice_failure_closes_when_the_checkout_of_the_invoice_arrives(): void
+    {
+        $this->invoiceOfEveryPayment();
+
+        $this->send('invoice.paid', $this->invoice())->assertOk();
+        $this->send('invoice.payment_failed', $this->invoice())->assertOk();
+        $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+
+        // Of another address and amount, so that only the invoice connects the two
+        $this->send('checkout.session.completed', $this->paidCheckout([
+            'mode' => 'subscription', 'invoice' => 'in_1', 'subscription' => 'sub_1',
+            'amount_total' => 4000, 'customer_details' => ['email' => 'jan@example.com', 'name' => 'Jan'],
+        ]))->assertOk();
+        $this->assertSame(SalesReactionItem::STATE_RESOLVED, SalesReactionItem::sole()->state);
+
+        $this->send('charge.succeeded', $this->charge())->assertOk();
+        $this->assertSame(SalesReactionItem::STATE_RESOLVED, SalesReactionItem::sole()->state);
+    }
+
     public function test_late_invoice_failure_closes_when_the_charge_of_the_invoice_arrives(): void
     {
         $this->invoiceOfEveryPayment();

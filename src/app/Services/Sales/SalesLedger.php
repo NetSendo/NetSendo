@@ -525,10 +525,23 @@ class SalesLedger
             $sale->save();
 
             // One by one: a refund that is right already is not written again
-            foreach ($sale->refunds()->get() as $refund) {
+            foreach ($sale->refunds()->lockForUpdate()->get() as $refund) {
                 $refund->fill($sale->only(self::COPIED_TO_REFUND))->save();
             }
         }, 3);
+    }
+
+    /**
+     * Date the entry of a transaction at the time of the payment, once that is known. Its
+     * refunds stay at their own time. Without an entry nothing happens.
+     */
+    public function dateSale(LedgerTransaction $transaction): void
+    {
+        RevenueEvent::sales()
+            ->where('source', $transaction->ledgerSource())
+            ->where('source_id', (string) $transaction->getKey())
+            ->first()
+            ?->update(['occurred_at' => $this->local($transaction->ledgerFacts()->paidAt)]);
     }
 
     /**

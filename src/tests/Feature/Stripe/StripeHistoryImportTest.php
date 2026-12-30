@@ -106,6 +106,8 @@ class StripeHistoryImportTest extends TestCase
                 str_starts_with($path, '/v1/checkout/sessions/') => isset($this->sessions[basename($path)])
                     ? [json_encode($this->sessions[basename($path)]), 200, []]
                     : $this->stripeError(404),
+                // A key that may not name its account
+                $path === '/v1/account' => $this->stripeError(403),
                 default => $this->fail("Stripe was asked for something: {$path}"),
             };
         });
@@ -785,6 +787,7 @@ class StripeHistoryImportTest extends TestCase
 
     public function test_refused_question_without_a_cursor_is_an_error(): void
     {
+        $this->connection->update(['stripe_account_id' => 'acct_1']);
         $this->instead = fn () => $this->stripeError(400);
 
         $this->assertImportThrows(\Stripe\Exception\InvalidRequestException::class);
@@ -1044,9 +1047,30 @@ class StripeHistoryImportTest extends TestCase
 
     // --- Where it starts ---
 
+    public function test_import_of_an_account_connected_twice_ends_at_once(): void
+    {
+        $this->queueInDatabase();
+        $this->stripeConnection(['user_id' => $this->owner->id, 'secret_key' => 'sk_test_2', 'stripe_account_id' => 'acct_1']);
+        $this->charges = [$this->charge('ch_1', 10)];
+        $this->instead = fn (string $path) => $path === '/v1/account'
+            ? [json_encode(['id' => 'acct_1', 'object' => 'account']), 200, []]
+            : null;
+
+        ImportStripeHistory::dispatch($this->connection->id);
+        $this->work();
+
+        $this->connection->refresh();
+        $this->assertSame(['failed', 'StripeAccountConnectedTwice'], [$this->connection->history_state, $this->connection->history_error]);
+        $this->assertNull($this->connection->stripe_account_id);
+        $this->assertSame(0, StripeTransaction::count());
+        // Trying again would find the same
+        $this->assertSame([0, 1], [DB::table('jobs')->count(), DB::table('failed_jobs')->count()]);
+    }
+
     public function test_new_connection_starts_the_import(): void
     {
         Bus::fake([ImportStripeHistory::class]);
+        $this->connection->update(['stripe_account_id' => 'acct_9']);
         $this->connectWithKey();
 
         $added = StripeConnection::latest('id')->first();

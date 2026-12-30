@@ -80,7 +80,9 @@ class StripePayments
      * @param string|null $apiVersion the version of Stripe's API the charge is written in, null for the current one
      * @param bool $announced whether the caller announces a refund first seen here, and with it what was
      *                        still owed; when not, the payment is marked as having one to announce
-     * @return StripeTransaction|null null when the charge is not a sale of this connection.
+     * @return StripeTransaction|null null when the charge is not a sale of this connection. A payment
+     *                                that another connection of the account has is returned only
+     *                                when more of it was returned now, and the caller announces that.
      *                                wasRecentlyCreated says whether it is new, and
      *                                wasChanged('amount_refunded') whether more was returned
      *
@@ -104,15 +106,17 @@ class StripePayments
         }
 
         // The same Stripe account may be connected twice without being recognised
-        if ($this->isStoredElsewhere($connection, 'stripe_charge_id', $charge->id)) {
-            return $this->skip(StripeEvent::REASON_OTHER_CONNECTION);
+        if ($this->findElsewhere($connection, 'stripe_charge_id', $charge->id)) {
+            $refunded = $announced ? $this->raiseRefundElsewhere($connection, $charge, $apiVersion) : null;
+
+            return $refunded ?? $this->skip(StripeEvent::REASON_OTHER_CONNECTION);
         }
 
         $paymentIntentId = $this->id($charge->payment_intent ?? null);
         $invoice = null;
         $found = $this->findOfCharge($connection, $charge);
 
-        if (!$found && $this->isStoredElsewhere($connection, 'stripe_payment_intent_id', $paymentIntentId)) {
+        if (!$found && $this->findElsewhere($connection, 'stripe_payment_intent_id', $paymentIntentId)) {
             return $this->skip(StripeEvent::REASON_OTHER_CONNECTION);
         }
 
@@ -120,6 +124,10 @@ class StripePayments
             // The checkout session of a subscription names its invoice, not the payment
             $invoice = $this->invoiceOf($connection, $paymentIntentId);
             $found = $this->findOfCharge($connection, $charge, $invoice);
+        }
+
+        if (!$found && $this->findOfChargeElsewhere($connection, $charge, $invoice)) {
+            return $this->skip(StripeEvent::REASON_OTHER_CONNECTION);
         }
 
         $identifiers = [
@@ -144,18 +152,27 @@ class StripePayments
             if (!$transaction && $values === null) {
                 throw new RuntimeException('The Stripe transaction of a charge changed while it was read.');
             }
+            // Another connection of the account may have stored it, too: it has a lock of its own
+            if (!$transaction && $this->findOfChargeElsewhere($connection, $charge, $invoice, lock: true)) {
+                return null;
+            }
             $transaction ??= StripeTransaction::createOrFirst(['stripe_charge_id' => $charge->id], $values);
 
             if ($transaction->stripe_connection_id !== $connection->id) {
                 return null;
             }
 
+            // Until now the sale was dated by the row
+            $learnsWhenPaid = $transaction->paid_at === null;
             foreach ($identifiers as $column => $value) {
                 $transaction->$column ??= $value;
             }
             $this->raiseRefund($transaction, $charge, $apiVersion, $fromHistory, $announced);
             $transaction->save();
             $this->ledger->syncTransaction($transaction);
+            if ($learnsWhenPaid) {
+                $this->ledger->dateSale($transaction);
+            }
             if ($transaction->wasRecentlyCreated) {
                 $this->resolveFailure($connection, $transaction->stripe_payment_intent_id);
                 $this->resolveFailure($connection, $transaction->stripe_invoice_id);
@@ -185,7 +202,8 @@ class StripePayments
 
     /**
      * Store a completed checkout of a NetSendo product. The payment may be known
-     * already from its charge: the session then names the product and the buyer.
+     * already from its charge: the session then names the product and the buyer,
+     * also when another connection of the account has the payment.
      *
      * @param bool $fromList read from a list and not reported by an event: a payment first seen
      *                       here is dated at the checkout, and may be one from history
@@ -219,7 +237,7 @@ class StripePayments
             return $this->skip(StripeEvent::REASON_NOT_HANDLED);
         }
 
-        if ($this->isStoredElsewhere($connection, 'stripe_session_id', $session->id)) {
+        if ($this->findElsewhere($connection, 'stripe_session_id', $session->id)) {
             return $this->skip(StripeEvent::REASON_OTHER_CONNECTION);
         }
 
@@ -255,6 +273,12 @@ class StripePayments
         $transaction = DB::transaction(function () use ($connection, $session, $fromList, $begunAt, $identifiers, $values, $accountOwnerId) {
             $this->ledger->lockAccount($accountOwnerId);
             $transaction = $this->findOfSession($connection, $session->id, $identifiers);
+            if (!$transaction && ($elsewhere = $this->findOfSessionElsewhere($connection, $session->id, $identifiers))) {
+                if ($elsewhere->stripe_session_id !== null || !$this->isOfSameAccount($connection, $elsewhere)) {
+                    return null;
+                }
+                $transaction = $elsewhere;
+            }
             $fromCharge = $transaction && $transaction->stripe_session_id === null;
 
             if ($fromCharge) {
@@ -266,7 +290,7 @@ class StripePayments
             }
             $transaction ??= StripeTransaction::createOrFirst(['stripe_session_id' => $session->id], $values);
 
-            if ($transaction->stripe_connection_id !== $connection->id) {
+            if (!$fromCharge && $transaction->stripe_connection_id !== $connection->id) {
                 return null;
             }
             if ($fromList && $transaction->wasRecentlyCreated) {
@@ -282,6 +306,7 @@ class StripePayments
             if ($transaction->firstSeenSession) {
                 // The row of the session may come before the one of its charge
                 $this->resolveFailure($connection, $transaction->stripe_payment_intent_id);
+                $this->resolveFailure($connection, $transaction->stripe_invoice_id);
                 $this->resolveLeftBehind(
                     $connection,
                     $transaction,
@@ -592,11 +617,49 @@ class StripePayments
             $transaction->status = 'refunded';
         }
         $transaction->metadata = array_merge($transaction->metadata ?? [], [
-            'refund_id' => $charge->refunds->data[0]->id ?? null,
+            // Not every charge comes with the list of its refunds
+            'refund_id' => $charge->refunds->data[0]->id ?? $transaction->metadata['refund_id'] ?? null,
         ]);
         $madeAt = $this->lastRefundAt($charge) ?? ($fromHistory ? $transaction->paid_at : now());
         $transaction->noteReturn($madeAt, $fromHistory || $this->isPast($madeAt));
         $transaction->keepRefundToAnnounce($announced ? null : $madeAt);
+    }
+
+    /**
+     * Take a refund into the payment that another connection of the account stored for the
+     * charge. The row is locked, not the other connection: its caller may hold that lock.
+     *
+     * @return StripeTransaction|null null when nothing more was returned, or the payment is another account's
+     */
+    private function raiseRefundElsewhere(
+        StripeConnection $connection,
+        StripeObject $charge,
+        ?string $apiVersion
+    ): ?StripeTransaction {
+        $accountOwnerId = User::accountUserIdsOf($connection->user_id)[0];
+
+        $transaction = DB::transaction(function () use ($connection, $charge, $apiVersion, $accountOwnerId) {
+            $this->ledger->lockAccount($accountOwnerId);
+            $transaction = $this->findElsewhere($connection, 'stripe_charge_id', $charge->id, lock: true);
+            if (!$transaction || !$this->isOfSameAccount($connection, $transaction)) {
+                return null;
+            }
+
+            $this->raiseRefund($transaction, $charge, $apiVersion, fromHistory: false, announced: true);
+            if (!$transaction->isDirty('amount_refunded')) {
+                return null;
+            }
+            $transaction->save();
+            $this->ledger->syncTransaction($transaction);
+
+            return $transaction;
+        }, 3);
+
+        if ($transaction) {
+            $this->logStored($transaction);
+        }
+
+        return $transaction;
     }
 
     /** When the newest refund of the charge was made; null when the charge comes without the list of them. */
@@ -774,13 +837,59 @@ class StripePayments
             : null;
     }
 
-    private function isStoredElsewhere(StripeConnection $connection, string $column, ?string $stripeId): bool
+    /**
+     * The payment of a charge as another connection stored it: its own row, or one of the same
+     * payment. Two payments of one invoice stay two, so its invoice names only a row without a charge.
+     */
+    private function findOfChargeElsewhere(
+        StripeConnection $connection,
+        StripeObject $charge,
+        ?InvoiceFacts $invoice,
+        bool $lock = false
+    ): ?StripeTransaction {
+        $invoiceId = $invoice?->invoiceId ?? $this->id($charge->invoice ?? null);
+
+        return $this->findElsewhere($connection, 'stripe_charge_id', $charge->id, lock: $lock)
+            ?? $this->findElsewhere($connection, 'stripe_payment_intent_id', $this->id($charge->payment_intent ?? null), lock: $lock)
+            ?? $this->findElsewhere($connection, 'stripe_invoice_id', $invoiceId, 'stripe_charge_id', $lock);
+    }
+
+    /**
+     * The payment of a checkout session as another connection stored it, under lock.
+     *
+     * @param array<string, ?string> $identifiers the ones of the session
+     */
+    private function findOfSessionElsewhere(StripeConnection $connection, string $sessionId, array $identifiers): ?StripeTransaction
     {
-        return $stripeId && StripeTransaction::where($column, $stripeId)
-            ->where(fn ($query) => $query
-                ->where('stripe_connection_id', '!=', $connection->id)
-                ->orWhereNull('stripe_connection_id'))
-            ->exists();
+        return $this->findElsewhere($connection, 'stripe_session_id', $sessionId, lock: true)
+            ?? $this->findElsewhere($connection, 'stripe_payment_intent_id', $identifiers['stripe_payment_intent_id'], lock: true)
+            ?? $this->findElsewhere($connection, 'stripe_invoice_id', $identifiers['stripe_invoice_id'], lock: true);
+    }
+
+    /** Like find(), among the payments that are not of the connection. */
+    private function findElsewhere(
+        StripeConnection $connection,
+        string $column,
+        ?string $stripeId,
+        ?string $without = null,
+        bool $lock = false
+    ): ?StripeTransaction {
+        return $stripeId
+            ? StripeTransaction::where($column, $stripeId)
+                ->where(fn ($query) => $query
+                    ->where('stripe_connection_id', '!=', $connection->id)
+                    ->orWhereNull('stripe_connection_id'))
+                ->when($without, fn ($query) => $query->whereNull($without))
+                ->when($lock, fn ($query) => $query->lockForUpdate())
+                ->orderBy('id')
+                ->first()
+            : null;
+    }
+
+    /** Whether a payment of another connection belongs to the same NetSendo account. */
+    private function isOfSameAccount(StripeConnection $connection, StripeTransaction $transaction): bool
+    {
+        return $transaction->stripeConnection?->user_id === $connection->user_id;
     }
 
     /**
