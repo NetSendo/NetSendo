@@ -311,7 +311,7 @@ class PlanLoginTest extends TestCase
 
         $settings = AiBrainSettings::getForUser($this->admin->id);
         $this->assertSame('gpt-6-luna', $settings->preferred_model);
-        $this->assertSame($routing, $settings->model_routing);
+        $this->assertSame($this->byKey($routing), $this->byKey($settings->model_routing));
     }
 
     public function test_an_attempt_older_than_its_code_is_expired(): void
@@ -323,6 +323,20 @@ class PlanLoginTest extends TestCase
 
         $this->assertSame('expired', $this->login()->poll($this->admin));
         Http::assertSentCount(1);
+    }
+
+    /** MySQL keeps the keys of a JSON object in an order of its own, so the order says nothing. */
+    private function byKey(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+
+        return array_map($this->byKey(...), $value);
     }
 
     /** @return list<string> what as many polls in a row say, each after its interval */

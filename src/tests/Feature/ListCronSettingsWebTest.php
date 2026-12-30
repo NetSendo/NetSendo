@@ -54,6 +54,20 @@ class ListCronSettingsWebTest extends TestCase
         return ['use_custom' => true, 'volume_per_minute' => $volume, 'schedule' => $schedule];
     }
 
+    /** MySQL keeps the keys of a JSON object in an order of its own, so the order says nothing. */
+    private function byKey(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+
+        return array_map($this->byKey(...), $value);
+    }
+
     private function cronRow(ContactList $list): ?ContactListCronSetting
     {
         return ContactListCronSetting::where('contact_list_id', $list->id)->first();
@@ -78,7 +92,7 @@ class ListCronSettingsWebTest extends TestCase
         $this->assertNotNull($row);
         $this->assertFalse($row->use_defaults);
         $this->assertSame(25, $row->volume_per_minute);
-        $this->assertSame(['enabled' => true, 'start' => 480, 'end' => 1020], $row->schedule['monday']);
+        $this->assertSame($this->byKey(['enabled' => true, 'start' => 480, 'end' => 1020]), $this->byKey($row->schedule['monday']));
         $this->assertFalse($row->schedule['saturday']['enabled']);
         $this->assertFalse($row->schedule['sunday']['enabled']);
 

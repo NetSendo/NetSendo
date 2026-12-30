@@ -175,7 +175,7 @@ class SegmentTest extends TestCase
             ->assertRedirect(route('segments.index'));
 
         $segment = Segment::where('user_id', $this->user->id)->firstOrFail();
-        $this->assertSame([['type' => 'clicked_within', 'days' => 7]], $segment->conditions);
+        $this->assertSame($this->byKey([['type' => 'clicked_within', 'days' => 7]]), $this->byKey($segment->conditions));
         $this->assertSame(1, $segment->subscribers_count);
 
         // another account's list or a foreign segment are refused
@@ -190,6 +190,20 @@ class SegmentTest extends TestCase
         $this->actingAs($stranger)->delete(route('segments.destroy', $segment))->assertNotFound();
 
         $this->actingAs($this->user)->get(route('segments.index'))->assertOk();
+    }
+
+    /** MySQL keeps the keys of a JSON object in an order of its own, so the order says nothing. */
+    private function byKey(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+
+        return array_map($this->byKey(...), $value);
     }
 
     public function test_the_api_lists_segments_with_a_count(): void
