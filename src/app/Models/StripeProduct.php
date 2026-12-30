@@ -97,7 +97,7 @@ class StripeProduct extends Model
     {
         return $this->transactions()
             ->where('status', 'completed')
-            ->sum(DB::raw('amount - amount_refunded'));
+            ->sum(DB::raw(StripeTransaction::SQL_AMOUNT_KEPT));
     }
 
     /**

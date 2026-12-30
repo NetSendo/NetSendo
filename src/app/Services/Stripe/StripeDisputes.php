@@ -98,15 +98,18 @@ class StripeDisputes
             $this->ledger->lockAccount($accountOwnerId);
             $transaction = StripeTransaction::whereKey($transaction->id)->lockForUpdate()->firstOrFail();
 
+            // A charge may be disputed in parts, so what was lost is kept per dispute
+            $disputes = $transaction->metadata['disputes_lost'] ?? [];
+            $disputes[$dispute->id] = (int) $dispute->amount;
+            $transaction->metadata = array_merge($transaction->metadata ?? [], ['disputes_lost' => $disputes]);
+
             // What was refunded before cannot be lost again. The sum only grows.
-            $lost = min((int) $dispute->amount, $transaction->amount - $transaction->amount_refunded);
+            $lost = min(array_sum($disputes), $transaction->amount - $transaction->amount_refunded);
             if ($lost > $transaction->dispute_lost_amount) {
                 $transaction->dispute_lost_amount = $lost;
-                $transaction->metadata = array_merge($transaction->metadata ?? [], [
-                    'refunded_at' => $at->toISOString(),
-                ]);
-                $transaction->save();
+                $transaction->metadata = array_merge($transaction->metadata, ['refunded_at' => $at->toISOString()]);
             }
+            $transaction->save();
             $this->ledger->syncTransaction($transaction);
 
             return $this->close($connection, $transaction, $dispute, $at, self::LOST);

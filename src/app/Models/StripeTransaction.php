@@ -11,6 +11,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class StripeTransaction extends Model implements LedgerTransaction, TwinsWithOrders
 {
+    /**
+     * What is left of a payment after refunds and lost disputes, never below
+     * zero: the figure of ledgerFacts(), for sums in the database.
+     */
+    public const SQL_AMOUNT_KEPT = 'CASE WHEN amount_refunded + dispute_lost_amount < amount'
+        . ' THEN amount - amount_refunded - dispute_lost_amount ELSE 0 END';
+
     /** True on the instance whose row got its checkout session in this very call; not a column. */
     public bool $firstSeenSession = false;
 

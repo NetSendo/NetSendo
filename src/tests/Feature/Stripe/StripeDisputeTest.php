@@ -11,7 +11,10 @@ use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Models\Webhook;
+use App\Services\CampaignAuditorService;
 use App\Services\Sales\SalesLedger;
+use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -73,13 +76,7 @@ class StripeDisputeTest extends TestCase
     public function test_item_of_a_disputed_product_names_it_and_belongs_to_its_seller(): void
     {
         $seller = User::factory()->create(['admin_user_id' => $this->owner->id]);
-        $product = StripeProduct::create([
-            'user_id' => $seller->id,
-            'stripe_connection_id' => $this->connection->id,
-            'name' => 'Course',
-            'price' => 10000,
-            'currency' => 'PLN',
-        ]);
+        $product = $this->product($seller);
         $this->sale(['metadata' => ['netsendo_product_id' => (string) $product->id]]);
 
         $this->send('charge.dispute.created', $this->dispute())->assertOk();
@@ -143,6 +140,118 @@ class StripeDisputeTest extends TestCase
 
         $this->assertSame([-10000], $this->refunds());
         $this->assertSame(10000, StripeTransaction::sole()->dispute_lost_amount);
+    }
+
+    public function test_lost_disputes_of_one_charge_add_up(): void
+    {
+        $this->sale();
+
+        $this->send('charge.dispute.closed', $this->dispute(['amount' => 4000, 'status' => 'lost']))->assertOk();
+        $this->send('charge.dispute.closed', $this->dispute(['id' => 'dp_2', 'amount' => 3000, 'status' => 'lost']))->assertOk();
+
+        $this->assertSame([-4000, -3000], $this->refunds());
+        $transaction = StripeTransaction::sole();
+        $this->assertSame(7000, $transaction->dispute_lost_amount);
+        $this->assertSame(['dp_1' => 4000, 'dp_2' => 3000], $transaction->metadata['disputes_lost']);
+    }
+
+    public function test_one_of_two_lost_disputes_reported_twice_counts_once(): void
+    {
+        $this->sale();
+        $lost = $this->dispute(['amount' => 4000, 'status' => 'lost']);
+
+        $this->send('charge.dispute.closed', $lost)->assertOk();
+        $this->send('charge.dispute.updated', $lost)->assertOk();
+
+        $this->assertSame([-4000], $this->refunds());
+        $this->assertSame(4000, StripeTransaction::sole()->dispute_lost_amount);
+    }
+
+    public function test_lost_disputes_together_never_exceed_the_sale(): void
+    {
+        $this->sale();
+
+        $this->send('charge.dispute.closed', $this->dispute(['amount' => 6000, 'status' => 'lost']))->assertOk();
+        $this->send('charge.dispute.closed', $this->dispute(['id' => 'dp_2', 'amount' => 6000, 'status' => 'lost']))->assertOk();
+
+        $this->assertSame([-6000, -4000], $this->refunds());
+        $this->assertSame(10000, StripeTransaction::sole()->dispute_lost_amount);
+    }
+
+    public function test_lost_dispute_reported_late_is_dated_by_its_event(): void
+    {
+        $this->sale(['created' => now()->subDays(10)->getTimestamp()]);
+        $lostAt = now()->subDays(3);
+
+        $this->deliver(
+            $this->event('evt_old', 'charge.dispute.closed', $this->dispute(['status' => 'lost']), $lostAt->getTimestamp()),
+            $this->connection
+        )->assertOk();
+
+        $this->assertEquals($lostAt, RevenueEvent::where('kind', RevenueEvent::KIND_REFUND)->sole()->occurred_at);
+        $this->assertEquals($lostAt, SalesReactionItem::sole()->occurred_at);
+    }
+
+    public function test_dispute_sent_to_another_connection_changes_nothing(): void
+    {
+        $this->sale();
+        $this->send('charge.dispute.created', $this->dispute())->assertOk();
+        $other = $this->stripeConnection(['user_id' => $this->owner->id]);
+        $this->stripeAnswers(fn () => $this->stripeError(404));
+
+        $this->deliver($this->event('evt_other', 'charge.dispute.closed', $this->dispute(['status' => 'lost'])), $other)
+            ->assertOk();
+
+        $this->assertSame(0, StripeTransaction::sole()->dispute_lost_amount);
+        $this->assertSame([], $this->refunds());
+        $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+        $this->assertJournal(StripeEvent::STATE_SKIPPED, StripeEvent::REASON_NOT_HANDLED);
+    }
+
+    public function test_refund_first_seen_on_the_fetched_charge_is_announced_once(): void
+    {
+        Webhook::create([
+            'user_id' => $this->owner->id,
+            'name' => 'Shop',
+            'url' => 'https://example.com/hook',
+            'events' => ['stripe.payment_refunded'],
+            'is_active' => true,
+        ]);
+        $product = $this->product($this->owner);
+        $charge = $this->charge([
+            'amount_refunded' => 4000,
+            'metadata' => ['netsendo_product_id' => (string) $product->id],
+        ]);
+        $this->stripeAnswers(fn (string $method, string $url) => str_contains($url, '/charges/')
+            ? [json_encode($charge), 200, []]
+            : $this->stripeList([]));
+
+        $this->send('charge.dispute.created', $this->dispute())->assertOk();
+        $this->send('charge.refunded', $charge)->assertOk();
+
+        Queue::assertPushedTimes(DispatchWebhookJob::class, 1);
+        $this->assertSame([-4000], $this->refunds());
+    }
+
+    public function test_revenue_of_a_product_leaves_out_what_was_lost_in_disputes(): void
+    {
+        $product = $this->product($this->owner);
+        $this->paymentsWithLosses(['stripe_product_id' => $product->id]);
+
+        $this->assertSame(8000, (int) $product->total_revenue);
+    }
+
+    public function test_campaign_audit_leaves_out_what_was_lost_in_disputes(): void
+    {
+        $this->paymentsWithLosses();
+
+        $metrics = Closure::bind(
+            fn (User $user) => $this->calculateRevenueMetrics($user),
+            app(CampaignAuditorService::class),
+            CampaignAuditorService::class
+        )($this->owner);
+
+        $this->assertEquals(80, $metrics['total_revenue']);
     }
 
     public function test_closing_that_arrives_before_the_opening_is_handled(): void
@@ -268,6 +377,36 @@ class StripeDisputeTest extends TestCase
 
         $this->assertSame(0, SalesReactionItem::count());
         $this->assertSame([], $this->refunds());
+    }
+
+    private function product(User $seller): StripeProduct
+    {
+        return StripeProduct::create([
+            'user_id' => $seller->id,
+            'stripe_connection_id' => $this->connection->id,
+            'name' => 'Course',
+            'price' => 10000,
+            'currency' => 'PLN',
+        ]);
+    }
+
+    /**
+     * Payments that keep 70 zł, 10 zł and nothing: the last two were refunded and
+     * lost for as much as was paid, or for more.
+     */
+    private function paymentsWithLosses(array $values = []): void
+    {
+        foreach ([[0, 3000], [4000, 5000], [4000, 6000], [8000, 5000]] as [$refunded, $lost]) {
+            StripeTransaction::create($values + [
+                'user_id' => $this->owner->id,
+                'stripe_connection_id' => $this->connection->id,
+                'amount' => 10000,
+                'currency' => 'PLN',
+                'status' => 'completed',
+                'amount_refunded' => $refunded,
+                'dispute_lost_amount' => $lost,
+            ]);
+        }
     }
 
     /** A payment of 100 zł, reported by its charge. */

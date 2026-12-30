@@ -824,7 +824,7 @@ PROMPT;
         $stripeRevenue = StripeTransaction::where('user_id', $user->id)
             ->where('status', 'completed')
             ->paidSince(now()->subDays($lookbackDays))
-            ->sum(DB::raw('amount - amount_refunded')) / 100; // Convert from cents
+            ->sum(DB::raw(StripeTransaction::SQL_AMOUNT_KEPT)) / 100; // Convert from cents
 
         // Calculate monthly revenue from Polar transactions
         $polarRevenue = PolarTransaction::where('user_id', $user->id)
