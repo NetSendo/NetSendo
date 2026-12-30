@@ -5,9 +5,12 @@ namespace App\Services\Brain\Projects;
 use App\Models\BrainProject;
 use App\Models\Message;
 use App\Models\PolarProduct;
+use App\Models\PolarTransaction;
 use App\Models\RevenueEvent;
 use App\Models\StripeProduct;
+use App\Models\StripeTransaction;
 use App\Models\TpayProduct;
+use App\Models\TpayTransaction;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +28,12 @@ final class SaleProject
         TpayProduct::class => 'tpay_product',
     ];
 
+    private const TRANSACTIONS = [
+        RevenueEvent::SOURCE_STRIPE => StripeTransaction::class,
+        RevenueEvent::SOURCE_POLAR => PolarTransaction::class,
+        RevenueEvent::SOURCE_TPAY => TpayTransaction::class,
+    ];
+
     public function __construct(
         private readonly ProjectResources $resources,
         private readonly ProjectDirectory $directory,
@@ -32,7 +41,8 @@ final class SaleProject
 
     /**
      * Work the project out and store it on the sale and on its refunds. A row that is not a sale
-     * is left alone: a refund has the project of its sale.
+     * is left alone: a refund has the project of its sale. The product is looked up from the row
+     * when the caller has none at hand.
      */
     public function settle(RevenueEvent $sale, ?Model $product = null): ?int
     {
@@ -56,7 +66,18 @@ final class SaleProject
 
     private function projectFor(RevenueEvent $sale, ?Model $product): ?BrainProject
     {
-        return $this->ofProduct((int) $sale->user_id, $product) ?? $this->ofCampaign($sale);
+        return $this->ofProduct((int) $sale->user_id, $product ?? $this->soldProduct($sale))
+            ?? $this->ofCampaign($sale);
+    }
+
+    /** A shop order has no product here, and a gateway transaction may be gone by now. */
+    private function soldProduct(RevenueEvent $sale): ?Model
+    {
+        $transaction = self::TRANSACTIONS[$sale->source] ?? null;
+
+        return $transaction && ctype_digit($sale->source_id)
+            ? $transaction::find((int) $sale->source_id)?->ledgerProduct()
+            : null;
     }
 
     private function ofProduct(int $userId, ?Model $product): ?BrainProject
@@ -72,8 +93,9 @@ final class SaleProject
             return null;
         }
 
-        // A deleted message and deleted lists are left out by their own scopes
-        $listIds = Message::find($sale->attributed_message_id)?->contactLists()->pluck('contact_lists.id')->all() ?? [];
+        // Deleting a campaign or a list must not change which business earned the money
+        $listIds = Message::withTrashed()->find($sale->attributed_message_id)
+            ?->contactLists()->withTrashed()->pluck('contact_lists.id')->all() ?? [];
 
         if (! $listIds) {
             return null;

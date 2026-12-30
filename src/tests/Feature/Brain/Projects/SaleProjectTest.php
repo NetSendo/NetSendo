@@ -19,6 +19,7 @@ use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectResources;
 use App\Services\Brain\Projects\SaleProject;
 use App\Services\Sales\LedgerTransaction;
+use App\Services\Sales\SaleAttribution;
 use App\Services\Sales\SalesLedger;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -273,25 +274,128 @@ class SaleProjectTest extends TestCase
         $this->assertNull($sale->fresh()->brain_project_id);
     }
 
-    public function test_a_campaign_whose_lists_or_message_are_gone_gives_no_project(): void
+    public function test_a_deleted_campaign_and_its_deleted_lists_still_give_their_project(): void
     {
-        [$a, $b] = [$this->project('A'), $this->project('B')];
-        [$listA, $listB] = [$this->listIn($a, 'A'), $this->listIn($b, 'B')];
-        $message = $this->sentCampaign([$listA->id]);
+        $gapli = $this->project('GAPLI');
+        $list = $this->listIn($gapli, 'GAPLI');
+        $message = $this->sentCampaign([$list->id]);
         $sale = $this->shopOrderAfterClickOn($message);
-        $this->assertSame($a->id, $sale->brain_project_id);
 
-        $listA->delete();
-        $this->assertNull(app(SaleProject::class)->settle($sale->fresh()));
-        $this->assertNull($sale->fresh()->brain_project_id);
-
-        $message->contactLists()->attach($listB->id);
-        $this->assertSame($b->id, app(SaleProject::class)->settle($sale->fresh()));
+        $list->delete();
         $message->delete();
-        $this->assertNull(app(SaleProject::class)->settle($sale->fresh()));
+
+        $this->assertSame($gapli->id, app(SaleProject::class)->settle($sale->fresh()));
+        $this->assertSame($gapli->id, $sale->fresh()->brain_project_id);
+
+        // Worked out from nothing, as history would be
+        RevenueEvent::query()->update(['brain_project_id' => null]);
+        $this->assertSame($gapli->id, app(SaleProject::class)->settle($sale->fresh()));
+    }
+
+    public function test_a_campaign_that_is_really_gone_gives_no_project(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $message = $this->sentCampaign([$this->listIn($gapli, 'GAPLI')->id]);
+        $sale = $this->shopOrderAfterClickOn($message);
+        $this->assertSame($gapli->id, $sale->brain_project_id);
 
         $message->forceDelete();
+
         $this->assertNull(app(SaleProject::class)->settle($sale->fresh()));
+        $this->assertNull($sale->fresh()->brain_project_id);
+    }
+
+    #[DataProvider('gateways')]
+    public function test_settling_without_the_product_finds_it_on_the_transaction(string $type, Closure $sell): void
+    {
+        $gapli = $this->project('GAPLI');
+        [$product, $transaction] = $sell($this->user);
+        $this->resources->sync($gapli, $type, [$product->id]);
+        [$sale] = $this->ledger->syncTransaction($transaction);
+
+        $this->assertSame($gapli->id, app(SaleProject::class)->settle($sale->fresh()));
+        $this->assertSame($gapli->id, $sale->fresh()->brain_project_id);
+
+        RevenueEvent::query()->update(['brain_project_id' => null]);
+        $this->assertSame($gapli->id, app(SaleProject::class)->settle($sale->fresh()));
+    }
+
+    public function test_a_sale_whose_transaction_is_gone_takes_the_project_of_its_campaign(): void
+    {
+        [$a, $b] = [$this->project('A'), $this->project('B')];
+        $listB = $this->listIn($b, 'B');
+        $product = $this->stripeProduct('Course');
+        $this->resources->sync($a, 'stripe_product', [$product->id]);
+        $buyer = $this->subscriberOn([$listB->id]);
+        $this->clickOn($this->sentCampaign([$listB->id]), $buyer);
+        [$sale] = $this->ledger->syncTransaction($this->paidStripeTransaction($product, ['customer_email' => $buyer->email]));
+        $this->assertSame($a->id, $sale->fresh()->brain_project_id);
+
+        StripeTransaction::query()->delete();
+
+        $this->assertSame($b->id, app(SaleProject::class)->settle($sale->fresh()));
+    }
+
+    public function test_a_sale_credited_to_a_campaign_later_is_settled_then(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $buyer = $this->subscriberOn([]);
+        [$sale, $refund] = $this->uncreditedSale($buyer);
+        $this->assertNull($sale->fresh()->brain_project_id);
+
+        $this->clickOn($this->sentCampaign([$this->listIn($gapli, 'GAPLI')->id]), $buyer);
+        $this->assertSame(1, app(SaleAttribution::class)->attributePending($this->user->id));
+
+        $this->assertSame($gapli->id, $sale->fresh()->brain_project_id);
+        $this->assertSame($gapli->id, $refund->fresh()->brain_project_id);
+    }
+
+    public function test_a_later_credit_does_not_take_the_products_project_away(): void
+    {
+        [$a, $b] = [$this->project('A'), $this->project('B')];
+        $product = $this->stripeProduct('Course');
+        $this->resources->sync($a, 'stripe_product', [$product->id]);
+        $buyer = $this->subscriberOn([]);
+        $transaction = $this->paidStripeTransaction($product);
+        [$sale] = $this->uncreditedSale($buyer, ['source' => 'stripe', 'source_id' => (string) $transaction->id]);
+
+        $this->clickOn($this->sentCampaign([$this->listIn($b, 'B')->id]), $buyer);
+        $this->assertSame(1, app(SaleAttribution::class)->attributePending($this->user->id));
+
+        $this->assertSame($a->id, $sale->fresh()->brain_project_id);
+    }
+
+    public function test_a_shop_refund_that_credits_its_sale_first_carries_the_project(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $buyer = $this->subscriberOn([]);
+        [$sale] = $this->uncreditedSale($buyer, ['source_id' => $this->user->id.':order-9']);
+        $this->clickOn($this->sentCampaign([$this->listIn($gapli, 'GAPLI')->id]), $buyer);
+
+        $refund = $this->ledger->recordOrderRefund($this->user, 'woocommerce', 'order-9', 100);
+
+        $this->assertSame($gapli->id, $sale->fresh()->brain_project_id);
+        $this->assertSame($gapli->id, $refund->fresh()->brain_project_id);
+    }
+
+    /**
+     * A sale written before anybody looked for its campaign, with one refund.
+     *
+     * @return array{0: RevenueEvent, 1: RevenueEvent}
+     */
+    private function uncreditedSale(Subscriber $buyer, array $attributes = []): array
+    {
+        $sale = RevenueEvent::create($attributes + [
+            'user_id' => $this->user->id, 'source' => 'woocommerce', 'source_id' => 'by-hand-'.++$this->sequence,
+            'subscriber_id' => $buyer->id, 'amount' => 1000, 'currency' => 'PLN', 'occurred_at' => now(),
+        ]);
+        $refund = RevenueEvent::create([
+            'user_id' => $this->user->id, 'source' => $sale->source, 'source_id' => $sale->source_id.':refund:1',
+            'kind' => RevenueEvent::KIND_REFUND, 'refund_of_id' => $sale->id, 'subscriber_id' => $buyer->id,
+            'amount' => -500, 'currency' => 'PLN', 'occurred_at' => now(),
+        ]);
+
+        return [$sale, $refund];
     }
 
     public function test_a_sale_without_a_contact_has_a_project_only_when_the_campaign_has_one(): void
