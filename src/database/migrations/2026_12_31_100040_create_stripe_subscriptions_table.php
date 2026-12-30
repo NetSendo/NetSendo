@@ -42,6 +42,7 @@ return new class extends Migration
                 $table->string('interval', 8)->nullable();
                 $table->unsignedSmallInteger('interval_count')->default(1);
                 $table->timestamp('current_period_end')->nullable();
+                $table->timestamp('cancel_at')->nullable(); // the announced end
                 $table->timestamp('canceled_at')->nullable();
                 $table->timestamp('ended_at')->nullable();
                 $table->timestamp('started_at')->nullable();

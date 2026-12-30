@@ -4,6 +4,7 @@ namespace Tests\Feature\Sales;
 
 use App\Jobs\SweepErasedPerson;
 use App\Models\SalesReactionItem;
+use App\Models\StripeConnection;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\ErasureRequestService;
@@ -180,6 +181,29 @@ class ReactionItemsTest extends TestCase
             ['other_account', 'other_person'],
             SalesReactionItem::orderBy('external_key')->pluck('external_key')->all()
         );
+    }
+
+    public function test_only_an_item_closed_with_the_named_resolution_is_reopened(): void
+    {
+        $connection = StripeConnection::create(['user_id' => $this->owner->id, 'name' => 'Stripe']);
+        foreach (['kept', 'paid', 'dismissed', 'other_connection'] as $key) {
+            $this->items()->open($this->facts(key: $key, connectionId: $connection->id));
+        }
+        $this->items()->resolve('kept', 'kept');
+        $this->items()->resolve('other_connection', 'kept');
+        $this->items()->resolve('paid', 'paid');
+        SalesReactionItem::where('external_key', 'dismissed')->update(['state' => SalesReactionItem::STATE_DISMISSED]);
+
+        $this->assertFalse($this->items()->reopen('other_connection', 'kept', $connection->id + 1));
+        $this->assertFalse($this->items()->reopen('paid', 'kept', $connection->id));
+        $this->assertFalse($this->items()->reopen('dismissed', 'kept', $connection->id));
+        $this->assertTrue($this->items()->reopen('kept', 'kept', $connection->id));
+
+        $item = SalesReactionItem::where('external_key', 'kept')->sole();
+        $this->assertSame(SalesReactionItem::STATE_OPEN, $item->state);
+        $this->assertNull($item->resolution);
+        $this->assertNull($item->resolved_at);
+        $this->assertSame(1, SalesReactionItem::where('state', SalesReactionItem::STATE_OPEN)->count());
     }
 
     public function test_items_older_than_12_months_are_pruned(): void

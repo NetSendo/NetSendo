@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -36,6 +37,7 @@ class StripeSubscription extends Model
         'interval',
         'interval_count',
         'current_period_end',
+        'cancel_at',
         'canceled_at',
         'ended_at',
         'started_at',
@@ -50,6 +52,7 @@ class StripeSubscription extends Model
         'amount' => 'integer',
         'interval_count' => 'integer',
         'current_period_end' => 'datetime',
+        'cancel_at' => 'datetime',
         'canceled_at' => 'datetime',
         'ended_at' => 'datetime',
         'started_at' => 'datetime',
@@ -72,6 +75,27 @@ class StripeSubscription extends Model
     {
         // An archived product is still the one subscribed to
         return $this->belongsTo(StripeProduct::class, 'stripe_product_id')->withTrashed();
+    }
+
+    /**
+     * Whether it is known that the subscription ends. A cancellation at the end
+     * of the period may set only the time of the end, and not the flag.
+     */
+    public function isEndAnnounced(): bool
+    {
+        return $this->cancel_at_period_end
+            || $this->cancel_at !== null
+            || $this->status === self::STATUS_CANCELED;
+    }
+
+    /** When it is going to end; null when that is not announced, or it has ended. */
+    public function announcedEnd(): ?CarbonInterface
+    {
+        if ($this->status === self::STATUS_CANCELED) {
+            return null;
+        }
+
+        return $this->cancel_at ?? ($this->cancel_at_period_end ? $this->current_period_end : null);
     }
 
     /** A status the subscription can no longer come to from the one it has. */

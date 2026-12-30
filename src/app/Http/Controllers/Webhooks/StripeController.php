@@ -193,7 +193,8 @@ class StripeController extends Controller
                 return app(StripeSubscriptions::class)->record(
                     $connection,
                     $object,
-                    Carbon::createFromTimestamp($event->created ?? time())
+                    Carbon::createFromTimestamp($event->created ?? time()),
+                    $event->data->previous_attributes ?? null
                 );
 
             case 'payment_intent.succeeded':

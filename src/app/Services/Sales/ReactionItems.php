@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Keeps the items to react to: one per external key, open until it is resolved
- * or dismissed, and closed for good after that.
+ * or dismissed, and closed after that unless it is reopened by name.
  */
 class ReactionItems
 {
@@ -84,6 +84,25 @@ class ReactionItems
                 ->when($connectionId, fn (Builder $query) => $query->where('stripe_connection_id', $connectionId)),
             $resolution
         ) > 0;
+    }
+
+    /**
+     * Open again the item of a key that was closed with this resolution. An item
+     * closed in any other way stays closed.
+     *
+     * @return bool whether there was one
+     */
+    public function reopen(string $externalKey, string $resolution, int $connectionId): bool
+    {
+        return SalesReactionItem::where('external_key', $externalKey)
+            ->where('stripe_connection_id', $connectionId)
+            ->where('state', SalesReactionItem::STATE_RESOLVED)
+            ->where('resolution', $resolution)
+            ->update([
+                'state' => SalesReactionItem::STATE_OPEN,
+                'resolution' => null,
+                'resolved_at' => null,
+            ]) > 0;
     }
 
     /** Whether the connection has an item of this key, in any state. */

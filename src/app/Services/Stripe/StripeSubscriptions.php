@@ -20,7 +20,7 @@ use Stripe\StripeObject;
 
 /**
  * Keeps the state of the subscriptions of a Stripe connection next to the
- * person, and opens an item to react to when one is cancelled.
+ * person, and opens an item to react to when the end of one is announced.
  *
  * Events come in any order, so a row only takes a state that is not older than
  * the one it has.
@@ -47,12 +47,21 @@ class StripeSubscriptions
      * The caller holds the lock of the connection.
      *
      * @param CarbonInterface $asOf when Stripe reported this state
+     * @param StripeObject|null $previous what the event says the changed fields were before
+     * @param bool $fromHistory read from history: an ended subscription opens no item, a
+     *                          running one only when it is cancelled at the end of its
+     *                          period, and no item is closed
      *
      * @throws ApiErrorException when Stripe cannot be asked now
      * @throws StripeConnectionUnusable when Stripe has to be asked and there is no key
      */
-    public function record(StripeConnection $connection, StripeObject $subscription, CarbonInterface $asOf): EventOutcome
-    {
+    public function record(
+        StripeConnection $connection,
+        StripeObject $subscription,
+        CarbonInterface $asOf,
+        ?StripeObject $previous = null,
+        bool $fromHistory = false
+    ): EventOutcome {
         $id = $subscription->id;
         $asOf = $asOf->avoidMutation()->setTimezone(config('app.timezone'));
         $row = StripeSubscription::where('stripe_subscription_id', $id)->first();
@@ -70,7 +79,7 @@ class StripeSubscriptions
         $buyer = $this->buyer($connection, $subscription, $row, $first);
 
         // Together: a state stored without its item would not be seen as a change again
-        return DB::transaction(function () use ($connection, $subscription, $asOf, $id, $row, $first, $product, $buyer) {
+        return DB::transaction(function () use ($connection, $subscription, $asOf, $previous, $fromHistory, $id, $row, $first, $product, $buyer) {
             $state = $this->state($subscription) + ['state_as_of' => $asOf];
             $ownerId = $product?->user_id ?? $row?->user_id ?? $connection->user_id;
             $about = [
@@ -92,18 +101,40 @@ class StripeSubscriptions
                 return EventOutcome::skipped($refused, $id);
             }
 
-            $wasEnding = !$new && $row->cancel_at_period_end;
+            $wasAnnounced = !$new && $row->isEndAnnounced();
             $wasCanceled = !$new && $row->status === StripeSubscription::STATUS_CANCELED;
+            $endBefore = $new ? null : $row->announcedEnd();
             if (!$new) {
                 $row->fill($about + $state)->save();
             }
 
             $key = "stripe:{$id}:canceled";
+            $announced = $row->isEndAnnounced();
             $canceled = $row->status === StripeSubscription::STATUS_CANCELED;
-            if (($row->cancel_at_period_end && !$wasEnding) || ($canceled && !$wasCanceled)) {
+            // A new row may have been announced for long, like a plan sold with a fixed end
+            $becomesAnnounced = $announced && ($new
+                ? $canceled || $row->cancel_at_period_end || $this->announcedJustNow($previous)
+                : !$wasAnnounced);
+            if ($fromHistory) {
+                $becomesAnnounced = $becomesAnnounced && !$canceled && $row->cancel_at_period_end;
+            }
+
+            if ($becomesAnnounced) {
+                if (!$new) {
+                    $this->items->reopen($key, 'kept', $connection->id);
+                }
                 $this->openItem($connection, $row, $key);
-            } elseif ($wasEnding && !$row->cancel_at_period_end && !$canceled) {
-                $this->items->resolve($key, 'kept', $connection->id);
+            } elseif ($wasAnnounced && !$announced) {
+                if (!$fromHistory) {
+                    $this->items->resolve($key, 'kept', $connection->id);
+                }
+            } elseif (
+                $wasAnnounced
+                && (($canceled && !$wasCanceled) || $row->announcedEnd()?->getTimestamp() !== $endBefore?->getTimestamp())
+                // Only an item there is: this opens none
+                && $this->items->has($key, $connection->id)
+            ) {
+                $this->openItem($connection, $row, $key);
             }
 
             return EventOutcome::accepted($id);
@@ -121,10 +152,20 @@ class StripeSubscriptions
             return StripeEvent::REASON_OTHER_CONNECTION;
         }
 
-        // Stripe tells the time in seconds, so the status says which of two states came first
+        // The status refuses whatever its time: Stripe never leaves an ended one, nor goes back to
+        // incomplete. Its times are whole seconds, so this also orders two states of one second
         return $asOf->lt($row->state_as_of) || $row->cannotBecome($this->status($subscription))
             ? StripeEvent::REASON_OUT_OF_DATE
             : null;
+    }
+
+    /** Whether the event itself is the one that announced the end. */
+    private function announcedJustNow(?StripeObject $previous): bool
+    {
+        $before = $previous?->toArray() ?? [];
+
+        return (array_key_exists('cancel_at', $before) && $before['cancel_at'] === null)
+            || ($before['cancel_at_period_end'] ?? null) === false;
     }
 
     /** The product named by the subscription, else the one first paid for, else the one of the price. */
@@ -183,8 +224,10 @@ class StripeSubscriptions
         $amount = 0;
         $periodEnd = null;
         foreach ($items as $item) {
-            // A metered price has no quantity, and no amount before it is used
-            $amount += (int) ($item->price->unit_amount ?? 0) * (int) ($item->quantity ?? 0);
+            // A price in fractions of the smallest unit has only the decimal amount. A tiered
+            // price has neither, and a metered one has no quantity: both add nothing
+            $unit = $item->price->unit_amount ?? $item->price->unit_amount_decimal ?? 0;
+            $amount += (int) round((float) $unit * (int) ($item->quantity ?? 0));
             $periodEnd = max($periodEnd, $item->current_period_end ?? null);
         }
         $customer = $subscription->customer ?? null;
@@ -198,6 +241,7 @@ class StripeSubscriptions
             'interval_count' => (int) ($price->recurring->interval_count ?? 1),
             // Only older versions of Stripe's API give the period to the subscription itself
             'current_period_end' => $this->time($periodEnd ?? $subscription->current_period_end ?? null),
+            'cancel_at' => $this->time($subscription->cancel_at ?? null),
             'canceled_at' => $this->time($subscription->canceled_at ?? null),
             'ended_at' => $this->time($subscription->ended_at ?? null),
             'started_at' => $this->time($subscription->start_date ?? null),
@@ -230,6 +274,7 @@ class StripeSubscriptions
             productName: $row->product_name,
             amountMinor: $row->amount ?: null,
             currency: $row->currency,
+            dueAt: $row->announcedEnd(),
             providerUrl: $connection->dashboardUrl("subscriptions/{$row->stripe_subscription_id}"),
             occurredAt: $row->state_as_of,
         ));

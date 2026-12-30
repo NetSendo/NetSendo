@@ -11,12 +11,15 @@ use App\Models\StripeTransaction;
 use App\Models\Subscriber;
 use App\Models\User;
 use App\Services\Sales\ReactionItems;
+use App\Services\Stripe\EventOutcome;
+use App\Services\Stripe\StripeSubscriptions;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Stripe\Util\Util;
 use Tests\Feature\Stripe\Concerns\TalksToStripe;
 use Tests\TestCase;
 
@@ -150,6 +153,7 @@ class StripeSubscriptionStateTest extends TestCase
         return [
             'incomplete after active' => ['active', 'incomplete'],
             'active after canceled' => ['canceled', 'active'],
+            'active after incomplete expired' => ['incomplete_expired', 'active'],
         ];
     }
 
@@ -157,7 +161,10 @@ class StripeSubscriptionStateTest extends TestCase
     {
         $product = $this->product($this->owner);
         $person = Subscriber::factory()->create(['user_id' => $this->owner->id, 'email' => 'anna@example.com']);
-        $values = ['metadata' => ['netsendo_product_id' => (string) $product->id]];
+        $values = [
+            'metadata' => ['netsendo_product_id' => (string) $product->id],
+            'current_period_end' => now()->addMonth()->getTimestamp(),
+        ];
         $this->send('customer.subscription.created', $this->subscription($values))->assertOk();
 
         $this->travel(1)->minutes();
@@ -182,6 +189,7 @@ class StripeSubscriptionStateTest extends TestCase
         $this->assertSame('PLN', $item->currency);
         $this->assertSame('https://dashboard.stripe.com/test/subscriptions/sub_1', $item->provider_url);
         $this->assertEquals($asked, $item->occurred_at);
+        $this->assertEquals(StripeSubscription::sole()->current_period_end, $item->due_at);
         $this->assertSame('active', StripeSubscription::sole()->status);
         $this->assertTrue(StripeSubscription::sole()->cancel_at_period_end);
 
@@ -200,6 +208,7 @@ class StripeSubscriptionStateTest extends TestCase
         $this->assertEquals(now(), $row->ended_at);
         $this->assertSame('cancellation_requested', $row->cancellation_reason);
         $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+        $this->assertNull(SalesReactionItem::sole()->due_at);
     }
 
     public function test_subscription_first_seen_as_ended_opens_an_item(): void
@@ -231,6 +240,184 @@ class StripeSubscriptionStateTest extends TestCase
         $this->assertSame(SalesReactionItem::STATE_RESOLVED, $item->state);
         $this->assertSame('kept', $item->resolution);
         $this->assertFalse(StripeSubscription::sole()->cancel_at_period_end);
+    }
+
+    public function test_cancelled_again_after_taking_it_back_opens_the_item_again(): void
+    {
+        $this->send('customer.subscription.updated', $this->subscription(['cancel_at_period_end' => true]))->assertOk();
+        $this->travel(1)->hours();
+        $this->send('customer.subscription.updated', $this->subscription())->assertOk();
+
+        $this->travel(1)->hours();
+        $this->send('customer.subscription.updated', $this->subscription(['cancel_at_period_end' => true]))->assertOk();
+
+        $item = SalesReactionItem::sole();
+        $this->assertSame(SalesReactionItem::STATE_OPEN, $item->state);
+        $this->assertNull($item->resolution);
+        $this->assertNull($item->resolved_at);
+        $this->assertEquals(now(), $item->occurred_at);
+
+        $this->travel(1)->hours();
+        $this->send('customer.subscription.deleted', $this->subscription(['status' => 'canceled']))->assertOk();
+
+        $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+    }
+
+    public function test_cancellation_that_only_sets_the_time_of_the_end_opens_an_item(): void
+    {
+        $this->send('customer.subscription.created', $this->subscription())->assertOk();
+        $end = now()->addMonth();
+
+        $this->send(
+            'customer.subscription.updated',
+            $this->subscription(['cancel_at' => $end->getTimestamp()]),
+            previous: ['cancel_at' => null]
+        )->assertOk();
+
+        $this->assertEquals($end, StripeSubscription::sole()->cancel_at);
+        $this->assertFalse(StripeSubscription::sole()->cancel_at_period_end);
+        $this->assertEquals($end, SalesReactionItem::sole()->due_at);
+    }
+
+    public function test_cancellation_is_seen_when_the_event_that_announced_it_brings_the_first_row(): void
+    {
+        $this->send(
+            'customer.subscription.updated',
+            $this->subscription(['cancel_at' => now()->addMonth()->getTimestamp()]),
+            previous: ['cancel_at' => null]
+        )->assertOk();
+
+        $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+    }
+
+    public function test_announced_end_without_the_previous_values_opens_an_item_for_a_known_row(): void
+    {
+        $this->send('customer.subscription.created', $this->subscription())->assertOk();
+
+        $this->send(
+            'customer.subscription.updated',
+            $this->subscription(['cancel_at' => now()->addMonth()->getTimestamp()])
+        )->assertOk();
+
+        $this->assertSame(1, SalesReactionItem::count());
+    }
+
+    public function test_plan_sold_with_a_fixed_end_opens_no_item_at_the_start_or_the_end(): void
+    {
+        $values = ['cancel_at' => now()->addYear()->getTimestamp()];
+        $this->send('customer.subscription.created', $this->subscription($values))->assertOk();
+        $this->assertNotNull(StripeSubscription::sole()->cancel_at);
+
+        $this->travel(1)->years();
+        $this->send('customer.subscription.deleted', $this->subscription($values + ['status' => 'canceled']))->assertOk();
+
+        $this->assertSame('canceled', StripeSubscription::sole()->status);
+        $this->assertSame(0, SalesReactionItem::count());
+    }
+
+    public function test_time_of_the_end_removed_closes_the_item_and_set_again_reopens_it(): void
+    {
+        $this->send('customer.subscription.created', $this->subscription())->assertOk();
+        $first = ['cancel_at' => now()->addMonth()->getTimestamp()];
+        $this->send('customer.subscription.updated', $this->subscription($first))->assertOk();
+
+        $this->travel(1)->hours();
+        $this->send(
+            'customer.subscription.updated',
+            $this->subscription(['cancel_at' => null]),
+            previous: $first
+        )->assertOk();
+
+        $this->assertSame('kept', SalesReactionItem::sole()->resolution);
+        $this->assertNull(StripeSubscription::sole()->cancel_at);
+
+        $this->travel(1)->hours();
+        $later = now()->addWeek();
+        $this->send(
+            'customer.subscription.updated',
+            $this->subscription(['cancel_at' => $later->getTimestamp()]),
+            previous: ['cancel_at' => null]
+        )->assertOk();
+
+        $item = SalesReactionItem::sole();
+        $this->assertSame(SalesReactionItem::STATE_OPEN, $item->state);
+        $this->assertEquals($later, $item->due_at);
+    }
+
+    public function test_item_follows_the_end_when_it_is_moved(): void
+    {
+        $this->send('customer.subscription.created', $this->subscription())->assertOk();
+        $this->send(
+            'customer.subscription.updated',
+            $this->subscription(['cancel_at' => now()->addMonth()->getTimestamp()])
+        )->assertOk();
+        $moved = now()->addMonths(2);
+
+        $this->travel(1)->hours();
+        $this->send('customer.subscription.updated', $this->subscription(['cancel_at' => $moved->getTimestamp()]))->assertOk();
+
+        $this->assertEquals($moved, SalesReactionItem::sole()->due_at);
+    }
+
+    #[DataProvider('subscriptionsReadFromHistory')]
+    public function test_history_opens_an_item_only_for_a_running_one_cancelled_at_the_period_end(
+        array $values,
+        int $items
+    ): void {
+        $outcome = $this->fromHistory($this->subscription($values));
+
+        $this->assertSame(StripeEvent::STATE_ACCEPTED, $outcome->state);
+        $this->assertSame(1, StripeSubscription::count());
+        $this->assertSame($items, SalesReactionItem::count());
+    }
+
+    public static function subscriptionsReadFromHistory(): array
+    {
+        return [
+            'ended' => [['status' => 'canceled', 'cancel_at_period_end' => true], 0],
+            'running with the flag' => [['cancel_at_period_end' => true], 1],
+            'running with the time only' => [['cancel_at' => 2_000_000_000], 0],
+        ];
+    }
+
+    public function test_history_closes_no_item(): void
+    {
+        $this->send('customer.subscription.updated', $this->subscription(['cancel_at_period_end' => true]))->assertOk();
+
+        $this->fromHistory($this->subscription());
+
+        $this->assertSame(SalesReactionItem::STATE_OPEN, SalesReactionItem::sole()->state);
+    }
+
+    public function test_price_in_fractions_of_the_smallest_unit_counts_by_its_decimal_amount(): void
+    {
+        $this->send('customer.subscription.created', $this->subscription(['items' => $this->items([
+            ['quantity' => 1000, 'price' => ['unit_amount' => null, 'unit_amount_decimal' => '0.5']],
+            ['quantity' => 3, 'price' => ['unit_amount' => null, 'unit_amount_decimal' => null]],
+        ])]))->assertOk();
+
+        $this->assertSame(500, StripeSubscription::sole()->amount);
+    }
+
+    public function test_subscription_whose_customer_stripe_does_not_know_is_stored_without_a_buyer(): void
+    {
+        $this->stripeAnswers(fn () => $this->stripeError(404));
+
+        $this->send('customer.subscription.created', $this->subscription())->assertOk();
+
+        $this->assertNull(StripeSubscription::sole()->customer_email);
+        $this->assertJournal(StripeEvent::STATE_ACCEPTED);
+    }
+
+    public function test_subscription_of_a_connection_without_a_key_is_kept_for_later(): void
+    {
+        $this->connection->update(['secret_key' => null]);
+        $this->noStripeCalls();
+
+        $this->send('customer.subscription.created', $this->subscription())->assertStatus(500);
+
+        $this->assertSame(0, StripeSubscription::count());
+        $this->assertSame(StripeEvent::STATE_ERROR, StripeEvent::sole()->state);
     }
 
     public function test_paused_and_resumed_subscription_keeps_its_state(): void
@@ -418,12 +605,20 @@ class StripeSubscriptionStateTest extends TestCase
         $complete = count(Schema::getIndexes('stripe_subscriptions'));
         // MySQL keeps an index a key needs, and no key needs this one
         Schema::table('stripe_subscriptions', fn (Blueprint $table) => $table->dropUnique(['stripe_subscription_id']));
+        Schema::table('stripe_subscriptions', fn (Blueprint $table) => $table->dropForeign(['subscriber_id']));
+        $this->assertFalse($this->hasKeyOn('subscriber_id'));
 
         $migration->up();
         $migration->up();
 
         $this->assertCount($complete, Schema::getIndexes('stripe_subscriptions'));
         $this->assertTrue(Schema::hasIndex('stripe_subscriptions', ['stripe_subscription_id'], 'unique'));
+        $this->assertTrue($this->hasKeyOn('subscriber_id'));
+    }
+
+    private function hasKeyOn(string $column): bool
+    {
+        return collect(Schema::getForeignKeys('stripe_subscriptions'))->contains('columns', [$column]);
     }
 
     private function customerIs(array $customer): void
@@ -486,11 +681,23 @@ class StripeSubscriptionStateTest extends TestCase
         ]);
     }
 
-    private function send(string $type, array $object, ?int $created = null): TestResponse
+    private function send(string $type, array $object, ?int $created = null, ?array $previous = null): TestResponse
     {
-        return $this->deliver(
-            $this->event('evt_' . ++$this->events, $type, $object, $created ?? now()->getTimestamp()),
-            $this->connection
+        $event = $this->event('evt_' . ++$this->events, $type, $object, $created ?? now()->getTimestamp());
+        if ($previous !== null) {
+            $event['data']['previous_attributes'] = $previous;
+        }
+
+        return $this->deliver($event, $this->connection);
+    }
+
+    private function fromHistory(array $subscription): EventOutcome
+    {
+        return app(StripeSubscriptions::class)->record(
+            $this->connection,
+            Util::convertToStripeObject($subscription, []),
+            now(),
+            fromHistory: true
         );
     }
 
