@@ -393,6 +393,7 @@ return [
         'safety_spam' => 'Spam risk in content: :issues',
         'safety_spam_check_failed' => '⚠️ Spam analysis unavailable — content sent without spam check',
         'safety_weekly_limit' => 'Weekly campaign limit reached (:sent/:max this week)',
+        'safety_weekly_limit_project' => 'Weekly send limit of project :project reached (:sent of :max).',
         'safety_audience_cap' => 'Audience of :count exceeds the per-campaign cap of :max',
         'dry_run_notice' => '🧪 DRY-RUN: campaign would go to :recipients recipients (lists: :lists), scheduled for :schedule — nothing was sent',
         'dry_run_notice_now' => '🧪 DRY-RUN: campaign would go out now to :recipients recipients (lists: :lists) — nothing was sent',

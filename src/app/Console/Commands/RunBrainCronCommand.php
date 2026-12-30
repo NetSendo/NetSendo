@@ -20,6 +20,7 @@ use App\Services\Brain\PerformanceTracker;
 use App\Services\Brain\TaskScorer;
 use App\Services\Brain\TaskTokenBudget;
 use App\Services\Brain\CampaignCalendarService;
+use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\WeeklyDigestService;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Telegram\TelegramBotService;
@@ -657,16 +658,28 @@ class RunBrainCronCommand extends Command
         $strategy = $settings->getStrategyForAgent('campaign');
         $maxPerWeek = $strategy['max_sends_per_week'] ?? 5;
 
-        // Count campaigns already executed this week
+        // Count campaigns already executed this week. With projects each entry asks only the
+        // calendar of its own project (or of none), so a full one does not stop the others
         $weekStart = now()->startOfWeek(\Carbon\Carbon::MONDAY);
-        $executedThisWeek = AiCampaignCalendar::forUser($user->id)
-            ->where('status', 'completed')
-            ->where('planned_date', '>=', $weekStart)
-            ->count();
+        $perProject = app(ProjectDirectory::class)->hasAny($user->id);
+        $remainingSlots = [];
+        $skippedCount = 0;
 
-        $remainingSlots = max(0, $maxPerWeek - $executedThisWeek);
+        foreach ($dueEntries as $entry) {
+            $group = $perProject ? (int) $entry->brain_project_id : 0;
+            $remainingSlots[$group] ??= max(0, $maxPerWeek - AiCampaignCalendar::forUser($user->id)
+                ->where('status', 'completed')
+                ->where('planned_date', '>=', $weekStart)
+                ->when($perProject, fn ($query) => $query->inProject($entry->brain_project_id))
+                ->count());
 
-        foreach ($dueEntries->take($remainingSlots) as $entry) {
+            if ($remainingSlots[$group] === 0) {
+                $skippedCount++;
+                continue;
+            }
+
+            $remainingSlots[$group]--;
+
             $this->line("[Brain CRON]   📅 Calendar entry due: {$entry->topic} ({$entry->campaign_type})");
 
             // Build task from calendar entry
@@ -737,8 +750,7 @@ class RunBrainCronCommand extends Command
             }
         }
 
-        if ($remainingSlots < $dueEntries->count()) {
-            $skippedCount = $dueEntries->count() - $remainingSlots;
+        if ($skippedCount > 0) {
             $this->line("[Brain CRON]   ⚠ {$skippedCount} calendar entries skipped — weekly limit ({$maxPerWeek}) reached.");
         }
 

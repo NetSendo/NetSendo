@@ -9,6 +9,7 @@ use App\Models\AiPerformanceSnapshot;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\PerformanceLearner;
+use App\Services\Brain\Projects\CurrentProject;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -36,8 +37,10 @@ class CampaignCalendarService
         $weekStart = now()->startOfWeek(Carbon::MONDAY)->addWeek();
 
         // Check if we already have a plan for this week
+        // A project's run asks only about its own entries; without one every entry counts
         $existingCount = AiCampaignCalendar::forUser($user->id)
             ->forWeek($weekStart)
+            ->when(CurrentProject::id(), fn ($query, $projectId) => $query->inProject($projectId))
             ->count();
 
         if ($existingCount > 0) {
