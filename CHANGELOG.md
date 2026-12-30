@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Added
+
+- **Ready integrations in Brain → Tools** (GOLD). Aderlo Cloud, Telofia, Voxiora and Stripe are connected with one button, with no server address to enter. NetSendo opens the service's own sign-in page, and after the sign-in you come back to the tool list of the new connection.
+  - The same button is on the Marketplace pages of Aderlo Cloud, Telofia and Voxiora, which no longer show a server address. The pages also say whether the service is connected or its sign-in was not finished.
+  - A service is asked for every permission it announces, so that its own sign-in page can offer all of them. What a connection may do is chosen there and by the level of each tool.
+  - Stripe here is Brain's access to Stripe's tool server, separate from *Settings → Stripe* (payments and sales). Stripe ends such a sign-in after 14 days; the connection then asks to be connected again.
+  - Guide: [`docs/BRAIN_TOOL_CONNECTIONS.md`](docs/BRAIN_TOOL_CONNECTIONS.md).
+
+### Changed
+
+- **After signing in to a tool server you land on its tool list.** The return from a server's sign-in page opens the tools of the new connection, where each tool gets its level.
+- **The Marketplace pages of Aderlo Cloud, Telofia and Voxiora no longer open *Add connection* with an address filled in.** A link of the form `/brain/tools?add=<key>` now opens the tools page without a dialog.
+
 ## [2.17.0] – Files in the Brain chat and projects in Brain - 2026-12-30
 
 **Release date:** 2026-12-30

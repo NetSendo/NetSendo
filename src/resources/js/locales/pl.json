@@ -3263,24 +3263,23 @@
                 "account": {
                     "title": "Miej konto w usłudze {name}"
                 },
-                "add": {
-                    "title": "Dodaj połączenie",
-                    "description": "Otwórz NetSendo Brain → Narzędzia, wybierz „Dodaj połączenie” i wpisz adres serwera narzędzi podany niżej."
+                "connect": {
+                    "title": "Naciśnij „Połącz konto {name}”",
+                    "description": "Przycisk jest na tej stronie. NetSendo zna adres serwera narzędzi {name}, więc niczego nie kopiujesz ani nie wklejasz."
                 },
                 "sign_in": {
                     "title": "Zaloguj się w usłudze {name}",
-                    "description": "NetSendo otworzy stronę logowania {name}. Potwierdź tam dostęp, w tej samej przeglądarce."
+                    "description": "NetSendo otworzy stronę logowania {name} w tej samej przeglądarce. Potwierdź tam dostęp i jego zakres."
                 },
                 "levels": {
                     "title": "Wybierz narzędzia",
-                    "description": "Każde nowe narzędzie jest wyłączone. Nadaj poziom tym, których chcesz używać: czyta, zmienia, wysyła albo nieodwracalne."
+                    "description": "Wracasz do NetSendo Brain → Narzędzia z otwartą listą narzędzi. Każde nowe narzędzie jest wyłączone. Nadaj poziom tym, których chcesz używać: czyta, zmienia, wysyła albo nieodwracalne."
                 }
             },
-            "server_url_label": "Adres serwera narzędzi {name}",
             "today_title": "Co działa w tej wersji",
             "today_text": "Łączysz konto i nadajesz narzędziom poziomy. Brain używa włączonych narzędzi, gdy poprosisz go o coś w czacie w panelu. Domyślnie pyta o zgodę, zanim coś zmieni, wyśle albo usunie. Narzędzia, które dzwonią albo wysyłają SMS-y, nie są jeszcze sprawdzane pod kątem oznaczeń „nie pisać”.",
             "connect_button": "Połącz konto {name}",
-            "connect_hint": "Otworzy NetSendo Brain → Narzędzia z wpisanym adresem serwera.",
+            "connect_hint": "Otworzy stronę logowania {name}, na której potwierdzasz dostęp i jego zakres.",
             "off_title": "Połączenia z narzędziami są wyłączone",
             "off_text": "Włącza je administrator serwera ustawieniem BRAIN_TOOLS_ENABLED=true (opis w instrukcji połączeń Braina). Stronę NetSendo Brain → Narzędzia widzi tylko właściciel konta.",
             "requirements_title": "Wymagania",
@@ -10207,6 +10206,22 @@
                 "tool_error": "Narzędzie odpowiedziało błędem.",
                 "empty": "Serwer odpowiedział, ale nie przysłał żadnej treści.",
                 "truncated": "Odpowiedź była za długa i została skrócona."
+            },
+            "services": {
+                "title": "Gotowe integracje",
+                "text": "Usługi, które NetSendo łączy jednym przyciskiem. Logujesz się na stronie usługi, bez wklejania adresu.",
+                "about": "O tej integracji",
+                "open_tools": "Otwórz narzędzia {name}",
+                "connected_hint": "Usługa {name} jest połączona. Wybierz, których jej narzędzi Brain może używać.",
+                "error_hint": "Połączenie z usługą {name} nie działa. Odśwież je na liście połączeń w NetSendo Brain → Narzędzia.",
+                "pending_hint": "Logowanie w usłudze {name} nie zostało dokończone.",
+                "needs_reauth_hint": "Usługa {name} nie przyjmuje już zapisanego logowania.",
+                "texts": {
+                    "aderlo-cloud": "Hosting, poczta i domeny: skrzynki, rekordy DNS, pliki i kopie zapasowe.",
+                    "telofia": "Asystent telefoniczny AI: rozmowy, połączenia wychodzące, kontakty i ustawienia asystenta.",
+                    "voxiora": "Recepcjonistka AI do telefonów firmowych: rozmowy, połączenia wychodzące, kontakty i ustawienia asystenta.",
+                    "stripe": "Płatności: klienci, płatności, faktury i subskrypcje. Na stronie Stripe wybierasz konta i uprawnienia."
+                }
             }
         },
         "operator": {

@@ -990,24 +990,23 @@
                 "account": {
                     "title": "Ten una cuenta en {name}"
                 },
-                "add": {
-                    "title": "Añade una conexión",
-                    "description": "Abre NetSendo Brain → Herramientas, elige «Añadir conexión» e introduce la dirección del servidor de herramientas indicada abajo."
+                "connect": {
+                    "title": "Pulsa «Conectar {name}»",
+                    "description": "El botón está en esta página. NetSendo conoce la dirección del servidor de herramientas de {name}, así que no hay nada que copiar ni pegar."
                 },
                 "sign_in": {
                     "title": "Inicia sesión en {name}",
-                    "description": "NetSendo abre la página de inicio de sesión de {name}. Confirma allí el acceso, en el mismo navegador."
+                    "description": "NetSendo abre la página de inicio de sesión de {name} en el mismo navegador. Confirma allí el acceso y su alcance."
                 },
                 "levels": {
                     "title": "Elige las herramientas",
-                    "description": "Cada herramienta nueva está desactivada. Da un nivel a las que quieras usar: lee, modifica, envía o irreversible."
+                    "description": "Vuelves a NetSendo Brain → Herramientas con la lista de herramientas abierta. Cada herramienta nueva está desactivada. Da un nivel a las que quieras usar: lee, modifica, envía o irreversible."
                 }
             },
-            "server_url_label": "Dirección del servidor de herramientas de {name}",
             "today_title": "Qué funciona en esta versión",
             "today_text": "Conectas la cuenta y das niveles a las herramientas. Brain usa las que están activadas cuando le pides algo en el chat del panel. De forma predeterminada pide tu aprobación antes de cambiar, enviar o borrar algo. Las herramientas que llaman o envían SMS todavía no se comprueban con las marcas de «no escribir».",
             "connect_button": "Conectar {name}",
-            "connect_hint": "Abre NetSendo Brain → Herramientas con la dirección del servidor ya escrita.",
+            "connect_hint": "Abre la página de inicio de sesión de {name}, donde confirmas el acceso y su alcance.",
             "off_title": "Las conexiones con herramientas están desactivadas",
             "off_text": "El administrador del servidor las activa con BRAIN_TOOLS_ENABLED=true (consulta la guía de conexiones de herramientas de Brain). Solo el propietario de la cuenta ve NetSendo Brain → Herramientas.",
             "requirements_title": "Requisitos",
@@ -9790,6 +9789,22 @@
                 "tool_error": "La herramienta ha respondido con un error.",
                 "empty": "El servidor ha respondido, pero no ha enviado ningún contenido.",
                 "truncated": "La respuesta era demasiado larga y se ha acortado."
+            },
+            "services": {
+                "title": "Integraciones listas",
+                "text": "Servicios que NetSendo conecta con un solo botón. Inicias sesión en la página del servicio, sin pegar ninguna dirección.",
+                "about": "Sobre esta integración",
+                "open_tools": "Abrir las herramientas de {name}",
+                "connected_hint": "{name} está conectado. Elige cuáles de sus herramientas puede usar Brain.",
+                "error_hint": "La conexión con {name} no funciona. Refréscala en la lista de conexiones de NetSendo Brain → Herramientas.",
+                "pending_hint": "El inicio de sesión en {name} no se terminó.",
+                "needs_reauth_hint": "{name} ya no acepta el inicio de sesión guardado.",
+                "texts": {
+                    "aderlo-cloud": "Alojamiento, correo y dominios: buzones, registros DNS, archivos y copias de seguridad.",
+                    "telofia": "Asistente telefónico con IA: llamadas, llamadas salientes, contactos y ajustes del asistente.",
+                    "voxiora": "Recepcionista con IA para teléfonos de empresa: llamadas, llamadas salientes, contactos y ajustes del asistente.",
+                    "stripe": "Pagos: clientes, pagos, facturas y suscripciones. En la página de Stripe eliges las cuentas y los permisos."
+                }
             }
         },
         "operator": {

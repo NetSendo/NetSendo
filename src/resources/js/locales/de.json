@@ -1045,24 +1045,23 @@
                 "account": {
                     "title": "Ein Konto bei {name} haben"
                 },
-                "add": {
-                    "title": "Verbindung hinzufügen",
-                    "description": "Öffne NetSendo Brain → Werkzeuge, wähle „Verbindung hinzufügen“ und gib die unten stehende Adresse des Werkzeugservers ein."
+                "connect": {
+                    "title": "„{name} verbinden“ drücken",
+                    "description": "Die Schaltfläche ist auf dieser Seite. NetSendo kennt die Adresse des Werkzeugservers von {name}, du musst also nichts kopieren oder einfügen."
                 },
                 "sign_in": {
                     "title": "Bei {name} anmelden",
-                    "description": "NetSendo öffnet die Anmeldeseite von {name}. Bestätige dort den Zugriff, im selben Browser."
+                    "description": "NetSendo öffnet die Anmeldeseite von {name} im selben Browser. Bestätige dort den Zugriff und seinen Umfang."
                 },
                 "levels": {
                     "title": "Werkzeuge auswählen",
-                    "description": "Jedes neue Werkzeug ist ausgeschaltet. Gib denen eine Stufe, die du nutzen willst: liest, ändert, sendet oder unwiderruflich."
+                    "description": "Du kommst zu NetSendo Brain → Werkzeuge zurück, die Werkzeugliste ist geöffnet. Jedes neue Werkzeug ist ausgeschaltet. Gib denen eine Stufe, die du nutzen willst: liest, ändert, sendet oder unwiderruflich."
                 }
             },
-            "server_url_label": "Adresse des Werkzeugservers von {name}",
             "today_title": "Was in dieser Version funktioniert",
             "today_text": "Du verbindest das Konto und gibst den Werkzeugen Stufen. Brain nutzt die eingeschalteten Werkzeuge, wenn du es im Chat des Panels um etwas bittest. Standardmäßig bittet es um deine Genehmigung, bevor es etwas ändert, sendet oder löscht. Werkzeuge, die anrufen oder SMS senden, werden noch nicht auf „Nicht schreiben“-Markierungen geprüft.",
             "connect_button": "{name} verbinden",
-            "connect_hint": "Öffnet NetSendo Brain → Werkzeuge mit eingetragener Serveradresse.",
+            "connect_hint": "Öffnet die Anmeldeseite von {name}, auf der du den Zugriff und seinen Umfang bestätigst.",
             "off_title": "Werkzeugverbindungen sind ausgeschaltet",
             "off_text": "Der Administrator des Servers schaltet sie mit BRAIN_TOOLS_ENABLED=true ein (siehe Anleitung zu den Werkzeugverbindungen von Brain). NetSendo Brain → Werkzeuge sieht nur der Kontoinhaber.",
             "requirements_title": "Voraussetzungen",
@@ -9439,6 +9438,22 @@
                 "tool_error": "Das Werkzeug hat mit einem Fehler geantwortet.",
                 "empty": "Der Server hat geantwortet, aber keinen Inhalt gesendet.",
                 "truncated": "Die Antwort war zu lang und wurde gekürzt."
+            },
+            "services": {
+                "title": "Fertige Integrationen",
+                "text": "Dienste, die NetSendo mit einem Klick verbindet. Sie melden sich auf der Seite des Dienstes an, ohne eine Adresse einzufügen.",
+                "about": "Über diese Integration",
+                "open_tools": "Werkzeuge von {name} öffnen",
+                "connected_hint": "{name} ist verbunden. Wählen Sie aus, welche Werkzeuge Brain verwenden darf.",
+                "error_hint": "Die Verbindung zu {name} funktioniert nicht. Aktualisieren Sie sie in der Verbindungsliste unter NetSendo Brain → Werkzeuge.",
+                "pending_hint": "Die Anmeldung bei {name} wurde nicht abgeschlossen.",
+                "needs_reauth_hint": "{name} akzeptiert die gespeicherte Anmeldung nicht mehr.",
+                "texts": {
+                    "aderlo-cloud": "Hosting, E-Mail und Domains: Postfächer, DNS-Einträge, Dateien und Backups.",
+                    "telofia": "KI-Telefonassistent: Gespräche, ausgehende Anrufe, Kontakte und Einstellungen des Assistenten.",
+                    "voxiora": "KI-Rezeptionistin für Geschäftstelefone: Gespräche, ausgehende Anrufe, Kontakte und Einstellungen des Assistenten.",
+                    "stripe": "Zahlungen: Kunden, Zahlungen, Rechnungen und Abonnements. Auf der Seite von Stripe wählen Sie die Konten und die Berechtigungen."
+                }
             }
         },
         "operator": {

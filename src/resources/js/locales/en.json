@@ -3962,24 +3962,23 @@
                 "account": {
                     "title": "Have a {name} account"
                 },
-                "add": {
-                    "title": "Add a connection",
-                    "description": "Open NetSendo Brain → Tools, choose “Add connection” and enter the tool server address given below."
+                "connect": {
+                    "title": "Press “Connect {name}”",
+                    "description": "The button is on this page. NetSendo knows the address of the {name} tool server, so there is nothing to copy or paste."
                 },
                 "sign_in": {
                     "title": "Sign in to {name}",
-                    "description": "NetSendo opens the {name} sign-in page. Confirm the access there, in the same browser."
+                    "description": "NetSendo opens the {name} sign-in page in the same browser. Confirm there the access and what it covers."
                 },
                 "levels": {
                     "title": "Choose the tools",
-                    "description": "Every new tool is off. Give a level to the ones you want to use: reads, changes, sends or irreversible."
+                    "description": "You come back to NetSendo Brain → Tools with the list of tools open. Every new tool is off. Give a level to the ones you want to use: reads, changes, sends or irreversible."
                 }
             },
-            "server_url_label": "{name} tool server address",
             "today_title": "What works in this version",
             "today_text": "You connect the account and give levels to the tools. Brain then uses the ones that are switched on when you ask for something in the panel chat. By default it asks for your approval before it changes, sends or deletes anything. Tools that call or send text messages are not checked against “do not write” marks yet.",
             "connect_button": "Connect {name}",
-            "connect_hint": "Opens NetSendo Brain → Tools with the server address filled in.",
+            "connect_hint": "Opens the {name} sign-in page, where you confirm the access and what it covers.",
             "off_title": "Tool connections are switched off",
             "off_text": "The server administrator switches them on with BRAIN_TOOLS_ENABLED=true (see the guide on Brain tool connections). Only the account owner sees NetSendo Brain → Tools.",
             "requirements_title": "Requirements",
@@ -10212,6 +10211,22 @@
                 "tool_error": "The tool answered with an error.",
                 "empty": "The server answered, but sent no content.",
                 "truncated": "The answer was too long and has been shortened."
+            },
+            "services": {
+                "title": "Ready integrations",
+                "text": "Services that NetSendo connects with one button. You sign in on the service's own page; there is no address to paste.",
+                "about": "About this integration",
+                "open_tools": "Open the tools of {name}",
+                "connected_hint": "{name} is connected. Choose which of its tools Brain may use.",
+                "error_hint": "The connection to {name} is not working. Refresh it in the connection list under NetSendo Brain → Tools.",
+                "pending_hint": "Signing in to {name} was not finished.",
+                "needs_reauth_hint": "{name} no longer accepts the stored sign-in.",
+                "texts": {
+                    "aderlo-cloud": "Hosting, mail and domains: mailboxes, DNS records, files and backups.",
+                    "telofia": "AI phone assistant: calls, outbound calling, contacts and the assistant's settings.",
+                    "voxiora": "AI receptionist for business phones: calls, outbound calling, contacts and the assistant's settings.",
+                    "stripe": "Payments: customers, payments, invoices and subscriptions. On Stripe's page you choose the accounts and the permissions."
+                }
             }
         },
         "operator": {

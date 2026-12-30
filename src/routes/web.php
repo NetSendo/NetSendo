@@ -348,6 +348,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
                     Route::post('/probe', 'probe')->name('probe');
                     Route::get('/oauth/callback', 'callback')->name('callback');
                     Route::post('/connections', 'store')->name('connections.store');
+                    Route::post('/services/{service}/connect', 'connectService')->name('services.connect');
                     Route::post('/connections/{connection}/reconnect', 'reconnect')->name('connections.reconnect')->whereNumber('connection');
                     Route::post('/connections/{connection}/refresh', 'refresh')->name('connections.refresh')->whereNumber('connection');
                     Route::put('/connections/{connection}/tools', 'updateTools')->name('connections.tools.update')->whereNumber('connection');
@@ -653,10 +654,12 @@ Route::middleware(['auth', '2fa'])->group(function () {
     // MCP Integration (AI Assistants)
     Route::get('/marketplace/mcp', fn() => Inertia::render('Marketplace/MCP'))->name('marketplace.mcp');
 
-    // Services with a tool server of their own (hosting, phone assistants): connected under Brain → Tools
-    Route::get('/marketplace/aderlo-cloud', fn() => Inertia::render('Marketplace/AderloCloud'))->name('marketplace.aderlo-cloud');
-    Route::get('/marketplace/telofia', fn() => Inertia::render('Marketplace/Telofia'))->name('marketplace.telofia');
-    Route::get('/marketplace/voxiora', fn() => Inertia::render('Marketplace/Voxiora'))->name('marketplace.voxiora');
+    // Services with a tool server of their own (hosting, phone assistants): connected with one button
+    foreach (['aderlo-cloud', 'telofia', 'voxiora'] as $service) {
+        Route::get("/marketplace/{$service}", \App\Http\Controllers\MarketplaceToolServerController::class)
+            ->defaults('service', $service)
+            ->name("marketplace.{$service}");
+    }
 
     // Gmail Integration (Email Inboxes)
     Route::get('/marketplace/gmail', fn() => Inertia::render('Marketplace/Gmail'))->name('marketplace.gmail');

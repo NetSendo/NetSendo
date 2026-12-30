@@ -1,6 +1,6 @@
 <script setup>
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
-import CopyField from "@/Components/Ui/CopyField.vue";
+import ServiceConnect from "@/Components/Brain/Tools/ServiceConnect.vue";
 import Notice from "@/Components/Ui/Notice.vue";
 import { Head, Link, usePage } from "@inertiajs/vue3";
 import { computed } from "vue";
@@ -8,17 +8,16 @@ import { useI18n } from "vue-i18n";
 
 /**
  * A Marketplace page of a service that has its own tool server for AI agents: what the server
- * offers and how to connect it under Brain → Tools. Nothing is stored or sent from here: the
- * connection is made on the tools page, which this page opens with the server's address
- * filled in. The service's own texts come from the page; the steps are the same for all.
+ * offers, and one button that connects it. The page names the service by its key; the address
+ * of the tool server is known to the server only, so there is nothing here to copy or paste.
+ * The service's own texts come from the page; the steps are the same for all.
  */
 const props = defineProps({
     name: { type: String, required: true },
     icon: { type: String, required: true },
     tone: { type: String, default: "sky", validator: (value) => ["sky", "teal", "violet"].includes(value) },
-    serverUrl: { type: String, required: true },
-    // The key the tools page knows this server by (its `?add=` link)
-    addKey: { type: String, required: true },
+    // The key the panel connects this service by (`netsendo.brain_tools.services`)
+    serviceKey: { type: String, required: true },
     siteUrl: { type: String, required: true },
     subtitle: { type: String, required: true },
     description: { type: String, required: true },
@@ -41,11 +40,18 @@ const GUIDE_URL = "https://github.com/NetSendo/NetSendo/blob/main/docs/BRAIN_TOO
 // The tools page exists only behind BRAIN_TOOLS_ENABLED, and only for the account owner
 const toolsOpen = computed(() => page.props.brainTools?.enabled === true);
 
+// What the owner has of the service comes from the server with the page
+const service = computed(() => {
+    const told = page.props.service;
+
+    return told?.key === props.serviceKey ? told : { key: props.serviceKey, name: props.name, connection: null };
+});
+
 const steps = computed(() => [
     { title: t("marketplace.tool_server.steps.account.title", { name: props.name }), description: props.accountStep },
     {
-        title: t("marketplace.tool_server.steps.add.title"),
-        description: t("marketplace.tool_server.steps.add.description"),
+        title: t("marketplace.tool_server.steps.connect.title", { name: props.name }),
+        description: t("marketplace.tool_server.steps.connect.description", { name: props.name }),
     },
     {
         title: t("marketplace.tool_server.steps.sign_in.title", { name: props.name }),
@@ -100,7 +106,7 @@ const cardClass =
 const resourceClass =
     "flex items-center justify-between gap-3 rounded-xl bg-gray-50 dark:bg-white/5 px-4 py-3 text-sm text-gray-700 dark:text-slate-300 transition-colors hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-white";
 const buttonClass =
-    "inline-flex w-full items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors";
+    "inline-flex w-full items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-60";
 </script>
 
 <template>
@@ -215,9 +221,7 @@ const buttonClass =
                                 </li>
                             </ol>
 
-                            <CopyField :label="t('marketplace.tool_server.server_url_label', { name })" :value="serverUrl" />
-
-                            <Notice tone="info" :title="t('marketplace.tool_server.today_title')" class="mt-6">
+                            <Notice tone="info" :title="t('marketplace.tool_server.today_title')">
                                 {{ t("marketplace.tool_server.today_text") }}
                             </Notice>
                         </div>
@@ -228,14 +232,9 @@ const buttonClass =
                         <!-- Connect -->
                         <div :class="[cardClass, 'p-6']">
                             <template v-if="toolsOpen">
-                                <Link
-                                    :href="route('brain.tools.index', { add: addKey })"
-                                    :class="[buttonClass, look.button]"
-                                >
-                                    {{ t("marketplace.tool_server.connect_button", { name }) }}
-                                </Link>
-                                <p class="mt-3 text-sm text-gray-500 dark:text-slate-400">
-                                    {{ t("marketplace.tool_server.connect_hint") }}
+                                <ServiceConnect :service="service" :button-class="[buttonClass, look.button]" />
+                                <p v-if="!service.connection" class="mt-3 text-sm text-gray-500 dark:text-slate-400">
+                                    {{ t("marketplace.tool_server.connect_hint", { name }) }}
                                 </p>
                             </template>
                             <template v-else>

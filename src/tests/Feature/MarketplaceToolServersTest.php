@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BrainConnection;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
@@ -11,8 +12,9 @@ use Tests\TestCase;
 
 /**
  * Marketplace pages of services that have a tool server of their own (Aderlo Cloud, Telofia,
- * Voxiora). Each page links to Brain → Tools with a key, and the tools page turns the key into
- * the server's address; a link never carries an address.
+ * Voxiora). Each page connects its service with one button: it knows the service by a key, and
+ * only the server knows the address that belongs to the key. Stripe is connected the same way
+ * from Brain → Tools and has no page here.
  */
 class MarketplaceToolServersTest extends TestCase
 {
@@ -52,23 +54,118 @@ class MarketplaceToolServersTest extends TestCase
     }
 
     #[DataProvider('services')]
-    public function test_the_page_names_a_server_the_tools_page_knows(string $route, string $component, string $key, string $address): void
+    public function test_the_service_of_the_page_is_one_the_panel_connects(string $route, string $component, string $key, string $address): void
     {
-        $host = parse_url($address, PHP_URL_HOST);
-        $page = $this->source("Pages/Marketplace/{$component}.vue");
-        $tools = $this->source('Pages/Brain/Tools/Index.vue');
-
-        $this->assertMatchesRegularExpression('/(add-key|service-key)="'.preg_quote($key, '/').'"/', $page);
-        $this->assertStringContainsString($host, $page);
-        $this->assertMatchesRegularExpression('/"?'.preg_quote($key, '/').'"?: "'.preg_quote($address, '/').'"/', $tools);
+        $this->assertSame($address, config("netsendo.brain_tools.services.{$key}.url"));
+        $this->assertStringContainsString("service-key=\"{$key}\"", $this->source("Pages/Marketplace/{$component}.vue"));
     }
 
-    public function test_the_shared_page_opens_the_tools_page_with_the_key(): void
+    public function test_no_page_shows_the_address_of_a_tool_server(): void
     {
-        $layout = $this->source('Components/Marketplace/ToolServerPage.vue');
+        $files = [
+            'Components/Marketplace/ToolServerPage.vue',
+            'Components/Marketplace/VoiceAssistantPage.vue',
+            'Components/Brain/Tools/ServiceConnect.vue',
+            'Pages/Marketplace/AderloCloud.vue',
+            'Pages/Marketplace/Telofia.vue',
+            'Pages/Marketplace/Voxiora.vue',
+            'Pages/Brain/Tools/Index.vue',
+        ];
+        $addresses = ['/api/mcp', ...array_column(config('netsendo.brain_tools.services'), 'url')];
 
-        $this->assertStringContainsString("route('brain.tools.index', { add: addKey })", $layout);
-        $this->assertStringContainsString('page.props.brainTools?.enabled === true', $layout);
+        foreach ($files as $file) {
+            foreach ($addresses as $address) {
+                $this->assertStringNotContainsString($address, $this->source($file), $file);
+            }
+        }
+    }
+
+    public function test_the_button_sends_only_the_key_of_the_service(): void
+    {
+        $button = $this->source('Components/Brain/Tools/ServiceConnect.vue');
+
+        $this->assertStringContainsString('window.axios.post(`/brain/tools/services/${props.service.key}/connect`)', $button);
+        $this->assertStringContainsString('<ServiceConnect', $this->source('Components/Marketplace/ToolServerPage.vue'));
+        $this->assertStringContainsString('page.props.brainTools?.enabled === true', $this->source('Components/Marketplace/ToolServerPage.vue'));
+    }
+
+    #[DataProvider('services')]
+    public function test_the_page_is_told_what_the_owner_has_of_the_service(string $route, string $component, string $key, string $address): void
+    {
+        config(['netsendo.brain_tools.enabled' => true]);
+        $owner = User::factory()->create();
+        $this->withoutVite();
+
+        $this->actingAs($owner)->get(route($route))->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('service.key', $key)
+            ->where('service.connection', null));
+
+        $connection = BrainConnection::create([
+            'user_id' => $owner->id,
+            'name' => 'Mine',
+            'url' => $address,
+            'auth' => 'oauth',
+            'status' => 'connected',
+        ]);
+
+        $this->get(route($route))->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('service', [
+                'key' => $key,
+                'name' => config("netsendo.brain_tools.services.{$key}.name"),
+                'connection' => ['id' => $connection->id, 'status' => 'connected'],
+            ]));
+    }
+
+    public function test_only_the_owner_is_told_about_the_connection_and_only_while_tools_are_on(): void
+    {
+        config(['netsendo.brain_tools.enabled' => true]);
+        $owner = User::factory()->create();
+        BrainConnection::create([
+            'user_id' => $owner->id,
+            'name' => 'Telofia',
+            'url' => 'https://telofia.com/api/mcp',
+            'auth' => 'oauth',
+            'status' => 'connected',
+        ]);
+        $this->withoutVite();
+        $untold = fn (AssertableInertia $page) => $page->where('service.key', 'telofia')->where('service.connection', null);
+
+        $this->actingAs(User::factory()->create(['admin_user_id' => $owner->id]))
+            ->get(route('marketplace.telofia'))->assertOk()->assertInertia($untold);
+
+        config(['netsendo.brain_tools.enabled' => false]);
+        $this->actingAs($owner)->get(route('marketplace.telofia'))->assertOk()->assertInertia($untold);
+    }
+
+    public function test_the_tools_page_offers_the_services_and_opens_the_tools_after_the_sign_in(): void
+    {
+        $page = $this->source('Pages/Brain/Tools/Index.vue');
+
+        $this->assertStringContainsString('<ServiceConnect', $page);
+        // The return from a service's sign-in page names the connection whose tools to show
+        $this->assertStringContainsString('.get("review")', $page);
+        // The state of the services is asked for again with the rest of the page
+        $this->assertStringContainsString('only: ["connections", "services", ', $page);
+    }
+
+    public function test_every_service_the_panel_connects_is_described_on_the_tools_page(): void
+    {
+        $services = array_keys(config('netsendo.brain_tools.services'));
+
+        $this->assertSame(['aderlo-cloud', 'telofia', 'voxiora', 'stripe'], $services);
+        $this->assertSame('https://mcp.stripe.com', config('netsendo.brain_tools.services.stripe.url'));
+
+        foreach (['en', 'pl', 'de', 'es'] as $language) {
+            $texts = json_decode(file_get_contents(resource_path("js/locales/{$language}.json")), true);
+
+            foreach ($services as $key) {
+                $this->assertNotSame(
+                    '',
+                    trim($texts['brain']['tools']['services']['texts'][$key] ?? ''),
+                    "brain.tools.services.texts.{$key} in {$language}"
+                );
+            }
+        }
     }
 
     public function test_every_text_exists_in_all_four_languages(): void
@@ -108,6 +205,7 @@ class MarketplaceToolServersTest extends TestCase
         $files = [
             'Components/Marketplace/ToolServerPage.vue',
             'Components/Marketplace/VoiceAssistantPage.vue',
+            'Components/Brain/Tools/ServiceConnect.vue',
             'Pages/Marketplace/AderloCloud.vue',
         ];
 

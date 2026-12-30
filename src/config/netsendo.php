@@ -135,6 +135,16 @@ return [
         'max_tools_per_connection' => 200,
         'max_definition_bytes' => 65536,
 
+        // Services the panel connects with one button (their Marketplace pages and Brain → Tools).
+        // The owner signs in on the service's own page; the address never comes from the browser.
+        'services' => [
+            'aderlo-cloud' => ['name' => 'Aderlo Cloud', 'url' => 'https://aderlo.cloud/api/mcp'],
+            'telofia' => ['name' => 'Telofia', 'url' => 'https://telofia.com/api/mcp'],
+            'voxiora' => ['name' => 'Voxiora', 'url' => 'https://voxiora.com/api/mcp'],
+            // Tools for Brain only. Payments and sales are connected under Settings → Stripe.
+            'stripe' => ['name' => 'Stripe', 'url' => 'https://mcp.stripe.com'],
+        ],
+
         // Brain using the tools itself. The owner can change the limits of a task and of a day.
         'operator' => [
             'task_rounds' => 15,

@@ -49,6 +49,7 @@ class PanelTranslationsTest extends TestCase
         'js/Components/Crm/SendEmailModal.vue',
         'js/Pages/Brain/Tools/Index.vue',
         'js/Components/Brain/Tools/AddConnectionDialog.vue',
+        'js/Components/Brain/Tools/ServiceConnect.vue',
         'js/Components/Brain/Tools/ToolReview.vue',
         'js/Components/Brain/Tools/TryToolDialog.vue',
         'js/Components/Brain/Tools/requests.js',
