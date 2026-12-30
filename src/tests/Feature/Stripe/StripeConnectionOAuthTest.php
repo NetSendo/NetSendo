@@ -2,10 +2,12 @@
 
 namespace Tests\Feature\Stripe;
 
+use App\Jobs\ImportStripeHistory;
 use App\Models\Setting;
 use App\Models\StripeConnection;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Stripe\Concerns\TalksToStripe;
@@ -27,6 +29,7 @@ class StripeConnectionOAuthTest extends TestCase
         parent::setUp();
 
         config(['services.stripe' => []]);
+        Bus::fake([ImportStripeHistory::class]);
         $this->owner = User::factory()->create();
         Setting::create(['key' => 'stripe_client_id', 'value' => 'ca_1']);
         Setting::create(['key' => 'stripe_platform_secret_key', 'value' => Crypt::encryptString('sk_test_platform')]);

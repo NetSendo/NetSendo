@@ -190,6 +190,20 @@ class StripeTransaction extends Model implements LedgerTransaction, TwinsWithOrd
                 : null,
             countedElsewhere: $this->counted_in_revenue_event_id !== null,
             mayTwinWithOrder: $this->stripe_product_id === null,
+            refundFromHistory: $returned > 0 && ($this->metadata['refund_from_history'] ?? false) === true,
+        );
+    }
+
+    /** Keep when the last money was returned, by a refund or a lost dispute. The caller saves. */
+    public function noteReturn(CarbonInterface $at, bool $fromHistory): void
+    {
+        $metadata = $this->metadata ?? [];
+        unset($metadata['refund_from_history']);
+
+        $this->metadata = array_merge(
+            $metadata,
+            ['refunded_at' => $at->toISOString()],
+            $fromHistory ? ['refund_from_history' => true] : []
         );
     }
 

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Stripe;
 
+use App\Jobs\ImportStripeHistory;
 use App\Models\RevenueEvent;
 use App\Models\Setting;
 use App\Models\StripeConnection;
@@ -9,6 +10,7 @@ use App\Models\StripeTransaction;
 use App\Models\User;
 use App\Services\Stripe\StripeConnections;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -35,6 +37,7 @@ class StripeConnectionSettingsTest extends TestCase
 
         $this->withoutVite();
         config(['services.stripe' => []]);
+        Bus::fake([ImportStripeHistory::class]);
         $this->owner = User::factory()->create();
     }
 

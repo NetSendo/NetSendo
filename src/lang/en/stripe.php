@@ -17,6 +17,8 @@ return [
     'events_manual_oauth' => 'With "Sign in with Stripe" the event delivery is set up by hand: add it at Stripe with the address of this connection and copy its signing secret here.',
     'events_manual_permission' => 'This key may not set up event deliveries. Give it write access to "Webhook Endpoints", or add the delivery yourself at Stripe.',
     'events_ready' => 'Stripe will send the events of this account to NetSendo.',
+    'history_done' => 'The payments of this Stripe account from before it was connected are already here.',
+    'history_started' => 'The earlier payments of this Stripe account are being read. For a large account this can take a while.',
     'invalid_api_key' => 'Stripe does not accept this key. Check that it was copied in full and has not been revoked.',
     'key_account_unreadable' => 'To replace the key, NetSendo has to confirm that the new one belongs to this Stripe account. Allow the key to read the account\'s data, or use a standard key (sk_).',
     'key_cannot_read' => 'This key may not read :what. Without that, payments would wait without being booked. Allow it, or use a standard key (sk_).',

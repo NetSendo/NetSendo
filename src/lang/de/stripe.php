@@ -17,6 +17,8 @@ return [
     'events_manual_oauth' => 'Bei der Anmeldung über Stripe wird der Ereignisempfang von Hand eingerichtet: Legen Sie ihn bei Stripe mit der Adresse dieser Verbindung an und kopieren Sie sein Signatur-Geheimnis hierher.',
     'events_manual_permission' => 'Dieser Schlüssel darf keinen Ereignisempfang einrichten. Geben Sie ihm Schreibzugriff auf „Webhook Endpoints“ oder legen Sie den Empfang selbst bei Stripe an.',
     'events_ready' => 'Stripe sendet die Ereignisse dieses Kontos an NetSendo.',
+    'history_done' => 'Die früheren Zahlungen dieses Stripe-Kontos sind bereits übernommen.',
+    'history_started' => 'Die früheren Zahlungen dieses Stripe-Kontos werden abgerufen. Bei einem großen Konto kann das eine Weile dauern.',
     'invalid_api_key' => 'Stripe akzeptiert diesen Schlüssel nicht. Prüfen Sie, ob er vollständig kopiert und nicht widerrufen wurde.',
     'key_account_unreadable' => 'Um den Schlüssel zu ersetzen, muss NetSendo bestätigen können, dass der neue zu diesem Stripe-Konto gehört. Erlauben Sie dem Schlüssel, die Kontodaten zu lesen, oder verwenden Sie einen Standardschlüssel (sk_).',
     'key_cannot_read' => 'Dieser Schlüssel darf Folgendes nicht lesen: :what. Ohne diese Berechtigung blieben Zahlungen ungebucht liegen. Erlauben Sie es oder verwenden Sie einen Standardschlüssel (sk_).',

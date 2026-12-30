@@ -17,6 +17,8 @@ return [
     'events_manual_oauth' => 'Przy logowaniu przez Stripe odbiór zdarzeń ustawia się ręcznie: dodaj go w Stripe z adresem tego połączenia i skopiuj tutaj jego „Sekret odbioru zdarzeń”.',
     'events_manual_permission' => 'Ten klucz nie może ustawiać odbioru zdarzeń. Daj mu uprawnienie do zapisu w „Webhook Endpoints” albo dodaj odbiór samodzielnie w Stripe.',
     'events_ready' => 'Stripe będzie wysyłać zdarzenia tego konta do NetSendo.',
+    'history_done' => 'Wcześniejsze płatności z tego konta Stripe są już pobrane.',
+    'history_started' => 'Trwa pobieranie wcześniejszych płatności z tego konta Stripe. Przy dużym koncie może to chwilę potrwać.',
     'invalid_api_key' => 'Stripe nie przyjmuje tego klucza. Sprawdź, czy jest skopiowany w całości i nie został unieważniony.',
     'key_account_unreadable' => 'Żeby zmienić klucz, NetSendo musi potwierdzić, że nowy należy do tego konta Stripe. Pozwól kluczowi odczytywać dane konta albo użyj zwykłego klucza (sk_).',
     'key_cannot_read' => 'Ten klucz nie może odczytywać: :what. Bez tego płatności czekałyby niezaksięgowane. Daj mu to uprawnienie albo użyj zwykłego klucza (sk_).',

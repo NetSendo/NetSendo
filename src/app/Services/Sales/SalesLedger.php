@@ -98,7 +98,8 @@ class SalesLedger
                 $sale,
                 (string) $facts->refundedMinor,
                 $facts->refundedAt ?? now(),
-                fn (int $booked) => $facts->refundedMinor - $booked
+                fn (int $booked) => $facts->refundedMinor - $booked,
+                $facts->refundFromHistory
             );
             if ($refund) {
                 $created[] = $refund;
@@ -379,12 +380,17 @@ class SalesLedger
     /**
      * @param Closure(int): int $due amount to refund, given what is booked as refunded already
      */
-    private function bookRefund(RevenueEvent $sale, string $refundKey, CarbonInterface $at, Closure $due): ?RevenueEvent
-    {
+    private function bookRefund(
+        RevenueEvent $sale,
+        string $refundKey,
+        CarbonInterface $at,
+        Closure $due,
+        bool $fromHistory = false
+    ): ?RevenueEvent {
         // Retried: on MySQL the locking read of a sale without refunds locks the gap up to the
         // next refunded sale, so any two first refunds at the same moment can deadlock. Inside
         // an outer transaction only that one can retry, so it needs attempts too.
-        return DB::transaction(function () use ($sale, $refundKey, $at, $due) {
+        return DB::transaction(function () use ($sale, $refundKey, $at, $due, $fromHistory) {
             // One refund of a sale at a time. The refunds are read with a lock too: inside
             // an outer transaction a plain read on MySQL may miss the ones just committed.
             $sale = RevenueEvent::whereKey($sale->id)->lockForUpdate()->firstOrFail();
@@ -405,6 +411,7 @@ class SalesLedger
                     'refund_of_id' => $sale->id,
                     'amount' => -$amount,
                     'occurred_at' => $this->local($at),
+                    'from_history' => $fromHistory,
                 ]);
             } catch (UniqueConstraintViolationException) {
                 return null; // this refund is in the ledger already

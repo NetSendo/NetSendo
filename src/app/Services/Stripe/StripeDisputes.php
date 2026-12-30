@@ -41,12 +41,17 @@ class StripeDisputes
      * The caller holds the lock of the connection.
      *
      * @param int|null $reportedAt when the dispute was in this state, the time of the event
+     * @param bool $fromHistory read from the past of the account
      *
      * @throws ApiErrorException when Stripe cannot be asked now
      * @throws StripeConnectionUnusable when Stripe has to be asked and there is no key
      */
-    public function record(StripeConnection $connection, StripeObject $dispute, ?int $reportedAt = null): EventOutcome
-    {
+    public function record(
+        StripeConnection $connection,
+        StripeObject $dispute,
+        ?int $reportedAt = null,
+        bool $fromHistory = false
+    ): EventOutcome {
         $at = Carbon::createFromTimestamp($reportedAt ?? time())->setTimezone(config('app.timezone'));
         $chargeId = is_string($dispute->charge ?? null) ? $dispute->charge : ($dispute->charge->id ?? null);
         if ($chargeId === null) {
@@ -74,7 +79,7 @@ class StripeDisputes
 
         $status = $dispute->status ?? null;
         if ($status === self::LOST) {
-            return $this->lose($connection, $transaction, $dispute, $at);
+            return $this->lose($connection, $transaction, $dispute, $at, $fromHistory);
         }
         if (in_array($status, self::WON, true)) {
             return $this->close($connection, $transaction, $dispute, $at, 'won');
@@ -90,11 +95,12 @@ class StripeDisputes
         StripeConnection $connection,
         StripeTransaction $transaction,
         StripeObject $dispute,
-        Carbon $at
+        Carbon $at,
+        bool $fromHistory
     ): EventOutcome {
         $accountOwnerId = User::accountUserIdsOf($connection->user_id)[0];
 
-        return DB::transaction(function () use ($connection, $transaction, $dispute, $at, $accountOwnerId) {
+        return DB::transaction(function () use ($connection, $transaction, $dispute, $at, $fromHistory, $accountOwnerId) {
             $this->ledger->lockAccount($accountOwnerId);
             $transaction = StripeTransaction::whereKey($transaction->id)->lockForUpdate()->firstOrFail();
 
@@ -107,7 +113,7 @@ class StripeDisputes
             $lost = min(array_sum($disputes), $transaction->amount - $transaction->amount_refunded);
             if ($lost > $transaction->dispute_lost_amount) {
                 $transaction->dispute_lost_amount = $lost;
-                $transaction->metadata = array_merge($transaction->metadata, ['refunded_at' => $at->toISOString()]);
+                $transaction->noteReturn($at, $fromHistory);
             }
             $transaction->save();
             $this->ledger->syncTransaction($transaction);

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\ImportStripeHistory;
 use App\Models\StripeConnection;
 use App\Services\Stripe\StripeConnections;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -96,6 +97,8 @@ class StripeOAuthController extends Controller
             // Connected by another NetSendo account of this installation
             return $this->back('error', 'stripe.connection_duplicate');
         }
+
+        ImportStripeHistory::dispatch($connection->id);
 
         return $this->back('success', 'stripe.oauth_connected');
     }

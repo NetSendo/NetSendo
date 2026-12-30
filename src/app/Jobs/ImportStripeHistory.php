@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\StripeConnection;
+use App\Services\Stripe\StripeHistoryImport;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use PDOException;
+use Stripe\Exception\RateLimitException;
+use Throwable;
+
+/**
+ * Imports the history of a Stripe connection, one at a time for a connection.
+ *
+ * One run stays under the queue's retry_after (90 s by default) and queues the
+ * next one while there is more to read.
+ */
+class ImportStripeHistory implements ShouldQueue, ShouldBeUnique
+{
+    use Queueable;
+
+    private const RATE_LIMIT_WAIT_SECONDS = 60;
+
+    /** Only waiting for Stripe's rate limit gets this far: an error counts in maxExceptions. */
+    public $tries = 100;
+
+    public $maxExceptions = 3;
+
+    public $backoff = 60;
+
+    public $timeout = 85;
+
+    /** A worker that died does not block the import for longer. */
+    public $uniqueFor = 3600;
+
+    public function __construct(
+        public int $connectionId,
+    ) {}
+
+    public function uniqueId(): string
+    {
+        return (string) $this->connectionId;
+    }
+
+    public function handle(StripeHistoryImport $import): void
+    {
+        $connection = StripeConnection::active()->find($this->connectionId);
+        if (!$connection) {
+            return;
+        }
+
+        try {
+            $finished = $import->run($connection);
+        } catch (RateLimitException) {
+            $this->release(self::RATE_LIMIT_WAIT_SECONDS);
+
+            return;
+        } catch (PDOException) {
+            // The queue logs what it gets, and a database error quotes the values, the buyer's address among them
+            throw new PDOException("The history of Stripe connection {$this->connectionId} could not be stored.");
+        }
+
+        if (!$finished) {
+            // A chained job is queued after this one gave its unique lock back
+            $this->prependToChain(new self($this->connectionId));
+        }
+    }
+
+    public function failed(?Throwable $e): void
+    {
+        // Past the model, like the import itself does it
+        StripeConnection::active()
+            ->whereKey($this->connectionId)
+            ->toBase()
+            ->update([
+                'history_state' => StripeConnection::HISTORY_FAILED,
+                // The class only: a message can quote the buyer's address
+                'history_error' => $e ? mb_substr(class_basename($e), 0, 60) : null,
+            ]);
+    }
+}

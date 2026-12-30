@@ -12,6 +12,7 @@ use App\Models\SalesReactionItem;
 use App\Services\Sales\BuyerMatcher;
 use App\Services\Sales\ReactionItems;
 use App\Services\Sales\SalesLedger;
+use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -68,6 +69,7 @@ class StripePayments
     /**
      * Store a charge, or bring its stored payment up to date.
      *
+     * @param bool $fromHistory read from the past of the account: a refund is dated when it was made
      * @param string|null $apiVersion the version of Stripe's API the charge is written in, null for the current one
      * @return StripeTransaction|null null when the charge is not a sale of this connection.
      *                                wasRecentlyCreated says whether it is new, and
@@ -123,7 +125,7 @@ class StripePayments
             : $identifiers + $this->describeCharge($connection, $charge, $invoice, $identifiers['paid_at'], $fromHistory);
 
         $accountOwnerId = User::accountUserIdsOf($connection->user_id)[0];
-        $transaction = DB::transaction(function () use ($connection, $charge, $apiVersion, $invoice, $identifiers, $values, $accountOwnerId) {
+        $transaction = DB::transaction(function () use ($connection, $charge, $fromHistory, $apiVersion, $invoice, $identifiers, $values, $accountOwnerId) {
             $this->ledger->lockAccount($accountOwnerId);
 
             // Searched again: Stripe may have answered so slowly that the checkout session of
@@ -141,7 +143,7 @@ class StripePayments
             foreach ($identifiers as $column => $value) {
                 $transaction->$column ??= $value;
             }
-            $this->raiseRefund($transaction, $charge, $apiVersion);
+            $this->raiseRefund($transaction, $charge, $apiVersion, $fromHistory);
             $transaction->save();
             $this->ledger->syncTransaction($transaction);
             if ($transaction->wasRecentlyCreated) {
@@ -428,8 +430,12 @@ class StripePayments
      * Stripe gives the sum of all refunds of the charge so far. An older event
      * may come later, so the stored sum only grows.
      */
-    private function raiseRefund(StripeTransaction $transaction, StripeObject $charge, ?string $apiVersion): void
-    {
+    private function raiseRefund(
+        StripeTransaction $transaction,
+        StripeObject $charge,
+        ?string $apiVersion,
+        bool $fromHistory
+    ): void {
         $refunded = (int) ($charge->amount_refunded ?? 0);
         if ($apiVersion !== null && substr($apiVersion, 0, 10) < self::RELEASE_IS_NO_REFUND_SINCE) {
             // What was authorised and not captured was never paid, so it was not given back either
@@ -447,8 +453,45 @@ class StripePayments
         }
         $transaction->metadata = array_merge($transaction->metadata ?? [], [
             'refund_id' => $charge->refunds->data[0]->id ?? null,
-            'refunded_at' => now()->toISOString(),
         ]);
+        $transaction->noteReturn($fromHistory ? $this->lastRefundAt($transaction, $charge) : now(), $fromHistory);
+    }
+
+    /** When the newest refund of the charge was made; without the list of them, when the charge was. */
+    private function lastRefundAt(StripeTransaction $transaction, StripeObject $charge): CarbonInterface
+    {
+        $times = [];
+        foreach ($charge->refunds->data ?? [] as $refund) {
+            // The sum of the charge does not hold the ones that came to nothing
+            if (!in_array($refund->status ?? null, ['failed', 'canceled'], true)) {
+                $times[] = $refund->created ?? 0;
+            }
+        }
+        $newest = max([0, ...$times]);
+
+        return $newest > 0 ? Carbon::createFromTimestamp($newest) : $transaction->paid_at;
+    }
+
+    /**
+     * A renewal without a product is for what the oldest known payment of its
+     * subscription was for, and belongs to who sold that.
+     */
+    public function inheritFromFirstPayment(StripeTransaction $renewal): void
+    {
+        if (
+            $renewal->stripe_product_id !== null
+            || $renewal->payment_kind !== RevenueEvent::PAYMENT_SUBSCRIPTION_RENEWAL
+            || !($first = $renewal->earlierPaymentOfSubscription())
+        ) {
+            return;
+        }
+
+        $renewal->stripe_product_id = $first->stripe_product_id;
+        if ($renewal->user_id !== $first->user_id) {
+            $renewal->user_id = $first->user_id;
+            $renewal->subscriber_id = $this->buyers->match($renewal->user_id, $renewal->customer_email);
+        }
+        $renewal->unsetRelation('product')->save();
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\ImportStripeHistory;
 use App\Models\StripeConnection;
 use App\Models\User;
 use App\Services\Stripe\StripeConnections;
@@ -70,6 +71,7 @@ class StripeConnectionController extends Controller
 
         $this->save($connection);
         $events = $setup->ensure($connection);
+        ImportStripeHistory::dispatch($connection->id);
 
         return redirect()->route('settings.stripe.index')
             ->with('success', __('stripe.connection_added') . ' ' . $this->eventsMessage($events));
@@ -89,6 +91,24 @@ class StripeConnectionController extends Controller
             $events['state'] === StripeWebhookSetup::READY ? 'success' : 'error',
             $this->eventsMessage($events)
         );
+    }
+
+    /**
+     * Reads the payments from before the connection, from the start or from where
+     * an import stopped. One that is finished does not run again.
+     */
+    public function history(StripeConnection $connection): RedirectResponse
+    {
+        $this->authorize('update', $connection);
+        $this->requireActive($connection);
+
+        if ($connection->history_state === StripeConnection::HISTORY_DONE) {
+            return $this->done('stripe.history_done');
+        }
+
+        ImportStripeHistory::dispatch($connection->id);
+
+        return $this->done('stripe.history_started');
     }
 
     /**

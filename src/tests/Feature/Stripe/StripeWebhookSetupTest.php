@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Stripe;
 
+use App\Jobs\ImportStripeHistory;
 use App\Models\StripeConnection;
 use App\Models\StripeEvent;
 use App\Models\StripeTransaction;
@@ -9,6 +10,7 @@ use App\Models\User;
 use App\Services\Stripe\StripeEventTypes;
 use App\Services\Stripe\StripeWebhookSetup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -53,6 +55,7 @@ class StripeWebhookSetupTest extends TestCase
         parent::setUp();
 
         config(['services.stripe' => []]);
+        Bus::fake([ImportStripeHistory::class]);
         $this->siteAt('https://crm.example.com');
         $this->owner = User::factory()->create();
     }

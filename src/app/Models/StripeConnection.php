@@ -16,6 +16,10 @@ class StripeConnection extends Model
     public const MODE_API_KEY = 'api_key';
     public const MODE_OAUTH = 'oauth';
 
+    public const HISTORY_RUNNING = 'running';
+    public const HISTORY_DONE = 'done';
+    public const HISTORY_FAILED = 'failed';
+
     private const DASHBOARD_URL = 'https://dashboard.stripe.com/';
 
     // The column defaults are not read back after create().
