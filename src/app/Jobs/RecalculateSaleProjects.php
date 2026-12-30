@@ -18,6 +18,9 @@ class RecalculateSaleProjects implements ShouldBeUniqueUntilProcessing, ShouldQu
 {
     use Queueable;
 
+    /** A worker may be restarted in mid-run, and settling a sale twice changes nothing. */
+    public $tries = 3;
+
     public $timeout = 85;
 
     /** A job lost with its queue must not keep the next one out for ever. */

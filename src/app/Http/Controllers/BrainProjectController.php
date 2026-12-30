@@ -116,7 +116,7 @@ class BrainProjectController extends Controller
         $project = $this->ownProject($request, $id);
 
         return response()->json([
-            'assigned' => $this->resources->assigned($project),
+            'assigned' => $this->resources->assignedExisting($project),
             'options' => $this->resources->options($project),
         ]);
     }
@@ -135,7 +135,7 @@ class BrainProjectController extends Controller
 
         return response()->json([
             'project' => self::present($project),
-            'assigned' => $this->resources->assigned($project),
+            'assigned' => $this->resources->assignedExisting($project),
         ]);
     }
 

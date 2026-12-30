@@ -9,7 +9,9 @@ use App\Models\AiBrainSettings;
 use App\Models\AiGoal;
 use App\Models\BrainProject;
 use App\Models\Message;
+use App\Models\PolarProduct;
 use App\Models\RevenueEvent;
+use App\Models\TpayProduct;
 use App\Models\User;
 use App\Services\Brain\Projects\ProjectResources;
 use App\Services\Brain\Projects\SaleProject;
@@ -141,7 +143,15 @@ class SaleRecalculationTest extends TestCase
         $this->resources->sync($gapli, 'list', []);
         Queue::assertNothingPushed();
 
-        foreach (['list' => $list->id, 'stripe_product' => $product->id] as $type => $id) {
+        $priced = ['user_id' => $this->user->id, 'name' => 'Course', 'price' => 1000, 'currency' => 'PLN'];
+        $ids = [
+            'list' => $list->id,
+            'stripe_product' => $product->id,
+            'polar_product' => PolarProduct::create($priced)->id,
+            'tpay_product' => TpayProduct::create($priced)->id,
+        ];
+
+        foreach ($ids as $type => $id) {
             $this->freshQueue();
             $this->resources->sync($gapli, $type, [$id]);
             Queue::assertPushed(RecalculateSaleProjects::class, 1);
@@ -170,6 +180,8 @@ class SaleRecalculationTest extends TestCase
         $this->assertSame((string) $this->user->id, $job->uniqueId());
         // A run that carries on where one stopped must not keep a new save from getting its own
         $this->assertNotSame($job->uniqueId(), (new RecalculateSaleProjects($this->user->id, 500))->uniqueId());
+        // A worker restart in mid-run must not leave the history half done
+        $this->assertSame(3, $job->tries);
     }
 
     public function test_the_job_is_not_dispatched_before_the_commit_or_after_a_rollback(): void
@@ -221,6 +233,54 @@ class SaleRecalculationTest extends TestCase
         $rest = app(SaleProject::class)->recalculateFrom($this->user->id, $first['next']);
         $this->assertSame(['changed' => 2, 'next' => null], $rest);
         $this->assertSame($gapli->id, $sales[2]->fresh()->brain_project_id);
+    }
+
+    public function test_a_run_that_is_out_of_time_queues_the_next_and_that_one_finishes(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $sales = [$this->saleIn($gapli), $this->saleIn($gapli), $this->saleIn($gapli)];
+        RevenueEvent::query()->update(['brain_project_id' => null]);
+        // The first write of the run takes more than the run has
+        $slow = true;
+        DB::listen(function ($query) use (&$slow) {
+            if ($slow && str_starts_with($query->sql, 'update') && str_contains($query->sql, 'revenue_events')) {
+                $slow = false;
+                $this->travel(61)->seconds();
+            }
+        });
+        $this->freshQueue();
+
+        app()->call([new RecalculateSaleProjects($this->user->id), 'handle']);
+
+        $this->assertNull($sales[1]->fresh()->brain_project_id);
+        $next = Queue::pushed(RecalculateSaleProjects::class);
+        $this->assertSame([[$this->user->id, $sales[0]->id]], $next->map(fn ($job) => [$job->userId, $job->afterId])->all());
+
+        app()->call([$next->first(), 'handle']);
+
+        $this->assertSame(
+            [$gapli->id, $gapli->id, $gapli->id],
+            array_map(fn (RevenueEvent $sale) => $sale->fresh()->brain_project_id, $sales),
+        );
+        Queue::assertPushed(RecalculateSaleProjects::class, 1);
+    }
+
+    public function test_the_resources_endpoints_do_not_name_what_is_deleted(): void
+    {
+        $gapli = $this->project('GAPLI');
+        [$deleted, $kept] = [$this->listIn($gapli, 'Old'), $this->listIn($gapli, 'Kept')];
+        $deleted->delete();
+        $this->actingAs($this->user);
+
+        $assigned = $this->getJson(route('brain.api.projects.resources', $gapli->id))->assertOk()->json('assigned');
+        $this->assertSame([$kept->id], $assigned['list']);
+
+        $this->freshQueue();
+        $this->putJson(route('brain.api.projects.resources.update', $gapli->id), $assigned)
+            ->assertOk()
+            ->assertJsonPath('assigned', $assigned);
+        Queue::assertNothingPushed();
+        $this->assertSame([$deleted->id, $kept->id], $this->resources->ids($gapli, 'list'));
     }
 
     public function test_a_failing_row_does_not_stop_the_run(): void

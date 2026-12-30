@@ -31,7 +31,7 @@ const figures = computed(() => {
         {
             key: "revenue",
             label: t("brain.projects.results.revenue"),
-            value: revenueText(revenue, locale.value) || "—",
+            value: revenueText(revenue, locale.value, { exact: true }) || "—",
             caption: revenue.length ? t("brain.projects.results.refunds_taken_off") : t("brain.projects.stats.no_sales"),
         },
         { key: "sales", label: t("brain.projects.results.sales"), value: sales_30d },

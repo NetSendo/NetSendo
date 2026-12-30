@@ -82,6 +82,21 @@ final class ProjectResources
     }
 
     /**
+     * assigned() without what has been deleted since, for a client: such an id matches no option
+     * and cannot be unticked. The stored assignment stays.
+     *
+     * @return array<string, int[]>
+     */
+    public function assignedExisting(BrainProject $project): array
+    {
+        return collect($this->assigned($project))
+            ->map(fn (array $ids, string $type) => $ids === []
+                ? []
+                : array_values(array_intersect($ids, $this->owned((int) $project->user_id, $type, $ids))))
+            ->all();
+    }
+
+    /**
      * Makes these the project's resources of one type. Ids that are not the user's are dropped.
      *
      * A deleted list or product stays where it is: it is in no picker, so a save cannot mean to
