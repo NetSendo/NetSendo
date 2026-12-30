@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Brain\Projects;
 
+use App\Models\BrainConnection;
 use App\Models\BrainOperatorTask;
 use App\Models\BrainProject;
 use App\Models\BrainProjectResource;
@@ -15,6 +16,7 @@ use App\Services\Brain\Operator\Internal\InternalTools;
 use App\Services\Brain\Operator\ToolboxBuilder;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectResources;
+use App\Services\Brain\Tools\Enums\ToolLevel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -202,6 +204,57 @@ PROMPT;
             "--- END PROJECT ---\nContact lists of this project: Kept list\n".self::OTHERS,
             $this->startIn($gapli)->system_prompt,
         );
+    }
+
+    public function test_only_what_the_task_can_use_is_named(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $this->resources()->sync($gapli, 'mailbox', [
+            $this->mailbox('active@gapli.example')->id,
+            $this->mailbox('inactive@gapli.example', ['is_active' => false])->id,
+        ]);
+        $paused = $this->serverWithTool('Paused server', ['paused_at' => now()]);
+        $broken = $this->serverWithTool('Broken server', ['status' => 'error']);
+        $off = $this->serverWithTool('Server with its tools off', level: ToolLevel::Off);
+        $empty = $this->connection('Server without tools');
+        $this->resources()->sync($gapli, 'connection', [$this->connection->id, $paused->id, $broken->id, $off->id, $empty->id]);
+
+        $this->assertStringContainsString(
+            "--- END PROJECT ---\nMailboxes of this project: active@gapli.example\nTool servers of this project: Mail\n".self::OTHERS,
+            $this->startIn($gapli)->system_prompt,
+        );
+    }
+
+    public function test_a_line_with_nothing_usable_is_left_out(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $this->resources()->sync($gapli, 'mailbox', [$this->mailbox('inactive@gapli.example', ['is_active' => false])->id]);
+        $this->resources()->sync($gapli, 'connection', [$this->serverWithTool('Paused server', ['paused_at' => now()])->id]);
+
+        $this->assertSame(
+            self::TEXT_OF_BEFORE."\n\n--- PROJECT: GAPLI ---\n--- END PROJECT ---\n".self::OTHERS,
+            $this->startIn($gapli)->system_prompt,
+        );
+    }
+
+    public function test_the_count_of_the_rest_leaves_the_unusable_out(): void
+    {
+        $gapli = $this->project('GAPLI');
+        $ids = array_map(
+            fn (int $number) => $this->mailbox(sprintf('box%02d@gapli.example', $number), ['is_active' => $number <= 31])->id,
+            range(1, 33),
+        );
+        $this->resources()->sync($gapli, 'mailbox', $ids);
+
+        $this->assertStringContainsString("box30@gapli.example (+ 1 more)\n", $this->startIn($gapli)->system_prompt);
+    }
+
+    private function serverWithTool(string $name, array $attributes = [], ToolLevel $level = ToolLevel::Read): BrainConnection
+    {
+        $connection = $this->connection($name, $attributes);
+        $connection->tools()->create(['name' => 'look', 'definition_hash' => str_repeat('c', 64), 'level' => $level]);
+
+        return $connection;
     }
 
     public function test_the_text_of_a_running_task_does_not_change_with_its_project(): void
