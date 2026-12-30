@@ -247,6 +247,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
     Route::prefix('brain')->name('brain.')->group(function () {
         Route::get('/', [\App\Http\Controllers\BrainPageController::class, 'index'])->name('index');
         Route::get('/settings', [\App\Http\Controllers\BrainPageController::class, 'settings'])->name('settings');
+        Route::get('/knowledge', [\App\Http\Controllers\BrainPageController::class, 'knowledge'])->name('knowledge');
         Route::get('/monitor', [\App\Http\Controllers\BrainPageController::class, 'monitor'])->name('monitor');
         Route::get('/guide', [\App\Http\Controllers\BrainPageController::class, 'guide'])->name('guide');
 

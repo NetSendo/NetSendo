@@ -114,6 +114,7 @@ export function buildNavigation(t, { isAdmin = false, counts = {}, brainTools = 
             items: [
                 { label: t("brain.chat"), href: route("brain.index"), match: ["brain.index"] },
                 { label: t("brain.projects.nav"), href: route("brain.projects.index"), match: ["brain.projects.*"] },
+                { label: t("brain.knowledge.nav"), href: route("brain.knowledge"), match: ["brain.knowledge"] },
                 { label: t("brain.monitor_label"), href: route("brain.monitor"), match: ["brain.monitor"] },
                 { label: t("brain.tools.nav"), href: route("brain.tools.index"), match: ["brain.tools.*"], gold: "brain_external_tools", hidden: !brainTools },
                 { label: t("brain.settings_label"), href: route("brain.settings"), match: ["brain.settings"] },

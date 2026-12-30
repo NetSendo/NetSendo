@@ -9866,6 +9866,35 @@
                 "reindex_queued": "Przeliczanie ruszyło w tle",
                 "active": "Aktywne",
                 "content_limit": "Maks. {limit} znaków"
+            },
+            "nav": "Baza wiedzy",
+            "subtitle": "Co Brain wie o każdym z Twoich projektów.",
+            "open": "Otwórz Bazę wiedzy",
+            "moved": "Baza wiedzy ma teraz własną zakładkę w menu Braina. Wiedzę dodajesz tam w projekcie, którego dotyczy.",
+            "of_project": "Wiedza projektu {name}",
+            "to_project": "Przejdź do projektu {name}",
+            "contents": {
+                "title": "Spis treści",
+                "text": "Wiedza należy do projektu. Wybierz projekt, żeby zobaczyć jego wpisy i dodać nowe, albo znajdź wpis po słowach.",
+                "entries": "Wpisy: {count}",
+                "more": "i jeszcze {count}",
+                "empty": "Ten projekt nie ma jeszcze wiedzy. Otwórz go i dodaj pierwszy wpis.",
+                "archived": "Projekt w archiwum. Wpisy można czytać i przenosić do innego projektu."
+            },
+            "shared": {
+                "title": "Wspólna wiedza",
+                "text": "Wpisy bez projektu. Brain korzysta z nich w każdym projekcie.",
+                "hint": "Ze wspólnej wiedzy Brain korzysta w każdym projekcie. Wpisy, które dotyczą jednej firmy, przenieś do jej projektu: zaznacz je i wybierz „Przenieś do projektu”."
+            },
+            "search": {
+                "placeholder": "Szukaj we wszystkich wpisach",
+                "found": "Znalezione wpisy: {count}",
+                "first": "Pierwsze {shown} z {count} znalezionych wpisów. Dopisz słowo, żeby zawęzić."
+            },
+            "no_projects": {
+                "title": "Podziel wiedzę na projekty",
+                "text": "Gdy prowadzisz kilka firm albo marek, utwórz dla każdej projekt. Każdy projekt ma wtedy własną wiedzę, a Brain nie miesza ich ze sobą.",
+                "open": "Otwórz projekty"
             }
         },
         "monitor_label": "Monitor",
@@ -10551,7 +10580,10 @@
                     "completed": "Wykonany",
                     "failed": "Nieudany",
                     "cancelled": "Anulowany"
-                }
+                },
+                "goal_added": "Cel dodany do projektu.",
+                "new_goal": "Nowy cel projektu {name}",
+                "goal_note": "Brain pracuje nad celem na listach i z wiedzą tego projektu."
             },
             "autonomous": {
                 "title": "Praca w tle",

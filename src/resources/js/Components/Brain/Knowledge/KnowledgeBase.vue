@@ -13,8 +13,9 @@ import { useKnowledge } from "./useKnowledge";
 
 /**
  * What Brain knows: the entries, the form of an entry and what can be done with the ticked ones.
- * The settings of Brain show all of it, the page of a project (`project`) only what belongs to it.
- * With neither a project nor any active one, nothing about projects is shown.
+ * Without a place it shows all of them. With `project` it shows what belongs to that project, with
+ * `shared` what belongs to none. With neither a project nor any active one, nothing about projects
+ * is shown.
  *
  * The default slot goes between the header and the entries, `title` replaces the heading.
  */
@@ -27,6 +28,10 @@ const props = defineProps({
     projects: { type: Array, default: () => [] },
     // { id, name, archived }
     project: { type: Object, default: null },
+    // Only the entries of no project
+    shared: { type: Boolean, default: false },
+    // The id of an entry to show at once, as a search result links to it
+    openEntry: { type: Number, default: null },
 });
 
 const emit = defineEmits([
@@ -46,7 +51,7 @@ const {
 } = useKnowledge(props, emit, t);
 
 const withProjects = computed(() => props.project !== null || props.projects.length > 0);
-const withFilter = computed(() => props.project === null && props.projects.length > 0);
+const withFilter = computed(() => props.project === null && !props.shared && props.projects.length > 0);
 
 // The server takes no new entry for an archived project
 const canAdd = computed(() => !props.project?.archived);
@@ -58,7 +63,7 @@ const targets = computed(() => props.projects.filter(({ id }) => id !== props.pr
 
 const emptyText = computed(() => {
     if (props.project || typeof filter.value === "number") return t("brain.projects.knowledge.empty_project");
-    if (filter.value === "none") return t("brain.projects.knowledge.empty_shared");
+    if (props.shared || filter.value === "none") return t("brain.projects.knowledge.empty_shared");
 
     return t("brain.knowledge.empty");
 });
@@ -68,7 +73,7 @@ const toggleAddForm = () => {
     adding.failure = null;
 };
 
-const viewing = ref(null);
+const viewing = ref(visible.value.find(({ id }) => id === props.openEntry) ?? null);
 
 const startEdit = (entry) => {
     viewing.value = null;

@@ -9449,6 +9449,35 @@
                 "reindex_queued": "Reindexación iniciada en segundo plano",
                 "active": "Activa",
                 "content_limit": "Máx. {limit} caracteres"
+            },
+            "nav": "Base de conocimiento",
+            "subtitle": "Lo que Brain sabe de cada uno de tus proyectos.",
+            "open": "Abrir la base de conocimiento",
+            "moved": "La base de conocimiento tiene ahora su propia entrada en el menú de Brain. Allí añades el conocimiento en el proyecto al que pertenece.",
+            "of_project": "Conocimiento del proyecto {name}",
+            "to_project": "Ir al proyecto {name}",
+            "contents": {
+                "title": "Índice",
+                "text": "El conocimiento pertenece a un proyecto. Elige un proyecto para ver sus entradas y añadir nuevas, o busca una entrada por sus palabras.",
+                "entries": "Entradas: {count}",
+                "more": "y {count} más",
+                "empty": "Este proyecto aún no tiene conocimiento. Ábrelo y añade la primera entrada.",
+                "archived": "Proyecto archivado. Sus entradas se pueden leer y mover a otro proyecto."
+            },
+            "shared": {
+                "title": "Conocimiento común",
+                "text": "Entradas sin proyecto. Brain las usa en todos los proyectos.",
+                "hint": "Brain usa el conocimiento común en todos los proyectos. Mueve las entradas que tratan de un solo negocio a su proyecto: márcalas y elige «Mover a un proyecto»."
+            },
+            "search": {
+                "placeholder": "Buscar en todas las entradas",
+                "found": "Entradas encontradas: {count}",
+                "first": "Las primeras {shown} de {count} entradas encontradas. Añade una palabra para acotar."
+            },
+            "no_projects": {
+                "title": "Divide tu conocimiento en proyectos",
+                "text": "Si llevas varios negocios o marcas, crea un proyecto para cada uno. Así cada proyecto tiene su propio conocimiento y Brain no los mezcla.",
+                "open": "Abrir proyectos"
             }
         },
         "monitor_label": "Monitor",
@@ -10134,7 +10163,10 @@
                     "completed": "Hecho",
                     "failed": "Fallido",
                     "cancelled": "Cancelado"
-                }
+                },
+                "goal_added": "Objetivo añadido al proyecto.",
+                "new_goal": "Nuevo objetivo del proyecto {name}",
+                "goal_note": "Brain trabaja en el objetivo con las listas y el conocimiento de este proyecto."
             },
             "autonomous": {
                 "title": "Trabajo en segundo plano",

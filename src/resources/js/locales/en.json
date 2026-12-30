@@ -9871,6 +9871,35 @@
                 "reindex_queued": "Re-indexing started in the background",
                 "active": "Active",
                 "content_limit": "Max. {limit} characters"
+            },
+            "nav": "Knowledge base",
+            "subtitle": "What Brain knows about each of your projects.",
+            "open": "Open the knowledge base",
+            "moved": "The knowledge base now has its own entry in the Brain menu. You add knowledge there, in the project it is about.",
+            "of_project": "Knowledge of {name}",
+            "to_project": "Go to the project {name}",
+            "contents": {
+                "title": "Contents",
+                "text": "Knowledge belongs to a project. Choose a project to see its entries and add new ones, or find an entry by its words.",
+                "entries": "Entries: {count}",
+                "more": "and {count} more",
+                "empty": "This project has no knowledge yet. Open it and add the first entry.",
+                "archived": "Archived project. Its entries can be read and moved to another project."
+            },
+            "shared": {
+                "title": "Shared knowledge",
+                "text": "Entries without a project. Brain uses them in every project.",
+                "hint": "Brain uses shared knowledge in every project. Move entries that are about one business to its project: tick them and choose \"Move to project\"."
+            },
+            "search": {
+                "placeholder": "Search all entries",
+                "found": "Entries found: {count}",
+                "first": "The first {shown} of {count} entries found. Add a word to narrow it down."
+            },
+            "no_projects": {
+                "title": "Split your knowledge into projects",
+                "text": "If you run several businesses or brands, create a project for each. Every project then has its own knowledge, and Brain does not mix them.",
+                "open": "Open projects"
             }
         },
         "monitor_label": "Monitor",
@@ -10556,7 +10585,10 @@
                     "completed": "Done",
                     "failed": "Failed",
                     "cancelled": "Cancelled"
-                }
+                },
+                "goal_added": "Goal added to the project.",
+                "new_goal": "New goal of {name}",
+                "goal_note": "Brain works on the goal with this project's lists and knowledge."
             },
             "autonomous": {
                 "title": "Background work",

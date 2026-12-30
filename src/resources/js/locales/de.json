@@ -9098,6 +9098,35 @@
                 "reindex_queued": "Neuindexierung im Hintergrund gestartet",
                 "active": "Aktiv",
                 "content_limit": "Max. {limit} Zeichen"
+            },
+            "nav": "Wissensbasis",
+            "subtitle": "Was Brain über jedes Ihrer Projekte weiß.",
+            "open": "Wissensbasis öffnen",
+            "moved": "Die Wissensbasis hat jetzt einen eigenen Eintrag im Brain-Menü. Wissen fügen Sie dort im passenden Projekt hinzu.",
+            "of_project": "Wissen des Projekts {name}",
+            "to_project": "Zum Projekt {name}",
+            "contents": {
+                "title": "Inhaltsverzeichnis",
+                "text": "Wissen gehört zu einem Projekt. Wählen Sie ein Projekt, um seine Einträge zu sehen und neue hinzuzufügen, oder suchen Sie einen Eintrag nach Wörtern.",
+                "entries": "Einträge: {count}",
+                "more": "und {count} weitere",
+                "empty": "Dieses Projekt hat noch kein Wissen. Öffnen Sie es und fügen Sie den ersten Eintrag hinzu.",
+                "archived": "Archiviertes Projekt. Die Einträge können gelesen und in ein anderes Projekt verschoben werden."
+            },
+            "shared": {
+                "title": "Gemeinsames Wissen",
+                "text": "Einträge ohne Projekt. Brain nutzt sie in jedem Projekt.",
+                "hint": "Gemeinsames Wissen nutzt Brain in jedem Projekt. Verschieben Sie Einträge, die ein einzelnes Unternehmen betreffen, in dessen Projekt: markieren Sie sie und wählen Sie „In Projekt verschieben“."
+            },
+            "search": {
+                "placeholder": "In allen Einträgen suchen",
+                "found": "Gefundene Einträge: {count}",
+                "first": "Die ersten {shown} von {count} gefundenen Einträgen. Ergänzen Sie ein Wort, um einzugrenzen."
+            },
+            "no_projects": {
+                "title": "Teilen Sie Ihr Wissen in Projekte auf",
+                "text": "Wenn Sie mehrere Unternehmen oder Marken führen, legen Sie für jedes ein Projekt an. Jedes Projekt hat dann sein eigenes Wissen, und Brain vermischt sie nicht.",
+                "open": "Projekte öffnen"
             }
         },
         "monitor_label": "Monitor",
@@ -9783,7 +9812,10 @@
                     "completed": "Erledigt",
                     "failed": "Fehlgeschlagen",
                     "cancelled": "Abgebrochen"
-                }
+                },
+                "goal_added": "Ziel zum Projekt hinzugefügt.",
+                "new_goal": "Neues Ziel des Projekts {name}",
+                "goal_note": "Brain arbeitet am Ziel mit den Listen und dem Wissen dieses Projekts."
             },
             "autonomous": {
                 "title": "Arbeit im Hintergrund",

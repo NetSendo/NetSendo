@@ -14,6 +14,7 @@ export function useKnowledge(props, emit, t) {
 
     const visible = computed(() => {
         if (props.project) return entries.value.filter((entry) => entry.project_id === props.project.id);
+        if (props.shared) return entries.value.filter((entry) => (entry.project_id ?? null) === null);
         if (filter.value === "all") return entries.value;
 
         const wanted = filter.value === "none" ? null : filter.value;
