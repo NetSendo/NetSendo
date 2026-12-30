@@ -10,6 +10,7 @@ use App\Services\Stripe\StripeAttention;
 use App\Services\Stripe\StripeConnections;
 use App\Services\Stripe\StripeDisputes;
 use App\Services\Stripe\StripeEventJournal;
+use App\Services\Stripe\StripeEventTypes;
 use App\Services\Stripe\StripePayments;
 use App\Services\Stripe\StripeServices;
 use App\Services\Stripe\StripeSideEffects;
@@ -155,62 +156,43 @@ class StripeController extends Controller
         $object = $event->data->object;
         $objectId = $object->id ?? null;
 
-        switch ($event->type) {
-            case 'checkout.session.completed':
-            case 'checkout.session.async_payment_succeeded':
+        if (!in_array($event->type, StripeEventTypes::HANDLED, true)) {
+            Log::info('Stripe webhook: unhandled event type', [
+                'connection_id' => $connection->id,
+                'type' => $event->type,
+            ]);
+
+            return EventOutcome::skipped(StripeEvent::REASON_NOT_HANDLED, $objectId);
+        }
+
+        switch (true) {
+            case in_array($event->type, StripeEventTypes::PAID_SESSIONS, true):
                 $transaction = $payments->recordCheckoutSession($connection, $object);
                 if ($transaction?->firstSeenSession) {
                     app(StripeSideEffects::class)->afterPurchase($transaction, $object);
                 }
                 break;
 
-            case 'charge.succeeded':
-            case 'charge.captured':
-            case 'charge.refunded':
+            case in_array($event->type, StripeEventTypes::CHARGES, true):
                 $transaction = $payments->recordCharge($connection, $object, apiVersion: $event->api_version ?? null);
                 if ($transaction?->wasChanged('amount_refunded')) {
                     app(StripeSideEffects::class)->afterRefund($transaction);
                 }
                 break;
 
-            case 'payment_intent.payment_failed':
-            case 'invoice.payment_failed':
-            case 'invoice.paid':
-            case 'checkout.session.expired':
-            case 'checkout.session.async_payment_failed':
+            case in_array($event->type, StripeEventTypes::ATTENTION, true):
                 return app(StripeAttention::class)->record($connection, $event);
 
-            case 'charge.dispute.created':
-            case 'charge.dispute.updated':
-            case 'charge.dispute.closed':
+            case in_array($event->type, StripeEventTypes::DISPUTES, true):
                 return app(StripeDisputes::class)->record($connection, $object, $event->created ?? null);
 
-            case 'customer.subscription.created':
-            case 'customer.subscription.updated':
-            case 'customer.subscription.deleted':
-            case 'customer.subscription.paused':
-            case 'customer.subscription.resumed':
+            case in_array($event->type, StripeEventTypes::SUBSCRIPTIONS, true):
                 return app(StripeSubscriptions::class)->record(
                     $connection,
                     $object,
                     Carbon::createFromTimestamp($event->created ?? time()),
                     $event->data->previous_attributes ?? null
                 );
-
-            case 'payment_intent.succeeded':
-                // The charge of the payment has events of its own
-                Log::info('Stripe payment_intent.succeeded (handled via its charge)', [
-                    'connection_id' => $connection->id,
-                    'payment_intent' => $objectId,
-                ]);
-                return EventOutcome::skipped(StripeEvent::REASON_NOT_HANDLED, $objectId);
-
-            default:
-                Log::info('Stripe webhook: unhandled event type', [
-                    'connection_id' => $connection->id,
-                    'type' => $event->type,
-                ]);
-                return EventOutcome::skipped(StripeEvent::REASON_NOT_HANDLED, $objectId);
         }
 
         // A payment counted as a shop order is stored, but it is no sale of its own

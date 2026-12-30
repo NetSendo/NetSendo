@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Crypt;
+use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\PermissionException;
 use Stripe\HttpClient\CurlClient;
 use Stripe\StripeClient;
@@ -113,6 +114,38 @@ class StripeConnections
 
             return null;
         }
+    }
+
+    /**
+     * What a restricted key may not read although booking payments needs it. A
+     * standard key reads everything, so Stripe is not asked about it.
+     *
+     * @return list<string> "invoice_payments", "customers"
+     */
+    public function unreadableBy(string $key): array
+    {
+        if (!str_starts_with($key, 'rk_')) {
+            return [];
+        }
+
+        $client = $this->clientWithKey($key);
+        $questions = [
+            'invoice_payments' => fn () => $client->invoicePayments->all(['limit' => 1]),
+            'customers' => fn () => $client->customers->all(['limit' => 1]),
+        ];
+        $unreadable = [];
+
+        foreach ($questions as $what => $ask) {
+            try {
+                $ask();
+            } catch (PermissionException) {
+                $unreadable[] = $what;
+            } catch (ApiErrorException) {
+                // Says nothing about the permission, so it does not stand in the way
+            }
+        }
+
+        return $unreadable;
     }
 
     /** A client for a key that does not belong to a stored connection. */

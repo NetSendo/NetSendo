@@ -6,6 +6,7 @@ use App\Models\StripeConnection;
 use App\Models\User;
 use App\Services\Stripe\StripeConnections;
 use App\Services\Stripe\StripeConnectionUnusable;
+use App\Services\Stripe\StripeWebhookSetup;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -26,8 +27,11 @@ class StripeConnectionController extends Controller
      * Connects a Stripe account. One this NetSendo account disconnected before
      * comes back as the same connection, because its payments belong to it.
      */
-    public function store(Request $request, StripeConnections $connections): RedirectResponse
-    {
+    public function store(
+        Request $request,
+        StripeConnections $connections,
+        StripeWebhookSetup $setup
+    ): RedirectResponse {
         $this->authorize('create', StripeConnection::class);
 
         $validated = $request->validate(
@@ -43,6 +47,8 @@ class StripeConnectionController extends Controller
             throw $this->duplicate();
         }
 
+        $this->requireReadable($key, $connections);
+
         $connection = $known ?? new StripeConnection(['user_id' => $request->user()->id]);
         $connection->fill([
             'name' => $validated['name'],
@@ -55,8 +61,26 @@ class StripeConnectionController extends Controller
             'disconnected_at' => null,
         ]);
         $this->save($connection);
+        $events = $setup->ensure($connection);
 
-        return $this->done('stripe.connection_added');
+        return redirect()->route('settings.stripe.index')
+            ->with('success', __('stripe.connection_added') . ' ' . $this->eventsMessage($events));
+    }
+
+    /**
+     * Sets up at Stripe where the events of the connection are sent.
+     */
+    public function eventsSetup(StripeConnection $connection, StripeWebhookSetup $setup): RedirectResponse
+    {
+        $this->authorize('update', $connection);
+        $this->requireActive($connection);
+
+        $events = $setup->ensure($connection);
+
+        return redirect()->route('settings.stripe.index')->with(
+            $events['state'] === StripeWebhookSetup::READY ? 'success' : 'error',
+            $this->eventsMessage($events)
+        );
     }
 
     /**
@@ -136,6 +160,14 @@ class StripeConnectionController extends Controller
             ], 422);
         }
 
+        $unreadable = $connection->mode === StripeConnection::MODE_API_KEY
+            ? $connections->unreadableBy($connection->secret_key)
+            : [];
+
+        if ($unreadable) {
+            return response()->json(['success' => false, 'message' => $this->cannotRead($unreadable)], 422);
+        }
+
         if ($accountId && !$connection->stripe_account_id) {
             try {
                 $connection->update(['stripe_account_id' => $accountId]);
@@ -150,10 +182,16 @@ class StripeConnectionController extends Controller
     /**
      * Disconnects the account: the secrets go, products and payments stay.
      */
-    public function destroy(StripeConnection $connection, StripeConnections $connections): RedirectResponse
-    {
+    public function destroy(
+        StripeConnection $connection,
+        StripeConnections $connections,
+        StripeWebhookSetup $setup
+    ): RedirectResponse {
         $this->authorize('delete', $connection);
         $this->requireActive($connection);
+
+        // While the key is still there
+        $setup->remove($connection);
 
         $connection->update([
             'secret_key' => null,
@@ -196,6 +234,8 @@ class StripeConnectionController extends Controller
             throw $this->duplicate();
         }
 
+        $this->requireReadable($key, $connections);
+
         $connection->fill([
             'secret_key' => $key,
             'livemode' => $livemode,
@@ -211,6 +251,29 @@ class StripeConnectionController extends Controller
         } catch (ApiErrorException $e) {
             throw ValidationException::withMessages(['secret_key' => $this->describe($e)]);
         }
+    }
+
+    private function requireReadable(string $key, StripeConnections $connections): void
+    {
+        if ($unreadable = $connections->unreadableBy($key)) {
+            throw ValidationException::withMessages(['secret_key' => $this->cannotRead($unreadable)]);
+        }
+    }
+
+    /** @param list<string> $unreadable */
+    private function cannotRead(array $unreadable): string
+    {
+        return __('stripe.key_cannot_read', [
+            'what' => implode(', ', array_map(fn (string $what) => __("stripe.read_{$what}"), $unreadable)),
+        ]);
+    }
+
+    /** @param array{state: string, reason: ?string} $events */
+    private function eventsMessage(array $events): string
+    {
+        return __($events['state'] === StripeWebhookSetup::READY
+            ? 'stripe.events_ready'
+            : "stripe.events_manual_{$events['reason']}");
     }
 
     private function save(StripeConnection $connection): void

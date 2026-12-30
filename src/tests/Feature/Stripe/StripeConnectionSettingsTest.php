@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Stripe\Concerns\TalksToStripe;
 use Tests\TestCase;
 
@@ -167,7 +168,7 @@ class StripeConnectionSettingsTest extends TestCase
         $this->add(['secret_key' => 'rk_test_1'])->assertSessionHasNoErrors();
 
         $this->assertNull(StripeConnection::sole()->stripe_account_id);
-        $this->assertSame(['/v1/account', '/v1/balance'], $this->pathsAsked());
+        $this->assertSame(['/v1/account', '/v1/balance', '/v1/invoice_payments', '/v1/customers'], $this->pathsAsked());
     }
 
     public function test_restricted_key_that_reads_neither_is_refused(): void
@@ -591,6 +592,76 @@ class StripeConnectionSettingsTest extends TestCase
             ->where('platform.used_by_others', false));
     }
 
+    // --- A restricted key has to read what the ledger needs ---
+
+    public static function neededByTheLedger(): array
+    {
+        return [
+            'invoice payments' => [['/v1/invoice_payments'], 'read_invoice_payments'],
+            'customers' => [['/v1/customers'], 'read_customers'],
+        ];
+    }
+
+    #[DataProvider('neededByTheLedger')]
+    public function test_restricted_key_lacking_a_permission_is_refused(array $forbidden, string $named): void
+    {
+        $this->restrictedKeys($forbidden);
+        $refusal = ['secret_key' => __('stripe.key_cannot_read', ['what' => __("stripe.{$named}")])];
+
+        $this->add(['secret_key' => 'rk_test_1'])->assertSessionHasErrors($refusal);
+        $connection = $this->connection(['secret_key' => 'rk_test_old', 'stripe_account_id' => 'acct_1']);
+        $this->change($connection, ['secret_key' => 'rk_test_2'])->assertSessionHasErrors($refusal);
+        $this->check($connection)->assertStatus(422)->assertJson(['success' => false, 'message' => $refusal['secret_key']]);
+
+        $this->assertSame(1, StripeConnection::count());
+        $this->assertSame('rk_test_old', $connection->refresh()->secret_key);
+        $this->assertSame('Stripe', $connection->name);
+    }
+
+    public function test_both_missing_permissions_are_named(): void
+    {
+        $this->restrictedKeys(['/v1/invoice_payments', '/v1/customers']);
+
+        $this->add(['secret_key' => 'rk_test_1'])->assertSessionHasErrors(['secret_key' => __('stripe.key_cannot_read', [
+            'what' => __('stripe.read_invoice_payments') . ', ' . __('stripe.read_customers'),
+        ])]);
+    }
+
+    public function test_restricted_key_that_reads_both_is_saved(): void
+    {
+        $this->restrictedKeys([]);
+
+        $this->add(['secret_key' => 'rk_test_1'])->assertSessionHasNoErrors();
+
+        $connection = StripeConnection::sole();
+        $this->change($connection, ['secret_key' => 'rk_test_2'])->assertSessionHasNoErrors();
+        $this->check($connection)->assertOk();
+        $this->assertSame('rk_test_2', $connection->refresh()->secret_key);
+        $this->assertContains('/v1/invoice_payments', $this->pathsAsked());
+        $this->assertContains('/v1/customers', $this->pathsAsked());
+    }
+
+    public function test_question_about_a_permission_that_fails_otherwise_does_not_block(): void
+    {
+        $this->restrictedKeys([], failing: ['/v1/invoice_payments', '/v1/customers']);
+
+        $this->add(['secret_key' => 'rk_test_1'])->assertSessionHasNoErrors();
+
+        $this->assertSame(1, StripeConnection::count());
+    }
+
+    public function test_standard_key_is_not_asked_about_permissions(): void
+    {
+        $this->accounts(['sk_test_A' => 'acct_1', 'sk_test_B' => 'acct_1']);
+
+        $this->add()->assertSessionHasNoErrors();
+        $connection = StripeConnection::sole();
+        $this->change($connection, ['secret_key' => 'sk_test_B'])->assertSessionHasNoErrors();
+        $this->check($connection)->assertOk();
+
+        $this->assertSame(['/v1/account'], array_values(array_unique($this->pathsAsked())));
+    }
+
     // --- Refused forms ---
 
     public function test_a_refused_form_leaves_no_secret_in_the_session(): void
@@ -696,8 +767,28 @@ class StripeConnectionSettingsTest extends TestCase
             return match (true) {
                 !array_key_exists($key, $accounts) => $this->stripeError(401),
                 str_ends_with($url, '/v1/balance') => [json_encode(['object' => 'balance']), 200, []],
+                // What a restricted key is asked about besides its account
+                in_array(parse_url($url, PHP_URL_PATH), ['/v1/invoice_payments', '/v1/customers'], true) => $this->stripeList([]),
                 $accounts[$key] === null => $this->stripeError(403),
                 default => [json_encode(['id' => $accounts[$key], 'object' => 'account']), 200, []],
+            };
+        });
+    }
+
+    /**
+     * Restricted keys of one account that may not read some paths, or that Stripe
+     * fails to answer about.
+     */
+    private function restrictedKeys(array $forbidden, array $failing = []): void
+    {
+        $this->stripeAnswers(function (string $method, string $url) use ($forbidden, $failing) {
+            $path = parse_url($url, PHP_URL_PATH);
+
+            return match (true) {
+                in_array($path, $forbidden, true) => $this->stripeError(403),
+                in_array($path, $failing, true) => $this->stripeError(500),
+                $path === '/v1/account' => [json_encode(['id' => 'acct_1', 'object' => 'account']), 200, []],
+                default => $this->stripeList([]),
             };
         });
     }
