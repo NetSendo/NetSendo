@@ -46,6 +46,8 @@ final class ServerProbe
                 $revocation = $document['revocation_endpoint'] ?? null;
                 $grantTypes = $document['grant_types_supported'] ?? null;
 
+                $named = $discovery->namedDocument();
+
                 $announced = $discovered->scopesSupported ?: $discovery::scopes($document['scopes_supported'] ?? null);
 
                 return new ProbeResult(
@@ -53,12 +55,12 @@ final class ServerProbe
                     auth: ConnectionAuth::OAuth->value,
                     scopes: array_values(array_unique([...$announced, ...$discovery::scopes($challenge->scope)])),
                     canRegister: $discovered->server->registrationEndpoint !== null,
-                    resourceMetadataUrl: $challenge->resourceMetadataUrl,
+                    resourceMetadataUrl: $named,
                     authServer: [
                         'issuer' => $issuer,
                         'revocation_endpoint' => is_string($revocation) ? $revocation : null,
                         'grant_types_supported' => is_array($grantTypes) ? array_values(array_filter($grantTypes, is_string(...))) : [],
-                        'resource_metadata_url' => $challenge->resourceMetadataUrl,
+                        'resource_metadata_url' => $named,
                     ],
                 );
             });

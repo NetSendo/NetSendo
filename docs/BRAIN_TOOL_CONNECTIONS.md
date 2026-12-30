@@ -22,15 +22,26 @@ Press *Add connection*, enter the server address (usually called "MCP server URL
 - **Access token.** For a server that offers no sign-in: create a token in that program and paste it.
 - **No login.** Press *Connect*.
 
-### Services with a page in the Marketplace
+### Ready integrations
 
-For these services *Marketplace* has a page that says what the tool server offers and opens *Add connection* with the address filled in. All three sign you in on their own page and register NetSendo by themselves, so there is nothing to paste.
+For these services there is no address to enter. *Brain → Tools* lists them under *Ready integrations*, and every one of them except Stripe also has a *Marketplace* page that says what its tool server offers. Press the *Connect* button of the service: NetSendo opens the service's own sign-in page in the same browser, you confirm the access there, and you come back to *Brain → Tools* with the tool list of the new connection open, every tool still off.
 
-| Service | What it is | Tool server address |
-| --- | --- | --- |
-| Aderlo Cloud | Hosting: mailboxes, domains and DNS, files, databases, backups | `https://aderlo.cloud/api/mcp` |
-| Telofia | AI phone assistant: calls and transcripts, outbound calls, SMS, contacts, appointments | `https://telofia.com/api/mcp` |
-| Voxiora | AI phone assistant: calls and transcripts, outbound calls, SMS, contacts, appointments | `https://voxiora.com/api/mcp` |
+| Service | What it is |
+| --- | --- |
+| Aderlo Cloud | Hosting: mailboxes, domains and DNS, files, databases, backups |
+| Telofia | AI phone assistant: calls and transcripts, outbound calls, SMS, contacts, appointments |
+| Voxiora | AI phone assistant: calls and transcripts, outbound calls, SMS, contacts, appointments |
+| GAPLI | Dropshipping: products from wholesalers, marketplace offers, orders, your online store |
+| AI Agent HUB Social Media | Social media: posts, Reels and Stories on a calendar, comments, statistics |
+| Higgsfield | AI images, animations and videos, as material for e-mails, campaigns, posts and reels |
+| Stripe | Payments: customers, payments, invoices, subscriptions |
+
+- NetSendo registers itself at the service and asks for every permission the service announces, so that its sign-in page can offer all of them. What the connection may do is decided on that page and, after it, by the level you give each tool.
+- A sign-in you did not finish is continued with the same button (*Finish signing in*). A connection whose sign-in the service no longer accepts gets *Connect again*. Its name, tools and levels stay.
+- A service is recognised by the host of its address, so a connection to one of them that was added by hand in an earlier version is shown as that service.
+- If a service does not answer, the button says so and nothing is stored. If it does not let NetSendo register itself, add the server with *Add connection* and client details of your own.
+- **Stripe** here is Brain's access to Stripe's own tool server. It is separate from *Settings → Stripe*, which connects payments, products and sales to NetSendo. On Stripe's page you choose the accounts or sandboxes and the permissions for each. Stripe ends such a sign-in after 14 days; the connection then asks to be connected again.
+- **Higgsfield** and **AI Agent HUB Social Media** charge the credits of your account there for what they create or publish. Give such tools a level at which Brain asks you first (*Changes* or *Sends*), unless you want it to spend them on its own.
 
 Telofia and Voxiora accept an outbound call or an SMS only when the request confirms that the person agreed to be contacted this way. Which tools you see depends on the permissions you grant when you connect.
 

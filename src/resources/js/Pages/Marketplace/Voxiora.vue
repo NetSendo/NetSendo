@@ -1,7 +1,7 @@
 <script setup>
 import VoiceAssistantPage from "@/Components/Marketplace/VoiceAssistantPage.vue";
 
-/** Marketplace → Voxiora: the phone assistant's tool server and how to connect it under Brain → Tools. */
+/** Marketplace → Voxiora: the phone assistant's tool server and the button that connects it. */
 </script>
 
 <template>

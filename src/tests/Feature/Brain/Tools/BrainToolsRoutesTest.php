@@ -160,6 +160,7 @@ class BrainToolsRoutesTest extends TestCase
             'index' => ['GET', '/brain/tools'],
             'probe' => ['POST', '/brain/tools/probe'],
             'store' => ['POST', '/brain/tools/connections'],
+            'connect service' => ['POST', '/brain/tools/services/telofia/connect'],
             'callback' => ['GET', '/brain/tools/oauth/callback'],
         ] + self::routesWithConnection($connection, $tool);
     }
@@ -191,13 +192,13 @@ class BrainToolsRoutesTest extends TestCase
 
     // Who may use the routes
 
-    public function test_there_are_eleven_routes_with_the_callback_among_them(): void
+    public function test_there_are_twelve_routes_with_the_callback_among_them(): void
     {
         $names = collect(Route::getRoutes())
             ->map(fn ($route) => $route->getName())
             ->filter(fn (?string $name) => str_starts_with((string) $name, 'brain.tools.'));
 
-        $this->assertCount(11, $names);
+        $this->assertCount(12, $names);
         $this->assertSame(url('/brain/tools/oauth/callback'), route('brain.tools.callback'));
     }
 
@@ -303,7 +304,7 @@ class BrainToolsRoutesTest extends TestCase
         $routes = collect(Route::getRoutes())
             ->filter(fn ($route) => str_contains($route->getActionName(), 'BrainToolsController'));
 
-        $this->assertCount(11, $routes);
+        $this->assertCount(12, $routes);
         $this->assertTrue($routes->filter(fn ($route) => str_starts_with($route->uri(), 'api/'))->isEmpty());
     }
 
@@ -704,11 +705,14 @@ class BrainToolsRoutesTest extends TestCase
         $this->oauthServer();
         $query = $this->startLogin();
 
+        $connection = BrainConnection::sole();
+
+        // With the tools of the new connection open: giving them levels is the next step.
         $this->get(route('brain.tools.callback', ['code' => 'abc', 'state' => $query['state']]))
-            ->assertRedirect('/brain/tools')
+            ->assertRedirect("/brain/tools?review={$connection->id}")
             ->assertSessionHas('success', __('brain.tools.messages.connected'));
 
-        $connection = BrainConnection::sole();
+        $connection->refresh();
         $this->assertSame('connected', $connection->status->value);
         $this->assertSame('new-access', $connection->access_token);
         $this->assertSame(2, $connection->tools()->count());

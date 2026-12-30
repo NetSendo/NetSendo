@@ -990,24 +990,23 @@
                 "account": {
                     "title": "Ten una cuenta en {name}"
                 },
-                "add": {
-                    "title": "Añade una conexión",
-                    "description": "Abre NetSendo Brain → Herramientas, elige «Añadir conexión» e introduce la dirección del servidor de herramientas indicada abajo."
+                "connect": {
+                    "title": "Pulsa «Conectar {name}»",
+                    "description": "El botón está en esta página. NetSendo conoce la dirección del servidor de herramientas de {name}, así que no hay nada que copiar ni pegar."
                 },
                 "sign_in": {
                     "title": "Inicia sesión en {name}",
-                    "description": "NetSendo abre la página de inicio de sesión de {name}. Confirma allí el acceso, en el mismo navegador."
+                    "description": "NetSendo abre la página de inicio de sesión de {name} en el mismo navegador. Confirma allí el acceso y su alcance."
                 },
                 "levels": {
                     "title": "Elige las herramientas",
-                    "description": "Cada herramienta nueva está desactivada. Da un nivel a las que quieras usar: lee, modifica, envía o irreversible."
+                    "description": "Vuelves a NetSendo Brain → Herramientas con la lista de herramientas abierta. Cada herramienta nueva está desactivada. Da un nivel a las que quieras usar: lee, modifica, envía o irreversible."
                 }
             },
-            "server_url_label": "Dirección del servidor de herramientas de {name}",
             "today_title": "Qué funciona en esta versión",
             "today_text": "Conectas la cuenta y das niveles a las herramientas. Brain usa las que están activadas cuando le pides algo en el chat del panel. De forma predeterminada pide tu aprobación antes de cambiar, enviar o borrar algo. Las herramientas que llaman o envían SMS todavía no se comprueban con las marcas de «no escribir».",
             "connect_button": "Conectar {name}",
-            "connect_hint": "Abre NetSendo Brain → Herramientas con la dirección del servidor ya escrita.",
+            "connect_hint": "Abre la página de inicio de sesión de {name}, donde confirmas el acceso y su alcance.",
             "off_title": "Las conexiones con herramientas están desactivadas",
             "off_text": "El administrador del servidor las activa con BRAIN_TOOLS_ENABLED=true (consulta la guía de conexiones de herramientas de Brain). Solo el propietario de la cuenta ve NetSendo Brain → Herramientas.",
             "requirements_title": "Requisitos",
@@ -1081,6 +1080,84 @@
         "voxiora": {
             "hero_subtitle": "Una recepcionista con IA para teléfonos de empresa para la que NetSendo Brain puede recibir herramientas.",
             "hero_description": "Voxiora atiende el teléfono de tu empresa, anota las citas en tu calendario, las confirma por SMS y te pasa la llamada en directo. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, NetSendo ve las herramientas de tu cuenta, desde leer las llamadas hasta pedir una llamada saliente, y tú decides qué puede hacer cada una. Inicias sesión en la página de Voxiora, sin pegar claves."
+        },
+        "gapli": {
+            "hero_subtitle": "Dropshipping en marketplaces y en tu propia tienda para el que NetSendo Brain puede recibir herramientas.",
+            "hero_description": "GAPLI es una plataforma de dropshipping para vendedores online: eliges productos de mayoristas asociados, los vendes en marketplaces o en tu propia tienda, y el mayorista envía cada pedido directamente al cliente. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, NetSendo ve las herramientas de tu cuenta de vendedor, desde la búsqueda en el catálogo hasta la lectura de pedidos, y tú decides qué puede hacer cada una. Inicias sesión en la página de GAPLI, sin pegar claves.",
+            "features": {
+                "catalog": {
+                    "title": "Productos y mayoristas",
+                    "description": "Buscar en el catálogo, consultar productos por EAN o SKU y comprobar si un producto se puede vender."
+                },
+                "offers": {
+                    "title": "Ofertas en marketplaces",
+                    "description": "Comprobar una oferta antes de publicarla, publicar ofertas en los marketplaces de tu cuenta, finalizarlas y reanudarlas."
+                },
+                "orders": {
+                    "title": "Pedidos y liquidaciones",
+                    "description": "Listar los pedidos y leer sus detalles, el resumen de ventas, el monedero y las facturas."
+                },
+                "store": {
+                    "title": "Tu tienda online",
+                    "description": "Listar los productos de la tienda, añadirle productos y leer sus estadísticas."
+                }
+            },
+            "features_note": "Las herramientas que ves dependen de los permisos, las tiendas y los marketplaces que apruebes al conectar.",
+            "account_step": "Una cuenta de vendedor, con la tienda o las cuentas de marketplace a las que quieres dar acceso.",
+            "channels_link": "Canales de venta en GAPLI",
+            "api_link": "API pública de GAPLI"
+        },
+        "social_hub": {
+            "hero_subtitle": "Publicaciones y respuestas en redes sociales para las que NetSendo Brain puede recibir herramientas.",
+            "hero_description": "AI Agent HUB Social Media es la parte de redes sociales de la plataforma AI Agent HUB: un calendario de publicaciones escritas por IA y la publicación en Facebook, Instagram, LinkedIn, X, YouTube, TikTok, Pinterest y el Perfil de Empresa de Google. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, NetSendo ve las herramientas de tu cuenta, desde planificar una publicación hasta responder a un comentario, y tú decides qué puede hacer cada una. Inicias sesión en la página de AI Agent HUB, sin pegar claves.",
+            "features": {
+                "publishing": {
+                    "title": "Publicaciones, Reels y Stories",
+                    "description": "Publicar publicaciones, Stories y vídeos ya preparados, al momento o a una hora fijada, en las cuentas conectadas en el HUB."
+                },
+                "calendar": {
+                    "title": "Calendario de publicaciones",
+                    "description": "Encargar una publicación para la fecha elegida: el HUB escribe el texto y prepara la imagen por sí mismo."
+                },
+                "comments": {
+                    "title": "Comentarios",
+                    "description": "Leer los comentarios de tus publicaciones y responderlos."
+                },
+                "stats": {
+                    "title": "Estadísticas",
+                    "description": "Resultados de las publicaciones, datos de las cuentas y las mejores horas para publicar."
+                }
+            },
+            "features_note": "Las herramientas que ves dependen de los permisos que apruebes al conectar. Publicar y generar consume los créditos de tu cuenta de AI Agent HUB.",
+            "account_step": "Con las cuentas de redes sociales en las que quieres publicar ya conectadas.",
+            "tools_link": "Herramientas de AI Agent HUB Social Media",
+            "platform_link": "La plataforma AI Agent HUB"
+        },
+        "higgsfield": {
+            "hero_subtitle": "Imágenes, animaciones y vídeos de IA para los que NetSendo Brain puede recibir herramientas.",
+            "hero_description": "Higgsfield es una plataforma de IA para crear imágenes, vídeos y sonido. Tiene su propio servidor de herramientas para agentes de IA: una vez conectado, Brain puede crear gráficos, animaciones y vídeos profesionales, es decir, material para tus correos, campañas, publicaciones y reels. Tú decides qué puede hacer cada herramienta. Inicias sesión en la página de Higgsfield, sin pegar claves.",
+            "features": {
+                "images": {
+                    "title": "Gráficos e imágenes",
+                    "description": "Crear imágenes a partir de una descripción o de tu propio material, para un correo, una campaña o una publicación."
+                },
+                "video": {
+                    "title": "Vídeos y animaciones",
+                    "description": "Crear vídeos cortos y animar imágenes, para reels y anuncios."
+                },
+                "editing": {
+                    "title": "Edición",
+                    "description": "Aumentar la resolución, cambiar el formato del encuadre y quitar el fondo."
+                },
+                "audio": {
+                    "title": "Voz y sonido",
+                    "description": "Generar una locución y efectos de sonido."
+                }
+            },
+            "features_note": "Crear consume los créditos de tu cuenta de Higgsfield, así que da a las herramientas que crean un nivel en el que Brain te pregunte antes. Higgsfield es un servicio aparte, con sus propias condiciones y precios.",
+            "account_step": "Con créditos para lo que Brain vaya a crear.",
+            "video_link": "Vídeo con IA en Higgsfield",
+            "image_link": "Imágenes con IA en Higgsfield"
         }
     },
     "deliverability": {
@@ -1596,6 +1673,59 @@
             "button": "Crear",
             "email": "Nuevo mensaje de correo",
             "sms": "Nuevo mensaje SMS"
+        },
+        "sales": {
+            "title": "Ventas",
+            "see_all": "Todas las ventas",
+            "marketing": "Marketing",
+            "tiles": {
+                "label": "Cifras de ventas",
+                "revenue": "Ingresos",
+                "count": "Ventas",
+                "average": "Venta media",
+                "refunds": "Reembolsos",
+                "previously": "antes {value}",
+                "refunds_count": "Reembolsos registrados: {count}",
+                "no_refunds": "Sin reembolsos",
+                "average_hint": "La suma de las ventas dividida por su número",
+                "open": "Mostrar las entradas detrás de esta cifra",
+                "other": "ingresos {revenue} · ventas: {count} · reembolsos: {refunds}"
+            },
+            "sources": {
+                "title": "De dónde vinieron las ventas",
+                "attributed": "Campañas y embudos",
+                "attributed_hint": "El comprador hizo clic en un enlace de tu correo antes de comprar o compró en un embudo.",
+                "unattributed": "Sin atribuir",
+                "unattributed_hint": "Antes de la compra no hubo ningún clic en un correo de NetSendo.",
+                "share": "{percent} de los ingresos",
+                "declared": "Declarado, fuera de los ingresos",
+                "deals": "Oportunidades ganadas en el CRM: {amount}",
+                "goals": "Objetivos de compra de los embudos: {amount}"
+            },
+            "recent": {
+                "title": "Últimos pagos",
+                "empty": "No hubo pagos en este periodo.",
+                "columns": {
+                    "buyer": "Comprador",
+                    "product": "Producto",
+                    "thanks_to": "Gracias a",
+                    "amount": "Importe",
+                    "when": "Cuándo"
+                },
+                "refund": "Reembolso",
+                "unknown_buyer": "Comprador desconocido",
+                "campaign": "Campaña",
+                "funnel": "Embudo"
+            },
+            "invite": {
+                "title": "Mira cuánto gana tu lista",
+                "description": "Conecta los pagos y esta página empezará por el dinero: ingresos, número de ventas, reembolsos y la campaña que trajo cada venta. Se cuentan los pagos de los productos vendidos a través de NetSendo y los pedidos de una tienda conectada.",
+                "connect_stripe": "Conectar Stripe",
+                "other": "Otras fuentes:",
+                "connected_title": "Los pagos están conectados",
+                "connected_description": "El primer pago aparecerá aquí justo después de pagarse.",
+                "hide": "Ocultar"
+            }
         }
     },
     "mailing_lists": {
@@ -9319,6 +9449,35 @@
                 "reindex_queued": "Reindexación iniciada en segundo plano",
                 "active": "Activa",
                 "content_limit": "Máx. {limit} caracteres"
+            },
+            "nav": "Base de conocimiento",
+            "subtitle": "Lo que Brain sabe de cada uno de tus proyectos.",
+            "open": "Abrir la base de conocimiento",
+            "moved": "La base de conocimiento tiene ahora su propia entrada en el menú de Brain. Allí añades el conocimiento en el proyecto al que pertenece.",
+            "of_project": "Conocimiento del proyecto {name}",
+            "to_project": "Ir al proyecto {name}",
+            "contents": {
+                "title": "Índice",
+                "text": "El conocimiento pertenece a un proyecto. Elige un proyecto para ver sus entradas y añadir nuevas, o busca una entrada por sus palabras.",
+                "entries": "Entradas: {count}",
+                "more": "y {count} más",
+                "empty": "Este proyecto aún no tiene conocimiento. Ábrelo y añade la primera entrada.",
+                "archived": "Proyecto archivado. Sus entradas se pueden leer y mover a otro proyecto."
+            },
+            "shared": {
+                "title": "Conocimiento común",
+                "text": "Entradas sin proyecto. Brain las usa en todos los proyectos.",
+                "hint": "Brain usa el conocimiento común en todos los proyectos. Mueve las entradas que tratan de un solo negocio a su proyecto: márcalas y elige «Mover a un proyecto»."
+            },
+            "search": {
+                "placeholder": "Buscar en todas las entradas",
+                "found": "Entradas encontradas: {count}",
+                "first": "Las primeras {shown} de {count} entradas encontradas. Añade una palabra para acotar."
+            },
+            "no_projects": {
+                "title": "Divide tu conocimiento en proyectos",
+                "text": "Si llevas varios negocios o marcas, crea un proyecto para cada uno. Así cada proyecto tiene su propio conocimiento y Brain no los mezcla.",
+                "open": "Abrir proyectos"
             }
         },
         "monitor_label": "Monitor",
@@ -9790,6 +9949,25 @@
                 "tool_error": "La herramienta ha respondido con un error.",
                 "empty": "El servidor ha respondido, pero no ha enviado ningún contenido.",
                 "truncated": "La respuesta era demasiado larga y se ha acortado."
+            },
+            "services": {
+                "title": "Integraciones listas",
+                "text": "Servicios que NetSendo conecta con un solo botón. Inicias sesión en la página del servicio, sin pegar ninguna dirección.",
+                "about": "Sobre esta integración",
+                "open_tools": "Abrir las herramientas de {name}",
+                "connected_hint": "{name} está conectado. Elige cuáles de sus herramientas puede usar Brain.",
+                "error_hint": "La conexión con {name} no funciona. Refréscala en la lista de conexiones de NetSendo Brain → Herramientas.",
+                "pending_hint": "El inicio de sesión en {name} no se terminó.",
+                "needs_reauth_hint": "{name} ya no acepta el inicio de sesión guardado.",
+                "texts": {
+                    "aderlo-cloud": "Alojamiento, correo y dominios: buzones, registros DNS, archivos y copias de seguridad.",
+                    "telofia": "Asistente telefónico con IA: llamadas, llamadas salientes, contactos y ajustes del asistente.",
+                    "voxiora": "Recepcionista con IA para teléfonos de empresa: llamadas, llamadas salientes, contactos y ajustes del asistente.",
+                    "gapli": "Dropshipping: productos de mayoristas, ofertas en marketplaces, pedidos y tu tienda online.",
+                    "aiagenthub-social": "Redes sociales: publicaciones, Reels y Stories en un calendario, comentarios y estadísticas.",
+                    "higgsfield": "Imágenes, animaciones y vídeos para correos, campañas, publicaciones y reels.",
+                    "stripe": "Pagos: clientes, pagos, facturas y suscripciones. En la página de Stripe eliges las cuentas y los permisos."
+                }
             }
         },
         "operator": {
@@ -9985,7 +10163,10 @@
                     "completed": "Hecho",
                     "failed": "Fallido",
                     "cancelled": "Cancelado"
-                }
+                },
+                "goal_added": "Objetivo añadido al proyecto.",
+                "new_goal": "Nuevo objetivo del proyecto {name}",
+                "goal_note": "Brain trabaja en el objetivo con las listas y el conocimiento de este proyecto."
             },
             "autonomous": {
                 "title": "Trabajo en segundo plano",
@@ -11043,6 +11224,80 @@
             "label": "Segmento",
             "none": "Sin segmento: todos los de las listas elegidas",
             "help": "El mensaje llega solo a las personas de las listas elegidas que están en el segmento. El segmento se cuenta en el momento del envío."
+        }
+    },
+    "sales": {
+        "title": "Ventas",
+        "subtitle": "Las entradas detrás de las cifras del panel.",
+        "export": "Exportar CSV",
+        "search": "Comprador, correo o producto",
+        "filters": {
+            "label": "Filtros de la lista de ventas",
+            "period": "Periodo",
+            "kind": "Tipo",
+            "source": "Origen",
+            "attribution": "Atribución",
+            "currency": "Moneda",
+            "all_sources": "Todos los orígenes",
+            "any_attribution": "Cualquier atribución",
+            "all_currencies": "Todas las monedas"
+        },
+        "periods": {
+            "d7": "Últimos 7 días",
+            "d30": "Últimos 30 días",
+            "d90": "Últimos 90 días",
+            "d365": "Últimos 365 días",
+            "all": "Todo el tiempo"
+        },
+        "kinds": {
+            "money": "Ventas y reembolsos",
+            "sale": "Ventas",
+            "refund": "Reembolsos",
+            "declared": "Valores declarados"
+        },
+        "kind": {
+            "sale": "Venta",
+            "refund": "Reembolso",
+            "declared": "Declarado"
+        },
+        "attribution": {
+            "attributed": "Campañas y embudos",
+            "none": "Sin atribuir"
+        },
+        "sources": {
+            "stripe": "Stripe",
+            "polar": "Polar",
+            "tpay": "Tpay",
+            "woocommerce": "WooCommerce",
+            "shopify": "Shopify",
+            "purchase_webhook": "Webhook de compra",
+            "funnel_goal": "Objetivo de embudo"
+        },
+        "payment": {
+            "one_time": "Pago único",
+            "subscription_first": "Suscripción, primer pago",
+            "subscription_renewal": "Renovación de suscripción"
+        },
+        "columns": {
+            "date": "Fecha",
+            "buyer": "Comprador",
+            "product": "Producto",
+            "source": "Origen",
+            "thanks_to": "Atribuido a",
+            "amount": "Importe"
+        },
+        "sum": "Suma de la lista",
+        "sum_line": "{amount} · entradas: {count}",
+        "unknown_buyer": "Comprador desconocido",
+        "campaign": "Campaña",
+        "funnel": "Embudo",
+        "provider": "Abrir en el proveedor de pagos",
+        "empty": {
+            "title": "Ninguna entrada coincide",
+            "description": "Cambia el periodo o los filtros.",
+            "clear": "Borrar los filtros",
+            "none_title": "Aún no hay ventas",
+            "none_description": "Los pagos de los productos vendidos a través de NetSendo y los pedidos de una tienda conectada aparecen aquí justo después de pagarse."
         }
     }
 }

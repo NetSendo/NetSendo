@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+## [2.18.0] – Sales on the dashboard and integrations with one button - 2026-12-30
+
+**Release date:** 2026-12-30
+
+### Added
+
+- **Sales results on the dashboard.** The dashboard now starts with money. For the chosen period (7, 30 or 90 days) it shows revenue, the number of sales, the average sale and refunds, each next to the period before, with a line of revenue per day. In every plan.
+  - **Latest payments** lists the last entries with the buyer, the product, the amount and the campaign or funnel the sale is assigned to. The buyer opens the contact, the campaign opens its statistics.
+  - **Where the sales came from** splits revenue into sales assigned to your campaigns and funnels and sales with no click in a NetSendo e-mail before the purchase.
+  - Revenue is sales minus refunds. Currencies are never added together: the one with the largest revenue is shown in the tiles and the others in a line below. Days follow the time zone of your account.
+  - Won CRM deals and purchase goals of funnels are shown separately, as declared values outside revenue.
+  - An account with no payment recorded yet sees a short invitation to connect Stripe, Polar, Tpay, WooCommerce or Shopify. The administrator can hide it.
+- **Sales page** (*Sales → Sales*). Every payment, refund and declared value of the account in one list, with filters for the period, the kind of entry, the source, the assignment and the currency, a search by buyer, e-mail address or product, a sum of the list per currency and a CSV export of what the filters show. The figures of the dashboard link to this list with the same period and filter.
+- **Ready integrations in Brain → Tools** (GOLD). Aderlo Cloud, Telofia, Voxiora, GAPLI, AI Agent HUB Social Media, Higgsfield and Stripe are connected with one button, with no server address to enter. NetSendo opens the service's own sign-in page, and after the sign-in you come back to the tool list of the new connection.
+  - The same button is on the Marketplace pages of Aderlo Cloud, Telofia and Voxiora, which no longer show a server address. The pages also say whether the service is connected or its sign-in was not finished.
+  - New Marketplace pages: **GAPLI** (dropshipping: products, marketplace offers, orders, your store), **AI Agent HUB Social Media** (posts, Reels and Stories on a calendar, comments, statistics) and **Higgsfield** (AI images, animations and videos, as material for e-mails, campaigns, posts and reels). Higgsfield and AI Agent HUB Social Media charge the credits of your account there, so give the tools that create or publish a level at which Brain asks you first.
+  - A service is asked for every permission it announces, so that its own sign-in page can offer all of them. What a connection may do is chosen there and by the level of each tool.
+  - Stripe here is Brain's access to Stripe's tool server, separate from *Settings → Stripe* (payments and sales). Stripe ends such a sign-in after 14 days; the connection then asks to be connected again.
+  - Guide: [`docs/BRAIN_TOOL_CONNECTIONS.md`](docs/BRAIN_TOOL_CONNECTIONS.md).
+- **The knowledge base has its own page.** *NetSendo Brain → Knowledge base* is a new entry in the Brain menu, right after *Projects*. It opens on a table of contents: one card for every project with the number of its entries, the newest titles and the categories, and one card for the shared knowledge that belongs to no project. A search box finds an entry by the words of its title or content in all projects at once and opens it where it belongs. Choosing a card shows the knowledge of that project, and that is where entries are added, edited, switched off and moved.
+- **A goal can be added on the page of a project.** The tab *Work and results* of a project has an *Add goal* button. The goal belongs to that project, so Brain works on it with the project's lists and knowledge. Adding a goal needs GOLD, as before.
+
+### Changed
+
+- **The dashboard's marketing figures moved below the sales results** and got the heading *Marketing*. On an account without recorded payments the dashboard looks as before, with the invitation above the figures.
+- **The README describes NetSendo as an autonomous sales system** and names NetSendo Cloud for those who do not want to run a server; the installer names it too, when Docker is missing and at the end.
+- **After signing in to a tool server you land on its tool list.** The return from a server's sign-in page opens the tools of the new connection, where each tool gets its level.
+- **The Marketplace pages of Aderlo Cloud, Telofia and Voxiora no longer open *Add connection* with an address filled in.** A link of the form `/brain/tools?add=<key>` now opens the tools page without a dialog.
+- **The knowledge base left the settings of Brain.** The settings page keeps a short card with a link to the new page. Nothing was deleted or moved between projects: entries that had no project are listed as *Shared knowledge* and can be moved to a project from there. The settings of semantic search (GOLD) moved to the new page too.
+- An account without Brain projects sees the whole knowledge base on the new page at once, with a hint that projects can keep the knowledge of separate businesses apart.
+
+### Fixed
+
+- **Brain → Tools took some servers with a sign-in for servers that need a pasted token.** A server may name, in its refusal, the sign-in document of its whole site and keep the one of the tool server at the standard place for its address (GAPLI does). NetSendo now reads that one; it counts only when it names the address of the tool server itself.
+
 ## [2.17.0] – Files in the Brain chat and projects in Brain - 2026-12-30
 
 **Release date:** 2026-12-30

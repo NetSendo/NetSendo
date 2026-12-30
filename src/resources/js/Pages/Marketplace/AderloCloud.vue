@@ -4,8 +4,8 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 /**
- * Marketplace → Aderlo Cloud: the hosting's tool server and how to connect it under
- * Brain → Tools, plus the way to NetSendo Cloud, which runs on that hosting.
+ * Marketplace → Aderlo Cloud: the hosting's tool server and the button that connects it,
+ * plus the way to NetSendo Cloud, which runs on that hosting.
  */
 const { t, locale } = useI18n();
 
@@ -39,8 +39,7 @@ const links = computed(() => [
         name="Aderlo Cloud"
         icon="☁️"
         tone="sky"
-        server-url="https://aderlo.cloud/api/mcp"
-        add-key="aderlo-cloud"
+        service-key="aderlo-cloud"
         :site-url="siteUrl"
         :subtitle="t('marketplace.aderlo.hero_subtitle')"
         :description="t('marketplace.aderlo.hero_description')"
