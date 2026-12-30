@@ -12,6 +12,7 @@ use App\Models\Message;
 use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectLists;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -115,16 +116,16 @@ PROMPT;
         $days = $step->config['days'] ?? 30;
         $since = Carbon::now()->subDays($days);
 
-        $totalSent = Message::where('user_id', $user->id)->where('status', 'sent')
+        $totalSent = app(ProjectLists::class)->toProjectLists(Message::where('user_id', $user->id))->where('status', 'sent')
             ->where('updated_at', '>=', $since)->count();
-        $uniqueOpens = EmailOpen::whereHas('message', fn($q) => $q->where('user_id', $user->id))
+        $uniqueOpens = EmailOpen::whereHas('message', fn($q) => app(ProjectLists::class)->toProjectLists($q->where('user_id', $user->id)))
             ->where('created_at', '>=', $since)->distinct('subscriber_id')->count('subscriber_id');
-        $uniqueClicks = EmailClick::whereHas('message', fn($q) => $q->where('user_id', $user->id))
+        $uniqueClicks = EmailClick::whereHas('message', fn($q) => app(ProjectLists::class)->toProjectLists($q->where('user_id', $user->id)))
             ->where('created_at', '>=', $since)->distinct('subscriber_id')->count('subscriber_id');
 
         // Rates against actually delivered emails in the period — not the
         // whole active-subscriber base (which understates real engagement)
-        $delivered = MessageQueueEntry::whereHas('message', fn($q) => $q->where('user_id', $user->id))
+        $delivered = MessageQueueEntry::whereHas('message', fn($q) => app(ProjectLists::class)->toProjectLists($q->where('user_id', $user->id)))
             ->where('status', MessageQueueEntry::STATUS_SENT)
             ->withoutOneOffSms()
             ->where('sent_at', '>=', $since)
@@ -142,12 +143,12 @@ PROMPT;
         $days = $step->config['days'] ?? 30;
         $since = Carbon::now()->subDays($days);
 
-        $total = Subscriber::where('user_id', $user->id)->count();
-        $active = Subscriber::where('user_id', $user->id)->active()->count();
-        $newSubs = Subscriber::where('user_id', $user->id)->where('created_at', '>=', $since)->count();
-        $unsubs = Subscriber::where('user_id', $user->id)->where('status', 'unsubscribed')
+        $total = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->count();
+        $active = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->active()->count();
+        $newSubs = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->where('created_at', '>=', $since)->count();
+        $unsubs = app(ProjectLists::class)->everOnProjectLists(Subscriber::where('user_id', $user->id))->where('status', 'unsubscribed')
             ->where('updated_at', '>=', $since)->count();
-        $bounced = Subscriber::where('user_id', $user->id)->where('status', 'bounced')->count();
+        $bounced = app(ProjectLists::class)->everOnProjectLists(Subscriber::where('user_id', $user->id))->where('status', 'bounced')->count();
         $growth = $active > 0 ? round((($newSubs - $unsubs) / $active) * 100, 2) : 0;
 
         $msg = __('brain.analytics.subscriber_header', ['days' => $days]) . "\n" . __('brain.analytics.subscriber_total', ['total' => $total, 'active' => $active]) . "\n" . __('brain.analytics.subscriber_new', ['new' => $newSubs, 'unsubs' => $unsubs]) . "\n" . __('brain.analytics.subscriber_bounced', ['bounced' => $bounced, 'growth' => $growth]);
@@ -178,7 +179,7 @@ PROMPT;
         // best of the period
         $days = (int) ($step->config['days'] ?? 30);
         $since = Carbon::now()->subDays($days);
-        $sent = fn () => Message::where('user_id', $user->id)->where('status', 'sent');
+        $sent = fn () => app(ProjectLists::class)->toProjectLists(Message::where('user_id', $user->id))->where('status', 'sent');
 
         $messages = $sent()
             ->where(fn ($q) => $q->where('scheduled_at', '>=', $since)
@@ -213,16 +214,16 @@ PROMPT;
 
         // Unique openers, like the campaign statistics step (all open events gave "32 opens"
         // next to "7 opens" in the same report)
-        $recentOpens = EmailOpen::whereHas('message', fn($q) => $q->where('user_id', $user->id))
+        $recentOpens = EmailOpen::whereHas('message', fn($q) => app(ProjectLists::class)->toProjectLists($q->where('user_id', $user->id)))
             ->where('created_at', '>=', Carbon::now()->subDays($half))
             ->distinct('subscriber_id')->count('subscriber_id');
-        $prevOpens = EmailOpen::whereHas('message', fn($q) => $q->where('user_id', $user->id))
+        $prevOpens = EmailOpen::whereHas('message', fn($q) => app(ProjectLists::class)->toProjectLists($q->where('user_id', $user->id)))
             ->whereBetween('created_at', [Carbon::now()->subDays($days), Carbon::now()->subDays($half)])
             ->distinct('subscriber_id')->count('subscriber_id');
 
-        $recentSubs = Subscriber::where('user_id', $user->id)
+        $recentSubs = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))
             ->where('created_at', '>=', Carbon::now()->subDays($half))->count();
-        $prevSubs = Subscriber::where('user_id', $user->id)
+        $prevSubs = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))
             ->whereBetween('created_at', [Carbon::now()->subDays($days), Carbon::now()->subDays($half)])->count();
 
         $opensTrend = $prevOpens > 0 ? round((($recentOpens - $prevOpens) / $prevOpens) * 100, 1) : 0;
@@ -239,7 +240,7 @@ PROMPT;
         $days = $step->config['days'] ?? 30;
         $since = Carbon::now()->subDays($days);
 
-        $logs = AiExecutionLog::where('user_id', $user->id)->where('created_at', '>=', $since);
+        $logs = AiExecutionLog::where('user_id', $user->id)->ofCurrentProject()->where('created_at', '>=', $since);
         $total = $logs->count();
         $tokensIn = $logs->sum('tokens_input');
         $tokensOut = $logs->sum('tokens_output');
@@ -247,7 +248,7 @@ PROMPT;
         $errors = (clone $logs)->where('status', 'error')->count();
         $avgMs = round((clone $logs)->avg('duration_ms') ?? 0);
 
-        $byAgent = AiExecutionLog::where('user_id', $user->id)->where('created_at', '>=', $since)
+        $byAgent = AiExecutionLog::where('user_id', $user->id)->ofCurrentProject()->where('created_at', '>=', $since)
             ->selectRaw('agent_type, COUNT(*) as cnt, SUM(tokens_input+tokens_output) as tkns')
             ->groupBy('agent_type')->get();
 
@@ -261,10 +262,10 @@ PROMPT;
 
     protected function gatherQuickStats(User $user): string
     {
-        $subs = Subscriber::where('user_id', $user->id)->count();
-        $active = Subscriber::where('user_id', $user->id)->active()->count();
-        $lists = ContactList::where('user_id', $user->id)->count();
-        $sent = Message::where('user_id', $user->id)->where('status', 'sent')->count();
+        $subs = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->count();
+        $active = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->active()->count();
+        $lists = app(ProjectLists::class)->ofProject(ContactList::where('user_id', $user->id))->count();
+        $sent = app(ProjectLists::class)->toProjectLists(Message::where('user_id', $user->id))->where('status', 'sent')->count();
         return __('brain.analytics.quick_stats', ['subs' => $subs, 'active' => $active, 'lists' => $lists, 'sent' => $sent]);
     }
 }

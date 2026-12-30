@@ -759,6 +759,8 @@ return [
         ],
         // Above the part of general work in a report with parts of projects
         'whole_account' => 'Toda la cuenta',
+        // After CRM numbers shown in a project, which are never the project's
+        'of_whole_account' => ' (toda la cuenta)',
         // What became of the calendar entries of a run
         'report' => [
             'calendar' => 'Calendario de campañas',

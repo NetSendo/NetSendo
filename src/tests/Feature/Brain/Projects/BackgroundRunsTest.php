@@ -543,6 +543,7 @@ class BackgroundRunsTest extends TestCase
         $this->settings()->update(['general_work_enabled' => false]);
         $shop = $this->project('Shop');
         $this->listIn(null, 'Newsletter', 20);
+        $this->listIn($shop, 'Shop readers', 5);
         foreach ([null, $shop] as $project) {
             $name = $project?->name ?? 'none';
             $this->goal($project, "Goal of {$name}", ['target_metric' => 'subscribers', 'target_value' => 100]);
@@ -553,7 +554,7 @@ class BackgroundRunsTest extends TestCase
         $this->runCron();
 
         $this->assertSame([null, $shop->id], AiBrainActivityLog::where('event_type', 'goal_metric_evaluated')->orderBy('id')->pluck('brain_project_id')->all());
-        $this->assertSame([20.0, 20.0], AiGoal::orderBy('id')->get()->map(fn (AiGoal $goal) => (float) $goal->baseline_value)->all());
+        $this->assertSame([25.0, 5.0], AiGoal::orderBy('id')->get()->map(fn (AiGoal $goal) => (float) $goal->baseline_value)->all());
         $this->assertSame(
             ['Campaign of none' => null, 'Campaign of Shop' => $shop->id],
             AiPerformanceSnapshot::orderBy('id')->pluck('brain_project_id', 'campaign_title')->all(),
@@ -811,7 +812,7 @@ class BackgroundRunsTest extends TestCase
         $reports = $this->sentWith('CRON Report');
         $this->assertCount(1, $reports);
         $this->assertSame(
-            "🧠 *Brain CRON Report*\n\n📌 Whole account\n{$part(83)}\n\n📌 GAPLI\n{$part(68)}\n\n⏰ Next run: ~11:00",
+            "🧠 *Brain CRON Report*\n\n📌 Whole account\n{$part(83)}\n\n📌 GAPLI\n{$part(83)}\n\n⏰ Next run: ~11:00",
             $reports[0],
         );
     }
@@ -1265,13 +1266,13 @@ class BackgroundRunsTest extends TestCase
     {
         AiIntegration::query()->delete();
         $this->listIn(null, 'Newsletter', 3);
-        $this->project('GAPLI');
+        $this->listIn($this->project('GAPLI'), 'GAPLI readers', 2);
 
         $report = app(WeeklyDigestService::class)->generateDigest($this->user)['ai_report'];
 
         $this->assertStringStartsWith("📊 **Performance Digest**\n\n**Campaigns**: 0 sent", $report);
         $this->assertStringEndsWith(
-            "\n\n**GAPLI**\nCampaigns: 0 sent | OR: 0% | CTR: 0%\nSubscribers: 3 total | +3 new | -0 unsubs",
+            "\n\n**GAPLI**\nCampaigns: 0 sent | OR: 0% | CTR: 0%\nSubscribers: 2 total | +2 new | -0 unsubs",
             $report,
         );
     }

@@ -13,6 +13,7 @@ use App\Models\AiPendingApproval;
 use App\Models\AiPerformanceSnapshot;
 use App\Models\BrainProject;
 use App\Models\KnowledgeEntry;
+use App\Models\User;
 use App\Rules\BrainProjectChoice;
 use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\Attachments\AttachmentRejected;
@@ -22,6 +23,7 @@ use App\Services\Brain\ModeController;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\Projects\ProjectLabels;
+use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Brain\Projects\ProjectRecognition;
 use App\Services\Brain\VoiceTranscriptionService;
 use App\Services\Brain\WebResearchService;
@@ -1599,11 +1601,28 @@ class BrainController extends Controller
 
     /**
      * Get marketing/sales KPIs for the Brain Monitor dashboard.
-     * GET /brain/api/kpi
+     * GET /brain/api/kpi?project=<id>|none
+     *
+     * With `none`, as without the parameter, the numbers are the account's.
      */
-    public function kpi(Request $request): JsonResponse
+    public function kpi(Request $request, ProjectDirectory $projects): JsonResponse
     {
-        $user = $request->user();
+        $project = $request->query('project');
+
+        if ($project !== 'none') {
+            $request->validate(['project' => ['nullable', $this->activeProject($request, $projects)]]);
+        }
+
+        return CurrentProject::runId(
+            $project === null || $project === 'none' ? null : (int) $project,
+            fn () => $this->kpiFigures($request->user()),
+        );
+    }
+
+    /** The numbers of the current project; those of the CRM stay the account's. */
+    private function kpiFigures(User $user): JsonResponse
+    {
+        $lists = app(ProjectLists::class);
         $now = now();
         $weekAgo = $now->copy()->subWeek();
         $twoWeeksAgo = $now->copy()->subWeeks(2);
@@ -1611,14 +1630,15 @@ class BrainController extends Controller
 
         try {
             // 1. Subscriber growth
-            $subsThisWeek = \App\Models\Subscriber::where('user_id', $user->id)
+            $subsThisWeek = $lists->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))
                 ->where('created_at', '>=', $weekAgo)->count();
-            $subsLastWeek = \App\Models\Subscriber::where('user_id', $user->id)
+            $subsLastWeek = $lists->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))
                 ->whereBetween('created_at', [$twoWeeksAgo, $weekAgo])->count();
-            $totalSubscribers = \App\Models\Subscriber::where('user_id', $user->id)->count();
+            $totalSubscribers = $lists->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))->count();
 
             // 2. Campaign metrics (last 30 days)
             $snapshots = \App\Models\AiPerformanceSnapshot::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('captured_at', '>=', $monthAgo)->get();
             $avgOpenRate = $snapshots->count() > 0 ? round($snapshots->avg('open_rate'), 2) : null;
             $avgClickRate = $snapshots->count() > 0 ? round($snapshots->avg('click_rate'), 2) : null;
@@ -1626,6 +1646,7 @@ class BrainController extends Controller
 
             // Previous month for trend
             $prevSnapshots = \App\Models\AiPerformanceSnapshot::forUser($user->id)
+                ->ofCurrentProject()
                 ->whereBetween('captured_at', [$now->copy()->subMonths(2), $monthAgo])->get();
             $prevAvgOR = $prevSnapshots->count() > 0 ? round($prevSnapshots->avg('open_rate'), 2) : null;
             $prevAvgCTR = $prevSnapshots->count() > 0 ? round($prevSnapshots->avg('click_rate'), 2) : null;
@@ -1658,18 +1679,18 @@ class BrainController extends Controller
             $attributedShare = null;
             $rpm30d = null;
             try {
-                $revenue30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->sum('amount');
-                $revenue7d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(7)->sum('amount');
-                $revenuePrev30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()
+                $revenue30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent(30)->sum('amount');
+                $revenue7d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent(7)->sum('amount');
+                $revenuePrev30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()
                     ->whereBetween('occurred_at', [$now->copy()->subDays(60), $now->copy()->subDays(30)])
                     ->sum('amount');
-                $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->attributed()->sum('amount');
+                $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent(30)->attributed()->sum('amount');
                 // The refund of a sale from before these 30 days can push the share outside 0–100
                 $attributedShare = $revenue30d > 0 ? round(max(0, min(100, $attributed30d / $revenue30d * 100)), 1) : null;
 
                 // Sends of the same people whose revenue is divided by them
                 $senderIds = $user->isAdmin() ? $user->accountUserIds() : [$user->id];
-                $delivered30d = \App\Models\MessageQueueEntry::whereHas('message', fn ($q) => $q->whereIn('user_id', $senderIds))
+                $delivered30d = \App\Models\MessageQueueEntry::whereHas('message', fn ($q) => $lists->toProjectLists($q->whereIn('user_id', $senderIds)))
                     ->where('status', \App\Models\MessageQueueEntry::STATUS_SENT)
                     ->withoutOneOffSms()
                     ->where('sent_at', '>=', $monthAgo)
@@ -1681,9 +1702,11 @@ class BrainController extends Controller
 
             // 4. Brain efficiency (successful plans / total plans, last 30 days)
             $completedPlans = \App\Models\AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('status', 'completed')
                 ->where('completed_at', '>=', $monthAgo)->count();
             $totalPlans = \App\Models\AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->whereIn('status', ['completed', 'failed'])
                 ->where('created_at', '>=', $monthAgo)->count();
             $brainEfficiency = $totalPlans > 0 ? round(($completedPlans / $totalPlans) * 100, 1) : null;

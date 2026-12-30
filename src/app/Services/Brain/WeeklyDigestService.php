@@ -21,8 +21,10 @@ use App\Services\AI\AiService;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectContext;
 use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Brain\Telegram\TelegramBotService;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 
@@ -35,6 +37,8 @@ class WeeklyDigestService
     /**
      * Generate a weekly digest for a user.
      * Returns structured data including metrics, comparisons, AI insights, and formatted report.
+     * Asked for in a project it is that project's report; otherwise the account's, with a block of
+     * numbers per project.
      */
     public function generateDigest(User $user, string $period = 'week'): array
     {
@@ -76,7 +80,9 @@ class WeeklyDigestService
         ];
 
         // After the account's numbers; no key at all for an account without projects
-        if ($projects = $this->projectBlocks($user, $since, $previousStart)) {
+        if ($project = app(ProjectLists::class)->pickingFor($user)) {
+            $context['project'] = ProjectContext::printedName($project);
+        } elseif ($projects = $this->projectBlocks($user, $since, $previousStart)) {
             $context['projects'] = $projects;
         }
 
@@ -151,7 +157,7 @@ class WeeklyDigestService
         ];
 
         try {
-            $events = \App\Models\RevenueEvent::visibleTo($user)->money()->between($from, $to);
+            $events = \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->between($from, $to);
             $pnl['revenue_total'] = round(((int) (clone $events)->sum('amount')) / 100, 2);
             $pnl['revenue_attributed'] = round(((int) (clone $events)->attributed()->sum('amount')) / 100, 2);
             $pnl['revenue_by_source'] = (clone $events)
@@ -166,6 +172,7 @@ class WeeklyDigestService
 
         try {
             $tokenRows = \App\Models\AiExecutionLog::where('user_id', $user->id)
+                ->ofCurrentProject()
                 ->whereBetween('created_at', [$from, $to])
                 ->selectRaw('model_used, SUM(tokens_input) as tin, SUM(tokens_output) as tout')
                 ->groupBy('model_used')
@@ -201,22 +208,22 @@ class WeeklyDigestService
 
     protected function getCampaignMetrics(User $user, Carbon $from, Carbon $to): array
     {
-        $sent = Message::where('user_id', $user->id)
+        $sent = app(ProjectLists::class)->toProjectLists(Message::where('user_id', $user->id))
             ->where('status', 'sent')
             ->whereBetween('updated_at', [$from, $to])
             ->count();
 
-        $uniqueOpens = EmailOpen::whereHas('message', fn($q) => $q->where('user_id', $user->id))
+        $uniqueOpens = EmailOpen::whereHas('message', fn($q) => app(ProjectLists::class)->toProjectLists($q->where('user_id', $user->id)))
             ->whereBetween('created_at', [$from, $to])
             ->distinct('subscriber_id')
             ->count('subscriber_id');
 
-        $uniqueClicks = EmailClick::whereHas('message', fn($q) => $q->where('user_id', $user->id))
+        $uniqueClicks = EmailClick::whereHas('message', fn($q) => app(ProjectLists::class)->toProjectLists($q->where('user_id', $user->id)))
             ->whereBetween('created_at', [$from, $to])
             ->distinct('subscriber_id')
             ->count('subscriber_id');
 
-        $activeSubscribers = Subscriber::where('user_id', $user->id)->active()->count();
+        $activeSubscribers = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->active()->count();
         $openRate = $activeSubscribers > 0 ? round(($uniqueOpens / $activeSubscribers) * 100, 2) : 0;
         $clickRate = $uniqueOpens > 0 ? round(($uniqueClicks / $uniqueOpens) * 100, 2) : 0;
 
@@ -231,16 +238,16 @@ class WeeklyDigestService
 
     protected function getSubscriberMetrics(User $user, Carbon $from, Carbon $to): array
     {
-        $total = Subscriber::where('user_id', $user->id)->count();
-        $active = Subscriber::where('user_id', $user->id)->active()->count();
-        $newSubs = Subscriber::where('user_id', $user->id)
+        $total = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->count();
+        $active = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->active()->count();
+        $newSubs = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))
             ->whereBetween('created_at', [$from, $to])
             ->count();
-        $unsubs = Subscriber::where('user_id', $user->id)
+        $unsubs = app(ProjectLists::class)->everOnProjectLists(Subscriber::where('user_id', $user->id))
             ->where('status', 'unsubscribed')
             ->whereBetween('updated_at', [$from, $to])
             ->count();
-        $bounced = Subscriber::where('user_id', $user->id)
+        $bounced = app(ProjectLists::class)->everOnProjectLists(Subscriber::where('user_id', $user->id))
             ->where('status', 'bounced')
             ->whereBetween('updated_at', [$from, $to])
             ->count();
@@ -301,6 +308,7 @@ class WeeklyDigestService
     protected function getAiUsageMetrics(User $user, Carbon $from, Carbon $to): array
     {
         $logs = AiExecutionLog::where('user_id', $user->id)
+            ->ofCurrentProject()
             ->whereBetween('created_at', [$from, $to]);
 
         $total = $logs->count();
@@ -309,6 +317,7 @@ class WeeklyDigestService
         $tokensTotal = (clone $logs)->selectRaw('COALESCE(SUM(tokens_input), 0) + COALESCE(SUM(tokens_output), 0) as total')->value('total');
 
         $plans = AiActionPlan::where('user_id', $user->id)
+            ->ofCurrentProject()
             ->whereBetween('created_at', [$from, $to]);
         $plansCreated = $plans->count();
         $plansCompleted = (clone $plans)->where('status', 'completed')->count();
@@ -352,6 +361,7 @@ class WeeklyDigestService
     {
         try {
             return AiPerformanceSnapshot::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('captured_at', '>=', $since)
                 ->orderByDesc('open_rate')
                 ->limit(3)
@@ -376,7 +386,7 @@ class WeeklyDigestService
     protected function getGoalProgress(User $user): array
     {
         try {
-            $goals = AiGoal::forUser($user->id)->get();
+            $goals = AiGoal::forUser($user->id)->ofCurrentProject()->get();
 
             return [
                 'total' => $goals->count(),
@@ -401,6 +411,7 @@ class WeeklyDigestService
     protected function getBrainActivity(User $user, Carbon $since): array
     {
         $activities = AiBrainActivityLog::forUser($user->id)
+            ->ofCurrentProject()
             ->where('created_at', '>=', $since)
             ->get();
 
@@ -428,9 +439,12 @@ class WeeklyDigestService
         $lang = $settings->preferred_language ?? app()->getLocale();
 
         $periodLabel = $context['period'] === 'month' ? 'monthly' : 'weekly';
-        $dataJson = json_encode($context, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        $dataJson = json_encode($this->withCrmLabelled($context, $user), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
 
         $projectRule = empty($context['projects']) ? '' : "\n- `projects` holds the same numbers for each of the user's separate businesses; the other numbers are the whole account's. Right after the Executive Summary give every project one or two lines under its name";
+        if (isset($context['project'])) {
+            $projectRule = "\n- This is the report of one of the user's businesses, `project`, and its numbers are that project's only. The CRM numbers are the whole account's";
+        }
 
         $prompt = <<<PROMPT
 You are a senior marketing strategist preparing a {$periodLabel} performance digest.
@@ -485,6 +499,24 @@ PROMPT;
         }
     }
 
+    /** In a project the names of the CRM numbers say that they are the whole account's. */
+    private function withCrmLabelled(array $context, User $user): array
+    {
+        $label = ProjectContext::wholeAccount($user);
+
+        if ($label === '') {
+            return $context;
+        }
+
+        foreach (['current', 'previous', 'trends'] as $part) {
+            $context[$part] = Arr::mapWithKeys($context[$part], fn ($value, $key) => [
+                $key . (str_starts_with($key, 'crm') ? $label : '') => $value,
+            ]);
+        }
+
+        return $context;
+    }
+
     /**
      * Fallback report when AI is unavailable.
      */
@@ -496,7 +528,7 @@ PROMPT;
         $icon = fn($v) => $v > 0 ? '📈' : ($v < 0 ? '📉' : '➡️');
 
         $lines = [
-            "📊 **Performance Digest**\n",
+            '📊 **Performance Digest**' . (isset($context['project']) ? " — {$context['project']}" : '') . "\n",
             "**Campaigns**: {$c['sent']} sent | OR: {$c['open_rate']}% | CTR: {$c['click_rate']}%",
             "{$icon($t['campaigns_sent'])} Campaigns {$t['campaigns_sent']}% vs previous period",
             "{$icon($t['open_rate'])} Open rate {$t['open_rate']}pp change\n",
@@ -506,7 +538,8 @@ PROMPT;
 
         $crm = $context['current']['crm'];
         if ($crm['total_contacts'] > 0) {
-            $lines[] = "\n**CRM**: {$crm['new_contacts']} new contacts | {$crm['won_deals']} deals won";
+            $ofCrm = isset($context['project']) ? ' (whole account)' : '';
+            $lines[] = "\n**CRM**{$ofCrm}: {$crm['new_contacts']} new contacts | {$crm['won_deals']} deals won";
         }
 
         foreach ($context['projects'] ?? [] as $project) {
@@ -599,13 +632,20 @@ PROMPT;
         }
     }
 
+    /** Without the reports asked for in a project: they hold that project's numbers only. */
+    private function accountDigests(User $user): Builder
+    {
+        return AiBrainActivityLog::forUser($user->id)
+            ->where('event_type', 'weekly_digest')
+            ->inProject(null);
+    }
+
     /**
      * Check if a digest should be sent (based on last digest date and settings).
      */
     public function shouldSendDigest(User $user, string $period = 'week'): bool
     {
-        $lastDigest = AiBrainActivityLog::forUser($user->id)
-            ->where('event_type', 'weekly_digest')
+        $lastDigest = $this->accountDigests($user)
             ->where('status', 'completed')
             ->orderByDesc('created_at')
             ->first();
@@ -625,8 +665,7 @@ PROMPT;
      */
     public function getLastDigest(User $user): ?array
     {
-        $lastDigest = AiBrainActivityLog::forUser($user->id)
-            ->where('event_type', 'weekly_digest')
+        $lastDigest = $this->accountDigests($user)
             ->where('status', 'completed')
             ->orderByDesc('created_at')
             ->first();

@@ -5,6 +5,7 @@ namespace App\Services\Brain\Skills;
 use App\Models\AiBrainSettings;
 use App\Models\CrmContact;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectContext;
 
 /**
  * ResearchSkill — Provides research-awareness to the Brain orchestrator.
@@ -135,6 +136,9 @@ PROMPT;
         }
 
         $tasks = [];
+        // The CRM belongs to no project
+        $ofCrm = ProjectContext::wholeAccount($user);
+        $ofCrmForOwner = ProjectContext::ownerWholeAccount($user);
 
         // Check if user has companies without enriched data
         $emptyCompanies = \App\Models\CrmCompany::forUser($user->id)
@@ -145,11 +149,11 @@ PROMPT;
         if ($emptyCompanies > 0) {
             $tasks[] = [
                 'id' => 'research_enrich_companies',
-                'title' => trans_choice('brain.research.task_enrich_companies', $emptyCompanies, ['count' => $emptyCompanies]),
+                'title' => trans_choice('brain.research.task_enrich_companies', $emptyCompanies, ['count' => $emptyCompanies]) . $ofCrmForOwner,
                 'category' => 'company_research',
                 'priority' => 'medium',
                 'agent' => 'research',
-                'action' => "Research and enrich {$emptyCompanies} companies in CRM that are missing website and industry data",
+                'action' => "Research and enrich {$emptyCompanies} companies in CRM{$ofCrm} that are missing website and industry data",
             ];
         }
 
@@ -158,11 +162,11 @@ PROMPT;
         if ($hotLeads > 0) {
             $tasks[] = [
                 'id' => 'research_hot_leads',
-                'title' => __('brain.research.task_research_leads', ['count' => $hotLeads]),
+                'title' => __('brain.research.task_research_leads', ['count' => $hotLeads]) . $ofCrmForOwner,
                 'category' => 'company_research',
                 'priority' => 'medium',
                 'agent' => 'research',
-                'action' => "Research the companies of {$hotLeads} hot leads to prepare for sales outreach",
+                'action' => "Research the companies of {$hotLeads} hot leads{$ofCrm} to prepare for sales outreach",
             ];
         }
 

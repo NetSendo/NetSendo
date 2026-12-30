@@ -11,6 +11,7 @@ use App\Models\CrmContact;
 use App\Models\Subscriber;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectContext;
 use App\Services\Brain\Projects\ProjectLists;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -142,12 +143,13 @@ PROMPT;
         $tagCount = Tag::where('user_id', $user->id)->count();
         $contactCount = CrmContact::forUser($user->id)->count();
         $rulesCount = AutomationRule::forUser($user->id)->count();
+        $ofCrm = ProjectContext::wholeAccount($user);
 
         $langInstruction = $this->getLanguageInstruction($user);
 
         $prompt = <<<PROMPT
 You are a segmentation expert. Current state:
-- Tags: {$tagCount}, CRM Contacts: {$contactCount}, Automations: {$rulesCount}
+- Tags: {$tagCount}, CRM Contacts: {$contactCount}{$ofCrm}, Automations: {$rulesCount}
 
 Question: {$intent['intent']}
 {$knowledgeContext}
@@ -168,14 +170,14 @@ PROMPT;
         $limit = $step->config['limit'] ?? 15;
 
         $tags = Tag::where('user_id', $user->id)->withCount(['subscribers' => function ($q) use ($user) {
-            $q->where('subscribers.user_id', $user->id);
+            app(ProjectLists::class)->onProjectLists($q->where('subscribers.user_id', $user->id));
         }])->orderByDesc('subscribers_count')->take($limit)->get();
 
         if ($tags->isEmpty()) {
             return ['status' => 'completed', 'message' => __('brain.segmentation.no_tags')];
         }
 
-        $totalSubs = Subscriber::where('user_id', $user->id)->active()->count();
+        $totalSubs = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->active()->count();
         $msg = __('brain.segmentation.tag_distribution', ['limit' => $limit]) . "\n\n";
 
         foreach ($tags as $tag) {
@@ -205,7 +207,7 @@ PROMPT;
         }
 
         $total = $contacts->count();
-        $msg = __('brain.segmentation.score_segments', ['total' => $total]) . "\n\n";
+        $msg = __('brain.segmentation.score_segments', ['total' => $total]) . ProjectContext::ownerWholeAccount($user) . "\n\n";
         foreach ($segments as $seg) {
             $pct = $total > 0 ? round(($seg['count'] / $total) * 100, 1) : 0;
             $msg .= "{$seg['label']}: {$seg['count']} ({$pct}%)\n";
@@ -262,12 +264,13 @@ PROMPT;
 
     protected function suggestSegments(AiActionPlanStep $step, User $user): array
     {
-        $totalSubs = Subscriber::where('user_id', $user->id)->count();
-        $activeSubs = Subscriber::where('user_id', $user->id)->active()->count();
+        $totalSubs = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->count();
+        $activeSubs = app(ProjectLists::class)->onProjectLists(Subscriber::where('user_id', $user->id))->active()->count();
         $tagCount = Tag::where('user_id', $user->id)
-            ->withCount(['subscribers' => fn($q) => $q->where('subscribers.user_id', $user->id)])->get();
+            ->withCount(['subscribers' => fn($q) => app(ProjectLists::class)->onProjectLists($q->where('subscribers.user_id', $user->id))])->get();
         $crmCount = CrmContact::forUser($user->id)->count();
         $hotLeads = CrmContact::forUser($user->id)->hotLeads()->count();
+        $ofCrm = ProjectContext::wholeAccount($user);
 
         $tagSummary = $tagCount->take(10)->map(fn($t) => "{$t->name}: {$t->subscribers_count}")->join(', ');
 
@@ -277,7 +280,7 @@ PROMPT;
 You are a marketing segmentation expert. Based on the user's data, suggest segments:
 
 Subscribers: {$totalSubs} (active: {$activeSubs})
-CRM Contacts: {$crmCount} (hot leads: {$hotLeads})
+CRM Contacts: {$crmCount} (hot leads: {$hotLeads}){$ofCrm}
 Existing tags: {$tagSummary}
 
 {$langInstruction}

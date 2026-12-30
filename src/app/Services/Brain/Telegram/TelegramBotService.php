@@ -11,6 +11,7 @@ use App\Services\Brain\Attachments\AttachmentRejected;
 use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Brain\VoiceTranscriptionService;
 use Closure;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -936,26 +937,33 @@ class TelegramBotService
             $monthAgo = $now->copy()->subMonth();
 
             // Subscribers
-            $total = \App\Models\Subscriber::where('user_id', $user->id)->count();
-            $newThisWeek = \App\Models\Subscriber::where('user_id', $user->id)
+            $lists = app(ProjectLists::class);
+            $total = $lists->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))->count();
+            $newThisWeek = $lists->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))
                 ->where('created_at', '>=', $weekAgo)->count();
 
             // Campaign metrics
             $snapshots = \App\Models\AiPerformanceSnapshot::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('captured_at', '>=', $monthAgo)->get();
             $avgOR = $snapshots->count() > 0 ? round($snapshots->avg('open_rate'), 1) : null;
             $avgCTR = $snapshots->count() > 0 ? round($snapshots->avg('click_rate'), 1) : null;
 
             // Brain efficiency
             $completed = \App\Models\AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('status', 'completed')
                 ->where('completed_at', '>=', $monthAgo)->count();
             $totalPlans = \App\Models\AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->whereIn('status', ['completed', 'failed'])
                 ->where('created_at', '>=', $monthAgo)->count();
             $efficiency = $totalPlans > 0 ? round(($completed / $totalPlans) * 100) : null;
 
             $lines = ["📈 *KPI Snapshot*\n"];
+            if ($lists->pickingFor($user)) {
+                array_unshift($lines, $this->aboutProject('listed'));
+            }
             $lines[] = "👥 Subscribers: *{$total}* (+{$newThisWeek} this week)";
             $lines[] = "📧 Open Rate: *" . ($avgOR !== null ? "{$avgOR}%" : '—') . "* (30d avg)";
             $lines[] = "🖱️ Click Rate: *" . ($avgCTR !== null ? "{$avgCTR}%" : '—') . "* (30d avg)";

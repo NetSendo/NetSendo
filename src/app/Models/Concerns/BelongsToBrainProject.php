@@ -4,6 +4,7 @@ namespace App\Models\Concerns;
 
 use App\Models\BrainProject;
 use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectDirectory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
@@ -44,6 +45,19 @@ trait BelongsToBrainProject
     public function scopeInProject($query, ?int $projectId)
     {
         return $query->where($this->qualifyColumn('brain_project_id'), $projectId);
+    }
+
+    /**
+     * For numbers: the rows of the running task's project. Every row when there is none, and for
+     * an account without active projects, like the narrowings of ProjectLists.
+     */
+    public function scopeOfCurrentProject($query)
+    {
+        $project = CurrentProject::get();
+
+        return $project && app(ProjectDirectory::class)->hasAny((int) $project->user_id)
+            ? $query->inProject($project->id)
+            : $query;
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Models\CrmStage;
 use App\Models\CrmTask;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectContext;
 use Illuminate\Support\Facades\Log;
 
 class CrmAgent extends BaseAgent
@@ -207,7 +208,7 @@ PROMPT;
             'status' => 'completed',
             'count' => $contacts->count(),
             'contacts' => $contacts->pluck('id')->toArray(),
-            'message' => __('brain.crm.contacts_found', ['count' => $contacts->count()]) . "\n{$summary}",
+            'message' => __('brain.crm.contacts_found', ['count' => $contacts->count()]) . ProjectContext::ownerWholeAccount($user) . "\n{$summary}",
         ];
     }
 
@@ -399,7 +400,7 @@ PROMPT;
             "  • {$c->full_name} — score: {$c->score} ({$c->status}) trend: {$c->getScoreTrend()}"
         )->join("\n");
 
-        $summary = __('brain.crm.score_header') . "\n\n";
+        $summary = __('brain.crm.score_header') . ProjectContext::ownerWholeAccount($user) . "\n\n";
         $summary .= __('brain.crm.score_total', ['count' => $totalContacts]) . "\n";
         $summary .= __('brain.crm.score_avg', ['avg' => round($avgScore, 1)]) . "\n";
         $summary .= __('brain.crm.score_hot', ['count' => $hotLeads]) . "\n\n";
@@ -427,7 +428,7 @@ PROMPT;
             return ['status' => 'completed', 'message' => __('brain.crm.no_pipeline_display')];
         }
 
-        $summary = __('brain.crm.pipeline_header', ['name' => $pipeline->name]) . "\n\n";
+        $summary = __('brain.crm.pipeline_header', ['name' => $pipeline->name]) . ProjectContext::ownerWholeAccount($user) . "\n\n";
 
         foreach ($pipeline->stages as $stage) {
             $deals = CrmDeal::where('crm_stage_id', $stage->id)

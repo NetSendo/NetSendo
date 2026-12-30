@@ -1138,13 +1138,27 @@ PROMPT;
         return is_numeric($reference) ? (int) $reference : null;
     }
 
+    /**
+     * The tests on campaigns of the current project, or all of the account. A test on a message
+     * with no list yet counts too: Brain's own drafts get their lists only when they are sent.
+     */
+    private function abTestsInReach(User $user): Builder
+    {
+        $projectLists = app(ProjectLists::class);
+
+        return AbTest::forUser($user->id)->when(
+            $projectLists->pickingFor($user),
+            fn (Builder $tests) => $tests->whereHas('message', fn (Builder $message) => $projectLists->onProjectListsOrNone($message)),
+        );
+    }
+
     protected function executeCheckAbResults(AiActionPlanStep $step, User $user): array
     {
         $abTestId = $step->config['ab_test_id'] ?? null;
 
         if (!$abTestId) {
             // Try to find the most recent test
-            $abTest = AbTest::forUser($user->id)->latest()->first();
+            $abTest = $this->abTestsInReach($user)->latest()->first();
         } else {
             $abTest = AbTest::forUser($user->id)->find($abTestId);
         }
@@ -1187,7 +1201,7 @@ PROMPT;
 
     protected function executeListAbTests(AiActionPlanStep $step, User $user): array
     {
-        $tests = AbTest::forUser($user->id)
+        $tests = $this->abTestsInReach($user)
             ->with('variants')
             ->orderByDesc('created_at')
             ->limit(10)

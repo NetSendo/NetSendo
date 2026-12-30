@@ -248,8 +248,9 @@ final class ProjectLists
 
     /**
      * Narrows a query to the people on the current project's lists. Someone who unsubscribed keeps
-     * a row on the list and is not on it any more. For every pick of people to write to or to tag:
-     * a CRM segment, tag_subscribers and apply_tag.
+     * a row on the list and is not on it any more. For every pick of people to write to or to tag
+     * (a CRM segment, tag_subscribers and apply_tag), and for every number of people, so that the
+     * number Brain reports is the number it can write to.
      *
      * @param  string  $relation  the path from the queried model to its contact lists
      */
@@ -262,14 +263,33 @@ final class ProjectLists
     }
 
     /**
-     * Also the people who left those lists or bounced on them. Only for clean_bounced: the people
-     * it looks for are often no longer active on the list.
+     * Also the people who left those lists or bounced on them. Only for clean_bounced and for the
+     * numbers of people who left: they are often no longer active on the list.
      */
     public function everOnProjectLists(Builder $query): Builder
     {
         $ids = $this->idsToPickFrom();
 
         return $ids === null ? $query : $query->whereHas('contactLists', $this->among($ids));
+    }
+
+    /**
+     * The campaigns of the current project: messages with a list of it. One with lists of two
+     * projects is a campaign of both, one with no list a campaign of none.
+     */
+    public function toProjectLists(Builder $messages): Builder
+    {
+        $ids = $this->idsToPickFrom();
+
+        return $ids === null ? $messages : $messages->whereHas('contactLists', $this->among($ids));
+    }
+
+    /** Narrows a query on contact lists to those of the current project. */
+    public function ofProject(Builder $lists): Builder
+    {
+        $ids = $this->idsToPickFrom();
+
+        return $ids === null ? $lists : $this->among($ids)($lists);
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\PerformanceLearner;
 use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectLists;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -165,7 +166,7 @@ PROMPT;
             // Get active goal for linking
             $activeGoalId = null;
             try {
-                $activeGoalId = AiGoal::forUser($user->id)->active()->latest()->value('id');
+                $activeGoalId = AiGoal::forUser($user->id)->ofCurrentProject()->active()->latest()->value('id');
             } catch (\Exception $e) {
                 // ai_goals table may not exist
             }
@@ -206,6 +207,7 @@ PROMPT;
     {
         try {
             $upcoming = AiCampaignCalendar::forUser($user->id)
+                ->ofCurrentProject()
                 ->upcoming()
                 ->orderBy('planned_date')
                 ->limit(7)
@@ -255,7 +257,7 @@ PROMPT;
         // Total subscribers
         $totalSubscribers = 0;
         try {
-            $totalSubscribers = \App\Models\Subscriber::where('user_id', $user->id)->count();
+            $totalSubscribers = app(ProjectLists::class)->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))->count();
         } catch (\Exception $e) {
             // Ignore
         }
@@ -263,7 +265,7 @@ PROMPT;
         // Active goals
         $goals = 'None set';
         try {
-            $activeGoals = AiGoal::forUser($user->id)->active()->get(['title', 'priority']);
+            $activeGoals = AiGoal::forUser($user->id)->ofCurrentProject()->active()->get(['title', 'priority']);
             if ($activeGoals->isNotEmpty()) {
                 $goals = $activeGoals->map(fn($g) => "{$g->title} ({$g->priority})")->join(', ');
             }
@@ -274,6 +276,7 @@ PROMPT;
         // Recent performance
         $performance = 'No data';
         $snapshots = AiPerformanceSnapshot::forUser($user->id)
+            ->ofCurrentProject()
             ->orderByDesc('captured_at')
             ->limit(3)
             ->get();

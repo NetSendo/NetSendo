@@ -94,6 +94,8 @@ class AiPerformanceSnapshot extends Model
     public static function getUserBenchmarks(int $userId, int $minSnapshots = 3): ?array
     {
         $snapshots = static::forUser($userId)
+            // The campaigns of a project are compared with its own
+            ->ofCurrentProject()
             ->where('sent_count', '>', 0)
             ->latest('captured_at')
             ->limit(20)

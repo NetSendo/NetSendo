@@ -139,7 +139,7 @@ PROMPT;
     protected function revenueSummary(AiActionPlanStep $step, User $user): array
     {
         $days = (int) ($step->config['days'] ?? 30);
-        $events = RevenueEvent::visibleTo($user)->money()->recent($days);
+        $events = RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent($days);
 
         // A period holding only refunds still has something to report
         $hasEntries = (clone $events)->exists();
@@ -184,7 +184,7 @@ PROMPT;
         $days = (int) ($step->config['days'] ?? 30);
         $limit = min(20, (int) ($step->config['limit'] ?? 10));
 
-        $rows = RevenueEvent::visibleTo($user)->money()
+        $rows = RevenueEvent::visibleTo($user)->money()->ofCurrentProject()
             ->recent($days)
             ->attributed()
             ->select('attributed_message_id', DB::raw('SUM(amount) as total'), DB::raw(self::SALES_COUNT_SQL))
@@ -229,7 +229,7 @@ PROMPT;
     {
         $limit = min(20, (int) ($step->config['limit'] ?? 10));
 
-        $rows = RevenueEvent::visibleTo($user)->money()
+        $rows = RevenueEvent::visibleTo($user)->money()->ofCurrentProject()
             ->whereNotNull('subscriber_id')
             ->select('subscriber_id', DB::raw('SUM(amount) as total'), DB::raw(self::SALES_COUNT_SQL))
             ->groupBy('subscriber_id')
@@ -256,9 +256,9 @@ PROMPT;
     protected function buildRevenueContext(User $user, int $days): string
     {
         try {
-            $total = RevenueEvent::visibleTo($user)->money()->recent($days)->sum('amount');
-            $count = RevenueEvent::visibleTo($user)->money()->recent($days)->sales()->count();
-            $attributed = RevenueEvent::visibleTo($user)->money()->recent($days)->attributed()->sum('amount');
+            $total = RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent($days)->sum('amount');
+            $count = RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent($days)->sales()->count();
+            $attributed = RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent($days)->attributed()->sum('amount');
 
             return "Total: " . number_format($total / 100, 2) . " ({$count} transactions), "
                 . "attributed to campaigns: " . number_format($attributed / 100, 2);

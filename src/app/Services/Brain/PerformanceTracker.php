@@ -471,6 +471,7 @@ PROMPT;
     public function getPerformanceContext(User $user): array
     {
         $snapshots = AiPerformanceSnapshot::forUser($user->id)
+            ->ofCurrentProject()
             ->recent(30)
             ->orderByDesc('captured_at')
             ->limit(5)

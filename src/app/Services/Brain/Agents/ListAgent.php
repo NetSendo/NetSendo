@@ -267,8 +267,12 @@ PROMPT;
             }
         }
 
-        $lists = ContactList::where('user_id', $user->id)->withCount('subscribers')->get();
-        $total = $lists->sum('subscribers_count');
+        $projectLists = app(ProjectLists::class);
+        $lists = $projectLists->ofProject(ContactList::where('user_id', $user->id))->withCount('subscribers')->get();
+        // The sum counts a person once per list, also after they left it
+        $total = $projectLists->pickingFor($user)
+            ? $projectLists->onProjectLists(Subscriber::where('user_id', $user->id))->count()
+            : $lists->sum('subscribers_count');
 
         return [
             'status' => 'completed',

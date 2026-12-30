@@ -8,6 +8,10 @@ use App\Models\AiGoal;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\Agents\BaseAgent;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectContext;
+use App\Services\Brain\Projects\ProjectDirectory;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -355,9 +359,9 @@ PROMPT;
         try {
             // Goals nobody touched for a month are not context any more: a July goal with no
             // plans kept turning up in November answers ("hot leads are waiting")
-            $goals = AiGoal::forUser($user->id)->active()
+            $goals = $this->withProjects(AiGoal::forUser($user->id)->ofCurrentProject()->active()
                 ->where('updated_at', '>=', now()->subDays(30))
-                ->get();
+                ->get(), $user);
         } catch (\Exception $e) {
             // Table may not exist yet if migration hasn't been run
             return '';
@@ -370,7 +374,8 @@ PROMPT;
         // Background only: the user's own request comes first, so an old goal never replaces it
         $context = "\n\nUSER'S ACTIVE GOALS (background — mention them only when they relate to the current request):\n";
         foreach ($goals as $goal) {
-            $context .= "- [{$goal->priority}] {$goal->title} ({$goal->progress_percent}% complete)\n";
+            $project = $this->projectName($goal);
+            $context .= "- [{$goal->priority}] {$goal->title}" . ($project !== null ? " [project: {$project}]" : '') . " ({$goal->progress_percent}% complete)\n";
             if ($goal->description) {
                 $context .= "  Description: {$goal->description}\n";
             }
@@ -429,7 +434,7 @@ PROMPT;
     public function getGoalsSummary(User $user): array
     {
         try {
-            $goals = AiGoal::forUser($user->id)->get();
+            $goals = $this->withProjects(AiGoal::forUser($user->id)->ofCurrentProject()->get(), $user);
         } catch (\Exception $e) {
             return ['total' => 0, 'goals' => []];
         }
@@ -449,6 +454,8 @@ PROMPT;
         foreach ($goals->whereIn('status', ['active', 'paused'])->take(5) as $goal) {
             $summary['goals'][] = [
                 'title' => $goal->title,
+                // No key at all for a goal without a project
+                ...array_filter(['project' => $this->projectName($goal)], fn ($name) => $name !== null),
                 'status' => $goal->status,
                 'priority' => $goal->priority,
                 'progress_percent' => $goal->progress_percent,
@@ -458,6 +465,25 @@ PROMPT;
         }
 
         return $summary;
+    }
+
+    /**
+     * The goals of several businesses stand side by side when the task has no project, so each
+     * says whose it is. In a project all are its own.
+     */
+    private function withProjects(Collection $goals, User $user): Collection
+    {
+        return CurrentProject::get() === null && app(ProjectDirectory::class)->hasAny($user->id)
+            ? $goals->load('project')
+            : $goals;
+    }
+
+    private function projectName(AiGoal $goal): ?string
+    {
+        // Loaded only when goals are to be named
+        $project = $goal->relationLoaded('project') ? $goal->project : null;
+
+        return $project ? ProjectContext::printedName($project) : null;
     }
 
     /**
