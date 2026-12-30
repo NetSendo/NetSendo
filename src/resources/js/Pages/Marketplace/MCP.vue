@@ -371,6 +371,8 @@ const toolCategories = [
             { name: "get_brain_project", description: "mcp.tools.get_brain_project" },
             { name: "create_brain_project", description: "mcp.tools.create_brain_project" },
             { name: "update_brain_project", description: "mcp.tools.update_brain_project" },
+            { name: "get_brain_project_resources", description: "mcp.tools.get_brain_project_resources" },
+            { name: "set_brain_project_resources", description: "mcp.tools.set_brain_project_resources" },
             { name: "delete_brain_project", description: "mcp.tools.delete_brain_project" },
         ]
     },
@@ -703,7 +705,7 @@ const exampleQueries = [
                                 🛠️ {{ $t('mcp.tools_title') }}
                             </h2>
                             <p class="text-sm text-gray-600 dark:text-slate-400 mb-6">
-                                {{ $t('mcp.tools_count', { count: 152 }) }}
+                                {{ $t('mcp.tools_count', { count: 154 }) }}
                             </p>
                             <div class="space-y-6">
                                 <div

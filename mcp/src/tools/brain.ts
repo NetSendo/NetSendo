@@ -57,6 +57,12 @@ interface Paginated<T> {
   total: number;
 }
 
+/** By type of resource: the ids that exist, and what could be assigned and where it is now */
+interface ApiProjectResources {
+  assigned: Record<string, number[]>;
+  options: Record<string, Array<{ id: number; name: string; detail: string; project: string | null; default?: boolean }>>;
+}
+
 /** A Brain reply waits for an AI model, sometimes with several agent steps. */
 const CHAT_TIMEOUT_MS = 115_000;
 
@@ -76,6 +82,18 @@ const projectFields = {
   default_mailbox_id: z.number().int().nullable().optional().describe('Mailbox this project sends from (see list_mailboxes)'),
   brand_id: z.number().int().nullable().optional().describe('Brand of the project'),
   autonomous: z.boolean().optional().describe('Brain works on this project by itself in the background (GOLD)'),
+};
+
+const resourceIds = (what: string) => z.array(z.number().int()).optional().describe(`All ${what} of the project (replaces them; [] removes all; omit to leave them)`);
+
+/** The types of ProjectResources::TYPES, under the names the API takes */
+const resourceFields = {
+  list: resourceIds('contact list IDs'),
+  mailbox: resourceIds('mailbox IDs'),
+  stripe_product: resourceIds('Stripe product IDs'),
+  polar_product: resourceIds('Polar product IDs'),
+  tpay_product: resourceIds('Tpay product IDs'),
+  connection: resourceIds('tool connection IDs'),
 };
 
 function projectStamp(conversation: ApiConversation) {
@@ -380,6 +398,40 @@ Requires brain:write.`,
           }
         }
 
+        return ok({ success: true, ...res });
+      } catch (error) {
+        return fail(error);
+      }
+    }
+  );
+
+  server.tool(
+    'get_brain_project_resources',
+    `Read what belongs to a Brain project: its contact lists, mailboxes, products and tool connections. assigned holds the ids of the project by type: list, mailbox, stripe_product, polar_product, tpay_product, connection. options names, by the same types, everything that can be assigned: id, name, detail and project, the other project that holds it now (null if none). A list, mailbox or product belongs to at most one project; a tool connection may serve several. Requires brain:read.`,
+    {
+      project_id: z.number().int().describe('Project ID (from list_brain_projects)'),
+    },
+    async ({ project_id }) => {
+      try {
+        return ok(await api.request<ApiProjectResources>('get', `/brain/projects/${project_id}/resources`));
+      } catch (error) {
+        return fail(error);
+      }
+    }
+  );
+
+  server.tool(
+    'set_brain_project_resources',
+    `Set the contact lists, mailboxes, products and tool connections of a Brain project. Each type you pass is REPLACED by the ids given: an empty array removes all of that type, and a type you leave out is not touched. A list, mailbox or product belongs to at most one project, so one assigned to another project moves to this one; a tool connection may serve several. Read the current state with get_brain_project_resources first. Ids that are not in the account are ignored: check assigned in the result. Requires brain:write.`,
+    {
+      project_id: z.number().int().describe('Project ID (from list_brain_projects)'),
+      ...resourceFields,
+    },
+    async ({ project_id, ...types }) => {
+      try {
+        const res = await api.request<{ project: ApiProject; assigned: ApiProjectResources['assigned'] }>('put', `/brain/projects/${project_id}/resources`, {
+          data: compact(types),
+        });
         return ok({ success: true, ...res });
       } catch (error) {
         return fail(error);

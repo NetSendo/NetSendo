@@ -490,6 +490,24 @@ class ProjectResourcesTest extends TestCase
         $this->withToken($this->key(['brain:write']))->putJson($url, ['nothing' => []])->assertUnprocessable();
     }
 
+    public function test_a_public_save_of_one_type_leaves_the_others_and_an_empty_list_empties_it(): void
+    {
+        $a = $this->project('A');
+        $list = $this->listIn(null, 'L');
+        $box = $this->mailbox('office@example.com');
+        $url = "/api/v1/brain/projects/{$a->id}/resources";
+        $key = $this->key(['brain:write']);
+
+        $this->withToken($key)->getJson($url)->assertOk()
+            ->assertJsonPath('options.list.0.id', $list->id)->assertJsonPath('assigned.list', []);
+        $this->withToken($key)->putJson($url, ['list' => [$list->id]])->assertOk()->assertJsonPath('assigned.list', [$list->id]);
+        $this->withToken($key)->putJson($url, ['mailbox' => [$box->id]])->assertOk()
+            ->assertJsonPath('assigned.list', [$list->id])->assertJsonPath('assigned.mailbox', [$box->id]);
+        $this->withToken($key)->putJson($url, ['list' => []])->assertOk()
+            ->assertJsonPath('assigned.list', [])->assertJsonPath('assigned.mailbox', [$box->id]);
+        $this->assertSame([[], [$box->id]], [$this->resources->ids($a, 'list'), $this->resources->ids($a, 'mailbox')]);
+    }
+
     public function test_a_save_to_a_project_deleted_meanwhile_is_not_found(): void
     {
         [$other, $gone] = [$this->project('Other'), $this->project('Gone')];

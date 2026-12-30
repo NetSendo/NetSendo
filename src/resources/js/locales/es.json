@@ -10376,6 +10376,8 @@
             "get_brain_project": "Leer un proyecto de Brain",
             "create_brain_project": "Crear un proyecto de Brain para uno de sus negocios",
             "update_brain_project": "Cambiar, archivar o restaurar un proyecto de Brain",
+            "get_brain_project_resources": "Ver las listas, buzones, productos y herramientas conectadas de un proyecto",
+            "set_brain_project_resources": "Asignar listas, buzones, productos y herramientas a un proyecto",
             "delete_brain_project": "Eliminar un proyecto de Brain para siempre (solo con la decisión del usuario)"
         },
         "tools_count": "{count} herramientas disponibles a través de IA",

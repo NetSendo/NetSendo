@@ -4271,6 +4271,8 @@
             "get_brain_project": "Read one Brain project",
             "create_brain_project": "Create a Brain project for one of your businesses",
             "update_brain_project": "Change, archive or restore a Brain project",
+            "get_brain_project_resources": "See a project's lists, mailboxes, products and tool connections",
+            "set_brain_project_resources": "Assign lists, mailboxes, products and tool connections to a project",
             "delete_brain_project": "Delete a Brain project for good (only with the user's decision)"
         },
         "examples_title": "Example commands",

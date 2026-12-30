@@ -9,7 +9,7 @@ This document describes the MCP integration in NetSendo, providing technical det
 The MCP (Model Context Protocol) integration enables AI assistants to interact with NetSendo:
 
 - **Natural language control** of email marketing features
-- **152 tools** for subscribers, campaigns, A/B tests, funnels, messaging, Brain and more
+- **154 tools** for subscribers, campaigns, A/B tests, funnels, messaging, Brain and more
 - **Compatible with** Claude Desktop, Cursor IDE, VS Code
 - **Two deployment modes**: Local (Docker) and Remote (npx)
 
@@ -320,17 +320,19 @@ Need an API key with `brain:read` (reading) or `brain:write` (everything else).
 
 #### Brain projects
 
-Reading needs `brain:read`, creating, changing, archiving and deleting need `brain:write`.
+Reading needs `brain:read`, creating, changing, assigning resources, archiving and deleting need `brain:write`.
 
 Projects are the owner's separate businesses, each with its own description, rules and knowledge; a project steers Brain and forbids nothing. `create_brain_conversation`, `send_brain_message` and `update_brain_conversation` take a `project`: `"auto"` (recognised from the message), `"none"` or a project id. Prefer archiving a project to deleting it unless the user asked to delete.
 
-| Tool                   | Description                                                                                  |
-| ---------------------- | -------------------------------------------------------------------------------------------- |
-| `list_brain_projects`  | The account's projects, or only the `active` ones                                            |
-| `get_brain_project`    | One project                                                                                  |
-| `create_brain_project` | Create a project: `name`, and optionally aliases, description, rules, mailbox, brand         |
-| `update_brain_project` | Change the fields you pass; `archived` archives (keeps project and knowledge) or restores    |
-| `delete_brain_project` | Delete for good, only with the user's explicit decision; its `knowledge` is shared or deleted |
+| Tool                          | Description                                                                                   |
+| ----------------------------- | --------------------------------------------------------------------------------------------- |
+| `list_brain_projects`         | The account's projects, or only the `active` ones                                             |
+| `get_brain_project`           | One project                                                                                   |
+| `create_brain_project`        | Create a project: `name`, and optionally aliases, description, rules, mailbox, brand          |
+| `update_brain_project`        | Change the fields you pass; `archived` archives (keeps project and knowledge) or restores     |
+| `get_brain_project_resources` | Lists, mailboxes, products and tool connections of a project, and what can be assigned        |
+| `set_brain_project_resources` | Replace them by type; a list, mailbox or product moves from the project that held it          |
+| `delete_brain_project`        | Delete for good, only with the user's explicit decision; its `knowledge` is shared or deleted |
 
 ### Account
 

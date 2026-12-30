@@ -10376,6 +10376,8 @@
             "get_brain_project": "Ein Brain-Projekt lesen",
             "create_brain_project": "Brain-Projekt für eines Ihrer Unternehmen anlegen",
             "update_brain_project": "Brain-Projekt ändern, archivieren oder wiederherstellen",
+            "get_brain_project_resources": "Listen, Postfächer, Produkte und Werkzeugverbindungen eines Projekts ansehen",
+            "set_brain_project_resources": "Einem Projekt Listen, Postfächer, Produkte und Werkzeugverbindungen zuweisen",
             "delete_brain_project": "Brain-Projekt endgültig löschen (nur mit Entscheidung des Nutzers)"
         },
         "tools_count": "{count} Tools über KI verfügbar",
