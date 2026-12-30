@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\ImportStripeHistory;
+use App\Jobs\ReconcileStripeConnection;
 use App\Models\StripeConnection;
+use App\Models\StripeEvent;
 use App\Models\User;
 use App\Services\Stripe\StripeConnections;
 use App\Services\Stripe\StripeConnectionUnusable;
@@ -13,6 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\AuthenticationException;
@@ -20,10 +23,12 @@ use Stripe\Exception\PermissionException;
 
 /**
  * Connects Stripe accounts with their keys, and changes, checks, hands over and
- * disconnects them.
+ * disconnects them. Shows their journals.
  */
 class StripeConnectionController extends Controller
 {
+    private const EVENTS_PER_PAGE = 50;
+
     /**
      * Connects a Stripe account. One this NetSendo account disconnected before
      * comes back as the same connection, because its payments belong to it.
@@ -111,6 +116,68 @@ class StripeConnectionController extends Controller
         ImportStripeHistory::dispatch($connection->id);
 
         return $this->done('stripe.history_started');
+    }
+
+    /**
+     * The journal of the connection: what came from Stripe and what became of it,
+     * the newest first.
+     */
+    public function events(Request $request, StripeConnection $connection): JsonResponse
+    {
+        $this->authorize('view', $connection);
+
+        $filter = $request->validate([
+            'state' => ['nullable', Rule::in([
+                StripeEvent::STATE_RECEIVED,
+                StripeEvent::STATE_ACCEPTED,
+                StripeEvent::STATE_SKIPPED,
+                StripeEvent::STATE_ERROR,
+            ])],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $events = StripeEvent::where('stripe_connection_id', $connection->id)
+            ->when($filter['state'] ?? null, fn ($query, string $state) => $query->where('state', $state))
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->paginate(self::EVENTS_PER_PAGE);
+
+        // What has no words is shown as it is stored
+        $types = trans('stripe.event_types');
+        $reasons = trans('stripe.event_reasons');
+
+        return response()->json([
+            'events' => $events->getCollection()->map(fn (StripeEvent $event) => [
+                'id' => $event->id,
+                'type' => $event->type,
+                'type_label' => $types[$event->type] ?? $event->type,
+                'state' => $event->state,
+                'reason' => $event->reason,
+                'reason_label' => $event->reason === null ? null : $reasons[$event->reason] ?? $event->reason,
+                'object_id' => $event->object_id,
+                'object_url' => $connection->objectUrl($event->object_id),
+                'occurred_at' => $event->occurred_at->toISOString(),
+                'attempts' => $event->attempts,
+            ]),
+            'pagination' => [
+                'current_page' => $events->currentPage(),
+                'last_page' => $events->lastPage(),
+                'total' => $events->total(),
+            ],
+        ]);
+    }
+
+    /**
+     * Compares the last days of the connection with Stripe now.
+     */
+    public function reconcile(StripeConnection $connection): RedirectResponse
+    {
+        $this->authorize('update', $connection);
+        $this->requireActive($connection);
+
+        ReconcileStripeConnection::dispatch($connection->id);
+
+        return $this->done('stripe.check_started');
     }
 
     /**

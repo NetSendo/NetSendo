@@ -15,6 +15,12 @@ class StripeConnectionPolicy
         return true;
     }
 
+    /** Its state and journal: everyone on the account that has it. */
+    public function view(User $user, StripeConnection $connection): bool
+    {
+        return $connection->user_id === $user->getAdminUserId();
+    }
+
     public function create(User $user): bool
     {
         return $user->isAdmin();

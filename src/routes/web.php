@@ -693,6 +693,8 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::post('/connections/{connection}/test', [\App\Http\Controllers\StripeConnectionController::class, 'test'])->name('connections.test');
         Route::post('/connections/{connection}/events-setup', [\App\Http\Controllers\StripeConnectionController::class, 'eventsSetup'])->name('connections.events-setup');
         Route::post('/connections/{connection}/history', [\App\Http\Controllers\StripeConnectionController::class, 'history'])->name('connections.history');
+        Route::get('/connections/{connection}/events', [\App\Http\Controllers\StripeConnectionController::class, 'events'])->name('connections.events');
+        Route::post('/connections/{connection}/reconcile', [\App\Http\Controllers\StripeConnectionController::class, 'reconcile'])->name('connections.reconcile');
         Route::delete('/connections/{connection}', [\App\Http\Controllers\StripeConnectionController::class, 'destroy'])->name('connections.destroy');
 
         // Sign in with Stripe

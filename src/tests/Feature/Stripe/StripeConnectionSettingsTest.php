@@ -72,7 +72,12 @@ class StripeConnectionSettingsTest extends TestCase
                 ->has('created_at')
                 ->has('updated_at')
                 ->where('owner_name', $this->owner->name)
-                ->where('can_manage', true))
+                ->where('can_manage', true)
+                ->where('last_event_at', null)
+                ->where('events_setup', ['state' => 'manual', 'api_version_current' => false])
+                ->where('has_legacy_delivery', false)
+                ->has('history')
+                ->has('reconciliation'))
             ->where('connections.1.name', 'Courses')
             ->where('connections.1.has_webhook_secret', false)
             ->where('can_create', true));

@@ -22,6 +22,19 @@ class StripeConnection extends Model
 
     private const DASHBOARD_URL = 'https://dashboard.stripe.com/';
 
+    /** The dashboard page of each kind of object, by the prefix of its ID. */
+    private const DASHBOARD_PAGES = [
+        'ch_' => 'payments',
+        'py_' => 'payments',
+        'pi_' => 'payments',
+        'cs_' => 'checkout/sessions',
+        'in_' => 'invoices',
+        'sub_' => 'subscriptions',
+        'dp_' => 'disputes',
+        'du_' => 'disputes',
+        'cus_' => 'customers',
+    ];
+
     // The column defaults are not read back after create().
     protected $attributes = [
         'mode' => self::MODE_API_KEY,
@@ -162,5 +175,17 @@ class StripeConnection extends Model
     public function dashboardUrl(string $path): string
     {
         return self::DASHBOARD_URL . ($this->livemode ? '' : 'test/') . $path;
+    }
+
+    /** The dashboard page of a Stripe object, told by its ID; null for one of an unknown kind. */
+    public function objectUrl(?string $id): ?string
+    {
+        foreach (self::DASHBOARD_PAGES as $prefix => $page) {
+            if (str_starts_with((string) $id, $prefix)) {
+                return $this->dashboardUrl("{$page}/{$id}");
+            }
+        }
+
+        return null;
     }
 }

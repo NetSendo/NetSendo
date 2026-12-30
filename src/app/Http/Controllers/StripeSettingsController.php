@@ -6,12 +6,15 @@ use App\Models\Setting;
 use App\Models\StripeConnection;
 use App\Models\User;
 use App\Services\Stripe\StripeConnections;
+use App\Services\Stripe\StripeEventTypes;
+use App\Services\Stripe\StripeWebhookSetup;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Stripe\Util\ApiVersion;
 
 /**
  * The Stripe settings page: the connected accounts, and the platform that
@@ -41,6 +44,8 @@ class StripeSettingsController extends Controller
                 'used_by_others' => $usedByOthers,
             ],
             'can_create' => $canCreate,
+            // What a delivery set up by hand has to send
+            'webhook_events' => StripeEventTypes::HANDLED,
         ]);
     }
 
@@ -99,6 +104,59 @@ class StripeSettingsController extends Controller
             'updated_at' => $connection->updated_at->toISOString(),
             'owner_name' => $connection->owner->name,
             'can_manage' => $user->can('update', $connection),
+            'last_event_at' => $connection->last_event_at?->toISOString(),
+            'events_setup' => $this->eventsSetup($connection),
+            // An earlier version's delivery, to the old address, may still be at Stripe
+            'has_legacy_delivery' => $connection->getRawOriginal('legacy_webhook_secret') !== null,
+            'history' => [
+                'state' => $connection->history_state,
+                'from' => $connection->history_from?->toISOString(),
+                'done_at' => $connection->history_done_at?->toISOString(),
+                'error' => $connection->history_error,
+            ],
+            'reconciliation' => $this->reconciliation($connection),
+        ];
+    }
+
+    /**
+     * "ready": NetSendo made the delivery and holds its secret. "manual": the secret was
+     * typed in. Without a secret nothing can be received, whatever else is stored.
+     *
+     * @return array{state: string, api_version_current: bool}
+     */
+    private function eventsSetup(StripeConnection $connection): array
+    {
+        $hasSecret = $connection->getRawOriginal('webhook_secret') !== null;
+
+        return [
+            'state' => match (true) {
+                !$hasSecret => 'missing',
+                $connection->webhook_endpoint_id !== null => StripeWebhookSetup::READY,
+                default => StripeWebhookSetup::MANUAL,
+            },
+            'api_version_current' => $connection->webhook_api_version === ApiVersion::CURRENT,
+        ];
+    }
+
+    /**
+     * The last check with Stripe. "at" is the last one that finished; when a later
+     * one did not, only its error is told, never sums or an agreement.
+     */
+    private function reconciliation(StripeConnection $connection): array
+    {
+        $result = $connection->reconcile_result ?? [];
+        $failed = isset($result['error']);
+
+        return [
+            'at' => $connection->reconciled_at?->toISOString(),
+            // A run that was killed says no period
+            'from' => $result['from'] ?? null,
+            'to' => $result['to'] ?? null,
+            'added' => $failed ? null : $result['added'] ?? null,
+            'differences' => $failed ? null : $result['differences'] ?? null,
+            'currencies' => $failed ? [] : $result['currencies'] ?? [],
+            'error' => $result['error'] ?? null,
+            'failed_at' => $result['failed_at'] ?? null,
         ];
     }
 

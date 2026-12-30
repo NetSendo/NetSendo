@@ -62,6 +62,7 @@ class PanelTranslationsTest extends TestCase
         // The connected Stripe accounts
         'js/Pages/Settings/StripeSettings/Index.vue',
         'js/Pages/Settings/StripeSettings/Partials/ConnectionCard.vue',
+        'js/Pages/Settings/StripeSettings/Partials/ConnectionJournal.vue',
         'js/Pages/Settings/StripeSettings/Partials/ConnectionForm.vue',
     ];
 

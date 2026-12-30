@@ -22,6 +22,7 @@ const props = defineProps({
     // What "Sign in with Stripe" runs on: { client_id, has_platform_secret, redirect_uri, can_manage, used_by_others }
     platform: { type: Object, required: true },
     can_create: { type: Boolean, required: true },
+    webhook_events: { type: Array, required: true },
 });
 
 const { t } = useI18n();
@@ -95,6 +96,7 @@ const savePlatform = () =>
                 v-for="connection in connections"
                 :key="connection.id"
                 :connection="connection"
+                :webhook-events="webhook_events"
                 @change="openForm(connection)"
             />
 
