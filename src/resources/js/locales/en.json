@@ -6932,7 +6932,29 @@
         "failed_hint_twice": "A Stripe account is connected once: disconnect one of the two connections.",
         "failed_try_again": "Try again in a moment.",
         "events_outdated_fix": "Set it up again to update it.",
-        "events_secret_takes_over": "Saving your own signing secret hands the delivery over to you: NetSendo stops managing its endpoint, which stays at Stripe until you remove it there."
+        "events_secret_takes_over": "Saving your own signing secret hands the delivery over to you: NetSendo stops managing its endpoint, which stays at Stripe until you remove it there.",
+        "from_stripe": {
+            "open": "Bring in from Stripe",
+            "title": "Bring in products from Stripe",
+            "lead": "Choose the products you already have in Stripe. NetSendo changes nothing in Stripe: the product, its prices and the way people pay on your site stay as they are. From now on a payment for a chosen product through Stripe Checkout, a payment link or a subscription is its sale in NetSendo.",
+            "account": "Stripe account: {name}",
+            "loading": "Reading the products from Stripe…",
+            "failed": "The products could not be read from Stripe.",
+            "try_again": "Try again",
+            "empty": "This Stripe account has no active products with a fixed price.",
+            "search": "Search for a product",
+            "none_found": "No product matches the search.",
+            "chosen": "Chosen: {chosen} of {all}",
+            "in_netsendo": "Already in NetSendo",
+            "more_prices": "prices in Stripe: {count}, the default one is shown",
+            "without_price": "Products without an active price of a fixed amount: {count}. They are not on the list.",
+            "bring_in": "Bring in the chosen ({count})",
+            "bringing_in": "Bringing in…",
+            "badge": "From Stripe",
+            "badge_hint": "A product made in Stripe. NetSendo changes nothing of it there.",
+            "edit_note": "This product was made in Stripe. Change its name, description and price in Stripe, then bring it in again. Here you only switch it on and off in NetSendo.",
+            "delete_text": "The product leaves NetSendo. In Stripe it stays as it is and its links keep working, but NetSendo will book payments for it without a product. The transactions so far are kept."
+        }
     },
     "polar": {
         "title": "Polar",

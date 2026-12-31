@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Stripe;
 
+use App\Jobs\ReconcileStripeConnection;
 use App\Models\StripeConnection;
 use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
 use Tests\Feature\Stripe\Concerns\TalksToStripe;
 use Tests\TestCase;
@@ -184,6 +186,8 @@ class StripeConnectionProductsTest extends TestCase
 
     public function test_sync_reads_one_connection_and_marks_its_products(): void
     {
+        // The comparison that follows asks Stripe too
+        Queue::fake([ReconcileStripeConnection::class]);
         $a = $this->connection('sk_test_A');
         $b = $this->connection('sk_test_B');
         $untouched = $this->product($a, ['stripe_product_id' => 'prod_a']);
@@ -197,7 +201,8 @@ class StripeConnectionProductsTest extends TestCase
             }
 
             return $this->stripeList([
-                ['id' => 'price_1', 'object' => 'price', 'unit_amount' => 1000, 'currency' => 'pln', 'recurring' => null],
+                ['id' => 'price_1', 'object' => 'price', 'product' => 'prod_known', 'unit_amount' => 1000, 'currency' => 'pln', 'recurring' => null],
+                ['id' => 'price_2', 'object' => 'price', 'product' => 'prod_new', 'unit_amount' => 1000, 'currency' => 'pln', 'recurring' => null],
             ]);
         });
 
@@ -205,7 +210,8 @@ class StripeConnectionProductsTest extends TestCase
             ->post(route('settings.stripe-products.sync'), ['stripe_connection_id' => $b->id])
             ->assertSessionHasNoErrors();
 
-        $this->assertSame(['sk_test_B', 'sk_test_B', 'sk_test_B'], $this->keysUsed());
+        // The prices and the products, each list once
+        $this->assertSame(['sk_test_B', 'sk_test_B'], $this->keysUsed());
         $this->assertSame($b->id, $known->fresh()->stripe_connection_id);
         $this->assertSame($b->id, StripeProduct::where('stripe_product_id', 'prod_new')->sole()->stripe_connection_id);
         $this->assertSame($a->id, $untouched->fresh()->stripe_connection_id);

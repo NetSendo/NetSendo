@@ -65,6 +65,8 @@ class PanelTranslationsTest extends TestCase
         'js/Pages/Settings/StripeSettings/Partials/ConnectionCard.vue',
         'js/Pages/Settings/StripeSettings/Partials/ConnectionJournal.vue',
         'js/Pages/Settings/StripeSettings/Partials/ConnectionForm.vue',
+        // Products brought in from Stripe
+        'js/Pages/Settings/StripeProducts/Partials/ProductsFromStripe.vue',
         // Files in the Brain chat
         'js/Pages/Brain/Index.vue',
         'js/Components/Brain/Attachments/ComposerFiles.vue',

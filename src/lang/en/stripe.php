@@ -87,5 +87,7 @@ return [
     'settings_saved' => 'Stripe settings saved.',
     'sign_in_again' => 'NetSendo can no longer reach this Stripe account. Connect it again by signing in with Stripe.',
     'sync_failed' => 'Sync failed',
-    'sync_success' => 'Synced :synced products (:created new, :updated updated).',
+    'sync_success' => 'Brought in :synced products from Stripe (:created new, :updated brought up to date).',
+    'sync_without_price' => '{1} :count product has no active price of a fixed amount and was left out.|[2,*] :count products have no active price of a fixed amount and were left out.',
+    'catalogue_failed' => 'Stripe could not be asked for its products',
 ];

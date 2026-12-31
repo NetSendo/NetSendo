@@ -6991,7 +6991,29 @@
         "failed_hint_twice": "Jedno konto Stripe podłącza się raz: odłącz jedno z tych dwóch połączeń.",
         "failed_try_again": "Spróbuj ponownie za chwilę.",
         "events_outdated_fix": "Ustaw go ponownie, żeby go zaktualizować.",
-        "events_secret_takes_over": "Zapisanie własnego sekretu przekazuje odbiór zdarzeń w Twoje ręce: NetSendo przestaje zarządzać adresem odbioru, który sam utworzył. Adres zostaje w Stripe, dopóki go tam nie usuniesz."
+        "events_secret_takes_over": "Zapisanie własnego sekretu przekazuje odbiór zdarzeń w Twoje ręce: NetSendo przestaje zarządzać adresem odbioru, który sam utworzył. Adres zostaje w Stripe, dopóki go tam nie usuniesz.",
+        "from_stripe": {
+            "open": "Pobierz ze Stripe",
+            "title": "Pobierz produkty ze Stripe",
+            "lead": "Wybierz produkty, które już masz w Stripe. NetSendo niczego w Stripe nie zmienia: produkt, jego ceny i sposób zapłaty na Twojej stronie zostają takie, jakie są. Zapłata za wybrany produkt przez Stripe Checkout, link płatności albo subskrypcję będzie od tej pory jego sprzedażą w NetSendo.",
+            "account": "Konto Stripe: {name}",
+            "loading": "Pobieram listę produktów ze Stripe…",
+            "failed": "Nie udało się pobrać listy produktów ze Stripe.",
+            "try_again": "Spróbuj ponownie",
+            "empty": "To konto Stripe nie ma aktywnych produktów ze stałą ceną.",
+            "search": "Szukaj produktu",
+            "none_found": "Żaden produkt nie pasuje do wyszukiwania.",
+            "chosen": "Wybrane: {chosen} z {all}",
+            "in_netsendo": "Już w NetSendo",
+            "more_prices": "cen w Stripe: {count}, pokazana domyślna",
+            "without_price": "Produkty bez aktywnej ceny o stałej kwocie: {count}. Nie ma ich na liście.",
+            "bring_in": "Pobierz wybrane ({count})",
+            "bringing_in": "Pobieram…",
+            "badge": "Ze Stripe",
+            "badge_hint": "Produkt utworzony w Stripe. NetSendo niczego w nim nie zmienia.",
+            "edit_note": "Ten produkt jest utworzony w Stripe. Nazwę, opis i cenę zmieniasz w Stripe, a potem pobierasz produkt ponownie. Tutaj tylko włączasz go i wyłączasz w NetSendo.",
+            "delete_text": "Produkt zniknie z NetSendo. W Stripe zostaje bez zmian i jego linki działają dalej, ale zapłaty za niego NetSendo zapisze już bez produktu. Dotychczasowe transakcje zostają."
+        }
     },
     "polar": {
         "title": "Polar",

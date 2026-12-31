@@ -87,5 +87,7 @@ return [
     'settings_saved' => 'Configuración de Stripe guardada.',
     'sign_in_again' => 'NetSendo ya no tiene acceso a esta cuenta de Stripe. Vuelve a conectarla iniciando sesión con Stripe.',
     'sync_failed' => 'La sincronización ha fallado',
-    'sync_success' => 'Sincronizados :synced productos (:created nuevos, :updated actualizados).',
+    'sync_success' => 'Se han traído :synced productos de Stripe (:created nuevos, :updated actualizados).',
+    'sync_without_price' => '{1} :count producto no tiene un precio activo de importe fijo y se ha omitido.|[2,*] :count productos no tienen un precio activo de importe fijo y se han omitido.',
+    'catalogue_failed' => 'No se pudieron obtener los productos de Stripe',
 ];

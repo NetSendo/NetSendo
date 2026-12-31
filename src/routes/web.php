@@ -738,6 +738,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
     Route::prefix('settings/stripe-products')->name('settings.stripe-products.')->group(function () {
         Route::get('/', [\App\Http\Controllers\StripeProductController::class, 'index'])->name('index');
         Route::post('/', [\App\Http\Controllers\StripeProductController::class, 'store'])->name('store');
+        Route::get('/catalogue', [\App\Http\Controllers\StripeProductController::class, 'catalogue'])->name('catalogue');
         Route::post('/sync', [\App\Http\Controllers\StripeProductController::class, 'sync'])->name('sync');
         Route::put('/{product}', [\App\Http\Controllers\StripeProductController::class, 'update'])->name('update');
         Route::delete('/{product}', [\App\Http\Controllers\StripeProductController::class, 'destroy'])->name('destroy');

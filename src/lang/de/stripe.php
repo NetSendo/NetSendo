@@ -87,5 +87,7 @@ return [
     'settings_saved' => 'Stripe-Einstellungen gespeichert.',
     'sign_in_again' => 'NetSendo hat keinen Zugriff mehr auf dieses Stripe-Konto. Verbinden Sie es erneut über die Anmeldung mit Stripe.',
     'sync_failed' => 'Synchronisierung fehlgeschlagen',
-    'sync_success' => ':synced Produkte synchronisiert (:created neue, :updated aktualisierte).',
+    'sync_success' => ':synced Produkte aus Stripe übernommen (:created neue, :updated aktualisierte).',
+    'sync_without_price' => '{1} :count Produkt hat keinen aktiven Preis mit festem Betrag und wurde ausgelassen.|[2,*] :count Produkte haben keinen aktiven Preis mit festem Betrag und wurden ausgelassen.',
+    'catalogue_failed' => 'Die Produkte konnten nicht von Stripe abgerufen werden',
 ];

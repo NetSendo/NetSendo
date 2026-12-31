@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\ReconcileStripeConnection;
 use App\Models\StripeConnection;
 use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
@@ -9,6 +10,7 @@ use App\Services\Stripe\StripeConnections;
 use App\Services\Stripe\StripeConnectionUnusable;
 use App\Services\Stripe\StripeServices;
 use App\Services\StripeService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -37,6 +39,7 @@ class StripeProductController extends Controller
                     'currency' => $product->currency,
                     'type' => $product->type,
                     'is_active' => $product->is_active,
+                    'managed_in_stripe' => $product->managed_in_stripe,
                     'stripe_product_id' => $product->stripe_product_id,
                     'stripe_price_id' => $product->stripe_price_id,
                     'sales_funnel_id' => $product->sales_funnel_id,
@@ -82,20 +85,66 @@ class StripeProductController extends Controller
     }
 
     /**
-     * Sync products from Stripe.
+     * What the Stripe account has to bring in: its active products with their price, and
+     * whether NetSendo has each of them already.
      */
-    public function sync(Request $request, StripeConnections $connections, StripeServices $services)
+    public function catalogue(Request $request, StripeConnections $connections, StripeServices $services): JsonResponse
     {
         $connection = $this->chosenConnection($request, $connections);
 
         try {
-            $result = $services->for($connection)->syncProducts(Auth::id());
+            $catalogue = $services->for($connection)->catalogue();
+        } catch (\Exception $e) {
+            return response()->json(['error' => __('stripe.catalogue_failed') . ': ' . $this->describe($e)], 422);
+        }
+
+        $known = StripeProduct::where('stripe_connection_id', $connection->id)
+            ->whereNotNull('stripe_product_id')
+            ->pluck('stripe_product_id')
+            ->flip();
+
+        return response()->json([
+            'products' => array_map(fn (array $product) => [
+                'stripe_product_id' => $product['stripe_product_id'],
+                'name' => $product['name'],
+                'description' => $product['description'],
+                'price' => $product['price'],
+                'currency' => $product['currency'],
+                'type' => $product['type'],
+                'prices_count' => $product['prices_count'],
+                'in_netsendo' => $known->has($product['stripe_product_id']),
+            ], $catalogue['products']),
+            'without_price' => $catalogue['without_price'],
+        ]);
+    }
+
+    /**
+     * Bring products in from Stripe: the chosen ones, or without a choice all of them.
+     */
+    public function sync(Request $request, StripeConnections $connections, StripeServices $services)
+    {
+        $connection = $this->chosenConnection($request, $connections);
+        $chosen = $request->validate([
+            'products' => 'sometimes|array|min:1|max:1000',
+            'products.*' => 'string|max:255',
+        ])['products'] ?? null;
+
+        try {
+            $result = $services->for($connection)->syncProducts(Auth::id(), $chosen);
+
+            // The payments of the last days that were made for these products get their product
+            if ($result['synced'] > 0) {
+                ReconcileStripeConnection::dispatch($connection->id);
+            }
 
             $message = __('stripe.sync_success', [
                 'synced' => $result['synced'],
                 'created' => $result['created'],
                 'updated' => $result['updated'],
             ]);
+            if ($result['without_price'] > 0) {
+                $message .= ' ' . trans_choice('stripe.sync_without_price', $result['without_price'], ['count' => $result['without_price']]);
+            }
 
             return redirect()->route('settings.stripe-products.index')
                 ->with('success', $message);
@@ -111,6 +160,14 @@ class StripeProductController extends Controller
     public function update(Request $request, StripeProduct $product, StripeServices $services)
     {
         $this->authorize('update', $product);
+
+        // Made in Stripe: only NetSendo's own switch is changed, nothing in Stripe
+        if ($product->managed_in_stripe) {
+            $product->update($request->validate(['is_active' => 'boolean']));
+
+            return redirect()->route('settings.stripe-products.index')
+                ->with('success', __('stripe.product_updated'));
+        }
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -139,7 +196,11 @@ class StripeProductController extends Controller
         $this->authorize('delete', $product);
 
         try {
-            $this->serviceOf($product, $services)->archiveProduct($product);
+            if ($product->managed_in_stripe) {
+                $product->leaveNetSendo();
+            } else {
+                $this->serviceOf($product, $services)->archiveProduct($product);
+            }
 
             return redirect()->route('settings.stripe-products.index')
                 ->with('success', __('stripe.product_deleted'));

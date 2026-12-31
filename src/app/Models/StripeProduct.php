@@ -22,6 +22,7 @@ class StripeProduct extends Model
         'currency',
         'type',
         'is_active',
+        'managed_in_stripe',
         'metadata',
         'sales_funnel_id',
         'stripe_connection_id',
@@ -30,6 +31,7 @@ class StripeProduct extends Model
     protected $casts = [
         'price' => 'integer',
         'is_active' => 'boolean',
+        'managed_in_stripe' => 'boolean',
         'metadata' => 'array',
     ];
 
@@ -55,6 +57,16 @@ class StripeProduct extends Model
     public function salesFunnel(): BelongsTo
     {
         return $this->belongsTo(SalesFunnel::class);
+    }
+
+    /**
+     * Take a product made in Stripe out of NetSendo. It stays as it is in Stripe:
+     * pages may sell it through Stripe's own links.
+     */
+    public function leaveNetSendo(): void
+    {
+        $this->update(['is_active' => false]);
+        $this->delete();
     }
 
     /**

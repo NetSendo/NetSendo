@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Payments of the last 12 months** are imported when an account is connected. They are marked as history and run no purchase actions, outgoing webhooks or commissions. An import that stops can be continued.
 - **Comparison with Stripe**: every night for the last 3 days, weekly for the last 35 days, every hour for connections whose event delivery NetSendo did not set up, and with *Compare with Stripe now*. It adds payments and refunds that no event brought and shows the differences per currency. Disputes are not part of the comparison.
 - **State of each connection** on the settings page: event delivery, history import and the last comparison.
+- **Products that already exist in Stripe are brought into NetSendo** (every licence plan). *Sales → Stripe products → Bring in from Stripe* lists the active products of the chosen Stripe account with their price, and you choose all of them or only some. NetSendo changes nothing in Stripe: the product, its prices and the way people pay on your own site stay as they are.
+- **A payment for a product you brought in is its sale in NetSendo,** also when nobody paid through a NetSendo link: a Stripe Checkout your own site starts, a Payment Link, a pricing table, a buy button or a subscription. The sale carries the name of the product. A purchase made in a Stripe Checkout also runs the product's sales funnel, the outgoing webhook and the partner commission; a subscription started without Stripe Checkout gets the name only. A single payment taken without Stripe Checkout and without an invoice names no product at Stripe, so it stays a payment without a product.
+- **Earlier payments get their product too:** those of the last 3 days right after the products come in, those of the last 35 days with the weekly comparison. Older ones stay without a product.
 
 ### Changed
 
@@ -30,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   3. Press *Import the history* to bring in the payments of the last 12 months.
   4. A Stripe account is connected once. To use another key for it, choose *Change → Replace the key* on its card.
 - **NetSendo now also stores the state of Stripe subscriptions and cases to follow up:** failed payments, abandoned checkouts, disputes and subscriptions that are ending. No screen shows them yet. The cases are kept for 12 months, and those of a person are deleted on an erasure request; the subscription state is kept for the accounts and possible claims.
+- **NetSendo no longer changes or archives a product that was made in Stripe.** Its name, description and price are read from Stripe (bring it in again to refresh them); in NetSendo you switch it on and off, and deleting it removes it from NetSendo only. Until now deleting such a product archived it in Stripe, and changing its price in NetSendo switched its old price off there, which stops links that use it. A product NetSendo made itself is handled as before.
+- **Products synced by an earlier version are protected only after you bring them in again:** NetSendo did not keep where a product was made, and learns it from Stripe then. Until that, do not delete them or change their price in NetSendo if a page sells them.
+- ***Sync from Stripe* is now *Bring in from Stripe*.** Every product of the account is read, not only the first 100. A product with several prices takes its default price, a product you switched off in NetSendo stays off, and one you deleted in NetSendo comes back when you choose it. Products without an active price of a fixed amount are left out and counted in the message.
 - **The update adds database tables and columns** through the usual migrations. The history import and the comparison need the queue worker and the scheduler.
 
 ## [2.18.0] – Sales on the dashboard and integrations with one button - 2026-12-30

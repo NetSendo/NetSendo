@@ -18,6 +18,11 @@ use Stripe\Webhook;
  */
 class StripeService
 {
+    private const PAGE_SIZE = 100;
+
+    /** What NetSendo writes on a product it makes in Stripe. */
+    private const MADE_BY_NETSENDO = 'netsendo_user_id';
+
     public function __construct(
         private StripeConnection $connection,
         private ?StripeClient $client = null
@@ -235,73 +240,77 @@ class StripeService
     }
 
     /**
-     * Sync products from Stripe to local database.
+     * The active products of the Stripe account, in Stripe's order, each with the price
+     * it is sold at: its default price, or else its newest active one. A product
+     * without an active price of a fixed amount is only counted.
+     *
+     * @return array{
+     *     products: list<array{stripe_product_id: string, stripe_price_id: string, name: string, description: ?string,
+     *         price: int, currency: string, type: string, prices_count: int, made_by_netsendo: bool}>,
+     *     without_price: int
+     * }
+     *
+     * @throws ApiErrorException when Stripe cannot be asked
+     * @throws StripeConnectionUnusable when there is no key to ask with
      */
-    public function syncProducts(int $userId): array
+    public function catalogue(): array
     {
-        $synced = 0;
-        $created = 0;
-        $updated = 0;
+        $prices = [];
+        $listed = $this->client()->prices->all(['active' => true, 'limit' => self::PAGE_SIZE]);
+        foreach ($listed->autoPagingIterator() as $price) {
+            if (is_string($price->product ?? null) && ($price->unit_amount ?? null) !== null) {
+                $prices[$price->product][] = $price;
+            }
+        }
 
-        try {
-            // Fetch all active products from Stripe
-            $products = $this->client()->products->all(['active' => true, 'limit' => 100]);
+        $products = [];
+        $withoutPrice = 0;
+        $listed = $this->client()->products->all(['active' => true, 'limit' => self::PAGE_SIZE]);
+        foreach ($listed->autoPagingIterator() as $product) {
+            $ofProduct = $prices[$product->id] ?? [];
+            $default = $product->default_price ?? null;
+            $price = collect($ofProduct)->firstWhere('id', is_string($default) ? $default : ($default->id ?? null))
+                ?? ($ofProduct[0] ?? null);
+            if (!$price) {
+                $withoutPrice++;
 
-            foreach ($products->data as $stripeProduct) {
-                // Get the default/active price for this product
-                $prices = $this->client()->prices->all([
-                    'product' => $stripeProduct->id,
-                    'active' => true,
-                    'limit' => 1,
-                ]);
-
-                $stripePrice = $prices->data[0] ?? null;
-
-                if (!$stripePrice) {
-                    continue; // Skip products without active prices
-                }
-
-                // Determine type
-                $type = $stripePrice->recurring ? 'subscription' : 'one_time';
-
-                // Check if product already exists locally
-                $existingProduct = StripeProduct::where('stripe_product_id', $stripeProduct->id)
-                    ->where('user_id', $userId)
-                    ->withTrashed()
-                    ->first();
-
-                $productData = [
-                    'user_id' => $userId,
-                    'stripe_connection_id' => $this->connection->id,
-                    'stripe_product_id' => $stripeProduct->id,
-                    'stripe_price_id' => $stripePrice->id,
-                    'name' => $stripeProduct->name,
-                    'description' => $stripeProduct->description,
-                    'price' => $stripePrice->unit_amount,
-                    'currency' => strtoupper($stripePrice->currency),
-                    'type' => $type,
-                    'is_active' => true,
-                ];
-
-                if ($existingProduct) {
-                    $existingProduct->restore();
-                    $existingProduct->update($productData);
-                    $updated++;
-                } else {
-                    StripeProduct::create($productData);
-                    $created++;
-                }
-
-                $synced++;
+                continue;
             }
 
-            Log::info('Stripe products synced', [
-                'user_id' => $userId,
-                'synced' => $synced,
-                'created' => $created,
-                'updated' => $updated,
-            ]);
+            $products[] = [
+                'stripe_product_id' => $product->id,
+                'stripe_price_id' => $price->id,
+                'name' => $product->name,
+                'description' => $product->description ?? null,
+                'price' => (int) $price->unit_amount,
+                'currency' => strtoupper($price->currency),
+                'type' => ($price->recurring ?? null) ? 'subscription' : 'one_time',
+                'prices_count' => count($ofProduct),
+                'made_by_netsendo' => isset($product->metadata[self::MADE_BY_NETSENDO]),
+            ];
+        }
 
+        return ['products' => $products, 'without_price' => $withoutPrice];
+    }
+
+    /**
+     * Bring products of the Stripe account into NetSendo: all of them, or the chosen ones.
+     * Nothing is changed in Stripe.
+     *
+     * A product NetSendo did not make there is marked as Stripe's own. One that is in
+     * NetSendo already is brought up to date and keeps its owner and whether it is switched
+     * on; one that was deleted in NetSendo comes back.
+     *
+     * @param list<string>|null $only the IDs of the chosen products at Stripe, null for all
+     * @return array{synced: int, created: int, updated: int, without_price: int}
+     *
+     * @throws ApiErrorException when Stripe cannot be asked
+     * @throws StripeConnectionUnusable when there is no key to ask with
+     */
+    public function syncProducts(int $userId, ?array $only = null): array
+    {
+        try {
+            $catalogue = $this->catalogue();
         } catch (ApiErrorException $e) {
             Log::error('Stripe products sync failed', [
                 'error' => $e->getMessage(),
@@ -310,10 +319,64 @@ class StripeService
             throw $e;
         }
 
-        return [
-            'synced' => $synced,
+        $created = 0;
+        $updated = 0;
+
+        foreach ($catalogue['products'] as $item) {
+            if ($only !== null && !in_array($item['stripe_product_id'], $only, true)) {
+                continue;
+            }
+
+            $existing = StripeProduct::withTrashed()
+                ->where('stripe_product_id', $item['stripe_product_id'])
+                ->where(fn ($query) => $query
+                    ->where('stripe_connection_id', $this->connection->id)
+                    ->orWhere('user_id', $userId))
+                ->orderByRaw('CASE WHEN stripe_connection_id = ? THEN 0 ELSE 1 END', [$this->connection->id])
+                ->orderByRaw('deleted_at IS NOT NULL')
+                ->orderBy('id')
+                ->first();
+
+            $values = [
+                'stripe_connection_id' => $this->connection->id,
+                'stripe_product_id' => $item['stripe_product_id'],
+                'stripe_price_id' => $item['stripe_price_id'],
+                'name' => $item['name'],
+                'description' => $item['description'],
+                'price' => $item['price'],
+                'currency' => $item['currency'],
+                'type' => $item['type'],
+                'managed_in_stripe' => !$existing || $existing->managed_in_stripe || !$item['made_by_netsendo'],
+            ];
+
+            if (!$existing) {
+                StripeProduct::create($values + ['user_id' => $userId, 'is_active' => true]);
+                $created++;
+
+                continue;
+            }
+
+            if ($existing->trashed()) {
+                $existing->restore();
+                $values['is_active'] = true;
+            }
+            $existing->update($values);
+            $updated++;
+        }
+
+        Log::info('Stripe products synced', [
+            'user_id' => $userId,
+            'connection_id' => $this->connection->id,
             'created' => $created,
             'updated' => $updated,
+            'without_price' => $catalogue['without_price'],
+        ]);
+
+        return [
+            'synced' => $created + $updated,
+            'created' => $created,
+            'updated' => $updated,
+            'without_price' => $catalogue['without_price'],
         ];
     }
 }

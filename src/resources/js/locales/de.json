@@ -6159,7 +6159,29 @@
         "failed_hint_twice": "Ein Stripe-Konto wird einmal verbunden: Trennen Sie eine der beiden Verbindungen.",
         "failed_try_again": "Versuchen Sie es gleich noch einmal.",
         "events_outdated_fix": "Richten Sie ihn erneut ein, um ihn zu aktualisieren.",
-        "events_secret_takes_over": "Wenn Sie ein eigenes Signaturgeheimnis speichern, liegt der Empfang in Ihrer Hand: NetSendo verwaltet seinen Endpunkt nicht mehr; er bleibt bei Stripe, bis Sie ihn dort entfernen."
+        "events_secret_takes_over": "Wenn Sie ein eigenes Signaturgeheimnis speichern, liegt der Empfang in Ihrer Hand: NetSendo verwaltet seinen Endpunkt nicht mehr; er bleibt bei Stripe, bis Sie ihn dort entfernen.",
+        "from_stripe": {
+            "open": "Aus Stripe übernehmen",
+            "title": "Produkte aus Stripe übernehmen",
+            "lead": "Wählen Sie die Produkte, die Sie bereits in Stripe haben. NetSendo ändert nichts in Stripe: Das Produkt, seine Preise und der Bezahlweg auf Ihrer Website bleiben, wie sie sind. Eine Zahlung für ein gewähltes Produkt über Stripe Checkout, einen Zahlungslink oder ein Abonnement gilt ab jetzt als sein Verkauf in NetSendo.",
+            "account": "Stripe-Konto: {name}",
+            "loading": "Die Produkte werden aus Stripe gelesen…",
+            "failed": "Die Produkte konnten nicht aus Stripe gelesen werden.",
+            "try_again": "Erneut versuchen",
+            "empty": "Dieses Stripe-Konto hat keine aktiven Produkte mit festem Preis.",
+            "search": "Produkt suchen",
+            "none_found": "Kein Produkt passt zur Suche.",
+            "chosen": "Ausgewählt: {chosen} von {all}",
+            "in_netsendo": "Bereits in NetSendo",
+            "more_prices": "Preise in Stripe: {count}, angezeigt wird der Standardpreis",
+            "without_price": "Produkte ohne aktiven Preis mit festem Betrag: {count}. Sie stehen nicht in der Liste.",
+            "bring_in": "Ausgewählte übernehmen ({count})",
+            "bringing_in": "Wird übernommen…",
+            "badge": "Aus Stripe",
+            "badge_hint": "Ein in Stripe angelegtes Produkt. NetSendo ändert dort nichts daran.",
+            "edit_note": "Dieses Produkt wurde in Stripe angelegt. Name, Beschreibung und Preis ändern Sie in Stripe und übernehmen das Produkt danach erneut. Hier schalten Sie es nur in NetSendo ein und aus.",
+            "delete_text": "Das Produkt verschwindet aus NetSendo. In Stripe bleibt es unverändert und seine Links funktionieren weiter, aber Zahlungen dafür bucht NetSendo dann ohne Produkt. Die bisherigen Transaktionen bleiben erhalten."
+        }
     },
     "polar": {
         "title": "Polar",

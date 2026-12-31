@@ -8,6 +8,8 @@ import SecondaryButton from "@/Components/SecondaryButton.vue";
 import SalesFunnelTab from "@/Components/SalesFunnelTab.vue";
 import Notice from "@/Components/Ui/Notice.vue";
 import SelectField from "@/Components/Ui/SelectField.vue";
+import StatusPill from "@/Components/Ui/StatusPill.vue";
+import ProductsFromStripe from "./Partials/ProductsFromStripe.vue";
 import { useI18n } from "vue-i18n";
 
 const { t, locale } = useI18n();
@@ -42,7 +44,8 @@ const transactionsLoading = ref(false);
 const checkoutUrl = ref(null);
 const copySuccess = ref(false);
 const activeTab = ref('products');
-const syncing = ref(false);
+const showFromStripe = ref(false);
+const chosenConnection = computed(() => props.connections.find((connection) => connection.id === connectionId.value));
 
 // Forms
 const createForm = useForm({
@@ -131,14 +134,18 @@ function closeEditModal() {
 
 function updateProduct() {
     const priceInCents = Math.round(parseFloat(editForm.price) * 100);
+    // Of a product made in Stripe only the switch is NetSendo's
+    const values = selectedProduct.value.managed_in_stripe
+        ? { is_active: editForm.is_active }
+        : {
+              name: editForm.name,
+              description: editForm.description,
+              price: priceInCents,
+              currency: editForm.currency,
+              is_active: editForm.is_active,
+          };
 
-    router.put(route("settings.stripe-products.update", selectedProduct.value.id), {
-        name: editForm.name,
-        description: editForm.description,
-        price: priceInCents,
-        currency: editForm.currency,
-        is_active: editForm.is_active,
-    }, {
+    router.put(route("settings.stripe-products.update", selectedProduct.value.id), values, {
         preserveScroll: true,
         onSuccess: () => {
             closeEditModal();
@@ -210,15 +217,6 @@ async function getCheckoutUrl(product) {
     }
 }
 
-function syncProducts() {
-    syncing.value = true;
-    router.post(route("settings.stripe-products.sync"), { stripe_connection_id: connectionId.value }, {
-        preserveScroll: true,
-        onFinish: () => {
-            syncing.value = false;
-        },
-    });
-}
 </script>
 
 <template>
@@ -242,14 +240,14 @@ function syncProducts() {
                     </SelectField>
                     <button
                         v-if="isConfigured"
-                        @click="syncProducts"
-                        :disabled="syncing"
-                        class="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-500 disabled:opacity-50 transition-colors flex items-center gap-2"
+                        type="button"
+                        @click="showFromStripe = true"
+                        class="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-500 transition-colors flex items-center gap-2"
                     >
-                        <svg class="w-4 h-4" :class="{ 'animate-spin': syncing }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
                         </svg>
-                        {{ syncing ? t('stripe.syncing') : t('stripe.sync_from_stripe') }}
+                        {{ t("stripe.from_stripe.open") }}
                     </button>
                     <button
                         v-if="isConfigured"
@@ -340,14 +338,11 @@ function syncProducts() {
                         <div class="flex items-center justify-center gap-3 mt-4">
                             <button
                                 v-if="isConfigured"
-                                @click="syncProducts"
-                                :disabled="syncing"
-                                class="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-500 disabled:opacity-50 transition-colors flex items-center gap-2"
+                                type="button"
+                                @click="showFromStripe = true"
+                                class="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-500 transition-colors"
                             >
-                                <svg class="w-4 h-4" :class="{ 'animate-spin': syncing }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                </svg>
-                                {{ t('stripe.sync_from_stripe') }}
+                                {{ t("stripe.from_stripe.open") }}
                             </button>
                             <button
                                 v-if="isConfigured"
@@ -397,6 +392,14 @@ function syncProducts() {
                                         >
                                             {{ t("stripe.inactive") }}
                                         </span>
+                                        <StatusPill
+                                            v-if="product.managed_in_stripe"
+                                            tone="info"
+                                            class="ml-2"
+                                            :title="t('stripe.from_stripe.badge_hint')"
+                                        >
+                                            {{ t("stripe.from_stripe.badge") }}
+                                        </StatusPill>
                                     </div>
                                     <p v-if="product.connection_name" class="text-xs text-gray-500 dark:text-gray-400 mt-1">
                                         {{ t("stripe.account") }}: {{ product.connection_name }}
@@ -616,6 +619,13 @@ function syncProducts() {
             </div>
         </Modal>
 
+        <ProductsFromStripe
+            :show="showFromStripe"
+            :connection-id="connectionId"
+            :connection-name="hasChoice && chosenConnection ? connectionLabel(chosenConnection) : ''"
+            @close="showFromStripe = false"
+        />
+
         <!-- Edit Product Modal -->
         <Modal :show="showEditModal" @close="closeEditModal">
             <div class="p-6">
@@ -624,8 +634,14 @@ function syncProducts() {
                 </h3>
 
                 <Notice v-if="errorMessage" tone="danger" class="mb-4">{{ errorMessage }}</Notice>
+                <Notice v-if="selectedProduct?.managed_in_stripe" class="mb-4">
+                    {{ t("stripe.from_stripe.edit_note") }}
+                </Notice>
 
-                <div class="space-y-4">
+                <fieldset
+                    :disabled="selectedProduct?.managed_in_stripe"
+                    class="space-y-4 disabled:opacity-60"
+                >
                     <div>
                         <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                             {{ t("stripe.product_name") }} *
@@ -677,17 +693,17 @@ function syncProducts() {
                             </select>
                         </div>
                     </div>
+                </fieldset>
 
-                    <div>
-                        <label class="flex items-center gap-2 cursor-pointer">
-                            <input
-                                v-model="editForm.is_active"
-                                type="checkbox"
-                                class="w-4 h-4 text-purple-600 rounded"
-                            />
-                            <span class="text-gray-700 dark:text-gray-300">{{ t("stripe.is_active") }}</span>
-                        </label>
-                    </div>
+                <div class="mt-4">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input
+                            v-model="editForm.is_active"
+                            type="checkbox"
+                            class="w-4 h-4 text-purple-600 rounded"
+                        />
+                        <span class="text-gray-700 dark:text-gray-300">{{ t("stripe.is_active") }}</span>
+                    </label>
                 </div>
 
                 <div class="mt-6 flex justify-end gap-3">
@@ -712,7 +728,11 @@ function syncProducts() {
                     {{ t("stripe.delete_confirm_title") }}
                 </h2>
                 <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                    {{ t("stripe.delete_confirm_text") }}
+                    {{
+                        selectedProduct?.managed_in_stripe
+                            ? t("stripe.from_stripe.delete_text")
+                            : t("stripe.delete_confirm_text")
+                    }}
                 </p>
                 <Notice v-if="errorMessage" tone="danger" class="mt-4">{{ errorMessage }}</Notice>
                 <div class="mt-6 flex justify-end">
