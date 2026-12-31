@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use App\Models\Concerns\HoldsOperatorContent;
 use App\Services\Brain\Operator\Enums\OperatorMode;
 use App\Services\Brain\Operator\Enums\TaskStatus;
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** One request of the owner that Brain works on with the connected tools. */
 class BrainOperatorTask extends Model
 {
+    use BelongsToBrainProject;
     use HoldsOperatorContent;
 
     /** Goes after content_days and when a person named in it is erased */
@@ -40,6 +42,7 @@ class BrainOperatorTask extends Model
         'content_pruned_at',
         'last_progress_at',
         'finished_at',
+        'brain_project_id',
     ];
 
     protected $attributes = [
@@ -69,6 +72,7 @@ class BrainOperatorTask extends Model
         'content_pruned_at' => 'datetime',
         'last_progress_at' => 'datetime',
         'finished_at' => 'datetime',
+        'brain_project_id' => 'integer',
     ];
 
     public function user(): BelongsTo
@@ -84,5 +88,16 @@ class BrainOperatorTask extends Model
     public function calls(): HasMany
     {
         return $this->hasMany(BrainToolCall::class);
+    }
+
+    /**
+     * The model name to record usage and answers under. `model` is what the provider is asked
+     * for; an integration that is not billed per token has a name of its own for the records.
+     */
+    public function usageModel(): ?string
+    {
+        $integration = $this->ai_integration_id ? AiIntegration::find($this->ai_integration_id) : null;
+
+        return $integration ? $integration->usageModel($this->model) : $this->model;
     }
 }

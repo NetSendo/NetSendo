@@ -10,8 +10,9 @@ import { useI18n } from "vue-i18n";
  */
 const props = defineProps({
     name: { type: String, required: true },
-    // The key of the service's texts (`marketplace.<key>`) and of its `?add=` link
+    // The key of the service's texts (`marketplace.<key>`) and of its one-button connection
     serviceKey: { type: String, required: true },
+    // Where the service's own pages are
     host: { type: String, required: true },
     icon: { type: String, required: true },
     tone: { type: String, required: true },
@@ -46,8 +47,7 @@ const links = computed(() => [
         :name="name"
         :icon="icon"
         :tone="tone"
-        :server-url="`https://${host}/api/mcp`"
-        :add-key="serviceKey"
+        :service-key="serviceKey"
         :site-url="base"
         :subtitle="t(`marketplace.${serviceKey}.hero_subtitle`)"
         :description="t(`marketplace.${serviceKey}.hero_description`)"

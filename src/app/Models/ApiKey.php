@@ -48,8 +48,10 @@ class ApiKey extends Model
         'messages:write',
         'funnels:read',
         'funnels:write',
-        // NetSendo Brain: read = conversations, knowledge, plans and settings (never the
-        // stored secrets); write = chat, knowledge and settings changes, plan approval, Telegram
+        // NetSendo Brain: read = conversations, knowledge, projects with what belongs to them,
+        // plans and settings (never the stored secrets); write = chat, changes of knowledge,
+        // projects and settings, plan approval, Telegram, and the names of all lists, mailboxes,
+        // products and tool servers of the account, which could be given to a project
         'brain:read',
         'brain:write',
     ];

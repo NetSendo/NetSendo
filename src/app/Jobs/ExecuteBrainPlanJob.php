@@ -7,6 +7,7 @@ use App\Models\AiBrainActivityLog;
 use App\Models\AiBrainSettings;
 use App\Models\User;
 use App\Services\Brain\AgentOrchestrator;
+use App\Services\Brain\Projects\CurrentProject;
 use App\Services\Brain\Telegram\TelegramBotService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -56,6 +57,16 @@ class ExecuteBrainPlanJob implements ShouldQueue
             return;
         }
 
+        CurrentProject::runId(
+            $plan->brain_project_id,
+            fn () => $this->execute($plan, $user, $orchestrator),
+            $plan->madeInBackground() ?: null,
+        );
+    }
+
+    /** The work of handle(), in the project of the plan. */
+    private function execute(AiActionPlan $plan, User $user, AgentOrchestrator $orchestrator): void
+    {
         AiBrainActivityLog::logEvent($user->id, 'plan_execution_started', 'started', $plan->agent_type, [
             'plan_id' => $plan->id,
             'plan_title' => $plan->title,

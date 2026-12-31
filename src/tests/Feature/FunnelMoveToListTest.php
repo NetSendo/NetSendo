@@ -123,6 +123,20 @@ class FunnelMoveToListTest extends TestCase
             ->first();
     }
 
+    /** MySQL keeps the keys of a JSON object in an order of its own, so the order says nothing. */
+    private function byKey(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+
+        return array_map($this->byKey(...), $value);
+    }
+
     private function historyEntry(FunnelSubscriber $enrollment, string $action): ?array
     {
         return collect($enrollment->getHistory())->firstWhere('action', $action);
@@ -174,8 +188,8 @@ class FunnelMoveToListTest extends TestCase
             $event->list->is($this->target) && $event->source === 'funnel_move');
 
         $this->assertSame(
-            ['from_list_id' => $this->trigger->id, 'to_list_id' => $this->target->id],
-            $this->historyEntry($enrollment, 'list_moved')['details'] ?? null
+            $this->byKey(['from_list_id' => $this->trigger->id, 'to_list_id' => $this->target->id]),
+            $this->byKey($this->historyEntry($enrollment, 'list_moved')['details'] ?? null)
         );
     }
 

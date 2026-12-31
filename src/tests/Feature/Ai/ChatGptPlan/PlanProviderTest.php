@@ -5,6 +5,7 @@ namespace Tests\Feature\Ai\ChatGptPlan;
 use App\Models\AiBrainSettings;
 use App\Models\AiIntegration;
 use App\Models\BrainOperatorTask;
+use App\Services\AI\AiCostEstimator;
 use App\Services\AI\AiService;
 use App\Services\AI\ChatGptPlan\PlanLimitReached;
 use App\Services\AI\ChatGptPlan\PlanRefused;
@@ -745,5 +746,28 @@ class PlanProviderTest extends TestCase
         $this->assertSame(['list'], $this->made());
         Http::assertSentCount(2);
         Queue::assertNothingPushed();
+    }
+
+    public function test_the_answer_of_an_operator_task_is_recorded_under_the_name_of_the_plan(): void
+    {
+        $plan = $this->operatorOnThePlan();
+        Http::fake([self::RESPONSES => Http::sequence()
+            ->push($this->sse(
+                $this->done(['name' => "c{$this->connection->id}_list", 'arguments' => '{}'] + self::CALL),
+                $this->completed(),
+            ))
+            ->push($this->sse($this->message('Three mailboxes.'), $this->completed()))]);
+
+        $task = $this->advance($this->start());
+
+        $this->assertSame([TaskStatus::Completed, $plan->id], [$task->status, $task->ai_integration_id]);
+        $answer = $task->conversation->messages()->where('role', 'assistant')->latest('id')->first();
+        $this->assertSame('Three mailboxes.', $answer->content);
+        $this->assertSame($plan->usageModel($task->model), $answer->model_used);
+        $this->assertStringEndsWith(AiIntegration::PLAN_MODEL_MARK, $answer->model_used);
+        $this->assertGreaterThan(0, $answer->tokens_input);
+        $this->assertSame(0.0, AiCostEstimator::estimate($answer->model_used, $answer->tokens_input, $answer->tokens_output));
+        // The task keeps the name the provider is asked for
+        $this->assertStringNotContainsString(AiIntegration::PLAN_MODEL_MARK, $task->model);
     }
 }

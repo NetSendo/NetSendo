@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AiPendingApproval extends Model
 {
+    use BelongsToBrainProject;
+
     protected $fillable = [
         'ai_action_plan_id',
         'user_id',
@@ -18,12 +21,14 @@ class AiPendingApproval extends Model
         'rejection_reason',
         'expires_at',
         'decided_at',
+        'brain_project_id',
     ];
 
     protected $casts = [
         'approval_options' => 'array',
         'expires_at' => 'datetime',
         'decided_at' => 'datetime',
+        'brain_project_id' => 'integer',
     ];
 
     public function plan(): BelongsTo

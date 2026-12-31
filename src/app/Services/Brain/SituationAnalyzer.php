@@ -8,11 +8,17 @@ use App\Models\AiBrainActivityLog;
 use App\Models\AiBrainSettings;
 use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
+use App\Models\ContactList;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\PerformanceLearner;
 use App\Services\Brain\PerformanceTracker;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectContext;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Brain\Skills\MarketingSalesSkill;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -62,7 +68,7 @@ class SituationAnalyzer
                 ]
             );
 
-            $report = $this->parseReport($response);
+            $report = $this->withOwnLists($this->parseReport($response), $user);
 
             if ($report) {
                 // Log the analysis
@@ -106,6 +112,7 @@ class SituationAnalyzer
         // 2. Recent execution activity (last 7 days)
         try {
             $recentLogs = AiExecutionLog::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('created_at', '>=', $now->copy()->subDays(7))
                 ->selectRaw('agent_type, status, COUNT(*) as count')
                 ->groupBy('agent_type', 'status')
@@ -124,13 +131,16 @@ class SituationAnalyzer
         // 3. Pending and failed action plans
         try {
             $pendingPlans = AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->whereIn('status', ['pending_approval', 'draft'])
                 ->count();
             $failedPlans = AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('status', 'failed')
                 ->where('created_at', '>=', $now->copy()->subDays(7))
                 ->count();
             $completedPlans = AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('status', 'completed')
                 ->where('created_at', '>=', $now->copy()->subDays(7))
                 ->count();
@@ -144,24 +154,27 @@ class SituationAnalyzer
             $context['plans'] = ['pending' => 0, 'failed_recent' => 0, 'completed_recent' => 0];
         }
 
-        // 4. CRM summary
+        // 4. CRM summary. The CRM belongs to no project, so in one the key says whose numbers these are
+        $crm = 'crm' . ProjectContext::wholeAccount($user);
         try {
-            $context['crm'] = [
+            $context[$crm] = [
                 'total_contacts' => \App\Models\CrmContact::where('user_id', $user->id)->count(),
                 'hot_leads' => \App\Models\CrmContact::where('user_id', $user->id)->where('score', '>=', AiBrainSettings::hotLeadScore($user->id))->count(),
                 'open_deals' => \App\Models\CrmDeal::where('user_id', $user->id)->whereNull('closed_at')->count(),
             ];
         } catch (\Exception $e) {
-            $context['crm'] = ['total_contacts' => 0, 'hot_leads' => 0, 'open_deals' => 0];
+            $context[$crm] = ['total_contacts' => 0, 'hot_leads' => 0, 'open_deals' => 0];
         }
 
         // 5. Subscriber/campaign metrics
         try {
-            $lists = \App\Models\ContactList::where('user_id', $user->id)->withCount('subscribers')->get();
-            $totalSubscribers = $lists->sum('subscribers_count');
+            $projectLists = app(ProjectLists::class);
+            $lists = $projectLists->ofProject(ContactList::where('user_id', $user->id))->withCount('subscribers')->get();
+            $totalSubscribers = $projectLists->peopleTotal($user, $lists);
             $listCount = $lists->count();
 
             $recentCampaigns = AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('agent_type', 'campaign')
                 ->where('created_at', '>=', $now->copy()->subDays(7))
                 ->count();
@@ -177,7 +190,10 @@ class SituationAnalyzer
 
         // 6. Knowledge base size
         try {
-            $context['knowledge_entries'] = \App\Models\KnowledgeEntry::where('user_id', $user->id)->count();
+            $context['knowledge_entries'] = \App\Models\KnowledgeEntry::where('user_id', $user->id)
+                // What work in a project reads: its own entries and the shared ones
+                ->when(app(ProjectLists::class)->pickingFor($user), fn ($query, $project) => $query->inAnyProject([$project->id, null]))
+                ->count();
         } catch (\Exception $e) {
             $context['knowledge_entries'] = 0;
         }
@@ -185,9 +201,9 @@ class SituationAnalyzer
         // 6.5 Revenue (Brain 2.0 Phase 2 — unified ledger). Gives the planner
         // actual money signals: what we earned and which campaigns earned it.
         try {
-            $revenue30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->sum('amount');
-            $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->attributed()->sum('amount');
-            $topCampaigns = \App\Models\RevenueEvent::visibleTo($user)->money()
+            $revenue30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent(30)->sum('amount');
+            $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent(30)->attributed()->sum('amount');
+            $topCampaigns = \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()
                 ->recent(30)
                 ->attributed()
                 ->selectRaw('attributed_message_id, SUM(amount) as total')
@@ -216,6 +232,8 @@ class SituationAnalyzer
             $lastAnalysis = AiBrainActivityLog::where('user_id', $user->id)
                 ->where('event_type', 'situation_analysis')
                 ->where('status', 'completed')
+                // The analysis of another project would tell this run what not to repeat
+                ->when(app(ProjectDirectory::class)->hasAny($user->id), fn ($query) => $query->inProject(CurrentProject::id()))
                 ->latest()
                 ->first();
 
@@ -268,6 +286,19 @@ class SituationAnalyzer
         if (!empty($campaignStrategy)) {
             $learnerForStrategy = app(PerformanceLearner::class);
             $context['strategy_constraints'] = $learnerForStrategy->formatStrategyAsPromptContext($campaignStrategy, 'campaign');
+        }
+
+        // 13. The lists the tasks may choose from, for an account with projects
+        $projectLists = app(ProjectLists::class);
+        if ($lists = $projectLists->toChooseFrom($user)) {
+            $context['lists_to_choose_from'] = [
+                'ids' => $lists->pluck('id')->all(),
+                'lines' => $lists
+                    ->map(fn (ContactList $list) => "  - {$list->name} (ID: {$list->id}, {$list->subscribers_count} subscribers)" . $projectLists->suffix($list))
+                    ->push($projectLists->moreLine())
+                    ->filter()
+                    ->all(),
+            ];
         }
 
         return $context;
@@ -349,6 +380,25 @@ class SituationAnalyzer
         $langCode = $settings->resolveLanguage($user);
         $langName = AiBrainSettings::getLanguageName($langCode);
 
+        // The project and the lists come in text, not as one more number of the context
+        $lists = $context['lists_to_choose_from'] ?? null;
+        unset($context['lists_to_choose_from']);
+
+        $projectSection = '';
+        $listRule = '';
+        $exampleIds = '1, 2';
+        if ($lists !== null) {
+            $project = CurrentProject::get();
+            $heading = $project ? "THE PROJECT'S CONTACT LISTS" : 'CONTACT LISTS THIS WORK MAY USE';
+            if ($project) {
+                $projectSection = ProjectContext::block($project)
+                    . "\n\nThis analysis is for that project only, not for the user's other businesses.\n";
+            }
+            $projectSection .= "{$heading}:\n" . (implode("\n", $lists['lines']) ?: '  none') . "\n\n";
+            $listRule = "\n11. In target_list_ids use only ids from {$heading}; leave it empty when none of them fits";
+            $exampleIds = implode(', ', array_slice($lists['ids'], 0, 2));
+        }
+
         $contextJson = json_encode($context, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
 
         // Include last analysis to help the AI avoid repeating itself
@@ -380,7 +430,7 @@ Analyze the user's current situation and decide what the most impactful next act
 Your goal is to act like a proactive business advisor who identifies opportunities and risks.
 You should generate ACTIONABLE tasks that agents can execute autonomously WITHOUT asking the user for more details.
 
-CURRENT CONTEXT:
+{$projectSection}CURRENT CONTEXT:
 {$contextJson}
 {$lastAnalysisNote}
 {$performanceInsightsSection}
@@ -412,7 +462,7 @@ INSTRUCTIONS:
     - Do NOT suggest campaigns on excluded days
     - Respect max_sends_per_week limits
     - Match the specified tone in action descriptions
-    - Focus on the specified goal_focus area
+    - Focus on the specified goal_focus area{$listRule}
 
 Respond in VALID JSON ONLY:
 {
@@ -425,7 +475,7 @@ Respond in VALID JSON ONLY:
       "priority": "high|medium|low",
       "reasoning": "why this matters now (1 sentence)",
       "estimated_impact": "high|medium|low",
-      "target_list_ids": [1, 2],
+      "target_list_ids": [{$exampleIds}],
       "exclude_segments": ["churned", "bounced"]
     }
   ]
@@ -433,6 +483,35 @@ Respond in VALID JSON ONLY:
 
 IMPORTANT: Respond in {$langName}. All text fields (summary, title, action, reasoning) must be in {$langName}.
 PROMPT;
+    }
+
+    /**
+     * Drops the list ids of the answer that are no lists of the user, and in general background work
+     * those of projects that work by themselves. Only for an account with projects: without them the
+     * model is shown no lists, and its answer is used as it always was.
+     */
+    protected function withOwnLists(?array $report, User $user): ?array
+    {
+        if (empty($report['priorities']) || !app(ProjectDirectory::class)->hasAny($user->id)) {
+            return $report;
+        }
+
+        $asked = fn (array $priority) => collect(Arr::wrap($priority['target_list_ids'] ?? []))
+            ->filter(fn ($id) => is_int($id) || (is_string($id) && ctype_digit($id)))
+            ->map(fn ($id) => (int) $id);
+
+        $own = ContactList::where('user_id', $user->id)
+            ->whereIn('id', collect($report['priorities'])->flatMap($asked)->unique()->all())
+            ->whereNotIn('id', app(ProjectLists::class)->skippedNow($user))
+            ->pluck('id');
+
+        foreach ($report['priorities'] as &$priority) {
+            if (array_key_exists('target_list_ids', $priority)) {
+                $priority['target_list_ids'] = $asked($priority)->intersect($own)->unique()->values()->all();
+            }
+        }
+
+        return $report;
     }
 
     /**

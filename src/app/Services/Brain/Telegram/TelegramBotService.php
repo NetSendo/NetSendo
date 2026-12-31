@@ -2,16 +2,24 @@
 
 namespace App\Services\Brain\Telegram;
 
+use App\Jobs\ProcessTelegramAlbum;
 use App\Models\AiBrainSettings;
 use App\Models\AiPendingApproval;
 use App\Models\User;
 use App\Services\Brain\AgentOrchestrator;
+use App\Services\Brain\Attachments\AttachmentRejected;
+use App\Services\Brain\Attachments\AttachmentStore;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLists;
 use App\Services\Brain\VoiceTranscriptionService;
+use Closure;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class TelegramBotService
 {
@@ -24,6 +32,23 @@ class TelegramBotService
     protected const ALLOWED_UPDATES = ['message', 'callback_query'];
 
     protected string $apiBase = 'https://api.telegram.org/bot';
+
+    /** The largest file Telegram lets a bot download */
+    protected const DOWNLOAD_LIMIT = 20 * 1024 * 1024;
+
+    /** Characters of one message: Telegram takes 4,096 */
+    protected const MESSAGE_LIMIT = 4000;
+
+    /** Kinds of messages with something in them that Brain cannot read */
+    protected const UNREADABLE_KINDS = ['video', 'animation', 'sticker', 'video_note', 'contact', 'location', 'poll'];
+
+    /** What a file sent as a document may claim to be; the content decides in the end */
+    protected const DOCUMENT_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+    /** Seconds the parts of an album are waited for */
+    protected const ALBUM_DELAY = 3;
+
+    protected const FAILURE_REPLY = '❌ An error occurred. Please try again.';
 
     public function __construct(
         protected TelegramAuthService $authService,
@@ -146,6 +171,12 @@ class TelegramBotService
         return $this->resolveBotToken($user);
     }
 
+    /** The token the bot talks to this chat with. */
+    protected function botTokenFor(string $chatId): string
+    {
+        return $this->resolveBotTokenByChatId($chatId) ?: $this->resolveAnyBotToken();
+    }
+
     /**
      * Process an incoming webhook update from Telegram.
      */
@@ -190,6 +221,12 @@ class TelegramBotService
             return;
         }
 
+        // Before the text check: a file has a caption at most
+        if (array_intersect_key($message, array_flip(['photo', 'document', ...self::UNREADABLE_KINDS]))) {
+            $this->handleFileMessage($message);
+            return;
+        }
+
         if (empty($text)) {
             return;
         }
@@ -204,7 +241,7 @@ class TelegramBotService
         $user = $this->authService->findUserByChatId($chatId);
 
         if (!$user) {
-            $this->sendMessage($chatId, "⚠️ Your Telegram account is not linked to NetSendo.\n\nUse `/connect YOUR_CODE` to link your account.\nYou can find the code in the NetSendo panel → Settings → AI Brain → Telegram.");
+            $this->sendNotLinked($chatId);
             return;
         }
 
@@ -223,17 +260,278 @@ class TelegramBotService
                 $this->sendMessage($chatId, '🆕 ' . __('brain.telegram_new_conversation_started'));
             }
 
-            if ($result['type'] === 'approval_request') {
-                $this->sendApprovalRequest($chatId, $result);
-            } else {
-                $this->sendMessage($chatId, $result['message'] ?? 'Processed.', $this->getNewConversationKeyboard());
-            }
+            $this->sendAnswer($chatId, $result);
         } catch (\Exception $e) {
             Log::error('Telegram message processing failed', [
                 'chat_id' => $chatId,
                 'error' => $e->getMessage(),
             ]);
-            $this->sendMessage($chatId, '❌ An error occurred. Please try again.');
+            $this->sendMessage($chatId, self::FAILURE_REPLY);
+        }
+    }
+
+    /**
+     * Sends what Brain answered, each thing to be said about files on a line of its own.
+     *
+     * @param  list<string>  $notes  sentences of the bot itself, said after Brain's notices
+     */
+    protected function sendAnswer(string $chatId, array $result, array $notes = []): void
+    {
+        // Notices name files, and an underscore in a name would make Telegram refuse the message
+        $lines = array_map(self::escapeMarkdown(...), [...$result['notices'] ?? [], ...$notes]);
+
+        if ($lines) {
+            $result['message'] = implode("\n", [$result['message'] ?? 'Processed.', ...$lines]);
+        }
+
+        // Which project the answer is about comes before the answer; its name is the user's text
+        if ($about = $result['project']['notice_text'] ?? null) {
+            $result['message'] = self::escapeMarkdown(Str::squish($about))."\n".($result['message'] ?? 'Processed.');
+        }
+
+        if ($result['type'] === 'approval_request') {
+            $this->sendApprovalRequest($chatId, $result);
+        } else {
+            $this->sendMessage($chatId, $result['message'] ?? 'Processed.', $this->getNewConversationKeyboard());
+        }
+    }
+
+    /** For a text of the user inside a Markdown message. */
+    public static function escapeMarkdown(string $text): string
+    {
+        return preg_replace('/[_*`\[]/', '\\\\$0', $text);
+    }
+
+    protected function sendNotLinked(string $chatId): void
+    {
+        $this->sendMessage($chatId, "⚠️ Your Telegram account is not linked to NetSendo.\n\nUse `/connect YOUR_CODE` to link your account.\nYou can find the code in the NetSendo panel → Settings → AI Brain → Telegram.");
+    }
+
+    // === Files ===
+
+    /** A photo, a document or something Brain cannot read. */
+    protected function handleFileMessage(array $message): void
+    {
+        $chatId = (string) $message['chat']['id'];
+        $user = $this->authService->findUserByChatId($chatId);
+
+        if (!$user) {
+            $this->sendNotLinked($chatId);
+            return;
+        }
+
+        $this->setUserLocale($user);
+
+        // Telegram delivers an update again when the answer to it took too long
+        if (!Cache::add("brain:tg-file:{$chatId}:{$message['message_id']}", 1, 3600)) {
+            return;
+        }
+
+        // Before the document: Telegram describes an animation as a document too
+        if (array_intersect_key($message, array_flip(self::UNREADABLE_KINDS))) {
+            $this->sendMessage($chatId, __('brain.attachments.telegram_unsupported'));
+            $id = null;
+        } else {
+            // A photo comes in several sizes, the largest last, and without a name
+            $file = isset($message['photo'])
+                ? ['file_name' => 'photo.jpg'] + end($message['photo'])
+                : $message['document'];
+
+            $id = $this->receiveFile($chatId, $user, $file);
+        }
+
+        $caption = $message['caption'] ?? '';
+
+        if (isset($message['media_group_id'])) {
+            // The caption usually comes with the first part and is about all of them,
+            // so it is kept when that part was refused
+            if ($id !== null || $caption !== '') {
+                $this->addToAlbum($chatId, (string) $message['media_group_id'], $id, $caption);
+            }
+        } elseif ($id !== null) {
+            $this->answerFiles($chatId, $user, $caption, [$id]);
+        }
+    }
+
+    /** Downloads and stores one file; null when it was refused, which the chat has been told. */
+    protected function receiveFile(string $chatId, User $user, array $file): ?int
+    {
+        if (isset($file['mime_type']) && !in_array($file['mime_type'], self::DOCUMENT_TYPES, true)) {
+            $this->sendMessage($chatId, (new AttachmentRejected('unsupported'))->getMessage());
+            return null;
+        }
+
+        if (($file['file_size'] ?? 0) > self::DOWNLOAD_LIMIT) {
+            $this->sendMessage($chatId, __('brain.attachments.telegram_too_large'));
+            return null;
+        }
+
+        $this->sendTyping($chatId);
+        $path = tempnam(sys_get_temp_dir(), 'tg-file-');
+
+        try {
+            if (!$this->downloadTo((string) $file['file_id'], $chatId, $path)) {
+                $this->sendMessage($chatId, __('brain.attachments.telegram_download_failed'));
+                return null;
+            }
+
+            // The size Telegram announced may be missing or wrong
+            if (filesize($path) > self::DOWNLOAD_LIMIT) {
+                $this->sendMessage($chatId, __('brain.attachments.telegram_too_large'));
+                return null;
+            }
+
+            return app(AttachmentStore::class)->store($user, $path, $file['file_name'] ?? 'file', 'telegram')->id;
+        } catch (AttachmentRejected $e) {
+            $this->sendMessage($chatId, $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Telegram file could not be stored', ['chat_id' => $chatId, 'exception' => $e::class]);
+            $this->sendMessage($chatId, self::FAILURE_REPLY);
+        } finally {
+            @unlink($path);
+        }
+
+        return null;
+    }
+
+    /** The address holds the bot token, so nothing of an exception but its class is kept. */
+    protected function downloadTo(string $fileId, string $chatId, string $path): bool
+    {
+        try {
+            $url = $this->getFileUrl($fileId, $chatId);
+
+            if ($url && Http::timeout(30)->sink($path)->get($url)->successful()) {
+                return true;
+            }
+
+            Log::warning('Telegram file download failed', ['chat_id' => $chatId]);
+        } catch (\Throwable $e) {
+            Log::warning('Telegram file download failed', ['chat_id' => $chatId, 'exception' => $e::class]);
+        }
+
+        return false;
+    }
+
+    /**
+     * Asks Brain about stored files and sends the answer, with what is to be said about them.
+     *
+     * @param  list<int>  $ids
+     * @param  list<string>  $notes  sentences to add under the answer
+     */
+    protected function answerFiles(string $chatId, User $user, string $caption, array $ids, array $notes = []): void
+    {
+        $this->sendTyping($chatId);
+        $forceNew = $this->consumeForceNewFlag($chatId);
+
+        try {
+            $result = app(AgentOrchestrator::class)
+                ->processMessage($caption, $user, 'telegram', forceNew: $forceNew, attachmentIds: $ids);
+
+            if ($forceNew) {
+                $this->sendMessage($chatId, '🆕 ' . __('brain.telegram_new_conversation_started'));
+            }
+
+            $this->sendAnswer($chatId, $result, $notes);
+        } catch (AttachmentRejected $e) {
+            $this->sendMessage($chatId, $e->getMessage());
+        } catch (\Throwable $e) {
+            // The message of an exception may quote what was in the files
+            Log::error('Telegram file message processing failed', ['chat_id' => $chatId, 'exception' => $e::class]);
+            $this->sendMessage($chatId, self::FAILURE_REPLY);
+        }
+    }
+
+    /**
+     * Telegram sends each part of an album as a message of its own, several at a time. The first
+     * part that was stored queues the job that answers all of them.
+     *
+     * @param  ?int  $id  null for a refused part, which only leaves its caption
+     */
+    protected function addToAlbum(string $chatId, string $mediaGroupId, ?int $id, string $caption): void
+    {
+        try {
+            $first = $this->withAlbumLock($chatId, $mediaGroupId, function (string $key) use ($id, $caption) {
+                $album = Cache::get($key) ?? ['ids' => [], 'caption' => ''];
+                $first = $id !== null && $album['ids'] === [];
+                $album['ids'] = $id === null ? $album['ids'] : [...$album['ids'], $id];
+                $album['caption'] = $album['caption'] ?: $caption;
+                // A job that never runs must not leave the entry behind for ever
+                Cache::put($key, $album, now()->addMinutes(10));
+
+                return $first;
+            });
+
+            // Outside the lock: a queue without delay runs the job here, and it takes the same lock
+            if ($first) {
+                try {
+                    ProcessTelegramAlbum::dispatch($chatId, $mediaGroupId)->delay(now()->addSeconds(self::ALBUM_DELAY));
+                } catch (\Throwable $e) {
+                    // Later parts must be able to queue a job of their own
+                    Cache::forget($this->albumKey($chatId, $mediaGroupId));
+
+                    throw $e;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Telegram's redelivery is ignored by now, so the chat has to hear it here
+            Log::error('Telegram album could not be collected', ['chat_id' => $chatId, 'exception' => $e::class]);
+            $this->sendMessage($chatId, self::FAILURE_REPLY);
+        }
+    }
+
+    /** Answers the parts of an album that have arrived; called by ProcessTelegramAlbum. */
+    public function answerAlbum(string $chatId, string $mediaGroupId): void
+    {
+        // Taking the entry is what keeps a second run of the job from answering again
+        $album = $this->withAlbumLock($chatId, $mediaGroupId, fn (string $key) => Cache::pull($key));
+        $user = $album ? $this->authService->findUserByChatId($chatId) : null;
+
+        // Without ids every part was refused, and each refusal has been answered
+        if (!$user || !$album['ids']) {
+            return;
+        }
+
+        $locale = App::getLocale();
+        $this->setUserLocale($user);
+
+        try {
+            $most = (int) config('netsendo.brain_attachments.max_files');
+            $notes = count($album['ids']) > $most
+                ? [(new AttachmentRejected('too_many_files', ['max' => $most]))->getMessage()]
+                : [];
+
+            $this->answerFiles($chatId, $user, $album['caption'], array_slice($album['ids'], 0, $most), $notes);
+        } finally {
+            App::setLocale($locale);
+        }
+    }
+
+    /** For an album whose job was stopped before it could answer. */
+    public function reportAlbumFailure(string $chatId): void
+    {
+        $this->sendMessage($chatId, self::FAILURE_REPLY);
+    }
+
+    private function albumKey(string $chatId, string $mediaGroupId): string
+    {
+        return "brain:tg-album:{$chatId}:{$mediaGroupId}";
+    }
+
+    private function withAlbumLock(string $chatId, string $mediaGroupId, Closure $work): mixed
+    {
+        $key = $this->albumKey($chatId, $mediaGroupId);
+
+        return Cache::lock("{$key}:lock", 10)->block(5, fn () => $work($key));
+    }
+
+    /** Shows "typing" in the chat while a file is worked on. */
+    protected function sendTyping(string $chatId): void
+    {
+        try {
+            $botToken = $this->botTokenFor($chatId);
+            Http::timeout(5)->post("{$this->apiBase}{$botToken}/sendChatAction", ['chat_id' => $chatId, 'action' => 'typing']);
+        } catch (\Throwable $e) {
+            Log::debug('Telegram typing signal not sent', ['exception' => $e::class]);
         }
     }
 
@@ -294,15 +592,12 @@ class TelegramBotService
                 $this->sendMessage($chatId, '🆕 ' . __('brain.telegram_new_conversation_started'));
             }
 
-            if ($result['type'] === 'approval_request') {
-                $this->sendApprovalRequest($chatId, $result);
-            } else {
-                $this->sendMessage($chatId, $result['message'] ?? 'Processed.', $this->getNewConversationKeyboard());
-            }
+            $this->sendAnswer($chatId, $result);
         } catch (\Exception $e) {
+            // A failed download names its address, which holds the bot token
             Log::error('Telegram voice message processing failed', [
                 'chat_id' => $chatId,
-                'error' => $e->getMessage(),
+                'error' => str_replace($this->botTokenFor($chatId), '***', $e->getMessage()),
             ]);
             $this->sendMessage($chatId, '❌ Could not transcribe the voice message. Make sure OpenAI integration is configured.');
         }
@@ -334,7 +629,8 @@ class TelegramBotService
 
             return null;
         } catch (\Exception $e) {
-            Log::error('Telegram getFile failed', ['error' => $e->getMessage()]);
+            // The request URL in the message holds the bot token
+            Log::error('Telegram getFile failed', ['exception' => $e::class]);
             return null;
         }
     }
@@ -354,14 +650,53 @@ class TelegramBotService
             '/mode' => $this->handleMode($chatId, $parts[1] ?? null),
             '/status' => $this->handleStatus($chatId),
             '/new' => $this->handleNewConversation($chatId),
-            '/help' => $this->sendMessage($chatId, $this->getHelpMessage()),
-            '/knowledge' => $this->handleKnowledge($chatId, array_slice($parts, 1)),
-            '/goals' => $this->handleGoals($chatId),
-            '/report' => $this->handleReport($chatId),
-            '/kpi' => $this->handleKpi($chatId),
-            '/calendar' => $this->handleCalendar($chatId),
+            '/help' => $this->handleHelp($chatId),
+            '/projects' => $this->handleProjects($chatId, fn (TelegramProjects $projects, User $user) => $projects->list($user)),
+            '/project' => $this->handleProjects($chatId, fn (TelegramProjects $projects, User $user) => $projects->command($user, trim(implode(' ', array_slice($parts, 1))))),
+            '/knowledge' => $this->inChatProject($chatId, fn () => $this->handleKnowledge($chatId, array_slice($parts, 1))),
+            '/goals' => $this->inChatProject($chatId, fn () => $this->handleGoals($chatId)),
+            '/report' => $this->inChatProject($chatId, fn () => $this->handleReport($chatId)),
+            '/kpi' => $this->inChatProject($chatId, fn () => $this->handleKpi($chatId)),
+            '/calendar' => $this->inChatProject($chatId, fn () => $this->handleCalendar($chatId)),
             default => $this->sendMessage($chatId, "Unknown command. Use /help to see available commands."),
         };
+    }
+
+    protected function handleHelp(string $chatId): void
+    {
+        $user = $this->authService->findUserByChatId($chatId);
+
+        if ($user) {
+            $this->setUserLocale($user);
+        }
+
+        $this->sendMessage($chatId, $this->getHelpMessage($user));
+    }
+
+    /**
+     * /projects, /project and the buttons of /project.
+     *
+     * @param  Closure(TelegramProjects, User): array{string, ?array}  $answer
+     */
+    protected function handleProjects(string $chatId, Closure $answer): void
+    {
+        $user = $this->authService->findUserByChatId($chatId);
+        if (!$user) {
+            $this->sendMessage($chatId, "⚠️ Not connected.");
+            return;
+        }
+
+        $this->setUserLocale($user);
+        [$text, $keyboard] = $answer(app(TelegramProjects::class), $user);
+        $this->sendMessage($chatId, $text, $keyboard);
+    }
+
+    /** A command outside the chat works in the project of the chat's conversation. */
+    protected function inChatProject(string $chatId, Closure $command): void
+    {
+        $user = $this->authService->findUserByChatId($chatId);
+
+        CurrentProject::run($user ? app(TelegramProjects::class)->current($user) : null, $command);
     }
 
     /**
@@ -497,16 +832,22 @@ class TelegramBotService
         try {
             $goals = \App\Models\AiGoal::forUser($user->id)
                 ->active()
+                ->when(CurrentProject::id(), fn ($query, $projectId) => $query->inProject($projectId))
                 ->orderByDesc('created_at')
                 ->limit(5)
                 ->get();
 
             if ($goals->isEmpty()) {
-                $this->sendMessage($chatId, "🎯 No active goals.\n\nCreate one in the Brain Monitor or via chat.");
+                $this->sendMessage($chatId, CurrentProject::get()
+                    ? '🎯 ' . $this->aboutProject('goals_empty')
+                    : "🎯 No active goals.\n\nCreate one in the Brain Monitor or via chat.");
                 return;
             }
 
             $lines = ["🎯 *" . __('brain.goals.active_goals') . "*\n"];
+            if (CurrentProject::get()) {
+                array_unshift($lines, $this->aboutProject('listed'));
+            }
             foreach ($goals as $goal) {
                 $progress = $goal->progress ?? 0;
                 $bar = str_repeat('▓', (int) ($progress / 10)) . str_repeat('░', 10 - (int) ($progress / 10));
@@ -528,6 +869,14 @@ class TelegramBotService
         } catch (\Exception $e) {
             $this->sendMessage($chatId, "❌ Could not load goals.");
         }
+    }
+
+    /** A text that names the project the command works in. */
+    protected function aboutProject(string $key): string
+    {
+        $name = self::escapeMarkdown(Str::squish(CurrentProject::get()->name));
+
+        return __("brain.projects.telegram.{$key}", ['name' => $name]);
     }
 
     /**
@@ -588,26 +937,33 @@ class TelegramBotService
             $monthAgo = $now->copy()->subMonth();
 
             // Subscribers
-            $total = \App\Models\Subscriber::where('user_id', $user->id)->count();
-            $newThisWeek = \App\Models\Subscriber::where('user_id', $user->id)
+            $lists = app(ProjectLists::class);
+            $total = $lists->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))->count();
+            $newThisWeek = $lists->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))
                 ->where('created_at', '>=', $weekAgo)->count();
 
             // Campaign metrics
             $snapshots = \App\Models\AiPerformanceSnapshot::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('captured_at', '>=', $monthAgo)->get();
             $avgOR = $snapshots->count() > 0 ? round($snapshots->avg('open_rate'), 1) : null;
             $avgCTR = $snapshots->count() > 0 ? round($snapshots->avg('click_rate'), 1) : null;
 
             // Brain efficiency
             $completed = \App\Models\AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('status', 'completed')
                 ->where('completed_at', '>=', $monthAgo)->count();
             $totalPlans = \App\Models\AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->whereIn('status', ['completed', 'failed'])
                 ->where('created_at', '>=', $monthAgo)->count();
             $efficiency = $totalPlans > 0 ? round(($completed / $totalPlans) * 100) : null;
 
             $lines = ["📈 *KPI Snapshot*\n"];
+            if ($lists->pickingFor($user)) {
+                array_unshift($lines, $this->aboutProject('listed'));
+            }
             $lines[] = "👥 Subscribers: *{$total}* (+{$newThisWeek} this week)";
             $lines[] = "📧 Open Rate: *" . ($avgOR !== null ? "{$avgOR}%" : '—') . "* (30d avg)";
             $lines[] = "🖱️ Click Rate: *" . ($avgCTR !== null ? "{$avgCTR}%" : '—') . "* (30d avg)";
@@ -634,10 +990,13 @@ class TelegramBotService
 
         try {
             $calendarService = app(\App\Services\Brain\CampaignCalendarService::class);
-            $upcoming = $calendarService->getUpcomingCampaigns($user, 7);
+            $upcoming = $calendarService->getUpcomingCampaigns($user, 7, CurrentProject::id());
 
             if ($upcoming->isEmpty()) {
-                $this->sendMessage($chatId, "📅 No planned campaigns. The Brain will generate a calendar during the next CRON cycle.");
+                // The next cycle plans for the account only, so nothing is promised for a project
+                $this->sendMessage($chatId, CurrentProject::get()
+                    ? '📅 ' . $this->aboutProject('calendar_empty')
+                    : "📅 No planned campaigns. The Brain will generate a calendar during the next CRON cycle.");
                 return;
             }
 
@@ -650,6 +1009,9 @@ class TelegramBotService
             ];
 
             $lines = ["📅 *" . __('brain.calendar.upcoming') . "*\n"];
+            if (CurrentProject::get()) {
+                array_unshift($lines, $this->aboutProject('listed'));
+            }
             foreach ($upcoming as $entry) {
                 $day = $entry->planned_date->format('D m/d');
                 $emoji = $typeEmoji[$entry->campaign_type] ?? '📧';
@@ -679,6 +1041,13 @@ class TelegramBotService
         // Handle "new conversation" button
         if ($data === 'new_conversation') {
             $this->handleNewConversation($chatId);
+            return;
+        }
+
+        // A project button under /project
+        if (str_starts_with($data, 'project:')) {
+            $value = substr($data, strlen('project:'));
+            $this->handleProjects($chatId, fn (TelegramProjects $projects, User $user) => $projects->button($user, $value));
             return;
         }
 
@@ -755,12 +1124,12 @@ class TelegramBotService
             if ($approved) {
                 // Create the goal
                 $goalPlanner = app(\App\Services\Brain\GoalPlanner::class);
-                $goal = $goalPlanner->createGoal(
+                $goal = CurrentProject::runId($approval->brain_project_id, fn () => $goalPlanner->createGoal(
                     $user,
                     $goalData['title'],
                     $goalData['description'] ?? null,
                     $goalData['priority'] ?? 'medium',
-                );
+                ));
 
                 $approval->update(['status' => 'approved']);
 
@@ -800,7 +1169,9 @@ class TelegramBotService
     }
 
     /**
-     * Send a text message to a Telegram chat.
+     * Send a text message to a Telegram chat, a long one in parts with the buttons under the last.
+     *
+     * @return ?array what Telegram said about the last part, null when one of them was not sent
      */
     public function sendMessage(string $chatId, string $text, ?array $replyMarkup = null, ?string $parseMode = 'Markdown'): ?array
     {
@@ -817,6 +1188,42 @@ class TelegramBotService
             return null;
         }
 
+        $parts = $this->messageParts($text);
+        $answers = [];
+
+        foreach ($parts as $index => $part) {
+            $keyboard = $index === array_key_last($parts) ? $replyMarkup : null;
+            $answers[] = $this->sendPart($botToken, $chatId, $part, $keyboard, $parseMode);
+        }
+
+        return in_array(null, $answers, true) ? null : last($answers);
+    }
+
+    /**
+     * Cuts at a line break, else at a space, else anywhere.
+     *
+     * @return non-empty-list<string>
+     */
+    private function messageParts(string $text): array
+    {
+        $parts = [];
+
+        while (mb_strlen($text) > self::MESSAGE_LIMIT) {
+            // The character after the limit counts too: it is left out when the text is cut there
+            $start = mb_substr($text, 0, self::MESSAGE_LIMIT + 1);
+            $at = mb_strrpos($start, "\n") ?: mb_strrpos($start, ' ') ?: self::MESSAGE_LIMIT;
+            $parts[] = mb_substr($text, 0, $at);
+            $text = preg_replace('/^(?:\n+| +)/', '', mb_substr($text, $at));
+        }
+
+        // Telegram refuses an empty message
+        $parts = array_values(array_filter([...$parts, $text], fn (string $part) => trim($part) !== ''));
+
+        return $parts ?: [$text];
+    }
+
+    private function sendPart(string $botToken, string $chatId, string $text, ?array $replyMarkup, ?string $parseMode): ?array
+    {
         $payload = [
             'chat_id' => $chatId,
             'text' => $text,
@@ -835,6 +1242,13 @@ class TelegramBotService
         try {
             $response = Http::post("{$this->apiBase}{$botToken}/sendMessage", $payload);
 
+            // Most often Markdown that does not close, like one underscore in a file name
+            if ($response->status() === 400 && $parseMode !== null) {
+                unset($payload['parse_mode']);
+                $payload['text'] = preg_replace('/\\\\([_*`\[])/', '$1', $text);
+                $response = Http::post("{$this->apiBase}{$botToken}/sendMessage", $payload);
+            }
+
             if ($response->successful()) {
                 return $response->json();
             }
@@ -845,7 +1259,8 @@ class TelegramBotService
             ]);
             return null;
         } catch (\Exception $e) {
-            Log::error('Telegram API error', ['error' => $e->getMessage()]);
+            // The request URL in the message holds the bot token
+            Log::error('Telegram API error', ['error' => str_replace($botToken, '***', $e->getMessage())]);
             return null;
         }
     }
@@ -858,9 +1273,14 @@ class TelegramBotService
         $botToken = $this->resolveBotTokenByChatId($chatId);
         if (empty($botToken)) return;
 
-        Http::post("{$this->apiBase}{$botToken}/answerCallbackQuery", [
-            'callback_query_id' => $callbackId,
-        ]);
+        try {
+            Http::post("{$this->apiBase}{$botToken}/answerCallbackQuery", [
+                'callback_query_id' => $callbackId,
+            ]);
+        } catch (\Exception $e) {
+            // It only stops the button's spinner; the button itself is still acted on
+            Log::warning('Telegram callback query not answered', ['exception' => $e::class]);
+        }
     }
 
     /**
@@ -884,7 +1304,14 @@ class TelegramBotService
             $url = self::webhookUrl();
         }
 
-        return $this->registerWebhook($botToken, $url);
+        try {
+            return $this->registerWebhook($botToken, $url);
+        } catch (\Exception $e) {
+            // Left to the caller, the request URL in the message would be logged with the token
+            Log::warning('Telegram webhook not set', ['error' => str_replace($botToken, '***', $e->getMessage())]);
+
+            return ['ok' => false, 'description' => 'No answer from Telegram'];
+        }
     }
 
     protected function registerWebhook(string $botToken, string $url): array
@@ -1034,8 +1461,14 @@ You can find the code in the NetSendo panel → Settings → AI Brain → Telegr
 MSG;
     }
 
-    protected function getHelpMessage(): string
+    protected function getHelpMessage(?User $user = null): string
     {
+        // Named only where there is something to choose
+        $projects = $user && app(ProjectDirectory::class)->hasAny($user->id)
+            ? '📁 `/projects` — ' . __('brain.projects.telegram.help_list') . "\n"
+                . '📂 `/project [name]` — ' . __('brain.projects.telegram.help_choose') . "\n"
+            : '';
+
         return <<<MSG
 📖 **NetSendo Brain Commands:**
 
@@ -1049,7 +1482,7 @@ MSG;
 📈 `/kpi` — Quick KPI snapshot
 📊 `/report` — Weekly performance report
 📅 `/calendar` — Upcoming planned campaigns
-❓ `/help` — This help
+{$projects}❓ `/help` — This help
 
 **Work modes:**
 🤖 `autonomous` — AI does everything automatically

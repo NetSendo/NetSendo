@@ -1,0 +1,22 @@
+#!/bin/sh
+# Stands in for poppler's pdftoppm: a 1x1 JPEG per requested page, numbered without padding
+[ "$1" = "-v" ] && exit 0
+
+first=1
+last=1
+
+while [ $# -gt 1 ]; do
+    case "$1" in
+        -f) first=$2; shift ;;
+        -l) last=$2; shift ;;
+    esac
+    shift
+done
+
+prefix=$1
+page=$first
+
+while [ "$page" -le "$last" ]; do
+    echo '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==' | base64 --decode > "$prefix-$page.jpg"
+    page=$((page + 1))
+done

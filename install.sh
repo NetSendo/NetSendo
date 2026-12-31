@@ -53,6 +53,8 @@ echo ""
 if ! command -v docker &> /dev/null; then
     echo -e "${RED}❌ Docker is not installed. Please install Docker first.${NC}"
     echo "   Visit: https://docs.docker.com/get-docker/"
+    echo ""
+    echo "   Rather not maintain this server yourself? NetSendo Cloud: https://netsendo.com/en/pricing?utm_source=install"
     exit 1
 fi
 
@@ -176,4 +178,6 @@ echo "   1. Edit .env and change NETSENDO_VERSION (or keep 'latest')"
 echo "   2. Download that version's docker-compose.yml and config files:"
 echo "      README.md → Updates (new versions add services, e.g. the NetSendo MTA in 2.11.0)"
 echo "   3. Run: docker compose pull && docker compose up -d"
+echo ""
+echo -e "${BLUE}☁️  Rather not maintain this server yourself? NetSendo Cloud: https://netsendo.com/en/pricing?utm_source=install${NC}"
 echo ""

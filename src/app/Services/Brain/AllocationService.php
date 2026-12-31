@@ -114,6 +114,7 @@ class AllocationService
 
         try {
             $entries = AiCampaignCalendar::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('status', 'completed')
                 ->where('planned_date', '>=', now()->subDays($lookback))
                 ->get();
@@ -133,6 +134,7 @@ class AllocationService
                 }
 
                 $revenue = ((int) RevenueEvent::visibleTo($user)->money()
+                    ->ofCurrentProject()
                     ->where('attributed_message_id', $snapshot->message_id)
                     ->sum('amount')) / 100;
 

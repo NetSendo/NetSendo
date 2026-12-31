@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,6 +10,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class AiActionPlan extends Model
 {
+    use BelongsToBrainProject;
+
+    /** The key in plan_data that madeInBackground() reads. */
+    public const BACKGROUND = 'background';
+
     protected $fillable = [
         'user_id',
         'ai_conversation_id',
@@ -27,6 +33,7 @@ class AiActionPlan extends Model
         'approved_at',
         'started_at',
         'completed_at',
+        'brain_project_id',
     ];
 
     protected $casts = [
@@ -38,6 +45,7 @@ class AiActionPlan extends Model
         'approved_at' => 'datetime',
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
+        'brain_project_id' => 'integer',
     ];
 
     public function user(): BelongsTo
@@ -73,6 +81,27 @@ class AiActionPlan extends Model
     public function executionLogs(): HasMany
     {
         return $this->hasMany(AiExecutionLog::class);
+    }
+
+    /**
+     * Whether Brain made the plan by itself. It may run hours later, after an approval, and must
+     * then pick lists as background work does. Kept only on an account with projects.
+     */
+    public function madeInBackground(): bool
+    {
+        return ($this->plan_data[self::BACKGROUND] ?? false) === true;
+    }
+
+    /** The mark is for the run alone: no answer that carries the plan shows it. */
+    public function attributesToArray(): array
+    {
+        $attributes = parent::attributesToArray();
+
+        if (is_array($attributes['plan_data'] ?? null)) {
+            unset($attributes['plan_data'][self::BACKGROUND]);
+        }
+
+        return $attributes;
     }
 
     /**

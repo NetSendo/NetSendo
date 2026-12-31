@@ -8,6 +8,10 @@ use App\Models\AiGoal;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\Brain\Agents\BaseAgent;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectContext;
+use App\Services\Brain\Projects\ProjectDirectory;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -31,8 +35,10 @@ class GoalPlanner
      * Determine if a user message describes a high-level goal (vs. a simple action).
      * Uses AI to distinguish between "create a campaign" (action) and
      * "re-engage 500 inactive users over the next 2 weeks" (goal).
+     *
+     * @param  string  $projectBlock  asks for the project of the message in the same answer (ProjectRecognition::promptBlock())
      */
-    public function isGoalRequest(string $message, User $user): ?array
+    public function isGoalRequest(string $message, User $user, string $projectBlock = ''): ?array
     {
         // The model assigned to this task in the Brain settings, else the Brain model
         [$integration, $brainModel] = \App\Models\AiBrainSettings::getForUser($user->id)->aiFor('orchestration');
@@ -74,6 +80,10 @@ Respond in VALID JSON ONLY:
 IMPORTANT: Respond in {$langName}.
 PROMPT;
 
+        if ($projectBlock !== '') {
+            $prompt .= "\n\n" . $projectBlock;
+        }
+
         try {
             $response = BrainAi::generate($user, 'goal_detection', $prompt, $integration, [
                 'model' => $brainModel,
@@ -84,7 +94,7 @@ PROMPT;
             $data = $this->parseJson($response);
 
             if ($data && ($data['is_goal'] ?? false) && ($data['confidence'] ?? 0) >= 0.6) {
-                return $data;
+                return $data + ['project_id' => null];
             }
         } catch (\Exception $e) {
             Log::warning('GoalPlanner: goal detection failed', ['error' => $e->getMessage()]);
@@ -154,6 +164,10 @@ PROMPT;
             ));
         }
 
+        // What the user attached is in none of the fields above
+        $request = $goal->requestWithFiles();
+        $requestStr = $request ? "\nUSER'S REQUEST:\n{$request}" : '';
+
         // Metric target (outcome-driven goals, Brain 2.0 Phase 4)
         $metricStr = '';
         if ($goal->target_metric && $goal->target_value !== null) {
@@ -179,7 +193,7 @@ PROMPT;
 You are an expert marketing strategist. Decompose this goal into sequential plans.
 
 GOAL: {$goal->title}
-DESCRIPTION: {$goal->description}
+DESCRIPTION: {$goal->description}{$requestStr}
 {$criteriaStr}
 {$metricStr}
 {$failuresStr}
@@ -345,9 +359,9 @@ PROMPT;
         try {
             // Goals nobody touched for a month are not context any more: a July goal with no
             // plans kept turning up in November answers ("hot leads are waiting")
-            $goals = AiGoal::forUser($user->id)->active()
+            $goals = $this->withProjects(AiGoal::forUser($user->id)->ofCurrentProject()->active()
                 ->where('updated_at', '>=', now()->subDays(30))
-                ->get();
+                ->get(), $user);
         } catch (\Exception $e) {
             // Table may not exist yet if migration hasn't been run
             return '';
@@ -360,7 +374,8 @@ PROMPT;
         // Background only: the user's own request comes first, so an old goal never replaces it
         $context = "\n\nUSER'S ACTIVE GOALS (background — mention them only when they relate to the current request):\n";
         foreach ($goals as $goal) {
-            $context .= "- [{$goal->priority}] {$goal->title} ({$goal->progress_percent}% complete)\n";
+            $project = $this->projectName($goal);
+            $context .= "- [{$goal->priority}] {$goal->title}" . ($project !== null ? " [project: {$project}]" : '') . " ({$goal->progress_percent}% complete)\n";
             if ($goal->description) {
                 $context .= "  Description: {$goal->description}\n";
             }
@@ -419,7 +434,7 @@ PROMPT;
     public function getGoalsSummary(User $user): array
     {
         try {
-            $goals = AiGoal::forUser($user->id)->get();
+            $goals = $this->withProjects(AiGoal::forUser($user->id)->ofCurrentProject()->get(), $user);
         } catch (\Exception $e) {
             return ['total' => 0, 'goals' => []];
         }
@@ -439,6 +454,8 @@ PROMPT;
         foreach ($goals->whereIn('status', ['active', 'paused'])->take(5) as $goal) {
             $summary['goals'][] = [
                 'title' => $goal->title,
+                // No key at all for a goal without a project
+                ...array_filter(['project' => $this->projectName($goal)], fn ($name) => $name !== null),
                 'status' => $goal->status,
                 'priority' => $goal->priority,
                 'progress_percent' => $goal->progress_percent,
@@ -448,6 +465,25 @@ PROMPT;
         }
 
         return $summary;
+    }
+
+    /**
+     * The goals of several businesses stand side by side when the task has no project, so each
+     * says whose it is. In a project all are its own.
+     */
+    private function withProjects(Collection $goals, User $user): Collection
+    {
+        return CurrentProject::get() === null && app(ProjectDirectory::class)->hasAny($user->id)
+            ? $goals->load('project')
+            : $goals;
+    }
+
+    private function projectName(AiGoal $goal): ?string
+    {
+        // Loaded only when goals are to be named
+        $project = $goal->relationLoaded('project') ? $goal->project : null;
+
+        return $project ? ProjectContext::printedName($project) : null;
     }
 
     /**

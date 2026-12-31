@@ -160,6 +160,11 @@ class StripeTransaction extends Model implements LedgerTransaction, TwinsWithOrd
         return RevenueEvent::SOURCE_STRIPE;
     }
 
+    public function ledgerProduct(): ?Model
+    {
+        return $this->product;
+    }
+
     public function ledgerFacts(): LedgerFacts
     {
         // A lost dispute takes the money back like a refund does

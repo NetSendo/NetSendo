@@ -16,22 +16,34 @@ Without GOLD the owner can still open the page, stop all tools, pause a connecti
 
 Press *Add connection*, enter the server address (usually called "MCP server URL") and press *Check*. What you see next depends on the server:
 
-- **Sign-in (OAuth with PKCE).** Tick the permissions you need (with none ticked the server decides), press *Connect* and confirm on the server's page, in the same browser. Where the server supports it, NetSendo registers itself as a client.
+- **Sign-in (OAuth with PKCE).** Press *Connect* and choose on the server's page, in the same browser, what the connection may do. If that page gives you no choice, open *Ask for fewer permissions* before you connect and tick the ones you need: the server is then asked for these and no others. Where the server supports it, NetSendo registers itself as a client.
 - **Your own client details.** If the server does not register clients, create an application there with the *Return address* shown in the dialog (`https://<your-domain>/brain/tools/oauth/callback`), then enter its client ID and, if given, its secret.
+  - If the server's sign-in page says that the application is not registered although you entered no client details, the connection was made in version 2.16.0 or earlier with details a password manager had filled in. Remove the connection and add it again.
 - **Access token.** For a server that offers no sign-in: create a token in that program and paste it.
 - **No login.** Press *Connect*.
 
-### Services with a page in the Marketplace
+### Ready integrations
 
-For these services *Marketplace* has a page that says what the tool server offers and opens *Add connection* with the address filled in. All three sign you in on their own page and register NetSendo by themselves, so there is nothing to paste.
+For these services there is no address to enter. *Brain → Tools* lists them under *Ready integrations*, and every one of them except Stripe also has a *Marketplace* page that says what its tool server offers. Press the *Connect* button of the service: NetSendo opens the service's own sign-in page in the same browser, you confirm the access there, and you come back to *Brain → Tools* with the tool list of the new connection open, every tool still off.
 
-| Service | What it is | Tool server address |
-| --- | --- | --- |
-| Aderlo Cloud | Hosting: mailboxes, domains and DNS, files, databases, backups | `https://aderlo.cloud/api/mcp` |
-| Telofia | AI phone assistant: calls and transcripts, outbound calls, SMS, contacts, appointments | `https://telofia.com/api/mcp` |
-| Voxiora | AI phone assistant: calls and transcripts, outbound calls, SMS, contacts, appointments | `https://voxiora.com/api/mcp` |
+| Service | What it is |
+| --- | --- |
+| Aderlo Cloud | Hosting: mailboxes, domains and DNS, files, databases, backups |
+| Telofia | AI phone assistant: calls and transcripts, outbound calls, SMS, contacts, appointments |
+| Voxiora | AI phone assistant: calls and transcripts, outbound calls, SMS, contacts, appointments |
+| GAPLI | Dropshipping: products from wholesalers, marketplace offers, orders, your online store |
+| AI Agent HUB Social Media | Social media: posts, Reels and Stories on a calendar, comments, statistics |
+| Higgsfield | AI images, animations and videos, as material for e-mails, campaigns, posts and reels |
+| Stripe | Payments: customers, payments, invoices, subscriptions |
 
-Telofia and Voxiora accept an outbound call or an SMS only when the request confirms that the person agreed to be contacted this way. Which tools you see depends on the permissions you tick when you connect.
+- NetSendo registers itself at the service and asks for every permission the service announces, so that its sign-in page can offer all of them. What the connection may do is decided on that page and, after it, by the level you give each tool.
+- A sign-in you did not finish is continued with the same button (*Finish signing in*). A connection whose sign-in the service no longer accepts gets *Connect again*. Its name, tools and levels stay.
+- A service is recognised by the host of its address, so a connection to one of them that was added by hand in an earlier version is shown as that service.
+- If a service does not answer, the button says so and nothing is stored. If it does not let NetSendo register itself, add the server with *Add connection* and client details of your own.
+- **Stripe** here is Brain's access to Stripe's own tool server. It is separate from *Settings → Stripe*, which connects payments, products and sales to NetSendo. On Stripe's page you choose the accounts or sandboxes and the permissions for each. Stripe ends such a sign-in after 14 days; the connection then asks to be connected again.
+- **Higgsfield** and **AI Agent HUB Social Media** charge the credits of your account there for what they create or publish. Give such tools a level at which Brain asks you first (*Changes* or *Sends*), unless you want it to spend them on its own.
+
+Telofia and Voxiora accept an outbound call or an SMS only when the request confirms that the person agreed to be contacted this way. Which tools you see depends on the permissions you grant when you connect.
 
 ## Levels
 
@@ -62,7 +74,7 @@ Access token, refresh token and client secret are encrypted in the database and 
 NetSendo contacts a server only when you connect, refresh, try a tool or disconnect, and when Brain uses one of its tools. It looks for changes to the tools only on connecting and on *Refresh*. You get a message in the panel, and on Telegram if it is connected, after three failures in a row, when a new sign-in is needed and when a tool's definition has changed.
 
 - **Three failures in a row:** the connection shows *not working*. A successful *Refresh* restores it.
-- **Sign-in no longer accepted:** the connection *needs to be connected again*; press *Connect again*. NetSendo asks for the permissions you ticked, as far as the server still offers them. If it offers none of them any more, or has changed its way of signing in, disconnect the server and add it again; if it now wants a token, the page asks for one. Expiring tokens are renewed automatically where the server allows it.
+- **Sign-in no longer accepted:** the connection *needs to be connected again*; press *Connect again*. If you ticked permissions when you added the connection, NetSendo asks for those again, as far as the server still offers them; otherwise you choose on the server's page as before. If it offers none of the ticked ones any more, or has changed its way of signing in, disconnect the server and add it again; if it now wants a token, the page asks for one. Expiring tokens are renewed automatically where the server allows it.
 - **The server refuses a tool because a permission is missing:** only that tool fails, the others keep working. To grant more, disconnect the server and add it again.
 - **A tool's definition changes:** it is marked *changed* and keeps its level, so check it; until you change the level, Brain can go on using it. A *Sends* tool whose chosen fields are gone is switched off.
 - **A tool disappears:** no message is sent. After *Refresh*, a tool that had a level shows as *not available* and counts towards the 40 until you switch it off; one that was off is no longer listed.

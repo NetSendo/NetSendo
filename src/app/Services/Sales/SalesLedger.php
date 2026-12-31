@@ -8,9 +8,11 @@ use App\Models\RevenueEvent;
 use App\Models\StripeTransaction;
 use App\Models\TpayTransaction;
 use App\Models\User;
+use App\Services\Brain\Projects\SaleProject;
 use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -46,6 +48,7 @@ class SalesLedger
         'attributed_message_id',
         'attributed_funnel_id',
         'attributed_at',
+        'brain_project_id',
     ];
 
     /** What a sale is credited to. */
@@ -88,7 +91,8 @@ class SalesLedger
             $transaction->ledgerSource(),
             (string) $transaction->getKey(),
             $facts,
-            ['gateway_status' => $facts->gatewayStatus]
+            ['gateway_status' => $facts->gatewayStatus],
+            $transaction->ledgerProduct()
         );
         $created = $sale->wasRecentlyCreated ? [$sale] : [];
 
@@ -345,7 +349,7 @@ class SalesLedger
         return is_string($code) && preg_match('/^[A-Za-z]{3}\z/', $code) === 1;
     }
 
-    private function bookSale(string $source, string $sourceId, LedgerFacts $facts, ?array $metadata): RevenueEvent
+    private function bookSale(string $source, string $sourceId, LedgerFacts $facts, ?array $metadata, ?Model $product = null): RevenueEvent
     {
         $key = ['source' => $source, 'source_id' => $sourceId];
 
@@ -373,6 +377,8 @@ class SalesLedger
 
         // Also an older entry nobody attributed yet: its refunds copy the result
         $this->credit($sale, $facts);
+        // After the attribution: without a product the campaign decides
+        SaleProject::settleQuietly($sale, $product);
 
         return $sale;
     }

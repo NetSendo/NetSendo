@@ -3,6 +3,7 @@
 namespace App\Services\AI\Tools;
 
 use App\Models\AiIntegration;
+use App\Services\AI\PromptImages;
 
 /**
  * OpenAI Responses, as the ChatGPT plan speaks it. The server keeps nothing between requests, so
@@ -62,7 +63,7 @@ final class ResponsesToolFormat extends ToolFormat
             }
 
             array_push($input, ...match ($message['role']) {
-                'user' => [self::message('user', 'input_text', $message['text'])],
+                'user' => [self::message('user', 'input_text', $message['text'], self::images($message))],
                 'assistant' => self::keptItems($message) ?? self::assistant($message),
                 'tool' => [[
                     'type' => 'function_call_output',
@@ -214,9 +215,19 @@ final class ResponsesToolFormat extends ToolFormat
         return $items;
     }
 
-    private static function message(string $role, string $type, string $text): array
+    /** @param  list<array<string, string>>  $more  content parts after the text */
+    private static function message(string $role, string $type, string $text, array $more = []): array
     {
-        return ['type' => 'message', 'role' => $role, 'content' => [['type' => $type, 'text' => $text]]];
+        return ['type' => 'message', 'role' => $role, 'content' => [['type' => $type, 'text' => $text], ...$more]];
+    }
+
+    /** The pictures of a user message; a turn with tools carries none. */
+    private static function images(array $message): array
+    {
+        return array_map(
+            fn (array $image) => ['type' => 'input_image', 'image_url' => PromptImages::dataUrl($image), 'detail' => 'auto'],
+            PromptImages::from($message),
+        );
     }
 
     /** The text of the parts of one type in a message item. */

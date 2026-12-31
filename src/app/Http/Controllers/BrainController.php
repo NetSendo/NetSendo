@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\FiltersByBrainProject;
 use App\Licensing\Feature;
 use App\Models\AiActionPlan;
 use App\Models\AiBrainActivityLog;
@@ -11,10 +12,20 @@ use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
 use App\Models\AiPendingApproval;
 use App\Models\AiPerformanceSnapshot;
+use App\Models\BrainProject;
 use App\Models\KnowledgeEntry;
+use App\Models\User;
+use App\Rules\BrainProjectChoice;
 use App\Services\Brain\AgentOrchestrator;
+use App\Services\Brain\Attachments\AttachmentRejected;
+use App\Services\Brain\Attachments\AttachmentStore;
 use App\Services\Brain\KnowledgeBaseService;
 use App\Services\Brain\ModeController;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLabels;
+use App\Services\Brain\Projects\ProjectLists;
+use App\Services\Brain\Projects\ProjectRecognition;
 use App\Services\Brain\VoiceTranscriptionService;
 use App\Services\Brain\WebResearchService;
 use App\Services\Brain\Telegram\TelegramAuthService;
@@ -23,6 +34,9 @@ use App\Services\Brain\WeeklyDigestService;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Skills\ResearchSkill;
 use App\Services\LicenseService;
+use Closure;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +44,8 @@ use Illuminate\Support\Facades\Log;
 
 class BrainController extends Controller
 {
+    use FiltersByBrainProject;
+
     public function __construct(
         protected AgentOrchestrator $orchestrator,
         protected KnowledgeBaseService $knowledgeBase,
@@ -37,6 +53,7 @@ class BrainController extends Controller
         protected TelegramAuthService $telegramAuth,
         protected TelegramBotService $telegramBot,
         protected VoiceTranscriptionService $voiceTranscription,
+        protected AttachmentStore $attachments,
     ) {}
 
     /**
@@ -45,15 +62,17 @@ class BrainController extends Controller
      */
     public function chat(Request $request): JsonResponse
     {
-        $request->validate([
-            'message' => 'required|string|max:5000',
-            'conversation_id' => 'nullable|integer',
-            'force_new' => 'nullable|boolean',
-        ]);
+        $request->validate($this->chatRules());
 
         $user = $request->user();
+        $message = (string) $request->input('message', '');
+        $attachmentIds = $request->input('attachments') ?? [];
         $conversationId = $request->input('conversation_id');
         $channel = $this->chatChannel($request);
+
+        if ($attachmentIds && $channel === 'api') {
+            return response()->json(['message' => __('brain.attachments.not_over_api'), 'reason' => 'not_over_api'], 422);
+        }
 
         // An API client that names a conversation means that one: a deleted or foreign
         // conversation is an error, not a silent new one (the panel keeps the fallback,
@@ -63,15 +82,41 @@ class BrainController extends Controller
             return response()->json(['message' => __('brain.conversation_not_found')], 404);
         }
 
-        $result = $this->orchestrator->processMessage(
-            $request->input('message'),
-            $user,
-            $channel,
-            $conversationId,
-            $request->boolean('force_new', false),
-        );
+        try {
+            $this->attachments->forMessage($user, $message, $attachmentIds);
+
+            $result = $this->orchestrator->processMessage(
+                $message,
+                $user,
+                $channel,
+                $conversationId,
+                $request->boolean('force_new', false),
+                $attachmentIds,
+                $request->input('project'),
+            );
+        } catch (AttachmentRejected $e) {
+            return $this->attachmentsRefused($e);
+        }
 
         return response()->json($result);
+    }
+
+    /** What a chat message may hold: a text, files, or both. */
+    protected function chatRules(): array
+    {
+        return [
+            'message' => 'nullable|string|max:5000|required_without:attachments',
+            'attachments' => 'nullable|array|max:' . (int) config('netsendo.brain_attachments.max_files'),
+            'attachments.*' => 'integer|distinct',
+            'conversation_id' => 'nullable|integer',
+            'force_new' => 'nullable|boolean',
+            'project' => ['nullable', new BrainProjectChoice],
+        ];
+    }
+
+    protected function attachmentsRefused(AttachmentRejected $e): JsonResponse
+    {
+        return response()->json(['message' => $e->getMessage(), 'reason' => $e->reason], 422);
     }
 
     /**
@@ -93,6 +138,7 @@ class BrainController extends Controller
             'audio' => 'required|file|max:25600|mimes:webm,ogg,mp3,mp4,m4a,wav,mpeg',
             'conversation_id' => 'nullable|integer',
             'force_new' => 'nullable|boolean',
+            'project' => ['nullable', new BrainProjectChoice],
         ]);
 
         $user = $request->user();
@@ -115,6 +161,7 @@ class BrainController extends Controller
                 'web',
                 $request->input('conversation_id'),
                 $request->boolean('force_new', false),
+                project: $request->input('project'),
             );
 
             // Append transcribed text for frontend display
@@ -141,46 +188,63 @@ class BrainController extends Controller
      */
     public function chatStream(Request $request)
     {
-        $request->validate([
-            'message' => 'required|string|max:5000',
-            'conversation_id' => 'nullable|integer',
-            'force_new' => 'nullable|boolean',
-        ]);
+        $request->validate($this->chatRules());
 
         $user = $request->user();
-        $message = $request->input('message');
+        $message = (string) $request->input('message', '');
+        $attachmentIds = $request->input('attachments') ?? [];
         $conversationId = $request->input('conversation_id');
         $forceNew = $request->boolean('force_new', false);
+        $project = $request->input('project');
 
-        return response()->stream(function () use ($user, $message, $conversationId, $forceNew) {
+        try {
+            // While the answer can still be an error status
+            $this->attachments->forMessage($user, $message, $attachmentIds);
+        } catch (AttachmentRejected $e) {
+            return $this->attachmentsRefused($e);
+        }
+
+        return response()->stream(function () use ($user, $message, $conversationId, $forceNew, $attachmentIds, $project) {
             // Disable output buffering for real-time streaming
             if (ob_get_level()) ob_end_clean();
 
             $metadata = [];
+            $result = null;
 
-            $stream = $this->orchestrator->streamConversation(
-                $message,
-                $user,
-                'web',
-                $conversationId,
-                $forceNew,
-                function (array $meta) use (&$metadata) {
-                    $metadata = $meta;
-                }
-            );
-
-            if ($stream === null) {
-                // Not streamable (agent request) — fall back to synchronous, in the conversation
-                // the stream attempt already opened (a second new one was left empty in the list)
-                $openedId = $this->orchestrator->streamConversationId;
-                $result = $this->orchestrator->processMessage(
+            try {
+                $stream = $this->orchestrator->streamConversation(
                     $message,
                     $user,
                     'web',
-                    $openedId ?? $conversationId,
-                    $openedId ? false : $forceNew,
+                    $conversationId,
+                    $forceNew,
+                    function (array $meta) use (&$metadata) {
+                        $metadata = $meta;
+                    },
+                    $attachmentIds,
+                    $project,
                 );
 
+                if ($stream === null) {
+                    // Not streamable (agent request) — fall back to synchronous, in the conversation
+                    // the stream attempt already opened (a second new one was left empty in the list)
+                    $openedId = $this->orchestrator->streamConversationId;
+                    $result = $this->orchestrator->processMessage(
+                        $message,
+                        $user,
+                        'web',
+                        $openedId ?? $conversationId,
+                        $openedId ? false : $forceNew,
+                        $attachmentIds,
+                        $this->orchestrator->streamProjectEntered ? null : $project,
+                    );
+                }
+            } catch (AttachmentRejected $e) {
+                // A file was sent or deleted elsewhere after the check above
+                $result = ['type' => 'error', 'message' => $e->getMessage()];
+            }
+
+            if ($result !== null) {
                 echo "data: " . json_encode([
                     'delta' => $result['message'] ?? $result['response'] ?? '',
                 ]) . "\n\n";
@@ -193,8 +257,10 @@ class BrainController extends Controller
                     'title' => $result['title'] ?? null,
                     'type' => $result['type'] ?? 'message',
                     'plan' => $result['plan'] ?? null,
+                    'notices' => $result['notices'] ?? [],
                     // Only when Brain worked on it with the connected tools
                     ...isset($result['operator_task']) ? ['operator_task' => $result['operator_task']] : [],
+                    ...isset($result['project']) ? ['project' => $result['project']] : [],
                 ]) . "\n\n";
                 flush();
 
@@ -224,9 +290,9 @@ class BrainController extends Controller
 
     /**
      * Get conversation history.
-     * GET /api/brain/conversations
+     * GET /api/brain/conversations?project=<id>|none
      */
-    public function conversations(Request $request): JsonResponse
+    public function conversations(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $request->validate([
             'channel' => 'nullable|string|in:web,telegram,api',
@@ -234,17 +300,20 @@ class BrainController extends Controller
         ]);
 
         $user = $request->user();
+        $projectId = $this->showsProjects($request, $projects) ? $this->projectFilter($request) : null;
 
         // Conversations without a single message are not listed
         $conversations = AiConversation::forUser($user->id)
             ->whereHas('messages')
             ->when($request->query('channel'), fn ($q, $channel) => $q->forChannel($channel))
             ->when($request->query('search'), fn ($q, $search) => $q->where('title', 'like', '%' . addcslashes($search, '%_\\') . '%'))
+            ->when($projectId !== null, fn ($q) => $q->inProject($projectId === KnowledgeBaseService::NO_PROJECT ? null : $projectId))
             ->orderByDesc('last_activity_at')
             ->with(['messages' => function ($q) {
-                $q->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(1);
+                $q->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(1)->withCount('attachments');
             }])
             ->paginate(20);
+        $this->presentConversations($request, $projects, $conversations->items());
 
         return response()->json($conversations);
     }
@@ -253,10 +322,10 @@ class BrainController extends Controller
      * Get a specific conversation with messages.
      * GET /api/brain/conversations/{id}
      */
-    public function conversation(Request $request, int $id): JsonResponse
+    public function conversation(Request $request, ProjectDirectory $projects, int $id): JsonResponse
     {
         $conversation = AiConversation::forUser($request->user()->id)
-            ->with('messages')
+            ->with('messages.attachments')
             ->findOrFail($id);
 
         // Plans still waiting for a decision keep their approve/reject buttons after a reload
@@ -274,36 +343,52 @@ class BrainController extends Controller
         $conversation->messages->each(function ($message) use ($pendingPlans) {
             $plan = $pendingPlans->get($message->metadata['plan_id'] ?? null);
             $message->setAttribute('plan', $plan ? \App\Services\Brain\AgentOrchestrator::planCard($plan) : null);
+
+            // The rows would say where the files are kept; the loaded relation also wins over an attribute
+            $files = $message->attachments->map->forPanel()->all();
+            $message->unsetRelation('attachments')->setAttribute('attachments', $files);
         });
+        $this->presentConversations($request, $projects, [$conversation]);
 
         return response()->json($conversation);
     }
 
     /**
-     * Update a conversation (e.g. rename title).
+     * Rename a conversation, choose its project, or both.
      * PUT /api/brain/conversations/{id}
      */
-    public function updateConversation(Request $request, int $id): JsonResponse
+    public function updateConversation(Request $request, ProjectDirectory $projects, ProjectRecognition $recognition, int $id): JsonResponse
     {
         $request->validate([
-            'title' => 'required|string|max:120',
+            // Only a request that chooses a project may leave the title out
+            'title' => [...$request->filled('project') ? ['sometimes'] : [], 'required', 'string', 'max:120'],
+            'project' => ['nullable', new BrainProjectChoice],
         ]);
 
         $conversation = AiConversation::forUser($request->user()->id)->findOrFail($id);
-        $conversation->update(['title' => $request->input('title')]);
+
+        if ($request->has('title')) {
+            $conversation->update(['title' => $request->input('title')]);
+        }
+        if ($request->filled('project')) {
+            $recognition->choose($conversation, $request->user(), $request->input('project'));
+        }
+
+        $this->presentConversations($request, $projects, [$conversation]);
 
         return response()->json($conversation);
     }
 
     /**
-     * Start an empty conversation, optionally with a title. The first message goes
+     * Start an empty conversation, optionally with a title and a project. The first message goes
      * through the chat endpoint with the returned id.
      * POST /api/v1/brain/conversations
      */
-    public function storeConversation(Request $request): JsonResponse
+    public function storeConversation(Request $request, ProjectDirectory $projects, ProjectRecognition $recognition): JsonResponse
     {
         $request->validate([
             'title' => 'nullable|string|max:120',
+            'project' => ['nullable', new BrainProjectChoice],
         ]);
 
         $conversation = AiConversation::create([
@@ -314,7 +399,14 @@ class BrainController extends Controller
             'last_activity_at' => now(),
         ]);
 
-        return response()->json($conversation->fresh(), 201);
+        if ($request->filled('project')) {
+            $recognition->choose($conversation, $request->user(), $request->input('project'));
+        }
+
+        $conversation = $conversation->fresh();
+        $this->presentConversations($request, $projects, [$conversation]);
+
+        return response()->json($conversation, 201);
     }
 
     /**
@@ -331,6 +423,8 @@ class BrainController extends Controller
             // on the database enforcing them
             AiActionPlan::where('ai_conversation_id', $conversation->id)->update(['ai_conversation_id' => null]);
             AiGoal::where('ai_conversation_id', $conversation->id)->update(['ai_conversation_id' => null]);
+            // Before the messages, whose removal would take the rows and leave the folders
+            app(AttachmentStore::class)->deleteForConversation($conversation);
             $conversation->messages()->delete();
             $conversation->delete();
         });
@@ -344,23 +438,31 @@ class BrainController extends Controller
 
     /**
      * Get knowledge base entries.
-     * GET /api/brain/knowledge
+     * GET /api/brain/knowledge?project=<id>|none
+     *
+     * The list of the panel also takes include_inactive=1; the public API ignores it.
      */
-    public function knowledge(Request $request): JsonResponse
+    public function knowledge(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $user = $request->user();
         $category = $request->query('category');
         $search = $request->query('search');
+        $projectId = $this->projectFilter($request);
 
         if ($search) {
-            $entries = $this->knowledgeBase->search($user, $search, $category);
+            $entries = $this->knowledgeBase->search($user, $search, $category, projectId: $projectId);
+            $this->showProjects($request, $projects, $entries);
+
             return response()->json($entries);
         }
 
-        $grouped = $this->knowledgeBase->getAllGrouped($user);
+        $includeInactive = $request->routeIs('brain.api.knowledge.index') && $request->boolean('include_inactive');
+        $grouped = $this->knowledgeBase->getAllGrouped($user, $projectId, $includeInactive);
+        $this->showProjects($request, $projects, $grouped->flatten(1));
+
         return response()->json([
             'entries' => $grouped,
-            'summary' => $this->knowledgeBase->getSummary($user),
+            'summary' => $this->knowledgeBase->getSummary($user, $projectId),
             'categories' => KnowledgeEntry::CATEGORIES,
         ]);
     }
@@ -369,7 +471,7 @@ class BrainController extends Controller
      * Store a knowledge entry.
      * POST /api/brain/knowledge
      */
-    public function storeKnowledge(Request $request): JsonResponse
+    public function storeKnowledge(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $request->validate([
             'category' => 'required|string|in:' . implode(',', array_keys(KnowledgeEntry::CATEGORIES)),
@@ -377,6 +479,7 @@ class BrainController extends Controller
             // Longer entries come with the semantic knowledge base (GOLD), which sends only matching chunks
             'content' => 'required|string|max:' . KnowledgeEntry::contentLimit(),
             'tags' => 'nullable|array',
+            'project_id' => ['nullable', $this->activeProject($request, $projects)],
         ]);
 
         $entry = $this->knowledgeBase->addEntry(
@@ -386,8 +489,10 @@ class BrainController extends Controller
             $request->input('content'),
             'user',
             null,
-            $request->input('tags', [])
+            $request->input('tags', []),
+            $request->filled('project_id') ? (int) $request->input('project_id') : null,
         );
+        $this->showProjects($request, $projects, [$entry]);
 
         return response()->json($entry, 201);
     }
@@ -396,7 +501,7 @@ class BrainController extends Controller
      * Update a knowledge entry.
      * PUT /api/brain/knowledge/{id}
      */
-    public function updateKnowledge(Request $request, int $id): JsonResponse
+    public function updateKnowledge(Request $request, ProjectDirectory $projects, int $id): JsonResponse
     {
         $entry = KnowledgeEntry::where('user_id', $request->user()->id)->findOrFail($id);
 
@@ -406,11 +511,111 @@ class BrainController extends Controller
             'content' => 'nullable|string|max:' . KnowledgeEntry::contentLimit(),
             'is_active' => 'nullable|boolean',
             'is_verified' => 'nullable|boolean',
+            'project_id' => ['nullable', $this->activeProject($request, $projects, $entry->brain_project_id)],
         ]);
 
-        $entry->update($request->only(['category', 'title', 'content', 'is_active', 'is_verified']));
+        $changes = $request->only(['category', 'title', 'content', 'is_active', 'is_verified']);
+
+        // Not sent: the project stays. Sent as null: the entry becomes shared
+        if ($request->has('project_id')) {
+            $changes['brain_project_id'] = $request->input('project_id');
+        }
+
+        $entry->update($changes);
+        $this->showProjects($request, $projects, [$entry]);
 
         return response()->json($entry);
+    }
+
+    /**
+     * Move knowledge entries to a project, or make them shared.
+     * POST /brain/api/knowledge/bulk-move
+     */
+    public function bulkMoveKnowledge(Request $request, ProjectDirectory $projects): JsonResponse
+    {
+        $request->validate([
+            // One query takes them all, and MySQL limits the values of a query
+            'ids' => 'required|array|min:1|max:1000',
+            'ids.*' => 'integer',
+            'project_id' => ['present', 'nullable', $this->activeProject($request, $projects)],
+        ]);
+
+        $own = KnowledgeEntry::where('user_id', $request->user()->id)->whereIn('id', $request->input('ids'));
+
+        // Counted first: MySQL reports only the rows an update changed
+        $moved = (clone $own)->count();
+        $own->update(['brain_project_id' => $request->input('project_id')]);
+
+        return response()->json(['moved' => $moved]);
+    }
+
+    /** The `project` parameter of a list: what belongs to an archived project must stay reachable. */
+    private function projectFilter(Request $request): ?int
+    {
+        $request->validate(['project' => ['nullable', function (string $attribute, mixed $value, Closure $fail) use ($request) {
+            $isOwnId = is_string($value) && preg_match('/^\d+$/D', $value)
+                && BrainProject::forUser($request->user()->id)->whereKey((int) $value)->exists();
+
+            if ($value !== 'none' && ! $isOwnId) {
+                $fail('validation.exists')->translate();
+            }
+        }]]);
+
+        return match ($project = $request->query('project')) {
+            null => null,
+            'none' => KnowledgeBaseService::NO_PROJECT,
+            default => (int) $project,
+        };
+    }
+
+    /**
+     * Adds each entry's project by id and name. The public API of an account without projects
+     * stays as it was.
+     *
+     * @param  iterable<KnowledgeEntry>  $entries
+     */
+    private function showProjects(Request $request, ProjectDirectory $projects, iterable $entries): void
+    {
+        if ($this->showsProjects($request, $projects)) {
+            app(ProjectLabels::class)->add($request->user()->id, $entries);
+        }
+    }
+
+    private function showsProjects(Request $request, ProjectDirectory $projects): bool
+    {
+        return $projects->shownIn($request, $request->user()->id);
+    }
+
+    /**
+     * Lets the rows of the Monitor name their project. For an account without active projects
+     * nothing is added.
+     *
+     * @param  iterable<Model>  $rows  not saved afterwards
+     * @return bool whether the rows have a `project` now
+     */
+    private function nameProjects(Request $request, ProjectDirectory $projects, iterable $rows): bool
+    {
+        if (! $projects->hasAny($request->user()->id)) {
+            return false;
+        }
+
+        app(ProjectLabels::class)->name($request->user()->id, $rows);
+
+        return true;
+    }
+
+    /**
+     * What an answer shows of conversations. They are not saved afterwards.
+     *
+     * @param  iterable<AiConversation>  $conversations
+     */
+    private function presentConversations(Request $request, ProjectDirectory $projects, iterable $conversations): void
+    {
+        app(ProjectLabels::class)->presentConversations(
+            $request->user()->id,
+            $conversations,
+            $this->showsProjects($request, $projects),
+        );
     }
 
     /**
@@ -448,14 +653,17 @@ class BrainController extends Controller
 
     /**
      * Get action plans.
-     * GET /api/brain/plans
+     * GET /api/brain/plans?project=<id>|none
+     *
+     * In the public API of an account without projects the parameter means nothing, as before.
      */
-    public function plans(Request $request): JsonResponse
+    public function plans(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $user = $request->user();
         $status = $request->query('status');
+        $chosen = $this->showsProjects($request, $projects) ? $this->chosenProject($request, $projects) : null;
 
-        $query = AiActionPlan::forUser($user->id)
+        $query = $this->ofChosenProject(AiActionPlan::forUser($user->id), $chosen)
             ->with(['steps', 'pendingApproval'])
             ->orderByDesc('created_at');
 
@@ -463,20 +671,43 @@ class BrainController extends Controller
             $query->withStatus($status);
         }
 
-        return response()->json($query->paginate(20));
+        $plans = $query->paginate(20);
+        $this->showPlanProjects($request, $projects, $plans->getCollection());
+
+        return response()->json($plans);
     }
 
     /**
      * Get a specific action plan.
      * GET /api/brain/plans/{id}
      */
-    public function plan(Request $request, int $id): JsonResponse
+    public function plan(Request $request, ProjectDirectory $projects, int $id): JsonResponse
     {
         $plan = AiActionPlan::forUser($request->user()->id)
             ->with(['steps', 'pendingApproval', 'executionLogs'])
             ->findOrFail($id);
+        $this->showPlanProjects($request, $projects, $plan->newCollection([$plan]));
 
         return response()->json($plan);
+    }
+
+    /**
+     * Adds each plan's project, sender and lists outside the project. The public API of an account
+     * without projects stays as it was. The plans are not saved afterwards.
+     *
+     * @param  EloquentCollection<int, AiActionPlan>  $plans  with their steps
+     */
+    private function showPlanProjects(Request $request, ProjectDirectory $projects, EloquentCollection $plans): void
+    {
+        if (! $this->showsProjects($request, $projects)) {
+            return;
+        }
+
+        foreach ($plans->load('project') as $plan) {
+            $about = AgentOrchestrator::planProject($plan, $plan->steps);
+            // The loaded relation would win over the name
+            $plan->unsetRelation('project')->forceFill($about);
+        }
     }
 
     /**
@@ -515,19 +746,22 @@ class BrainController extends Controller
 
     /**
      * Approval Center: list pending approvals (plans + goal proposals).
-     * GET /brain/api/approvals
+     * GET /brain/api/approvals?project=<id>|none
      */
-    public function approvals(Request $request): JsonResponse
+    public function approvals(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $userId = $request->user()->id;
 
-        $approvals = AiPendingApproval::where('user_id', $userId)
+        $waiting = $this->ofChosenProject(AiPendingApproval::where('user_id', $userId), $this->chosenProject($request, $projects))
             ->where('status', 'pending')
             ->where('expires_at', '>', now())
-            ->with('plan.steps')
+            ->with(['plan.steps', 'plan.project'])
             ->orderByDesc('created_at')
-            ->get()
-            ->map(function (AiPendingApproval $approval) {
+            ->get();
+        $named = $this->nameProjects($request, $projects, $waiting);
+
+        $approvals = $waiting
+            ->map(function (AiPendingApproval $approval) use ($named) {
                 // Goal proposals store a JSON payload in `summary` and have no plan
                 $goalData = null;
                 if (!$approval->ai_action_plan_id) {
@@ -545,6 +779,7 @@ class BrainController extends Controller
                     'channel' => $approval->channel,
                     'created_at' => $approval->created_at,
                     'expires_at' => $approval->expires_at,
+                    ...$named ? ['project' => $approval->project] : [],
                     'summary' => $goalData ? null : $approval->summary,
                     'goal' => $goalData,
                     'plan' => $plan ? [
@@ -552,6 +787,7 @@ class BrainController extends Controller
                         'title' => $plan->title,
                         'description' => $plan->description,
                         'agent_type' => $plan->agent_type,
+                        ...AgentOrchestrator::planProject($plan, $plan->steps),
                         'steps' => $plan->steps->sortBy('step_order')->values()->map(fn ($step) => [
                             'order' => $step->step_order,
                             'title' => $step->title,
@@ -604,12 +840,12 @@ class BrainController extends Controller
                 app(LicenseService::class)->ensureAllows(Feature::BrainAutonomy);
 
                 $goalPlanner = app(\App\Services\Brain\GoalPlanner::class);
-                $goal = $goalPlanner->createGoal(
+                $goal = CurrentProject::runId($approval->brain_project_id, fn () => $goalPlanner->createGoal(
                     $user,
                     $goalData['title'],
                     $goalData['description'] ?? null,
                     $goalData['priority'] ?? 'medium',
-                );
+                ));
                 $approval->update(['status' => 'approved', 'decided_at' => now()]);
 
                 return response()->json([
@@ -642,15 +878,16 @@ class BrainController extends Controller
 
     /**
      * Get user's goals.
-     * GET /brain/api/goals
+     * GET /brain/api/goals?project=<id>|none
      */
-    public function goals(Request $request): JsonResponse
+    public function goals(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $user = $request->user();
         $status = $request->query('status');
+        $chosen = $this->chosenProject($request, $projects);
 
         try {
-            $query = AiGoal::forUser($user->id)
+            $query = $this->ofChosenProject(AiGoal::forUser($user->id), $chosen)
                 ->withCount('plans')
                 ->orderByDesc('created_at');
 
@@ -659,6 +896,7 @@ class BrainController extends Controller
             }
 
             $goals = $query->paginate(20);
+            $this->nameProjects($request, $projects, $goals->items());
 
             return response()->json($goals);
         } catch (\Exception $e) {
@@ -674,8 +912,10 @@ class BrainController extends Controller
      * Create a new goal manually.
      * POST /brain/api/goals
      */
-    public function createGoal(Request $request): JsonResponse
+    public function createGoal(Request $request, ProjectDirectory $projects): JsonResponse
     {
+        $project = null;
+
         $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string|max:2000',
@@ -683,7 +923,14 @@ class BrainController extends Controller
             'success_criteria' => 'nullable|array',
             'target_metric' => 'nullable|string|in:open_rate,click_rate,subscribers,revenue_30d',
             'target_value' => 'nullable|numeric|min:0|required_with:target_metric',
-        ]);
+            'project_id' => ['nullable', function (string $attribute, mixed $value, Closure $fail) use ($request, $projects, &$project) {
+                $project = $projects->find($request->user()->id, $value);
+
+                if ($project === null) {
+                    $fail('validation.exists')->translate();
+                }
+            }],
+        ], attributes: ['project_id' => __('brain.projects.fields.project_id')]); // The dialog shows the refusal
 
         try {
             $goal = AiGoal::create([
@@ -695,6 +942,7 @@ class BrainController extends Controller
                 'target_metric' => $request->input('target_metric'),
                 'target_value' => $request->input('target_value'),
                 'status' => 'active',
+                'brain_project_id' => $project?->id,
             ]);
 
             return response()->json($goal, 201);
@@ -987,9 +1235,12 @@ class BrainController extends Controller
                 'error' => $response->json('description') ?? 'Invalid bot token',
             ], 401);
         } catch (\Exception $e) {
+            // The message holds the address, and the address holds the token
+            Log::warning('Telegram bot test failed', ['exception' => $e::class]);
+
             return response()->json([
                 'success' => false,
-                'error' => 'Connection to Telegram API failed: ' . $e->getMessage(),
+                'error' => __('brain.telegram_test_failed'),
             ], 500);
         }
     }
@@ -1055,21 +1306,36 @@ class BrainController extends Controller
 
     /**
      * Get Orchestration Monitor data — live status of Brain and agents.
-     * GET /brain/api/monitor
+     * GET /brain/api/monitor?project=<id>|none
+     *
+     * The lists show the rows of the project, or those of none. The numbers are the project's; with
+     * `none`, as without the parameter, they are the account's, like those of kpi().
      */
-    public function orchestrationMonitor(Request $request): JsonResponse
+    public function orchestrationMonitor(Request $request, ProjectDirectory $projects): JsonResponse
+    {
+        $chosen = $this->chosenProject($request, $projects);
+
+        // NO_PROJECT is no id, so it finds none
+        return CurrentProject::run(
+            $projects->find($request->user()->id, $chosen),
+            fn () => $this->monitorData($request, $projects, $chosen),
+        );
+    }
+
+    /** @param  ?int  $chosen  as chosenProject() gives it, for the lists; the numbers follow the current project */
+    private function monitorData(Request $request, ProjectDirectory $projects, ?int $chosen): JsonResponse
     {
         $user = $request->user();
         $settings = AiBrainSettings::getForUser($user->id);
 
         // Agent registry info
         $agents = collect($this->orchestrator->getAgents())->map(function ($agent, $name) use ($user) {
-            $lastLog = AiExecutionLog::forUser($user->id)
+            $lastLog = AiExecutionLog::forUser($user->id)->ofCurrentProject()
                 ->forAgent($name)
                 ->orderByDesc('created_at')
                 ->first();
 
-            $todayLogs = AiExecutionLog::forUser($user->id)
+            $todayLogs = AiExecutionLog::forUser($user->id)->ofCurrentProject()
                 ->forAgent($name)
                 ->whereDate('created_at', today())
                 ->get();
@@ -1091,25 +1357,25 @@ class BrainController extends Controller
 
         // Plan stats
         $planStats = [
-            'total' => AiActionPlan::forUser($user->id)->count(),
-            'today' => AiActionPlan::forUser($user->id)->whereDate('created_at', today())->count(),
-            'active' => AiActionPlan::forUser($user->id)->active()->count(),
-            'completed' => AiActionPlan::forUser($user->id)->withStatus('completed')->count(),
-            'failed' => AiActionPlan::forUser($user->id)->withStatus('failed')->count(),
-            'pending' => AiActionPlan::forUser($user->id)->pending()->count(),
+            'total' => AiActionPlan::forUser($user->id)->ofCurrentProject()->count(),
+            'today' => AiActionPlan::forUser($user->id)->ofCurrentProject()->whereDate('created_at', today())->count(),
+            'active' => AiActionPlan::forUser($user->id)->ofCurrentProject()->active()->count(),
+            'completed' => AiActionPlan::forUser($user->id)->ofCurrentProject()->withStatus('completed')->count(),
+            'failed' => AiActionPlan::forUser($user->id)->ofCurrentProject()->withStatus('failed')->count(),
+            'pending' => AiActionPlan::forUser($user->id)->ofCurrentProject()->pending()->count(),
             // The "Plans today" card shows today's split, not the all-time totals under today's count
-            'completed_today' => AiActionPlan::forUser($user->id)->withStatus('completed')->whereDate('created_at', today())->count(),
-            'failed_today' => AiActionPlan::forUser($user->id)->withStatus('failed')->whereDate('created_at', today())->count(),
+            'completed_today' => AiActionPlan::forUser($user->id)->ofCurrentProject()->withStatus('completed')->whereDate('created_at', today())->count(),
+            'failed_today' => AiActionPlan::forUser($user->id)->ofCurrentProject()->withStatus('failed')->whereDate('created_at', today())->count(),
         ];
 
         // Today's token usage — real values with cost estimation
-        $tokensToday = AiExecutionLog::forUser($user->id)
+        $tokensToday = AiExecutionLog::forUser($user->id)->ofCurrentProject()
             ->whereDate('created_at', today())
             ->selectRaw('COALESCE(SUM(tokens_input), 0) as input, COALESCE(SUM(tokens_output), 0) as output')
             ->first();
 
         // Per-model token breakdown with cost estimation
-        $tokensByModel = AiExecutionLog::forUser($user->id)
+        $tokensByModel = AiExecutionLog::forUser($user->id)->ofCurrentProject()
             ->whereDate('created_at', today())
             ->whereNotNull('model_used')
             ->selectRaw('model_used, COALESCE(SUM(tokens_input), 0) as input, COALESCE(SUM(tokens_output), 0) as output')
@@ -1133,13 +1399,17 @@ class BrainController extends Controller
         $totalCostUsd = $tokensByModel->sum('cost_usd');
 
         // Recent activity logs (last 20)
-        $recentActivity = AiBrainActivityLog::forUser($user->id)
+        $recentActivity = $this->ofChosenProject(AiBrainActivityLog::forUser($user->id), $chosen)
+            // Brain logs the start of an answer before it knows the project, and its end with the
+            // project: under a filter a start would stand there as work that never ended
+            ->when($chosen !== null, fn ($query) => $query->where('event_type', '!=', 'brain_start'))
             ->orderByDesc('created_at')
             ->limit(20)
             ->get();
+        $named = $this->nameProjects($request, $projects, $recentActivity);
 
         // Last Brain activity
-        $lastActivity = AiExecutionLog::forUser($user->id)
+        $lastActivity = AiExecutionLog::forUser($user->id)->ofCurrentProject()
             ->orderByDesc('created_at')
             ->first();
 
@@ -1152,7 +1422,7 @@ class BrainController extends Controller
 
         // Currently executing plan? One that stopped moving hours ago is no current work
         // (brain:close-stale-plans marks it failed)
-        $executingPlan = AiActionPlan::forUser($user->id)
+        $executingPlan = AiActionPlan::forUser($user->id)->ofCurrentProject()
             ->running()
             ->with('steps')
             ->latest('started_at')
@@ -1175,11 +1445,13 @@ class BrainController extends Controller
         }
 
         // Recent execution logs for dashboard feed (last 5)
-        $recentLogs = AiExecutionLog::forUser($user->id)
+        $recentLogs = $this->ofChosenProject(AiExecutionLog::forUser($user->id), $chosen)
             ->with('plan')
             ->orderByDesc('created_at')
             ->limit(5)
-            ->get()
+            ->get();
+        $this->nameProjects($request, $projects, $recentLogs);
+        $recentLogs = $recentLogs
             ->map(fn($log) => [
                 'id'         => $log->id,
                 'agent'      => $log->agent_type,
@@ -1187,14 +1459,21 @@ class BrainController extends Controller
                 'status'     => $log->status,
                 'created_at' => $log->created_at,
                 'plan_desc'  => $log->plan?->description ?? $log->plan?->intent,
+                ...$named ? ['project' => $log->project] : [],
             ]);
 
         // Last situation analysis
-        $lastAnalysis = AiBrainActivityLog::forUser($user->id)
+        $lastAnalysis = $this->ofChosenProject(AiBrainActivityLog::forUser($user->id), $chosen)
             ->where('event_type', 'situation_analysis')
             ->where('status', 'completed')
             ->orderByDesc('created_at')
             ->first();
+
+        $snapshots = $this->ofChosenProject(AiPerformanceSnapshot::forUser($user->id), $chosen)
+            ->orderByDesc('captured_at')
+            ->limit(10)
+            ->get();
+        $this->nameProjects($request, $projects, $snapshots);
 
         return response()->json([
             'brain' => [
@@ -1206,8 +1485,8 @@ class BrainController extends Controller
                 'effective_mode' => $settings->effectiveMode(),
                 'dry_run_mode' => (bool) (($settings->preferences ?? [])['dry_run_mode'] ?? false),
                 // The latest of the stored timestamp (cron runs) and the latest logged AI work
-                // (the chat does not update the stored one)
-                'last_activity_at' => collect([$settings->last_activity_at, $lastActivity?->created_at])->filter()->max(),
+                // (the chat does not update the stored one). The stored one is the account's
+                'last_activity_at' => collect([CurrentProject::get() ? null : $settings->last_activity_at, $lastActivity?->created_at])->filter()->max(),
                 'is_active_flag' => $settings->is_active,
             ],
             'current_task' => $currentTask,
@@ -1224,6 +1503,7 @@ class BrainController extends Controller
                 'enabled' => (bool) $settings->cron_enabled,
                 'interval_minutes' => (int) ($settings->cron_interval_minutes ?? 60),
                 'last_run_at' => $settings->last_cron_run_at,
+                'general_work_enabled' => $settings->general_work_enabled,
             ],
             'situation_analysis' => [
                 'last_report' => $lastAnalysis?->metadata ?? null,
@@ -1236,10 +1516,7 @@ class BrainController extends Controller
                 ResearchSkill::getSuggestedTasks($user),
             ),
             'task_categories' => MarketingSalesSkill::getTaskCategories(),
-            'performance_snapshots' => AiPerformanceSnapshot::forUser($user->id)
-                ->orderByDesc('captured_at')
-                ->limit(10)
-                ->get()
+            'performance_snapshots' => $snapshots
                 ->map(fn($s) => [
                     'id' => $s->id,
                     'campaign_title' => $s->campaign_title,
@@ -1254,6 +1531,7 @@ class BrainController extends Controller
                     'what_to_improve' => $s->what_to_improve,
                     'campaign_sent_at' => $s->campaign_sent_at,
                     'captured_at' => $s->captured_at,
+                    ...$named ? ['project' => $s->project] : [],
                 ]),
             'timestamp' => now()->toISOString(),
         ]);
@@ -1261,13 +1539,13 @@ class BrainController extends Controller
 
     /**
      * Get paginated execution logs for the Orchestration Monitor.
-     * GET /brain/api/monitor/logs
+     * GET /brain/api/monitor/logs?project=<id>|none
      */
-    public function orchestrationLogs(Request $request): JsonResponse
+    public function orchestrationLogs(Request $request, ProjectDirectory $projects): JsonResponse
     {
         $user = $request->user();
 
-        $query = AiExecutionLog::forUser($user->id)
+        $query = $this->ofChosenProject(AiExecutionLog::forUser($user->id), $this->chosenProject($request, $projects))
             ->with(['plan:id,title,agent_type,status', 'step:id,title,action_type,status'])
             ->orderByDesc('created_at');
 
@@ -1285,7 +1563,10 @@ class BrainController extends Controller
             $query->where('created_at', '<=', $to);
         }
 
-        return response()->json($query->paginate(30));
+        $logs = $query->paginate(30);
+        $this->nameProjects($request, $projects, $logs->items());
+
+        return response()->json($logs);
     }
 
     /**
@@ -1297,6 +1578,7 @@ class BrainController extends Controller
         $request->validate([
             'cron_enabled' => 'required|boolean',
             'cron_interval_minutes' => 'required|integer|in:5,15,30,60,120,240,360,720,1440',
+            'general_work_enabled' => 'sometimes|boolean',
         ]);
 
         // The autonomous cron is GOLD; turning it off stays open
@@ -1308,12 +1590,14 @@ class BrainController extends Controller
         $settings->update([
             'cron_enabled' => $request->boolean('cron_enabled'),
             'cron_interval_minutes' => $request->input('cron_interval_minutes'),
+            ...$request->has('general_work_enabled') ? ['general_work_enabled' => $request->boolean('general_work_enabled')] : [],
         ]);
 
         return response()->json([
             'success' => true,
             'cron_enabled' => (bool) $settings->cron_enabled,
             'cron_interval_minutes' => (int) $settings->cron_interval_minutes,
+            'general_work_enabled' => $settings->general_work_enabled,
         ]);
     }
 
@@ -1361,11 +1645,23 @@ class BrainController extends Controller
 
     /**
      * Get marketing/sales KPIs for the Brain Monitor dashboard.
-     * GET /brain/api/kpi
+     * GET /brain/api/kpi?project=<id>|none
+     *
+     * With `none`, as without the parameter, the numbers are the account's.
      */
-    public function kpi(Request $request): JsonResponse
+    public function kpi(Request $request, ProjectDirectory $projects): JsonResponse
     {
-        $user = $request->user();
+        // NO_PROJECT is no id, so it finds none
+        return CurrentProject::run(
+            $projects->find($request->user()->id, $this->chosenProject($request, $projects)),
+            fn () => $this->kpiFigures($request->user()),
+        );
+    }
+
+    /** The numbers of the current project; those of the CRM stay the account's. */
+    private function kpiFigures(User $user): JsonResponse
+    {
+        $lists = app(ProjectLists::class);
         $now = now();
         $weekAgo = $now->copy()->subWeek();
         $twoWeeksAgo = $now->copy()->subWeeks(2);
@@ -1373,14 +1669,15 @@ class BrainController extends Controller
 
         try {
             // 1. Subscriber growth
-            $subsThisWeek = \App\Models\Subscriber::where('user_id', $user->id)
+            $subsThisWeek = $lists->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))
                 ->where('created_at', '>=', $weekAgo)->count();
-            $subsLastWeek = \App\Models\Subscriber::where('user_id', $user->id)
+            $subsLastWeek = $lists->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))
                 ->whereBetween('created_at', [$twoWeeksAgo, $weekAgo])->count();
-            $totalSubscribers = \App\Models\Subscriber::where('user_id', $user->id)->count();
+            $totalSubscribers = $lists->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))->count();
 
             // 2. Campaign metrics (last 30 days)
             $snapshots = \App\Models\AiPerformanceSnapshot::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('captured_at', '>=', $monthAgo)->get();
             $avgOpenRate = $snapshots->count() > 0 ? round($snapshots->avg('open_rate'), 2) : null;
             $avgClickRate = $snapshots->count() > 0 ? round($snapshots->avg('click_rate'), 2) : null;
@@ -1388,6 +1685,7 @@ class BrainController extends Controller
 
             // Previous month for trend
             $prevSnapshots = \App\Models\AiPerformanceSnapshot::forUser($user->id)
+                ->ofCurrentProject()
                 ->whereBetween('captured_at', [$now->copy()->subMonths(2), $monthAgo])->get();
             $prevAvgOR = $prevSnapshots->count() > 0 ? round($prevSnapshots->avg('open_rate'), 2) : null;
             $prevAvgCTR = $prevSnapshots->count() > 0 ? round($prevSnapshots->avg('click_rate'), 2) : null;
@@ -1420,18 +1718,18 @@ class BrainController extends Controller
             $attributedShare = null;
             $rpm30d = null;
             try {
-                $revenue30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->sum('amount');
-                $revenue7d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(7)->sum('amount');
-                $revenuePrev30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()
+                $revenue30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent(30)->sum('amount');
+                $revenue7d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent(7)->sum('amount');
+                $revenuePrev30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()
                     ->whereBetween('occurred_at', [$now->copy()->subDays(60), $now->copy()->subDays(30)])
                     ->sum('amount');
-                $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->recent(30)->attributed()->sum('amount');
+                $attributed30d = (int) \App\Models\RevenueEvent::visibleTo($user)->money()->ofCurrentProject()->recent(30)->attributed()->sum('amount');
                 // The refund of a sale from before these 30 days can push the share outside 0–100
                 $attributedShare = $revenue30d > 0 ? round(max(0, min(100, $attributed30d / $revenue30d * 100)), 1) : null;
 
                 // Sends of the same people whose revenue is divided by them
                 $senderIds = $user->isAdmin() ? $user->accountUserIds() : [$user->id];
-                $delivered30d = \App\Models\MessageQueueEntry::whereHas('message', fn ($q) => $q->whereIn('user_id', $senderIds))
+                $delivered30d = \App\Models\MessageQueueEntry::whereHas('message', fn ($q) => $lists->toProjectLists($q->whereIn('user_id', $senderIds)))
                     ->where('status', \App\Models\MessageQueueEntry::STATUS_SENT)
                     ->withoutOneOffSms()
                     ->where('sent_at', '>=', $monthAgo)
@@ -1443,9 +1741,11 @@ class BrainController extends Controller
 
             // 4. Brain efficiency (successful plans / total plans, last 30 days)
             $completedPlans = \App\Models\AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('status', 'completed')
                 ->where('completed_at', '>=', $monthAgo)->count();
             $totalPlans = \App\Models\AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->whereIn('status', ['completed', 'failed'])
                 ->where('created_at', '>=', $monthAgo)->count();
             $brainEfficiency = $totalPlans > 0 ? round(($completedPlans / $totalPlans) * 100, 1) : null;

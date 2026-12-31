@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\AI\Tools\ToolCall;
 use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
+use App\Services\Brain\Projects\CurrentProject;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -40,6 +41,11 @@ final class OperatorDecisions
      * @throws OperatorRefused
      */
     public function approve(BrainToolCall $call, User $owner): BrainToolCall
+    {
+        return $this->inProjectOf($call->brain_operator_task_id, fn () => $this->makeApproved($call, $owner));
+    }
+
+    private function makeApproved(BrainToolCall $call, User $owner): BrainToolCall
     {
         $this->ensureOwner($call, $owner);
         $this->ensureAvailable($owner);
@@ -85,14 +91,14 @@ final class OperatorDecisions
         $this->ensureOwner($call, $owner);
         $note = trim((string) $note);
 
-        return $this->decided($this->claim($call, fn () => [
+        return $this->inProjectOf($call->brain_operator_task_id, fn () => $this->decided($this->claim($call, fn () => [
             'outcome' => CallOutcome::Rejected,
             'decided_by' => $owner->id,
             'decided_at' => now(),
             'note' => $note === '' ? null : $note,
             'result' => 'rejected by the owner'.($note === '' ? '' : ": {$note}"),
             'is_error' => true,
-        ]));
+        ])));
     }
 
     /** @throws OperatorRefused */
@@ -103,6 +109,11 @@ final class OperatorDecisions
 
     /** Lets a task go on that waits for nothing any more. Does nothing to any other task. */
     public function resume(int $taskId): void
+    {
+        $this->inProjectOf($taskId, fn () => $this->wake($taskId));
+    }
+
+    private function wake(int $taskId): void
     {
         $goesOn = DB::transaction(function () use ($taskId) {
             $task = BrainOperatorTask::whereKey($taskId)->lockForUpdate()->first();
@@ -122,6 +133,18 @@ final class OperatorDecisions
         if ($goesOn) {
             ContinueOperatorTask::dispatch($taskId)->afterCommit();
         }
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $work
+     * @return T
+     */
+    private function inProjectOf(int $taskId, Closure $work): mixed
+    {
+        // Only the one column: the content of a task is long and encrypted
+        return CurrentProject::runId(BrainOperatorTask::whereKey($taskId)->value('brain_project_id'), $work);
     }
 
     private function ensureOwner(BrainToolCall $call, User $owner): void

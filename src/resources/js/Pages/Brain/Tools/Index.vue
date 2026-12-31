@@ -1,10 +1,11 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { Head, router } from "@inertiajs/vue3";
+import { Head, Link, router } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
 import OperatorBar from "@/Components/Brain/Operator/OperatorBar.vue";
 import AddConnectionDialog from "@/Components/Brain/Tools/AddConnectionDialog.vue";
+import ServiceConnect from "@/Components/Brain/Tools/ServiceConnect.vue";
 import ToolReview from "@/Components/Brain/Tools/ToolReview.vue";
 import { ASKS_FOR, ask, openLoginPage } from "@/Components/Brain/Tools/requests";
 import ConfirmModal from "@/Components/ConfirmModal.vue";
@@ -22,7 +23,8 @@ import { useToast } from "@/Composables/useToast";
 
 /**
  * Brain → Tools. The outside tool servers the account owner has connected, their state, and
- * the review of what each of their tools may do.
+ * the review of what each of their tools may do. Services the panel knows are connected with
+ * one button; any other server by its address.
  *
  * The props are the only copy of the state: every action ends with asking the server for them
  * again, also a failed one, because a refused call may have changed a connection's status.
@@ -31,13 +33,15 @@ import { useToast } from "@/Composables/useToast";
  */
 const props = defineProps({
     connections: { type: Array, required: true },
+    // [{ key, name, connection: { id, status } | null }]: the services connected with one button
+    services: { type: Array, required: true },
     // { max_enabled_tools, enabled_now }, for the whole account
     limits: { type: Object, required: true },
     callback_url: { type: String, required: true },
     licensed: { type: Boolean, required: true },
 });
 
-const { t, locale } = useI18n();
+const { t, te, locale } = useI18n();
 const { toast, showToast, dismiss } = useToast({ flash: true });
 
 const linkClass =
@@ -81,7 +85,7 @@ const sync = () =>
 
         router.reload({
             // With `flash`, or the message of the last redirect would be shown again
-            only: ["connections", "limits", "licensed", "license", "flash"],
+            only: ["connections", "services", "limits", "licensed", "license", "flash"],
             // The action before it has already said that there is no connection
             onNetworkError: () => false,
             onFinish: () => {
@@ -152,30 +156,52 @@ const summary = (report) => {
 };
 
 // --- Signing in -----------------------------------------------------------------------
-const login = reactive({ show: false, connection: null, refusal: null, address: "" });
+const login = reactive({ show: false, connection: null, refusal: null });
 
-const openLogin = (connection = null, refusal = null, address = "") => {
+const openLogin = (connection = null, refusal = null) => {
     dismiss();
     warning.value = null;
-    Object.assign(login, { show: true, connection, refusal, address });
+    Object.assign(login, { show: true, connection, refusal });
 };
 
-// Servers an integration page of the panel links to with `?add=<key>`. Only these keys are
-// read from the link, never an address: a link cannot name a server of its own.
-const KNOWN_SERVERS = {
-    "aderlo-cloud": "https://aderlo.cloud/api/mcp",
-    telofia: "https://telofia.com/api/mcp",
-    voxiora: "https://voxiora.com/api/mcp",
+// --- Services connected with one button -----------------------------------------------
+// How the tile of a service looks; one without an entry here gets the plain look
+const SERVICE_LOOKS = {
+    "aderlo-cloud": { icon: "☁️", page: "marketplace.aderlo-cloud" },
+    telofia: { icon: "📞", page: "marketplace.telofia" },
+    voxiora: { icon: "🎙️", page: "marketplace.voxiora" },
+    gapli: { icon: "🛒", page: "marketplace.gapli" },
+    "aiagenthub-social": { icon: "📣", page: "marketplace.aiagenthub-social" },
+    higgsfield: { icon: "🎬", page: "marketplace.higgsfield" },
+    stripe: { icon: "💳" },
 };
 
-const addFromLink = () => {
-    const key = new URLSearchParams(window.location.search).get("add");
-    if (!key || !Object.hasOwn(KNOWN_SERVERS, key) || !props.licensed) return;
+const tiles = computed(() =>
+    props.services.map((service) => {
+        const text = `brain.tools.services.texts.${service.key}`;
 
-    const address = KNOWN_SERVERS[key];
+        return { service, icon: "🔌", page: null, ...SERVICE_LOOKS[service.key], text: te(text) ? t(text) : "" };
+    }),
+);
 
-    const host = new URL(address).host;
-    if (!props.connections.some((connection) => connection.host === host)) openLogin(null, null, address);
+const hasTools = (connection) => connection.counts.total > 0 && connection.status !== "pending";
+
+/** The tools of a service's connection, once the list has it: it may have been made in another tab. */
+const reviewService = async (id) => {
+    await sync();
+
+    const connection = props.connections.find((one) => one.id === id);
+
+    if (connection && hasTools(connection)) openReview(connection);
+    else list.value?.focus();
+};
+
+// The return from a service's sign-in page names the connection whose tools to show: `?review=<id>`
+const reviewFromLink = () => {
+    const id = new URLSearchParams(window.location.search).get("review");
+    const connection = props.connections.find((one) => String(one.id) === id);
+
+    if (connection && props.licensed && hasTools(connection)) openReview(connection);
 };
 
 /** Whether a dialog is open: one opened while a request was running is not replaced or left by its answer. */
@@ -350,7 +376,7 @@ const wakeUp = (event) => {
 onMounted(() => {
     window.addEventListener("beforeunload", warnBeforeUnload);
     window.addEventListener("pageshow", wakeUp);
-    addFromLink();
+    reviewFromLink();
 });
 
 onBeforeUnmount(() => {
@@ -395,6 +421,42 @@ watch(
             <OperatorBar v-if="licensed || connections.length" ref="bar" :licensed="licensed" @notify="showToast" />
 
             <Notice v-if="warning" tone="warning" :title="warning.name">{{ warning.text }}</Notice>
+
+            <Panel v-if="licensed && tiles.length" :title="t('brain.tools.services.title')" flush>
+                <p class="px-5 text-sm text-slate-600 dark:text-slate-400">{{ t("brain.tools.services.text") }}</p>
+                <ul
+                    class="mt-4 divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700/60 dark:border-slate-700/60"
+                >
+                    <li
+                        v-for="tile in tiles"
+                        :key="tile.service.key"
+                        class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4"
+                    >
+                        <div class="flex min-w-0 flex-1 basis-72 items-start gap-3">
+                            <span
+                                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-lg dark:bg-slate-700/60"
+                                aria-hidden="true"
+                            >
+                                {{ tile.icon }}
+                            </span>
+                            <div class="min-w-0 text-sm text-slate-600 dark:text-slate-400">
+                                <p class="wrap-anywhere font-semibold text-slate-900 dark:text-white">{{ tile.service.name }}</p>
+                                <p v-if="tile.text" class="mt-0.5">{{ tile.text }}</p>
+                                <Link v-if="tile.page" :href="route(tile.page)" class="mt-1 inline-block" :class="linkClass">
+                                    {{ t("brain.tools.services.about") }}
+                                </Link>
+                            </div>
+                        </div>
+                        <ServiceConnect
+                            class="sm:ml-auto"
+                            :service="tile.service"
+                            on-tools-page
+                            :through="leaveReview"
+                            @review="reviewService"
+                        />
+                    </li>
+                </ul>
+            </Panel>
 
             <div ref="list" tabindex="-1" class="focus:outline-none">
                 <Panel :title="t('brain.tools.list.title')" flush>
@@ -474,7 +536,7 @@ watch(
                                             <template v-else>{{ loginAction(connection) }}</template>
                                         </SecondaryButton>
                                         <SecondaryButton
-                                            v-if="connection.counts.total > 0 && connection.status !== 'pending'"
+                                            v-if="hasTools(connection)"
                                             :id="`brain-tools-review-${connection.id}`"
                                             @click="openReview(connection)"
                                         >
@@ -541,7 +603,6 @@ watch(
             :show="login.show"
             :connection="login.connection"
             :refusal="login.refusal"
-            :address="login.address"
             :callback-url="callback_url"
             @close="login.show = false"
             @connected="onConnected"

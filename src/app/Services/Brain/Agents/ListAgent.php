@@ -8,6 +8,7 @@ use App\Models\ContactList;
 use App\Models\Subscriber;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectLists;
 use Illuminate\Support\Facades\Log;
 
 class ListAgent extends BaseAgent
@@ -193,7 +194,9 @@ PROMPT;
             ->whereIn('status', ['bounced', 'complained']);
 
         if (isset($config['list_id'])) {
-            $query->where('contact_list_id', $config['list_id']);
+            $this->onlyMembersOf($query, $config['list_id']);
+        } else {
+            app(ProjectLists::class)->everOnProjectLists($query);
         }
 
         $count = $query->count();
@@ -218,15 +221,19 @@ PROMPT;
 
         $query = Subscriber::where('user_id', $user->id);
         if (isset($config['list_id'])) {
-            $query->where('contact_list_id', $config['list_id']);
+            $this->onlyMembersOf($query, $config['list_id']);
+        } else {
+            app(ProjectLists::class)->onProjectLists($query);
         }
 
         $subscribers = $query->limit(1000)->get();
         $tagged = 0;
 
         foreach ($subscribers as $subscriber) {
-            if (!$subscriber->tags->contains($tag->id)) {
-                $subscriber->tags()->attach($tag->id);
+            // Asked of the pivot table: `$subscriber->tags` is the legacy JSON column of the
+            // same name (null), not the relation
+            $changes = $subscriber->tags()->syncWithoutDetaching([$tag->id]);
+            if (!empty($changes['attached'])) {
                 $tagged++;
             }
         }
@@ -260,8 +267,9 @@ PROMPT;
             }
         }
 
-        $lists = ContactList::where('user_id', $user->id)->withCount('subscribers')->get();
-        $total = $lists->sum('subscribers_count');
+        $projectLists = app(ProjectLists::class);
+        $lists = $projectLists->ofProject(ContactList::where('user_id', $user->id))->withCount('subscribers')->get();
+        $total = $projectLists->peopleTotal($user, $lists);
 
         return [
             'status' => 'completed',
@@ -271,6 +279,15 @@ PROMPT;
             ],
             'message' => __('brain.list.stats_total', ['lists' => $lists->count(), 'subscribers' => $total]),
         ];
+    }
+
+    /**
+     * Narrow a subscriber query to the members of one list. A subscriber belongs to a list
+     * through `contact_list_subscriber`; the `subscribers` table has no list column.
+     */
+    protected function onlyMembersOf($query, $listId): void
+    {
+        $query->whereHas('contactLists', fn ($lists) => $lists->where('contact_lists.id', $listId));
     }
 
     /**
@@ -284,12 +301,15 @@ PROMPT;
             ->limit(10)
             ->get();
 
+        $projectLists = app(ProjectLists::class);
+        $lists = $projectLists->arrange($lists, $user);
+
         if ($lists->isEmpty()) {
             return __('brain.list.no_lists');
         }
 
-        return $lists->map(function ($list) {
-            return "- [{$list->id}] {$list->name}: {$list->subscribers_count} subscribers";
-        })->join("\n");
+        return $lists->map(function ($list) use ($projectLists) {
+            return "- [{$list->id}] {$list->name}: {$list->subscribers_count} subscribers" . $projectLists->suffix($list);
+        })->push($projectLists->moreLine())->filter()->join("\n");
     }
 }

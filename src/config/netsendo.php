@@ -12,7 +12,7 @@ return [
     |
     */
 
-    'version' => '2.16.0',
+    'version' => '2.18.0',
 
     /*
     |--------------------------------------------------------------------------
@@ -135,6 +135,19 @@ return [
         'max_tools_per_connection' => 200,
         'max_definition_bytes' => 65536,
 
+        // Services the panel connects with one button (their Marketplace pages and Brain → Tools).
+        // The owner signs in on the service's own page; the address never comes from the browser.
+        'services' => [
+            'aderlo-cloud' => ['name' => 'Aderlo Cloud', 'url' => 'https://aderlo.cloud/api/mcp'],
+            'telofia' => ['name' => 'Telofia', 'url' => 'https://telofia.com/api/mcp'],
+            'voxiora' => ['name' => 'Voxiora', 'url' => 'https://voxiora.com/api/mcp'],
+            'gapli' => ['name' => 'GAPLI', 'url' => 'https://gapli.com/mcp'],
+            'aiagenthub-social' => ['name' => 'AI Agent HUB Social Media', 'url' => 'https://sms.aiagenthub.pl/mcp'],
+            'higgsfield' => ['name' => 'Higgsfield', 'url' => 'https://mcp.higgsfield.ai/mcp'],
+            // Tools for Brain only. Payments and sales are connected under Settings → Stripe.
+            'stripe' => ['name' => 'Stripe', 'url' => 'https://mcp.stripe.com'],
+        ],
+
         // Brain using the tools itself. The owner can change the limits of a task and of a day.
         'operator' => [
             'task_rounds' => 15,
@@ -155,6 +168,43 @@ return [
             // Ollama cuts longer conversations without a word; more needs more memory on its server
             'ollama_num_ctx' => (int) env('BRAIN_OPERATOR_OLLAMA_NUM_CTX', 16384),
         ],
+    ],
+
+    // Photos and PDFs added to the Brain chat
+    'brain_attachments' => [
+        'enabled' => (bool) env('BRAIN_ATTACHMENTS_ENABLED', true),
+
+        // What one message and one file may hold
+        'max_files' => 5,
+        'max_image_bytes' => 10 * 1024 * 1024,
+        'max_image_pixels' => 40_000_000,
+        'max_pdf_bytes' => 20 * 1024 * 1024,
+
+        // How files are stored
+        'image_long_edge' => 2000, // Anthropic refuses larger ones in a request with many pictures
+        'thumb_long_edge' => 480,
+        'jpeg_quality' => 85,
+        'pdf_pages_read' => 100,
+        'pdf_pages_rendered' => 20,
+        'pdf_page_long_edge' => 1600,
+        'pdf_text_max_bytes' => 2 * 1024 * 1024, // of all page texts of one PDF
+
+        // What goes into one request to a model
+        'request_images' => 30,
+        'request_image_bytes' => 12 * 1024 * 1024,
+        'request_pdf_chars' => 200000,
+        'preread_images' => 20,
+        'preread_pdf_chars' => 80000,
+        'preread_window' => 6,
+        'tokens_per_image' => 1500,
+        'timeout_plain' => 120, // seconds
+        'timeout_stream' => 300,
+        'refusal_memory_hours' => 24,
+        'refusal_retry_minutes' => 60, // when no other model is left to ask
+
+        'unsent_hours' => 24,
+        'process_timeout' => 60, // seconds, of one program that reads a PDF
+        'poppler_path' => env('BRAIN_POPPLER_PATH', ''), // folder with the three binaries; '' = PATH
     ],
 
     /*
@@ -179,7 +229,7 @@ return [
             'sections' => [
                 'marketing' => ['email_sms', 'lists_forms_templates', 'automations_funnels', 'stats'],
                 'crm' => ['crm', 'live_webinars'],
-                'ai' => ['ai_assistants', 'brain_chat', 'ai_campaigns_3'],
+                'ai' => ['ai_assistants', 'brain_chat', 'brain_projects', 'ai_campaigns_3'],
                 'integrations' => ['all_integrations', 'api_mcp', 'affiliate'],
                 'team' => ['team_one', 'community_support'],
             ],

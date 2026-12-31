@@ -12,6 +12,7 @@ use App\Models\Message;
 use App\Models\MessageQueueEntry;
 use App\Models\User;
 use App\Services\AI\AiService;
+use App\Services\Brain\Projects\CurrentProject;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -52,7 +53,8 @@ class PerformanceTracker
     ) {}
 
     /**
-     * Review all completed campaign plans that haven't been reviewed yet.
+     * Review all completed campaign plans of the running task's project (or of no project) that
+     * haven't been reviewed yet.
      *
      * Called from CRON pipeline between SituationAnalyzer and task generation.
      *
@@ -119,6 +121,7 @@ class PerformanceTracker
         $plans = AiActionPlan::forUser($user->id)
             ->where('agent_type', 'campaign')
             ->where('status', 'completed')
+            ->inProject(CurrentProject::id())
             ->where('completed_at', '>=', $now->copy()->subHours(self::MAX_HOURS_AFTER_SEND))
             ->where('completed_at', '<=', $now->copy()->subHours(self::MIN_HOURS_AFTER_SEND))
             ->with('steps')
@@ -468,6 +471,7 @@ PROMPT;
     public function getPerformanceContext(User $user): array
     {
         $snapshots = AiPerformanceSnapshot::forUser($user->id)
+            ->ofCurrentProject()
             ->recent(30)
             ->orderByDesc('captured_at')
             ->limit(5)

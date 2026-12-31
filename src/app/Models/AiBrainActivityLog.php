@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AiBrainActivityLog extends Model
 {
+    use BelongsToBrainProject;
+
     protected $fillable = [
         'user_id',
         'event_type',
@@ -14,11 +17,13 @@ class AiBrainActivityLog extends Model
         'status',
         'metadata',
         'duration_ms',
+        'brain_project_id',
     ];
 
     protected $casts = [
         'metadata' => 'array',
         'duration_ms' => 'integer',
+        'brain_project_id' => 'integer',
     ];
 
     // --- Relationships ---

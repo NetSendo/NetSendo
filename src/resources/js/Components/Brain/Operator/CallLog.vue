@@ -13,7 +13,9 @@ import { askOperator } from "./requests";
 import { useCallTexts } from "./useCallTexts";
 
 /** The journal of what Brain did with the tools, newest first, under the calls that still wait. */
-defineProps({
+const props = defineProps({
+    // { project } narrows the journal to one project of Brain, or to "none". The page mounts it anew for another
+    project: { type: Object, default: () => ({}) },
     // The calls that wait for the owner, of the operator's state
     pending: { type: Array, required: true },
     // The owner has stopped all tools
@@ -48,7 +50,7 @@ const load = async (number = wanted) => {
     loading.value = true;
 
     const { answer, failure: refused } = await askOperator(t, "get", "calls", {
-        params: { page: number, ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)) },
+        params: { page: number, ...props.project, ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)) },
     });
 
     if (mine !== last) return;

@@ -4,6 +4,8 @@ namespace App\Services\AI\Providers;
 
 use App\Services\AI\BaseProvider;
 use App\Services\AI\Contracts\CallsTools;
+use App\Services\AI\PromptImages;
+use App\Services\AI\ProviderError;
 use App\Services\AI\Tools\AnthropicToolFormat;
 use App\Services\AI\Tools\ToolTurn;
 use Illuminate\Support\Facades\Http;
@@ -33,9 +35,9 @@ class AnthropicProvider extends BaseProvider implements CallsTools
 
     /**
      * Override makeRequest for Anthropic-specific handling.
-     * Uses longer timeout (120s) as Claude can take longer for complex/large requests.
+     * Waits 120 seconds by default as Claude can take longer for complex/large requests.
      */
-    protected function makeRequest(string $method, string $endpoint, array $data = [], array $headers = []): array
+    protected function makeRequest(string $method, string $endpoint, array $data = [], array $headers = [], int $timeout = 120): array
     {
         $url = rtrim($this->getBaseUrl(), '/') . '/' . ltrim($endpoint, '/');
 
@@ -43,9 +45,8 @@ class AnthropicProvider extends BaseProvider implements CallsTools
         $allHeaders = array_merge($defaultHeaders, $headers);
 
         try {
-            // Use 120 second timeout for Anthropic (Claude can be slower for large requests)
             $response = Http::withHeaders($allHeaders)
-                ->timeout(120)
+                ->timeout($timeout)
                 ->$method($url, $data);
 
             if ($response->successful()) {
@@ -57,7 +58,7 @@ class AnthropicProvider extends BaseProvider implements CallsTools
 
             // Anthropic uses error.message format
             $errorBody = $response->json();
-            $errorMessage = $errorBody['error']['message'] ?? $response->body();
+            $errorMessage = $this->errorText($response);
             $errorType = $errorBody['error']['type'] ?? 'unknown_error';
 
             Log::warning("Anthropic API error", [
@@ -83,6 +84,24 @@ class AnthropicProvider extends BaseProvider implements CallsTools
                 'error' => $e->getMessage(),
             ];
         }
+    }
+
+    /**
+     * The pictures go before the text, as Anthropic advises.
+     *
+     * @return string|list<array<string, mixed>>
+     */
+    private static function content(string $prompt, array $options): string|array
+    {
+        $images = PromptImages::from($options);
+
+        return $images === [] ? $prompt : [
+            ...array_map(fn (array $image) => [
+                'type' => 'image',
+                'source' => ['type' => 'base64', 'media_type' => $image['mime'], 'data' => $image['data']],
+            ], $images),
+            ['type' => 'text', 'text' => $prompt],
+        ];
     }
 
     public function testConnection(): array
@@ -171,12 +190,12 @@ class AnthropicProvider extends BaseProvider implements CallsTools
             'model' => $this->getModel($model),
             'max_tokens' => $options['max_tokens'] ?? 128000,
             'messages' => [
-                ['role' => 'user', 'content' => $prompt],
+                ['role' => 'user', 'content' => self::content($prompt, $options)],
             ],
-        ]);
+        ], timeout: PromptImages::timeout($options, 120, 'plain'));
 
         if (!$response['success']) {
-            throw new \Exception('Anthropic Error: ' . ($response['error'] ?? 'Unknown error'));
+            throw new ProviderError('Anthropic Error: ' . ($response['error'] ?? 'Unknown error'), $response['status'] ?? null);
         }
 
         $content = $response['data']['content'] ?? [];
@@ -196,12 +215,12 @@ class AnthropicProvider extends BaseProvider implements CallsTools
             'model' => $this->getModel($model),
             'max_tokens' => $options['max_tokens'] ?? 128000,
             'messages' => [
-                ['role' => 'user', 'content' => $prompt],
+                ['role' => 'user', 'content' => self::content($prompt, $options)],
             ],
-        ]);
+        ], timeout: PromptImages::timeout($options, 120, 'plain'));
 
         if (!$response['success']) {
-            throw new \Exception('Anthropic Error: ' . ($response['error'] ?? 'Unknown error'));
+            throw new ProviderError('Anthropic Error: ' . ($response['error'] ?? 'Unknown error'), $response['status'] ?? null);
         }
 
         $content = $response['data']['content'] ?? [];
@@ -218,6 +237,7 @@ class AnthropicProvider extends BaseProvider implements CallsTools
             'text' => $text,
             'tokens_input' => (int) ($usage['input_tokens'] ?? 0),
             'tokens_output' => (int) ($usage['output_tokens'] ?? 0),
+            'cut' => ($response['data']['stop_reason'] ?? null) === 'max_tokens',
         ];
     }
 
@@ -247,12 +267,12 @@ class AnthropicProvider extends BaseProvider implements CallsTools
             'model' => $this->getModel($model),
             'max_tokens' => $options['max_tokens'] ?? 128000,
             'messages' => [
-                ['role' => 'user', 'content' => $prompt],
+                ['role' => 'user', 'content' => self::content($prompt, $options)],
             ],
             'stream' => true,
         ];
 
-        foreach ($this->makeStreamingRequest($url, $data) as $line) {
+        foreach ($this->makeStreamingRequest($url, $data, timeout: PromptImages::timeout($options, 120, 'stream')) as $line) {
             // Anthropic SSE format: "event: content_block_delta" followed by "data: {...}"
             if (!str_starts_with($line, 'data: ')) {
                 continue;

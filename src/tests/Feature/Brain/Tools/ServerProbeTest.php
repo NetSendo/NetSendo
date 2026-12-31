@@ -94,6 +94,70 @@ class ServerProbeTest extends TestCase
         $this->assertSame(['mail', 'mail_read', 'contacts'], $this->probe()->scopes);
     }
 
+    /**
+     * Some servers name, in their refusal, the document of their whole site, while the document
+     * of the tool server itself lies at the standard place for its address.
+     */
+    public function test_a_named_document_of_another_address_gives_way_to_the_one_at_the_standard_place(): void
+    {
+        $site = 'https://tools.example.com/.well-known/oauth-protected-resource';
+        $this->fakeLoginServer(answers: [
+            $site => Http::response([
+                'resource' => 'https://tools.example.com',
+                'authorization_servers' => ['https://elsewhere.example.com'],
+            ]),
+        ]);
+        $this->gateway->allowAccess()->fail(new LoginRequired($site));
+
+        $result = $this->probe();
+
+        $this->assertSame('oauth', $result->auth);
+        $this->assertTrue($result->canRegister);
+        $this->assertSame(['mail', 'mail_read'], $result->scopes);
+        $this->assertSame(self::LOGIN, $result->authServer['issuer']);
+        // What is kept is what was used: no named address, so later steps read the standard place too
+        $this->assertNull($result->resourceMetadataUrl);
+        $this->assertNull($result->authServer['resource_metadata_url']);
+        // Nothing of the document that describes another address is followed
+        $this->assertSame([], array_filter(
+            $this->requestedUrls(),
+            fn (string $url) => str_starts_with($url, 'https://elsewhere.example.com'),
+        ));
+    }
+
+    public function test_the_standard_place_counts_only_when_its_document_names_this_address(): void
+    {
+        $site = 'https://tools.example.com/.well-known/oauth-protected-resource';
+        $this->gateway->allowAccess()->fail(new LoginRequired($site));
+
+        $standard = [
+            'no document' => Http::response('', 404),
+            'no address in it' => Http::response(['authorization_servers' => [self::LOGIN]]),
+            'another address' => Http::response([
+                'resource' => 'https://tools.example.com/other',
+                'authorization_servers' => [self::LOGIN],
+            ]),
+        ];
+
+        foreach ($standard as $case => $answer) {
+            $this->fakeLoginServer(answers: [
+                $site => Http::response(['resource' => 'https://tools.example.com', 'authorization_servers' => [self::LOGIN]]),
+                self::RESOURCE_METADATA => $answer,
+            ]);
+
+            $this->assertSame('token', $this->probe()->auth, $case);
+            $this->assertNotContains(self::SERVER_METADATA, $this->requestedUrls(), $case);
+        }
+    }
+
+    public function test_a_document_at_the_standard_place_that_names_another_address_is_read_once(): void
+    {
+        $this->fakeLoginServer(['resource' => 'https://tools.example.com/other']);
+
+        $this->assertSame('token', $this->probe()->auth);
+        $this->assertSame([self::RESOURCE_METADATA], $this->requestedUrls());
+    }
+
     public function test_a_server_without_login_metadata_takes_a_token(): void
     {
         $this->fakeLoginServer(answers: [

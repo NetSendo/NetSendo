@@ -3,11 +3,15 @@
 namespace App\Services\AI;
 
 use App\Models\AiIntegration;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 abstract class BaseProvider implements AiProviderInterface
 {
+    /** How much of the body of a failed stream is read: enough for the message in it */
+    private const STREAM_ERROR_BYTES = 4096;
+
     protected AiIntegration $integration;
 
     public function setIntegration(AiIntegration $integration): self
@@ -47,8 +51,10 @@ abstract class BaseProvider implements AiProviderInterface
 
     /**
      * Make an HTTP request to the provider API.
+     *
+     * @param  int  $timeout  seconds
      */
-    protected function makeRequest(string $method, string $endpoint, array $data = [], array $headers = []): array
+    protected function makeRequest(string $method, string $endpoint, array $data = [], array $headers = [], int $timeout = 30): array
     {
         $url = rtrim($this->getBaseUrl(), '/') . '/' . ltrim($endpoint, '/');
 
@@ -57,7 +63,7 @@ abstract class BaseProvider implements AiProviderInterface
 
         try {
             $response = Http::withHeaders($allHeaders)
-                ->timeout(30)
+                ->timeout($timeout)
                 ->$method($url, $data);
 
             if ($response->successful()) {
@@ -69,7 +75,7 @@ abstract class BaseProvider implements AiProviderInterface
 
             return [
                 'success' => false,
-                'error' => $response->json('error.message') ?? $response->body(),
+                'error' => $this->errorText($response),
                 'status' => $response->status(),
             ];
         } catch (\Exception $e) {
@@ -83,6 +89,37 @@ abstract class BaseProvider implements AiProviderInterface
                 'error' => $e->getMessage(),
             ];
         }
+    }
+
+    /**
+     * What a failed response says. A server may repeat the request in it, pictures included, and
+     * this text goes to logs and exceptions: a body without a message of its own is cut short, and
+     * what looks like base64 is left out.
+     */
+    protected function errorText(Response $response): string
+    {
+        return self::cleanErrorText($response->body(), 500);
+    }
+
+    private static function cleanErrorText(string $body, int $limit): string
+    {
+        $message = data_get(json_decode($body, true), 'error.message');
+        $text = is_string($message) ? $message : mb_substr($body, 0, $limit);
+
+        // JSON may escape the slashes
+        return preg_replace('~[A-Za-z0-9+/=\\\\]{100,}~', '[...]', $text) ?? '';
+    }
+
+    /** The same for a failed stream, of whose body only the beginning was read. */
+    private static function streamErrorText(string $body): string
+    {
+        // Base64 cut where the reading stopped can be too short to be known as such
+        if (strlen($body) >= self::STREAM_ERROR_BYTES) {
+            $body = preg_replace('~[A-Za-z0-9+/=\\\\]{20,}$~', '', $body) ?? '';
+        }
+
+        // The bytes may end in the middle of a character
+        return mb_substr(self::cleanErrorText(trim(mb_scrub($body, 'UTF-8')), self::STREAM_ERROR_BYTES), 0, 300);
     }
 
     /**
@@ -118,7 +155,7 @@ abstract class BaseProvider implements AiProviderInterface
 
         return [
             'success' => false,
-            'error' => $response->json('error.message') ?? $response->body(),
+            'error' => $this->errorText($response),
             'status' => $response->status(),
         ];
     }
@@ -145,9 +182,12 @@ abstract class BaseProvider implements AiProviderInterface
      *
      * Uses cURL directly because Laravel's Http facade buffers the entire response.
      *
+     * @param  int  $timeout  seconds for the whole answer
      * @return \Generator<string> Yields raw data lines from SSE stream
+     *
+     * @throws ProviderError
      */
-    protected function makeStreamingRequest(string $url, array $data, array $headers = []): \Generator
+    protected function makeStreamingRequest(string $url, array $data, array $headers = [], int $timeout = 120): \Generator
     {
         // Http::fake() does not reach cURL, so a test has to replace this method
         if (app()->runningUnitTests()) {
@@ -170,7 +210,7 @@ abstract class BaseProvider implements AiProviderInterface
             CURLOPT_POSTFIELDS => json_encode($data),
             CURLOPT_HTTPHEADER => $curlHeaders,
             CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_TIMEOUT => 120,
+            CURLOPT_TIMEOUT => $timeout,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_SSL_VERIFYPEER => true,
         ]);
@@ -178,8 +218,16 @@ abstract class BaseProvider implements AiProviderInterface
         // Buffer for partial lines
         $buffer = '';
         $lines = [];
+        $refusal = '';
 
-        curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$buffer, &$lines) {
+        curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$buffer, &$lines, &$refusal) {
+            // Nothing in a failed answer is a line of the stream
+            if (curl_getinfo($ch, CURLINFO_HTTP_CODE) >= 400) {
+                $refusal .= substr($chunk, 0, self::STREAM_ERROR_BYTES - strlen($refusal));
+
+                return strlen($chunk);
+            }
+
             $buffer .= $chunk;
 
             // Split by newlines, keeping incomplete last line in buffer
@@ -232,11 +280,13 @@ abstract class BaseProvider implements AiProviderInterface
         curl_multi_close($mh);
 
         if ($error) {
-            throw new \Exception("Streaming request failed: {$error}");
+            throw new ProviderError("Streaming request failed: {$error}");
         }
 
         if ($httpCode >= 400) {
-            throw new \Exception("Streaming request failed with HTTP {$httpCode}");
+            $text = self::streamErrorText($refusal);
+
+            throw new ProviderError("Streaming request failed with HTTP {$httpCode}" . ($text === '' ? '' : ": {$text}"), $httpCode);
         }
     }
 

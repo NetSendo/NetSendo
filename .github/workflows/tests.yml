@@ -80,6 +80,10 @@ jobs:
           npm ci
           npm run build
 
+      # The PDF tests of the Brain chat are skipped without it
+      - name: Install poppler
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
       - name: Run tests
         run: php artisan test
 

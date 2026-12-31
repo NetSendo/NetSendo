@@ -12,6 +12,7 @@ use App\Models\CrmStage;
 use App\Models\CrmTask;
 use App\Models\Subscriber;
 use App\Models\User;
+use App\Services\Brain\Projects\ProjectContext;
 use Illuminate\Support\Facades\Log;
 
 class CrmAgent extends BaseAgent
@@ -207,7 +208,7 @@ PROMPT;
             'status' => 'completed',
             'count' => $contacts->count(),
             'contacts' => $contacts->pluck('id')->toArray(),
-            'message' => __('brain.crm.contacts_found', ['count' => $contacts->count()]) . "\n{$summary}",
+            'message' => __('brain.crm.contacts_found', ['count' => $contacts->count()]) . ProjectContext::ownerWholeAccount($user) . "\n{$summary}",
         ];
     }
 
@@ -296,8 +297,8 @@ PROMPT;
             'user_id' => $user->id,
             'crm_pipeline_id' => $pipeline->id,
             'crm_stage_id' => $firstStage->id,
-            'crm_contact_id' => $config['contact_id'] ?? null,
-            'crm_company_id' => $config['company_id'] ?? null,
+            'crm_contact_id' => $this->ownRecordId(CrmContact::class, $config['contact_id'] ?? null, $user),
+            'crm_company_id' => $this->ownRecordId(CrmCompany::class, $config['company_id'] ?? null, $user),
             'owner_id' => $user->id,
             'name' => $config['name'] ?? __('brain.crm.deal_default_name'),
             'value' => $config['value'] ?? 0,
@@ -348,8 +349,8 @@ PROMPT;
         $task = CrmTask::create([
             'user_id' => $user->id,
             'owner_id' => $user->id,
-            'crm_contact_id' => $config['contact_id'] ?? null,
-            'crm_deal_id' => $config['deal_id'] ?? null,
+            'crm_contact_id' => $this->ownRecordId(CrmContact::class, $config['contact_id'] ?? null, $user),
+            'crm_deal_id' => $this->ownRecordId(CrmDeal::class, $config['deal_id'] ?? null, $user),
             'title' => $config['title'] ?? __('brain.crm.task_default_title'),
             'type' => $config['type'] ?? 'follow_up',
             'priority' => $config['priority'] ?? 'medium',
@@ -362,6 +363,22 @@ PROMPT;
             'task_id' => $task->id,
             'message' => __('brain.crm.task_created', ['title' => $task->title, 'priority' => $task->priority, 'due_date' => $task->due_date->format('d.m.Y')]),
         ];
+    }
+
+    /**
+     * The id of a record a plan step names, when that record belongs to the account; null
+     * otherwise, so the deal or task is created without the link.
+     *
+     * @param  class-string<\Illuminate\Database\Eloquent\Model>  $model  a CRM model with the forUser scope
+     */
+    protected function ownRecordId(string $model, mixed $id, User $user): ?int
+    {
+        $id = filter_var($id, FILTER_VALIDATE_INT);
+        if ($id === false) {
+            return null;
+        }
+
+        return $model::forUser($user->id)->whereKey($id)->value('id');
     }
 
     protected function executeScoreAnalysis(AiActionPlanStep $step, User $user): array
@@ -383,7 +400,7 @@ PROMPT;
             "  • {$c->full_name} — score: {$c->score} ({$c->status}) trend: {$c->getScoreTrend()}"
         )->join("\n");
 
-        $summary = __('brain.crm.score_header') . "\n\n";
+        $summary = __('brain.crm.score_header') . ProjectContext::ownerWholeAccount($user) . "\n\n";
         $summary .= __('brain.crm.score_total', ['count' => $totalContacts]) . "\n";
         $summary .= __('brain.crm.score_avg', ['avg' => round($avgScore, 1)]) . "\n";
         $summary .= __('brain.crm.score_hot', ['count' => $hotLeads]) . "\n\n";
@@ -411,7 +428,7 @@ PROMPT;
             return ['status' => 'completed', 'message' => __('brain.crm.no_pipeline_display')];
         }
 
-        $summary = __('brain.crm.pipeline_header', ['name' => $pipeline->name]) . "\n\n";
+        $summary = __('brain.crm.pipeline_header', ['name' => $pipeline->name]) . ProjectContext::ownerWholeAccount($user) . "\n\n";
 
         foreach ($pipeline->stages as $stage) {
             $deals = CrmDeal::where('crm_stage_id', $stage->id)

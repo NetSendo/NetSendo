@@ -71,13 +71,27 @@ final class PlanTokens
         });
 
         if ($plan->wasRecentlyCreated) {
-            AiBrainSettings::getForUser($by->id)->update([
-                'preferred_integration_id' => $plan->id,
-                'preferred_model' => null,
-            ]);
+            $this->moveBrainTo($plan, $by);
         }
 
         return $plan;
+    }
+
+    /**
+     * A first connection moves Brain to the plan for everybody: the Brain model and the models
+     * assigned to kinds of work. A model assigned to a kind of work wins over the Brain model, so
+     * leaving those would keep Brain on the other provider. Each can be set again afterwards.
+     */
+    private function moveBrainTo(AiIntegration $plan, User $by): void
+    {
+        // The administrator may not have opened Brain yet
+        AiBrainSettings::getForUser($by->id);
+
+        AiBrainSettings::query()->update([
+            'preferred_integration_id' => $plan->id,
+            'preferred_model' => null,
+            'model_routing' => null,
+        ]);
     }
 
     /**

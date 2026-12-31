@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Brain\AgentOrchestrator;
 use App\Services\Brain\ConversationManager;
 use App\Services\Brain\GoalPlanner;
+use App\Services\Brain\Projects\CurrentProject;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -42,6 +43,18 @@ class ContinueBrainGoalJob implements ShouldQueue
             return;
         }
 
+        // The goals of an archived project stand still, as in the cron. Nothing is marked: once the
+        // project is back, the next cycle or the next finished plan goes on with the goal
+        if ($goal->project?->archived_at !== null) {
+            return;
+        }
+
+        CurrentProject::runId($goal->brain_project_id, fn () => $this->startNextStep($goal, $user, $orchestrator, $goalPlanner));
+    }
+
+    /** The work of handle(), in the project of the goal. */
+    private function startNextStep(AiGoal $goal, User $user, AgentOrchestrator $orchestrator, GoalPlanner $goalPlanner): void
+    {
         // Null while a plan of the goal is still open, when all steps are done, or when a step
         // failed twice — nothing to start then
         $step = $goalPlanner->getNextAction($goal);

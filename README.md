@@ -4,9 +4,9 @@
 
 # NetSendo
 
-**AI sales bots for email & SMS. Self-hosted, no per-contact fees.**
+**An autonomous sales system for your business. A team of AI agents runs your sales by email and SMS, with no per-contact fees.**
 
-[![Version](https://img.shields.io/badge/version-2.16.0-blue.svg)](https://github.com/NetSendo/NetSendo/releases)
+[![Version](https://img.shields.io/badge/version-2.18.0-blue.svg)](https://github.com/NetSendo/NetSendo/releases)
 [![PHP](https://img.shields.io/badge/PHP-8.5-purple.svg)](https://php.net)
 [![Laravel](https://img.shields.io/badge/Laravel-13-red.svg)](https://laravel.com)
 [![Vue.js](https://img.shields.io/badge/Vue.js-3.5-green.svg)](https://vuejs.org)
@@ -22,25 +22,29 @@
 
 **[🇺🇸 English](#-about-netsendo)** | [🇵🇱 Polski](#-o-netsendo-pl) | [🇩🇪 Deutsch](#-über-netsendo-de) | [🇪🇸 Español](#-acerca-de-netsendo-es)
 
+☁️ **Don't want to run a server?** [NetSendo Cloud](https://netsendo.com/en/pricing?utm_source=github&utm_medium=readme) runs NetSendo for you on a server in Germany: installed, updated and backed up every day. From $39 a month.
+
 </div>
 
 ---
 
 ## 🚀 About NetSendo
 
-NetSendo is a self-hosted team of AI sales bots for your contact list. A multi-agent Brain (a coordinator and ten specialist agents) plans and runs email and SMS campaigns, a sales ledger records every Stripe, Polar and Tpay payment, and an MCP server with 147 tools lets your own agents drive it. Email, SMS, a CRM, funnels and webinars are built in, and pricing has no per-contact fees. Source-available under the NetSendo EULA, not open source.
+NetSendo is an autonomous sales system for your business. A team of AI agents, NetSendo Brain (a coordinator and ten specialists), plans and runs email and SMS campaigns on your contact list. The dashboard shows the money first: revenue, sales, refunds and the campaign behind each payment, recorded from Stripe, Polar, Tpay and your shop. One button connects the tools of other services (hosting and mail, phone assistants, a shop, social media, AI images and video), and an MCP server with 154 tools lets your own agents drive NetSendo. Email, SMS, a CRM, funnels and webinars are built in, and pricing has no per-contact fees. Run it in [NetSendo Cloud](https://netsendo.com/en/pricing?utm_source=github&utm_medium=readme) or on your own server. Source-available under the NetSendo EULA, not open source.
 
 - 🧠 **NetSendo Brain (multi-agent)** - A coordinator reads your request and hands it to one of ten specialist agents: campaign, copy, list, segmentation, CRM, funnel, deliverability, analytics, revenue and research
   - **Three work modes:** advises, asks for approval, or acts on its own
   - **Plans:** the chat in advise mode is in SILVER; the two automatic modes, goals, schedule, weekly digest, Telegram, voice and web research are GOLD
   - **AI Suite:** Campaign Auditor (GOLD), Advisor and content generation work next to Brain, with your own OpenAI, Anthropic Claude, Google Gemini or xAI Grok keys (OpenRouter and local Ollama models on GOLD), or on your ChatGPT plan
-- 🔌 **MCP Server** - 147 tools for AI assistants over the Model Context Protocol (Claude, Cursor, VS Code)
+- 💰 **Sales results on the dashboard** - Revenue, number of sales, average sale and refunds for the chosen period, each next to the period before, with the latest payments and where the sales came from: your campaigns and funnels, or no click before the purchase. The *Sales* page lists every payment, refund and declared value with filters and a CSV export. In every plan
+- 🔌 **MCP Server** - 154 tools for AI assistants over the Model Context Protocol (Claude, Cursor, VS Code)
+- 📎 **[Files in the Brain chat](docs/BRAIN_CHAT_FILES.md)** - Add photos and PDFs to a message in the panel chat, or in Telegram (GOLD), and ask Brain about them
 - 🔑 **[ChatGPT plan](docs/CHATGPT_PLAN.md)** (experimental) - Sign in with a code and Brain and the AI assistants work on your ChatGPT plan instead of an API key
 - 🤝 **[AI connector](docs/MCP_CONNECTOR.md)** - Every installation is a remote MCP server with sign-in: connect Claude, Hermes, ChatGPT and other AI apps by pasting the instance address, no API key needed
-- 🧰 **[Brain tool connections](docs/BRAIN_TOOL_CONNECTIONS.md)** (GOLD) - Connect the tool servers of other programs and decide what each tool may do. The Marketplace has pages for Aderlo Cloud (hosting, mail, domains) and for the phone assistants Telofia and Voxiora (calls, outbound calls, SMS). You can try the reading ones by hand, or ask Brain to use them
+- 🧰 **[Brain tool connections](docs/BRAIN_TOOL_CONNECTIONS.md)** (GOLD) - Connect the tool servers of other programs and decide what each tool may do. Aderlo Cloud (hosting, mail, domains), the phone assistants Telofia and Voxiora (calls, outbound calls, SMS), GAPLI (dropshipping), AI Agent HUB Social Media (posts, Reels and Stories), Higgsfield (AI images, animations and videos) and Stripe connect with one button and a sign-in at the service; any other server is added by its address. You can try the reading tools by hand, or ask Brain to use them
 - 🦾 **[Brain uses connected tools](docs/BRAIN_TOOL_CONNECTIONS.md#brain-uses-the-tools)** (GOLD) - Ask in the panel chat and Brain calls the tools you switched on. It asks before it sends or changes anything unless you switch on full automatic, keeps within limits you set, can be stopped with one click and keeps a journal of its calls
 - 🛍️ **Sales** - Sell digital products with Stripe, Polar and Tpay, take orders from Shopify and WooCommerce, and follow up with built-in sales funnels
-  - **Sales ledger:** records every Stripe, Polar and Tpay payment and refund, and shows revenue per campaign in Brain
+  - **Sales ledger:** records every Stripe, Polar and Tpay payment and refund, and shows revenue per campaign on the dashboard and in Brain
 - 📧 **Email Marketing** - Create and send email campaigns with advanced MJML editor
 - 📱 **SMS Marketing** - Send SMS messages to your subscribers
 - 🎥 **Webinars & Auto-Webinars** - Host live sessions or schedule automated evergreen webinars with simulated chat
@@ -64,9 +68,9 @@ NetSendo is a self-hosted team of AI sales bots for your contact list. A multi-a
 
 <div align="center">
 
-![NetSendo Dashboard](https://gregciupek.com/wp-content/uploads/2025/12/CleanShot-2025-12-20-at-13.58.34.png)
+![NetSendo dashboard with sales results](docs/images/dashboard-sales.jpg)
 
-_Modern, intuitive dashboard with real-time analytics and campaign management_
+_The dashboard starts with sales: revenue, the latest payments and the campaigns behind them (sample data)_
 
 </div>
 
@@ -111,7 +115,7 @@ curl -fsSL https://raw.githubusercontent.com/NetSendo/NetSendo/main/install.sh |
 The script creates a `netsendo/` folder with the compose file, its config files and a `.env` with a new `APP_KEY` and a random database password, then starts the stack on http://localhost:5029 (`HTTP_PORT=8080` in front of `bash` picks another port). It also gives Reverb its own random `REVERB_APP_KEY` and `REVERB_APP_SECRET`. To install a specific version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/NetSendo/NetSendo/main/install.sh | VERSION=2.16.0 bash
+curl -fsSL https://raw.githubusercontent.com/NetSendo/NetSendo/main/install.sh | VERSION=2.18.0 bash
 ```
 
 **Option 2: Manual Production Deployment**
@@ -130,7 +134,7 @@ sed -i.bak "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" .env && rm
 docker compose up -d
 
 # Or specify a version
-NETSENDO_VERSION=2.16.0 docker compose up -d
+NETSENDO_VERSION=2.18.0 docker compose up -d
 ```
 
 | Service      | Address               | Description                                  |
@@ -432,7 +436,7 @@ Check for available updates:
 2. **Update the configuration files.** `docker-compose.yml` mounts your own copies of `docker/php/docker-entrypoint.sh`, `docker/php/uploads.ini` and `docker/nginx/default.conf` over the ones in the image, so `docker compose pull` alone does not bring their changes. In a git checkout run `git pull`. In a folder made by `install.sh`, or with downloaded copies:
 
    ```bash
-   V=v2.16.0   # the release you update to, or main for the newest
+   V=v2.18.0   # the release you update to, or main for the newest
    for f in docker-compose.yml docker/php/docker-entrypoint.sh docker/php/uploads.ini docker/nginx/default.conf; do
      cp "$f" "$f.bak" 2>/dev/null
      curl -fsSL "https://raw.githubusercontent.com/NetSendo/NetSendo/$V/$f" -o "$f"
@@ -459,7 +463,7 @@ No frontend rebuild or cache clearing is needed: the image brings the built asse
 **Update to specific version:**
 
 ```bash
-NETSENDO_VERSION=2.16.0 docker compose up -d
+NETSENDO_VERSION=2.18.0 docker compose up -d
 ```
 
 Use the `docker-compose.yml` of the version you pin: versions before 2.11.0 have no `mta-` image, so the compose file of 2.11.0 or newer cannot start them.
@@ -610,7 +614,9 @@ See also [NOTICE](NOTICE).
 
 </summary>
 
-NetSendo to zespół botów AI do sprzedaży na własnym serwerze. Wieloagentowy Brain planuje i prowadzi kampanie e-mail i SMS, księga sprzedaży zapisuje każdą wpłatę, a serwer MCP pozwala sterować nim własnym agentom.
+NetSendo to autonomiczny system sprzedaży dla Twojej firmy. Zespół agentów AI (NetSendo Brain) planuje i prowadzi kampanie e-mail i SMS na Twojej liście kontaktów, a pulpit zaczyna się od pieniędzy: przychód, sprzedaże, zwroty i kampania, która przyniosła każdą wpłatę. Jednym przyciskiem podłączasz narzędzia innych usług (hosting i poczta, asystenci telefoniczni, sklep, media społecznościowe, grafiki i filmy AI), a serwer MCP pozwala sterować NetSendo własnym agentom.
+
+Nie chcesz stawiać serwera? [NetSendo Cloud](https://netsendo.com/pl/pricing?utm_source=github&utm_medium=readme) uruchamia NetSendo za Ciebie na serwerze w Niemczech: instalacja, aktualizacje i codzienna kopia zapasowa. Od 39 USD netto miesięcznie.
 
 ### Instalacja
 
@@ -629,7 +635,9 @@ Skrypt tworzy folder `netsendo/` z konfiguracją i kluczem aplikacji. Aplikacja 
 
 </summary>
 
-NetSendo ist ein Team von KI-Vertriebsbots auf Ihrem eigenen Server. Das Multi-Agenten-System Brain plant und führt E-Mail- und SMS-Kampagnen durch, ein Verkaufsjournal erfasst jede Zahlung, und über den MCP-Server können Ihre eigenen Agenten NetSendo steuern.
+NetSendo ist ein autonomes Vertriebssystem für Ihr Unternehmen. Ein Team von KI-Agenten (NetSendo Brain) plant und führt E-Mail- und SMS-Kampagnen auf Ihrer Kontaktliste durch, und das Dashboard beginnt mit dem Geld: Umsatz, Verkäufe, Erstattungen und die Kampagne hinter jeder Zahlung. Mit einem Klick verbinden Sie die Werkzeuge anderer Dienste (Hosting und E-Mail, Telefonassistenten, Shop, soziale Medien, KI-Bilder und -Videos), und über den MCP-Server können Ihre eigenen Agenten NetSendo steuern.
+
+Sie möchten keinen Server betreiben? [NetSendo Cloud](https://netsendo.com/de/pricing?utm_source=github&utm_medium=readme) betreibt NetSendo für Sie auf einem Server in Deutschland: Installation, Updates und tägliche Sicherung. Ab 39 USD netto pro Monat.
 
 ### Installation
 
@@ -648,7 +656,9 @@ Das Skript legt den Ordner `netsendo/` mit Konfiguration und Anwendungsschlüsse
 
 </summary>
 
-NetSendo es un equipo de bots de ventas con IA en su propio servidor. Brain, un sistema multiagente, planifica y ejecuta campañas de correo electrónico y SMS, un libro de ventas registra cada pago y el servidor MCP permite que sus propios agentes lo controlen.
+NetSendo es un sistema de ventas autónomo para su empresa. Un equipo de agentes de IA (NetSendo Brain) planifica y ejecuta campañas de correo electrónico y SMS sobre su lista de contactos, y el panel empieza por el dinero: ingresos, ventas, reembolsos y la campaña detrás de cada pago. Con un botón conecta las herramientas de otros servicios (alojamiento y correo, asistentes telefónicos, tienda, redes sociales, imágenes y vídeos con IA), y el servidor MCP permite que sus propios agentes controlen NetSendo.
+
+¿No quiere mantener un servidor? [NetSendo Cloud](https://netsendo.com/es/pricing?utm_source=github&utm_medium=readme) ejecuta NetSendo por usted en un servidor en Alemania: instalación, actualizaciones y copia de seguridad diaria. Desde 39 USD netos al mes.
 
 ### Instalación
 

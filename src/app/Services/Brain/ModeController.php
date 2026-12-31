@@ -196,6 +196,10 @@ class ModeController
             $summary .= "{$plan->description}\n\n";
         }
 
+        if ($about = AgentOrchestrator::approvalLines($plan)) {
+            $summary .= "{$about}\n\n";
+        }
+
         // The translation is bold already ("**Steps to execute:**")
         $summary .= __('brain.steps_to_execute') . "\n";
         foreach ($steps as $step) {

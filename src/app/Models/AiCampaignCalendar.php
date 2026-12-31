@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBrainProject;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AiCampaignCalendar extends Model
 {
+    use BelongsToBrainProject;
+
     protected $table = 'ai_campaign_calendar';
 
     protected $fillable = [
@@ -21,6 +24,7 @@ class AiCampaignCalendar extends Model
         'executed_at',
         'ai_goal_id',
         'metadata',
+        'brain_project_id',
     ];
 
     protected $casts = [
@@ -28,6 +32,7 @@ class AiCampaignCalendar extends Model
         'planned_date' => 'date',
         'executed_at' => 'datetime',
         'metadata' => 'array',
+        'brain_project_id' => 'integer',
     ];
 
     // --- Scopes ---

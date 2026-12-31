@@ -240,6 +240,49 @@ class PlanLoginTest extends TestCase
         Http::assertSentCount(3);
     }
 
+    public function test_the_first_connection_moves_every_brain_model_setting_to_the_plan(): void
+    {
+        $openai = AiIntegration::create(['provider' => 'openai', 'name' => 'OpenAI', 'api_key' => 'sk-test', 'default_model' => 'gpt-5.2', 'is_active' => true]);
+        $member = User::factory()->create();
+        foreach ([$this->admin, $member] as $user) {
+            AiBrainSettings::getForUser($user->id)->update([
+                'preferred_integration_id' => $openai->id,
+                'preferred_model' => 'gpt-5.2',
+                'model_routing' => [
+                    'conversation' => ['integration_id' => $openai->id, 'model' => 'gpt-5.2'],
+                    'crm' => ['integration_id' => null, 'model' => 'gpt-5-mini'],
+                ],
+            ]);
+        }
+        $this->assertSame($openai->id, AiBrainSettings::getForUser($this->admin->id)->aiFor('conversation')[0]->id);
+        $access = $this->jwt(['chatgpt_plan_type' => 'pro'], now()->addDay()->getTimestamp());
+        $this->fakeOpenAi($this->approved(), Http::response(['access_token' => $access, 'refresh_token' => 'refresh-new']));
+
+        $this->login()->start($this->admin);
+        $this->travel(6)->seconds();
+        $this->assertSame('connected', $this->login()->poll($this->admin));
+
+        $plan = AiIntegration::chatGptPlan();
+        foreach ([$this->admin, $member] as $user) {
+            $settings = AiBrainSettings::getForUser($user->id);
+            $this->assertSame($plan->id, (int) $settings->preferred_integration_id);
+            $this->assertNull($settings->preferred_model);
+            $this->assertNull($settings->model_routing);
+            foreach (array_keys(AiBrainSettings::MODEL_ROUTING_TASKS) as $task) {
+                [$integration, $model] = $settings->aiFor($task);
+                $this->assertSame($plan->id, $integration->id, $task);
+                $this->assertNull($model, $task);
+            }
+        }
+
+        // What is assigned after the connection is kept
+        $settings = AiBrainSettings::getForUser($this->admin->id);
+        $settings->update(['model_routing' => ['conversation' => ['integration_id' => $openai->id, 'model' => 'gpt-5.2']]]);
+        [$integration, $model] = $settings->fresh()->aiFor('conversation');
+        $this->assertSame($openai->id, $integration->id);
+        $this->assertSame('gpt-5.2', $model);
+    }
+
     public function test_signing_in_again_keeps_the_single_row_and_its_choices(): void
     {
         $plan = $this->plan([
@@ -248,6 +291,8 @@ class PlanLoginTest extends TestCase
             'default_model' => 'gpt-6-luna',
             'is_active' => false,
         ]);
+        $routing = ['conversation' => ['integration_id' => null, 'model' => 'gpt-6-luna']];
+        AiBrainSettings::getForUser($this->admin->id)->update(['preferred_model' => 'gpt-6-luna', 'model_routing' => $routing]);
         $access = $this->jwt(['chatgpt_plan_type' => 'plus'], now()->addDay()->getTimestamp());
         $this->fakeOpenAi($this->approved(), Http::response(['access_token' => $access, 'refresh_token' => 'refresh-new']));
 
@@ -263,6 +308,10 @@ class PlanLoginTest extends TestCase
         $this->assertTrue($stored->is_active);
         $this->assertSame('My plan', $stored->name);
         $this->assertSame('gpt-6-luna', $stored->default_model);
+
+        $settings = AiBrainSettings::getForUser($this->admin->id);
+        $this->assertSame('gpt-6-luna', $settings->preferred_model);
+        $this->assertSame($this->byKey($routing), $this->byKey($settings->model_routing));
     }
 
     public function test_an_attempt_older_than_its_code_is_expired(): void
@@ -274,6 +323,20 @@ class PlanLoginTest extends TestCase
 
         $this->assertSame('expired', $this->login()->poll($this->admin));
         Http::assertSentCount(1);
+    }
+
+    /** MySQL keeps the keys of a JSON object in an order of its own, so the order says nothing. */
+    private function byKey(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+
+        return array_map($this->byKey(...), $value);
     }
 
     /** @return list<string> what as many polls in a row say, each after its interval */

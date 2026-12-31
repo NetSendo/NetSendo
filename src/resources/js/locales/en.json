@@ -1070,6 +1070,59 @@
             "button": "Create",
             "email": "New e-mail message",
             "sms": "New SMS message"
+        },
+        "sales": {
+            "title": "Sales",
+            "see_all": "All sales",
+            "marketing": "Marketing",
+            "tiles": {
+                "label": "Sales figures",
+                "revenue": "Revenue",
+                "count": "Sales",
+                "average": "Average sale",
+                "refunds": "Refunds",
+                "previously": "previously {value}",
+                "refunds_count": "Refunds booked: {count}",
+                "no_refunds": "No refunds",
+                "average_hint": "The sum of sales divided by their number",
+                "open": "Show the entries behind this figure",
+                "other": "revenue {revenue} · sales: {count} · refunds: {refunds}"
+            },
+            "sources": {
+                "title": "Where sales came from",
+                "attributed": "Campaigns and funnels",
+                "attributed_hint": "The buyer clicked a link in your e-mail before buying, or bought in a funnel.",
+                "unattributed": "Not attributed",
+                "unattributed_hint": "No click in an e-mail from NetSendo before the purchase.",
+                "share": "{percent} of revenue",
+                "declared": "Declared, outside revenue",
+                "deals": "Won deals in the CRM: {amount}",
+                "goals": "Purchase goals of funnels: {amount}"
+            },
+            "recent": {
+                "title": "Latest payments",
+                "empty": "No payments in this period.",
+                "columns": {
+                    "buyer": "Buyer",
+                    "product": "Product",
+                    "thanks_to": "Thanks to",
+                    "amount": "Amount",
+                    "when": "When"
+                },
+                "refund": "Refund",
+                "unknown_buyer": "Buyer unknown",
+                "campaign": "Campaign",
+                "funnel": "Funnel"
+            },
+            "invite": {
+                "title": "See what your list earns",
+                "description": "Connect payments and this page starts with money: revenue, the number of sales, refunds and the campaign that brought each sale. Payments for products sold through NetSendo and orders from a connected shop are counted.",
+                "connect_stripe": "Connect Stripe",
+                "other": "Other sources:",
+                "connected_title": "Payments are connected",
+                "connected_description": "The first payment will show up here right after it is paid.",
+                "hide": "Hide"
+            }
         }
     },
     "mailing_lists": {
@@ -3960,31 +4013,30 @@
             "setup_title": "How to connect",
             "steps": {
                 "account": {
-                    "title": "Have a {name} account"
+                    "title": "Have an account with {name}"
                 },
-                "add": {
-                    "title": "Add a connection",
-                    "description": "Open NetSendo Brain → Tools, choose “Add connection” and enter the tool server address given below."
+                "connect": {
+                    "title": "Press “Connect {name}”",
+                    "description": "The button is on this page. NetSendo knows the address of the {name} tool server, so there is nothing to copy or paste."
                 },
                 "sign_in": {
                     "title": "Sign in to {name}",
-                    "description": "NetSendo opens the {name} sign-in page. Confirm the access there, in the same browser."
+                    "description": "NetSendo opens the {name} sign-in page in the same browser. Confirm there the access and what it covers."
                 },
                 "levels": {
                     "title": "Choose the tools",
-                    "description": "Every new tool is off. Give a level to the ones you want to use: reads, changes, sends or irreversible."
+                    "description": "You come back to NetSendo Brain → Tools with the list of tools open. Every new tool is off. Give a level to the ones you want to use: reads, changes, sends or irreversible."
                 }
             },
-            "server_url_label": "{name} tool server address",
             "today_title": "What works in this version",
             "today_text": "You connect the account and give levels to the tools. Brain then uses the ones that are switched on when you ask for something in the panel chat. By default it asks for your approval before it changes, sends or deletes anything. Tools that call or send text messages are not checked against “do not write” marks yet.",
             "connect_button": "Connect {name}",
-            "connect_hint": "Opens NetSendo Brain → Tools with the server address filled in.",
+            "connect_hint": "Opens the {name} sign-in page, where you confirm the access and what it covers.",
             "off_title": "Tool connections are switched off",
             "off_text": "The server administrator switches them on with BRAIN_TOOLS_ENABLED=true (see the guide on Brain tool connections). Only the account owner sees NetSendo Brain → Tools.",
             "requirements_title": "Requirements",
             "requirements": {
-                "account": "A {name} account",
+                "account": "An account with {name}",
                 "gold": "The GOLD plan in NetSendo",
                 "enabled": "Brain tool connections switched on"
             },
@@ -4053,6 +4105,84 @@
         "voxiora": {
             "hero_subtitle": "An AI receptionist for business phones that NetSendo Brain can get tools for.",
             "hero_description": "Voxiora answers your business phone, books appointments in your calendar, confirms them by SMS and hands the call over to you live. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your account, from reading calls to ordering an outbound call, and you decide what each of them may do. You sign in on the Voxiora page, with no keys to paste."
+        },
+        "gapli": {
+            "hero_subtitle": "Dropshipping on marketplaces and in your own store that NetSendo Brain can get tools for.",
+            "hero_description": "GAPLI is a dropshipping platform for online sellers: you pick products from partner wholesalers, sell them on marketplaces or in your own store, and the wholesaler ships each order straight to the customer. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your seller account, from searching the catalogue to reading orders, and you decide what each of them may do. You sign in on the GAPLI page, with no keys to paste.",
+            "features": {
+                "catalog": {
+                    "title": "Products and wholesalers",
+                    "description": "Search the catalogue, look products up by EAN or SKU and check whether a product can be sold."
+                },
+                "offers": {
+                    "title": "Marketplace offers",
+                    "description": "Check an offer before it is listed, list offers on the marketplaces of your account, end and resume them."
+                },
+                "orders": {
+                    "title": "Orders and settlements",
+                    "description": "List orders and read their details, the sales summary, the wallet and invoices."
+                },
+                "store": {
+                    "title": "Your online store",
+                    "description": "List the store's products, add products to it and read its statistics."
+                }
+            },
+            "features_note": "Which tools you see depends on the permissions, stores and marketplaces you approve when connecting.",
+            "account_step": "A seller account, with the store or the marketplace accounts you want to give access to.",
+            "channels_link": "Sales channels in GAPLI",
+            "api_link": "GAPLI public API"
+        },
+        "social_hub": {
+            "hero_subtitle": "Social media posts and replies that NetSendo Brain can get tools for.",
+            "hero_description": "AI Agent HUB Social Media is the social media part of the AI Agent HUB platform: a calendar of posts written by AI and publishing on Facebook, Instagram, LinkedIn, X, YouTube, TikTok, Pinterest and Google Business Profile. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your account, from planning a post to answering a comment, and you decide what each of them may do. You sign in on the AI Agent HUB page, with no keys to paste.",
+            "features": {
+                "publishing": {
+                    "title": "Posts, Reels and Stories",
+                    "description": "Publish ready posts, Stories and videos, at once or at a set time, on the accounts connected in the HUB."
+                },
+                "calendar": {
+                    "title": "Publication calendar",
+                    "description": "Order a post for a chosen time: the HUB writes the text and prepares the image itself."
+                },
+                "comments": {
+                    "title": "Comments",
+                    "description": "Read the comments under your posts and answer them."
+                },
+                "stats": {
+                    "title": "Statistics",
+                    "description": "Results of posts, figures of the accounts and the best times to publish."
+                }
+            },
+            "features_note": "Which tools you see depends on the permissions you approve when connecting. Publishing and generating use the credits of your AI Agent HUB account.",
+            "account_step": "With the social media accounts you want to publish on connected in it.",
+            "tools_link": "Tools of AI Agent HUB Social Media",
+            "platform_link": "The AI Agent HUB platform"
+        },
+        "higgsfield": {
+            "hero_subtitle": "AI images, animations and videos that NetSendo Brain can get tools for.",
+            "hero_description": "Higgsfield is an AI platform for creating images, videos and sound. It has its own tool server for AI agents: once connected, Brain can create professional graphics, animations and videos, material for your e-mails, campaigns, posts and reels. You decide what each tool may do. You sign in on the Higgsfield page, with no keys to paste.",
+            "features": {
+                "images": {
+                    "title": "Graphics and images",
+                    "description": "Create images from a description or from your own material, for an e-mail, a campaign or a post."
+                },
+                "video": {
+                    "title": "Videos and animations",
+                    "description": "Create short videos and animate images, for reels and adverts."
+                },
+                "editing": {
+                    "title": "Editing",
+                    "description": "Raise the resolution, change the format of the frame and remove the background."
+                },
+                "audio": {
+                    "title": "Voice and sound",
+                    "description": "Generate a voice-over and sound effects."
+                }
+            },
+            "features_note": "Creating uses the credits of your Higgsfield account, so give the tools that create a level at which Brain asks you first. Higgsfield is a separate service with its own terms and prices.",
+            "account_step": "With credits for what Brain is to create.",
+            "video_link": "AI video in Higgsfield",
+            "image_link": "AI images in Higgsfield"
         }
     },
     "mcp": {
@@ -4260,13 +4390,20 @@
             "delete_webhook": "Delete a webhook",
             "test_webhook": "Send a test delivery",
             "regenerate_webhook_secret": "Regenerate the signing secret",
-            "list_brain_conversations": "List conversations with Brain (filter by channel or title)",
+            "list_brain_conversations": "List conversations with Brain (filter by channel, title or project)",
             "get_brain_conversation": "Read a Brain conversation with its messages and plans awaiting a decision",
-            "create_brain_conversation": "Start a new Brain conversation, optionally with a title and first message",
+            "create_brain_conversation": "Start a new Brain conversation, optionally with a title, project and first message",
             "send_brain_message": "Send a message to Brain and get its reply",
-            "update_brain_conversation": "Rename a Brain conversation",
+            "update_brain_conversation": "Rename a Brain conversation or choose its project",
             "delete_brain_conversation": "Delete a Brain conversation with its messages",
-            "decide_brain_plan": "Approve or reject a plan Brain proposed (only with the user's decision)"
+            "decide_brain_plan": "Approve or reject a plan Brain proposed (only with the user's decision)",
+            "list_brain_projects": "List Brain projects",
+            "get_brain_project": "Read one Brain project",
+            "create_brain_project": "Create a Brain project for one of your businesses",
+            "update_brain_project": "Change, archive or restore a Brain project",
+            "get_brain_project_resources": "See a project's lists, mailboxes, products and tool connections",
+            "set_brain_project_resources": "Assign lists, mailboxes, products and tool connections to a project",
+            "delete_brain_project": "Delete a Brain project for good (only with the user's decision)"
         },
         "examples_title": "Example commands",
         "examples": {
@@ -4365,6 +4502,7 @@
                 "limits": "Brain's work counts towards the same limits as your own conversations in ChatGPT.",
                 "connected_title": "Connected",
                 "connected_text": "The ChatGPT plan is connected.",
+                "connected_moved": "Brain now uses the plan for every kind of task. To give a task another provider, assign it in Brain's settings.",
                 "expired_title": "The code has expired",
                 "expired_text": "Get a new code and type it on the OpenAI page.",
                 "failed_title": "Could not sign in",
@@ -6329,6 +6467,7 @@
             "live_webinars": "Live webinars (YouTube)",
             "ai_assistants": "AI assistants with OpenAI, Anthropic, Gemini and Grok (your own keys)",
             "brain_chat": "NetSendo Brain chat (manual mode)",
+            "brain_projects": "Projects in NetSendo Brain: each business with its own knowledge, lists and mailbox",
             "ai_campaigns_3": "Up to 3 AI campaigns (Campaign Architect)",
             "all_integrations": "All integrations: SMTP, Gmail, SendGrid, Stripe, Polar, Tpay, WooCommerce, WordPress, Shopify, calendars, webhooks, n8n",
             "api_mcp": "Public API and MCP server",
@@ -9807,6 +9946,35 @@
                 "reindex_queued": "Re-indexing started in the background",
                 "active": "Active",
                 "content_limit": "Max. {limit} characters"
+            },
+            "nav": "Knowledge base",
+            "subtitle": "What Brain knows about each of your projects.",
+            "open": "Open the knowledge base",
+            "moved": "The knowledge base now has its own entry in the Brain menu. You add knowledge there, in the project it is about.",
+            "of_project": "Knowledge of {name}",
+            "to_project": "Go to the project {name}",
+            "contents": {
+                "title": "Contents",
+                "text": "Knowledge belongs to a project. Choose a project to see its entries and add new ones, or find an entry by its words.",
+                "entries": "Entries: {count}",
+                "more": "and {count} more",
+                "empty": "This project has no knowledge yet. Open it and add the first entry.",
+                "archived": "Archived project. Its entries can be read and moved to another project."
+            },
+            "shared": {
+                "title": "Shared knowledge",
+                "text": "Entries without a project. Brain uses them in every project.",
+                "hint": "Brain uses shared knowledge in every project. Move entries that are about one business to its project: tick them and choose \"Move to project\"."
+            },
+            "search": {
+                "placeholder": "Search all entries",
+                "found": "Entries found: {count}",
+                "first": "The first {shown} of {count} entries found. Add a word to narrow it down."
+            },
+            "no_projects": {
+                "title": "Split your knowledge into projects",
+                "text": "If you run several businesses or brands, create a project for each. Every project then has its own knowledge, and Brain does not mix them.",
+                "open": "Open projects"
             }
         },
         "monitor_label": "Monitor",
@@ -10022,7 +10190,22 @@
             "qs_5": "Once you trust the system — disable dry-run, switch selected agents to full autonomy and watch the Revenue card.",
             "cta_chat": "Open AI Chat",
             "cta_settings": "Configure Brain",
-            "cta_monitor": "Open Monitor"
+            "cta_monitor": "Open Monitor",
+            "projects_title": "Projects",
+            "projects_intro": "A project is one of your separate businesses: its own description and rules, its own knowledge next to the shared one, its own contact lists, mailboxes and products, and the connected tools it uses (GOLD). A project steers Brain, it does not wall it in: when you name a list of another business, Brain uses it, and the plan says so. Every licence plan has projects, with no limit on their number.",
+            "projects_state_title": "Which project a conversation is in",
+            "projects_state_text": "Automatic: Brain recognises the project from what you ask, moves to another one when a message is clearly about it, and tells you. A chosen project: it stays until you change it, and Brain only offers to switch. No project: Brain works on the whole account. The chat shows the state and lets you change it; on Telegram (GOLD) use /project.",
+            "projects_defaults_title": "What Brain takes inside a project",
+            "projects_defaults_text": "It reads the project's description and rules, its knowledge and the shared one, and another project's knowledge when your message names that project. When you name no recipients, it picks only from the project's lists; a project without lists gets no send, and Brain says so. Numbers are the project's. CRM numbers stay those of the whole account and are marked so.",
+            "projects_sender_title": "Which mailbox the mail leaves from",
+            "projects_sender_text": "The sender follows the recipients, not the conversation. When a recipient list has a mailbox of its own, Brain sets none, and the sending chooses from the lists’ mailboxes as it always did. Otherwise, when all the recipient lists belong to one project, Brain takes that project's default mailbox, if it can send that message today. In any other case the mailbox is chosen as it always was. This is about messages Brain writes; campaigns you create and send yourself do not change.",
+            "projects_limit_title": "The weekly send limit",
+            "projects_limit_text": "The one number from Brain's settings counts separately for the lists of each project, and separately for the lists of no project. Campaigns you send yourself count too. A campaign to lists of two projects counts in both, and Brain does not send it when either is full.",
+            "projects_work_title": "Background work (GOLD)",
+            "projects_work_text": "With background work on in the Monitor, two kinds of switch decide what Brain does on its own. “General work on the whole account” covers the whole account except the lists of projects that work by themselves, so it can also write to the lists of a project whose switch is off. “Brain works by itself” on a project makes Brain look for things to do for that project; it is off at first, and each one switched on adds AI cost. With a project’s switch off, its goals and the campaigns already planned for it still go on. With both off, Brain does what you ask and carries on goals and planned campaigns. Goals and planned campaigns follow the work mode: in Full autonomy they are carried out; in Semi-auto the next step of a goal waits for your approval, and a planned campaign that falls due is marked as waiting and is not sent; in Manual neither goes out. One report has a part for each project that works by itself.",
+            "projects_results_title": "Where the results show",
+            "projects_results_text": "A project's card and page show its revenue of the last 30 days and this week's sends against the limit; the page also shows the number of sales, the goals and the last plans. The Monitor can be narrowed to one project. A sale goes to the project of the product sold, otherwise to that of the campaign's lists. Changing a project's lists or products works past sales out again in the background; deleting a list or product does not move them.",
+            "projects_link": "Open Projects"
         },
         "guide_label": "Guide",
         "approvals": {
@@ -10065,6 +10248,24 @@
         "delete_conversation_title": "Delete this conversation?",
         "delete_conversation_confirm": "The conversation and all its messages will be deleted. This cannot be undone. Plans and goals started in it are kept.",
         "delete_conversation_failed": "The conversation could not be deleted. Try again.",
+        "attachments": {
+            "add": "Add photos or PDFs",
+            "drop_here": "Drop the files here",
+            "remove": "Remove {name}",
+            "uploading": "Uploading…",
+            "pages": "{count} page | {count} pages",
+            "files_count": "{count} file | {count} files",
+            "open_pdf": "Open the PDF in a new tab",
+            "unavailable": "This file is no longer available",
+            "close": "Close",
+            "image_alt": "Photo: {name}",
+            "error_too_many": "Too many files. The limit for one message is {max}.",
+            "error_too_large": "This file is too large. The limit is {limit} MB.",
+            "error_unsupported": "This kind of file cannot be added. You can add JPG, PNG, WebP, GIF or PDF.",
+            "error_unsupported_no_pdf": "This kind of file cannot be added. You can add JPG, PNG, WebP or GIF.",
+            "error_pdf_unavailable": "This installation cannot read PDF files. You can add pictures.",
+            "error_failed": "The file could not be uploaded. Try again."
+        },
         "tools": {
             "nav": "Tools",
             "title": "External tools",
@@ -10116,7 +10317,10 @@
                 "manual_title": "This server needs client details of your own",
                 "manual_text": "In the server's settings, add an application with the return address shown below. The server will then show its ID and sometimes a secret. Enter them here.",
                 "scopes_label": "Permissions to ask the server for",
-                "scopes_hint": "Tick only the ones you need. If you tick none, the server decides how much access to give.",
+                "scopes_hint": "Tick only the ones you need. The server is asked for these and no others.",
+                "scopes_on_server": "You choose what this connection may do on the server's sign-in page.",
+                "limit_scopes": "Ask for fewer permissions",
+                "limit_scopes_hint": "Only needed when the server's page gives you no choice.",
                 "scopes_none": "The server did not list its permissions. You will see them on its sign-in page.",
                 "own_client": "I have my own client details",
                 "own_client_hint": "Only needed when the server asks you to register an application there first.",
@@ -10242,6 +10446,25 @@
                 "tool_error": "The tool answered with an error.",
                 "empty": "The server answered, but sent no content.",
                 "truncated": "The answer was too long and has been shortened."
+            },
+            "services": {
+                "title": "Ready integrations",
+                "text": "Services that NetSendo connects with one button. You sign in on the service's own page; there is no address to paste.",
+                "about": "About this integration",
+                "open_tools": "Open the tools of {name}",
+                "connected_hint": "{name} is connected. Choose which of its tools Brain may use.",
+                "error_hint": "The connection to {name} is not working. Refresh it in the connection list under NetSendo Brain → Tools.",
+                "pending_hint": "Signing in to {name} was not finished.",
+                "needs_reauth_hint": "{name} no longer accepts the stored sign-in.",
+                "texts": {
+                    "aderlo-cloud": "Hosting, mail and domains: mailboxes, DNS records, files and backups.",
+                    "telofia": "AI phone assistant: calls, outbound calling, contacts and the assistant's settings.",
+                    "voxiora": "AI receptionist for business phones: calls, outbound calling, contacts and the assistant's settings.",
+                    "gapli": "Dropshipping: products from wholesalers, marketplace offers, orders and your online store.",
+                    "aiagenthub-social": "Social media: posts, Reels and Stories on a calendar, comments and statistics.",
+                    "higgsfield": "Images, animations and videos for e-mails, campaigns, posts and reels.",
+                    "stripe": "Payments: customers, payments, invoices and subscriptions. On Stripe's page you choose the accounts and the permissions."
+                }
             }
         },
         "operator": {
@@ -10385,6 +10608,200 @@
                 "switched_off": "Work with connected tools is switched off on this server.",
                 "not_owner": "Only the account owner can do this.",
                 "no_licence": "This needs an active GOLD licence."
+            }
+        },
+        "projects": {
+            "nav": "Projects",
+            "title": "Projects",
+            "subtitle": "Your separate businesses, each with its own description, rules and knowledge",
+            "new": "New project",
+            "create": "Create project",
+            "no_description": "No description yet",
+            "empty": {
+                "title": "You have no projects yet",
+                "archived_title": "All your projects are archived",
+                "text": "If you run more than one business, add each as a project. Brain will then know what it sells, to whom and how to write about it."
+            },
+            "counts": {
+                "knowledge": "Knowledge",
+                "lists": "Lists",
+                "mailboxes": "Mailboxes",
+                "offers": "Offer",
+                "tools": "Tools"
+            },
+            "stats": {
+                "revenue": "30 days: {amount}",
+                "sends": "sends {count} of {limit}",
+                "sends_unlimited": "sends {count}",
+                "no_sales": "No sales in the last 30 days"
+            },
+            "results": {
+                "figures": "Results of the project",
+                "revenue": "Revenue, 30 days",
+                "refunds_taken_off": "Sales minus refunds",
+                "sales": "Number of sales, 30 days",
+                "sends": "Sends this week",
+                "limit": "Weekly send limit",
+                "limit_hint": "Set in the settings of Brain",
+                "no_limit": "No limit",
+                "archived": "An archived project has no figures. Press “Bring back” to see them.",
+                "goals": "Active goals",
+                "no_goals": "This project has no active goals.",
+                "goals_in_monitor": "Goals in the Monitor",
+                "progress": "{percent}% done",
+                "plans": "Last plans",
+                "no_plans": "Brain has no plans for this project yet.",
+                "plans_in_monitor": "Plans in the Monitor",
+                "plan_status": {
+                    "draft": "Draft",
+                    "pending_approval": "Waits for approval",
+                    "approved": "Approved",
+                    "executing": "Running",
+                    "completed": "Done",
+                    "failed": "Failed",
+                    "cancelled": "Cancelled"
+                },
+                "goal_added": "Goal added to the project.",
+                "new_goal": "New goal of {name}",
+                "goal_note": "Brain works on the goal with this project's lists and knowledge."
+            },
+            "autonomous": {
+                "title": "Background work",
+                "label": "Brain works by itself",
+                "hint": "When this is on, Brain looks for things to do for this project on its own. When it is off and background work is on (GOLD), the project’s goals and planned campaigns still go on in your work mode, and while “General work on the whole account” is on, Brain may write to its lists.",
+                "locked": "Brain working by itself is part of GOLD. Everything else in projects works without it."
+            },
+            "archived": {
+                "title": "Archived",
+                "restore": "Bring back",
+                "notice_title": "This project is archived",
+                "notice_text": "Brain does not recognise it in conversations and does not work on it in the background. Its data is kept."
+            },
+            "tabs": {
+                "label": "Parts of the project",
+                "profile": "Description and rules",
+                "knowledge": "Knowledge",
+                "resources": "Lists and mailboxes",
+                "offer": "Offer",
+                "tools": "Tools",
+                "results": "Work and results"
+            },
+            "form": {
+                "name": "Name",
+                "aliases": "Other names",
+                "aliases_hint": "Domains and other spellings, for example gapli.com. Brain recognises the project by them. Up to {count}, each {min} to {max} characters.",
+                "alias_remove": "Remove {name}",
+                "description": "Description",
+                "description_hint": "What the project sells and to whom.",
+                "rules": "Rules",
+                "rules_hint": "How Brain should write and what it must not do: tone, language, forbidden promises, signature.",
+                "mailbox": "Default mailbox",
+                "mailbox_none": "None",
+                "mailbox_hint": "The mailbox this project sends from.",
+                "brand": "Brand (optional)",
+                "brand_none": "None",
+                "brand_hint": "From the media library. Its logo is shown on the project."
+            },
+            "end": {
+                "title": "Archive or delete",
+                "archive": "Archive",
+                "archive_text": "An archived project is no longer recognised and its goals and background work stop. All data is kept and you can bring the project back.",
+                "delete_text": "A deleted project cannot be brought back."
+            },
+            "delete": {
+                "title": "Delete this project?",
+                "text": "Its description and rules are lost for good. Conversations, plans, goals and sales stay, without a project.",
+                "knowledge": "What to do with the project's knowledge (entries: {count})",
+                "share": "Keep it as shared knowledge",
+                "share_hint": "Brain will use it in every project.",
+                "remove": "Delete it too",
+                "remove_hint": "The entries cannot be brought back.",
+                "submit": "Delete project"
+            },
+            "notes": {
+                "created": "Project {name} created.",
+                "saved": "Project saved.",
+                "archived": "Project archived.",
+                "restored": "Project brought back."
+            },
+            "failures": {
+                "gone": "This project no longer exists. Reload the page."
+            },
+            "project": "Project",
+            "knowledge": {
+                "all": "All projects",
+                "shared": "Shared",
+                "shared_hint": "Brain uses shared knowledge in every project.",
+                "archived": "archived",
+                "add_archived": "You cannot add entries to an archived project. Bring it back to add new ones.",
+                "empty_project": "This project has no knowledge of its own yet.",
+                "empty_shared": "There are no shared entries.",
+                "move": "Move to project",
+                "move_target": "Where to move them",
+                "move_choose": "Choose…",
+                "move_submit": "Move",
+                "moving": "Moving...",
+                "moved": "Moved entries: {count}",
+                "retry": "Try again",
+                "gone": "This entry no longer exists. Reload the page."
+            },
+            "chat": {
+                "automatic": "Automatic",
+                "automatic_in": "Automatic · {name}",
+                "none": "No project",
+                "no_project": "no project",
+                "change": "Change",
+                "go_back": "Go back",
+                "switch": "Switch",
+                "conversation_gone": "This conversation no longer exists. Reload the page."
+            },
+            "resources": {
+                "lists": {
+                    "title": "Contact lists",
+                    "hint": "The people this project writes to.",
+                    "empty": "You have no contact lists yet",
+                    "link": "Go to lists"
+                },
+                "mailboxes": {
+                    "title": "Mailboxes",
+                    "hint": "The addresses this project sends from.",
+                    "empty": "You have no mailboxes yet",
+                    "link": "Go to mailboxes"
+                },
+                "offers": {
+                    "title": "Products",
+                    "hint": "What this project sells.",
+                    "empty": "You have no products yet",
+                    "link": "{name} products"
+                },
+                "tools": {
+                    "title": "Connected tools",
+                    "hint": "The tools that serve this project. One tool can serve several projects.",
+                    "empty": "You have no connected tools yet",
+                    "link": "Connect a tool"
+                },
+                "ticked": "Ticked: {count} of {total}",
+                "search": "Search: {what}",
+                "none_found": "Nothing matches your search.",
+                "suggested": "suggested",
+                "default": "default mailbox",
+                "held": "In project {name}",
+                "moves": "Will move here from project {name}",
+                "also": "Also in: {name}",
+                "suggested_note": "We ticked what matches the name of the project. Untick what does not belong to it, then save.",
+                "suggested_offer": "Matching products are ticked in the “Offer” part.",
+                "saved": "Saved."
+            },
+            "plan": {
+                "sender": "Sender",
+                "outside": "Outside the project"
+            },
+            "monitor": {
+                "of_project": "Numbers, tasks, goals, approvals and the log of project {name}. The CRM always counts for the whole account.",
+                "of_none": "The numbers are those of the whole account. Tasks, goals, approvals and the log show only what has no project.",
+                "whole_account": "whole account",
+                "general_work": "General work on the whole account",
+                "general_work_hint": "This covers the whole account except the lists of projects that work by themselves, so Brain may also write to the lists of a project whose switch is off. When you turn it off, Brain looks for work only for projects that work by themselves; goals and planned campaigns still go on."
             }
         }
     },
@@ -10882,6 +11299,80 @@
             "label": "Segment",
             "none": "No segment — everyone on the selected lists",
             "help": "The message goes only to people on the selected lists who are in the segment. The segment is counted at the moment of sending."
+        }
+    },
+    "sales": {
+        "title": "Sales",
+        "subtitle": "The entries behind the figures of the dashboard.",
+        "export": "Export CSV",
+        "search": "Buyer, e-mail or product",
+        "filters": {
+            "label": "Filters of the sales list",
+            "period": "Period",
+            "kind": "Kind",
+            "source": "Source",
+            "attribution": "Attribution",
+            "currency": "Currency",
+            "all_sources": "All sources",
+            "any_attribution": "Any attribution",
+            "all_currencies": "All currencies"
+        },
+        "periods": {
+            "d7": "Last 7 days",
+            "d30": "Last 30 days",
+            "d90": "Last 90 days",
+            "d365": "Last 365 days",
+            "all": "All time"
+        },
+        "kinds": {
+            "money": "Sales and refunds",
+            "sale": "Sales",
+            "refund": "Refunds",
+            "declared": "Declared values"
+        },
+        "kind": {
+            "sale": "Sale",
+            "refund": "Refund",
+            "declared": "Declared"
+        },
+        "attribution": {
+            "attributed": "Campaigns and funnels",
+            "none": "Not attributed"
+        },
+        "sources": {
+            "stripe": "Stripe",
+            "polar": "Polar",
+            "tpay": "Tpay",
+            "woocommerce": "WooCommerce",
+            "shopify": "Shopify",
+            "purchase_webhook": "Purchase webhook",
+            "funnel_goal": "Funnel goal"
+        },
+        "payment": {
+            "one_time": "One-time payment",
+            "subscription_first": "Subscription, first payment",
+            "subscription_renewal": "Subscription renewal"
+        },
+        "columns": {
+            "date": "Date",
+            "buyer": "Buyer",
+            "product": "Product",
+            "source": "Source",
+            "thanks_to": "Attributed to",
+            "amount": "Amount"
+        },
+        "sum": "Sum of the list",
+        "sum_line": "{amount} · entries: {count}",
+        "unknown_buyer": "Buyer unknown",
+        "campaign": "Campaign",
+        "funnel": "Funnel",
+        "provider": "Open at the payment provider",
+        "empty": {
+            "title": "No entry matches",
+            "description": "Change the period or the filters.",
+            "clear": "Clear the filters",
+            "none_title": "No sales yet",
+            "none_description": "Payments for products sold through NetSendo and orders from a connected shop appear here right after they are paid."
         }
     }
 }

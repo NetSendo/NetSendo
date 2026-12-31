@@ -1,0 +1,58 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [128 /zdotaccent /oacute /lslash /cacute /eogonek /sacute /aogonek /zacute /nacute] >> >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 100 >>
+stream
+BT /F1 24 Tf 72 720 Td (Page 1 of the offer) Tj ET
+BT /F1 24 Tf 72 684 Td (ZaÄÅÇÉ gÑÖlÜ jaáà) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 51 >>
+stream
+BT /F1 24 Tf 72 720 Td (Page 2 of the offer) Tj ET
+
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 51 >>
+stream
+BT /F1 24 Tf 72 720 Td (Page 3 of the offer) Tj ET
+
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000357 00000 n 
+0000000483 00000 n 
+0000000634 00000 n 
+0000000760 00000 n 
+0000000861 00000 n 
+0000000987 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1088
+%%EOF

@@ -8,6 +8,10 @@ use App\Models\ContactList;
 use App\Models\CrmContact;
 use App\Models\CrmDeal;
 use App\Models\User;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLists;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * MarketingSalesSkill — World-class email & SMS marketing/sales expertise
@@ -151,7 +155,16 @@ class MarketingSalesSkill
         $now = now();
 
         // 1. Check for contacts without recent campaigns
-        $contactLists = ContactList::where('user_id', $user->id)
+        $projectLists = app(ProjectLists::class);
+        $project = $projectLists->pickingFor($user);
+
+        // What Brain did in one project says nothing about another one, nor about general work
+        $ownHistory = fn (Builder $query) => $project || (CurrentProject::inBackground() && app(ProjectDirectory::class)->hasAny($user->id))
+            ? $query->inProject($project?->id)
+            : $query;
+
+        $picked = $projectLists->defaults($user, 1000);
+        $contactLists = $picked ?? ContactList::where('user_id', $user->id)
             ->withCount('subscribers')
             ->get();
         $totalSubscribers = $contactLists->sum('subscribers_count');
@@ -161,7 +174,7 @@ class MarketingSalesSkill
 
         if ($totalSubscribers > 0) {
             // Check recent campaign activity
-            $recentCampaigns = AiActionPlan::forUser($user->id)
+            $recentCampaigns = $ownHistory(AiActionPlan::forUser($user->id))
                 ->where('agent_type', 'campaign')
                 ->where('created_at', '>=', $now->copy()->subDays(7))
                 ->count();
@@ -169,12 +182,18 @@ class MarketingSalesSkill
             if ($recentCampaigns === 0 && $totalSubscribers >= 10) {
                 // Pick the largest list for targeting
                 $targetList = $contactLists->sortByDesc('subscribers_count')->first();
+                $numbers = ['lists' => $listCount, 'count' => $totalSubscribers];
                 $tasks[] = [
                     'id' => 'suggest_campaign_' . $now->timestamp,
                     'category' => 'promotional_blast',
                     'icon' => '🎯',
                     'title' => __('brain.suggested.campaign_title', ['count' => $totalSubscribers]),
-                    'description' => __('brain.suggested.campaign_desc', ['lists' => $listCount, 'count' => $totalSubscribers]),
+                    // Says whose numbers these are when they are not those of the whole account
+                    'description' => match (true) {
+                        $project !== null => trans_choice('brain.projects.suggested.of_project', $listCount, ['name' => $project->name, ...$numbers]),
+                        $picked !== null => trans_choice('brain.projects.suggested.general', $listCount, $numbers),
+                        default => __('brain.suggested.campaign_desc', $numbers),
+                    },
                     'priority' => 'high',
                     'action' => "Create a professional email campaign about product updates and value highlights. Target list: \"{$targetList->name}\" ({$targetList->subscribers_count} subscribers). Tone: professional and engaging. Goal: re-engage subscribers and drive product interest. Include a compelling subject line and clear CTA.",
                     'agent' => 'campaign',
@@ -188,7 +207,7 @@ class MarketingSalesSkill
             }
 
             // Suggest drip campaign if no automation exists
-            $hasAutomation = AiActionPlan::forUser($user->id)
+            $hasAutomation = $ownHistory(AiActionPlan::forUser($user->id))
                 ->where('agent_type', 'campaign')
                 ->where('intent', 'like', '%drip%')
                 ->exists();
@@ -213,13 +232,14 @@ class MarketingSalesSkill
             }
         }
 
-        // 2. CRM pipeline suggestions
+        // 2. CRM pipeline suggestions. The CRM belongs to no project, so only general work takes them:
+        // else every run of a cycle would do the same follow-ups
         try {
-            $openDeals = CrmDeal::where('user_id', $user->id)
+            $openDeals = $project ? 0 : CrmDeal::where('user_id', $user->id)
                 ->whereNull('closed_at')
                 ->count();
 
-            $hotLeads = CrmContact::where('user_id', $user->id)
+            $hotLeads = $project ? 0 : CrmContact::where('user_id', $user->id)
                 ->where('score', '>=', 50)
                 ->count();
 
@@ -257,8 +277,8 @@ class MarketingSalesSkill
         }
 
         // 3. Suggest analytics if enough history
-        $totalExecutions = AiExecutionLog::forUser($user->id)->count();
-        if ($totalExecutions > 10 && !AiExecutionLog::forUser($user->id)
+        $totalExecutions = $ownHistory(AiExecutionLog::forUser($user->id))->count();
+        if ($totalExecutions > 10 && !$ownHistory(AiExecutionLog::forUser($user->id))
                 ->where('agent_type', 'analytics')
                 ->where('created_at', '>=', $now->copy()->subDays(7))
                 ->exists()) {

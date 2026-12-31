@@ -8,6 +8,7 @@ use App\Services\AI\ChatGptPlan\PlanException;
 use App\Services\AI\ChatGptPlan\PlanModels;
 use App\Services\AI\ChatGptPlan\PlanRefused;
 use App\Services\AI\Contracts\CallsTools;
+use App\Services\AI\PromptImages;
 use App\Services\AI\Tools\ResponsesToolFormat;
 use App\Services\AI\Tools\ToolRequestTimedOut;
 use App\Services\AI\Tools\ToolSpec;
@@ -88,7 +89,7 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
     public function generateTextWithUsage(string $prompt, ?string $model = null, array $options = []): array
     {
         $model = $this->getModel($model);
-        $events = iterator_to_array($this->events($model, self::instructions(), self::prompt($prompt), session: $options['session'] ?? null), false);
+        $events = iterator_to_array($this->events($model, self::instructions(), self::prompt($prompt, $options), session: $options['session'] ?? null), false);
         $this->ensureWhole($events[array_key_last($events)]);
         $turn = ResponsesToolFormat::read($events, $this->integration->usageModel($model));
 
@@ -113,7 +114,7 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
         $events = $this->events(
             $this->getModel($model),
             self::instructions(),
-            self::prompt($prompt),
+            self::prompt($prompt, $options),
             total: (int) config('netsendo.ai.chatgpt_plan.stream_deadline'),
             session: $options['session'] ?? null,
         );
@@ -182,10 +183,10 @@ final class OpenAiChatGptProvider extends BaseProvider implements CallsTools
         return (string) config('netsendo.ai.chatgpt_plan.instructions');
     }
 
-    /** @return list<array{role: string, text: string}> */
-    private static function prompt(string $prompt): array
+    /** @return list<array{role: string, text: string, images: list<array{mime: string, data: string}>}> */
+    private static function prompt(string $prompt, array $options): array
     {
-        return [['role' => 'user', 'text' => $prompt]];
+        return [['role' => 'user', 'text' => $prompt, 'images' => PromptImages::from($options)]];
     }
 
     /** Plain text has no way to say that it was cut off, so it must not pass for a whole answer. */

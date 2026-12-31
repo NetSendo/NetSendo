@@ -143,7 +143,7 @@ class BrainConversationApiTest extends TestCase
         $this->mock(AgentOrchestrator::class, function ($mock) use ($conversation) {
             $mock->shouldReceive('processMessage')
                 ->once()
-                ->with('What next?', Mockery::on(fn ($user) => $user->id === $this->user->id), 'api', $conversation->id, false)
+                ->with('What next?', Mockery::on(fn ($user) => $user->id === $this->user->id), 'api', $conversation->id, false, [], null)
                 ->andReturn(['type' => 'message', 'message' => 'Send the webinar reminder.', 'conversation_id' => $conversation->id]);
         });
 
@@ -169,7 +169,7 @@ class BrainConversationApiTest extends TestCase
         $this->mock(AgentOrchestrator::class, function ($mock) {
             $mock->shouldReceive('processMessage')
                 ->once()
-                ->with('Hi', Mockery::any(), 'web', 999999, false)
+                ->with('Hi', Mockery::any(), 'web', 999999, false, [], null)
                 ->andReturn(['type' => 'message', 'message' => 'Hello']);
         });
 

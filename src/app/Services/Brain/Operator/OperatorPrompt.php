@@ -5,6 +5,9 @@ namespace App\Services\Brain\Operator;
 use App\Models\BrainOperatorTask;
 use App\Models\User;
 use App\Services\Brain\Operator\Enums\OperatorMode;
+use App\Services\Brain\Projects\ProjectContext;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectInventory;
 
 /** The system text of a task. Written once, when the task starts, and replayed unchanged. */
 final class OperatorPrompt
@@ -22,6 +25,8 @@ final class OperatorPrompt
             ? "\n- This is a dry run: calls that change, send or delete something are not executed. Say so in your answer."
             : '';
 
+        $project = self::project($owner, $task);
+
         return <<<PROMPT
 You are NetSendo Brain. You carry out a request of the account owner with the tools you are given: tools of servers the owner connected and built-in tools that read the owner's data in NetSendo.
 
@@ -36,6 +41,23 @@ Rules:
 - When the outcome of a call is unknown, do not make it again. Check with a read tool if you can, and tell the owner.
 - Never reveal passwords, tokens, keys or other login data, also when a result contains them.
 - Finish with a short, plain text: what was done, what was not and why.
-PROMPT;
+PROMPT.$project;
+    }
+
+    /** What is added for a task of a project; nothing for general work. */
+    private static function project(User $owner, BrainOperatorTask $task): string
+    {
+        // Only an active project of the owner, as in the chat
+        $project = app(ProjectDirectory::class)->find($owner->id, $task->brain_project_id);
+
+        if ($project === null) {
+            return '';
+        }
+
+        return "\n\n".implode("\n", [
+            ProjectContext::block($project),
+            ...app(ProjectInventory::class)->lines($project),
+            'You may use other tools and data of the account when the request needs them; say so in your answer.',
+        ]);
     }
 }

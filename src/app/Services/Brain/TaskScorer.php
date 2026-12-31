@@ -7,6 +7,7 @@ use App\Models\AiGoal;
 use App\Models\AiPerformanceSnapshot;
 use App\Models\User;
 use App\Services\Brain\PerformanceLearner;
+use App\Services\Brain\Projects\ProjectLists;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -225,6 +226,7 @@ class TaskScorer
         $agentNames = ['campaign', 'message', 'list', 'crm', 'analytics', 'segmentation', 'research'];
         foreach ($agentNames as $agent) {
             $lastLog = AiExecutionLog::where('user_id', $user->id)
+                ->ofCurrentProject()
                 ->where('agent_type', $agent)
                 ->where('status', 'success')
                 ->orderByDesc('created_at')
@@ -238,6 +240,7 @@ class TaskScorer
         $activeGoals = [];
         try {
             $activeGoals = AiGoal::forUser($user->id)
+                ->ofCurrentProject()
                 ->active()
                 ->get(['title', 'description', 'priority'])
                 ->toArray();
@@ -247,6 +250,7 @@ class TaskScorer
 
         // Recent task executions (last 7 days)
         $recentTasks = AiExecutionLog::where('user_id', $user->id)
+            ->ofCurrentProject()
             ->where('status', 'success')
             ->where('action', 'cron_task')
             ->where('created_at', '>=', now()->subDays(7))
@@ -262,7 +266,7 @@ class TaskScorer
         // Total subscribers for impact calculation
         $totalSubscribers = 0;
         try {
-            $totalSubscribers = \App\Models\Subscriber::where('user_id', $user->id)->count();
+            $totalSubscribers = app(ProjectLists::class)->onProjectLists(\App\Models\Subscriber::where('user_id', $user->id))->count();
         } catch (\Exception $e) {
             // Ignore
         }

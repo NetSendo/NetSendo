@@ -4,6 +4,8 @@ namespace App\Services\AI\Providers;
 
 use App\Services\AI\BaseProvider;
 use App\Services\AI\Contracts\CallsTools;
+use App\Services\AI\PromptImages;
+use App\Services\AI\ProviderError;
 use App\Services\AI\Tools\OpenAiToolFormat;
 use App\Services\AI\Tools\ToolTurn;
 
@@ -66,14 +68,14 @@ class GrokProvider extends BaseProvider implements CallsTools
         $response = $this->makeRequest('post', 'chat/completions', [
             'model' => $this->getModel($model),
             'messages' => [
-                ['role' => 'user', 'content' => $prompt],
+                ['role' => 'user', 'content' => PromptImages::chatContent($prompt, $options)],
             ],
             'max_tokens' => $options['max_tokens'] ?? 65536,
             'temperature' => $options['temperature'] ?? 0.7,
-        ]);
+        ], timeout: PromptImages::timeout($options, 30, 'plain'));
 
         if (!$response['success']) {
-            throw new \Exception('Grok Error: ' . ($response['error'] ?? 'Unknown error'));
+            throw new ProviderError('Grok Error: ' . ($response['error'] ?? 'Unknown error'), $response['status'] ?? null);
         }
 
         return $response['data']['choices'][0]['message']['content'] ?? '';
@@ -84,14 +86,14 @@ class GrokProvider extends BaseProvider implements CallsTools
         $response = $this->makeRequest('post', 'chat/completions', [
             'model' => $this->getModel($model),
             'messages' => [
-                ['role' => 'user', 'content' => $prompt],
+                ['role' => 'user', 'content' => PromptImages::chatContent($prompt, $options)],
             ],
             'max_tokens' => $options['max_tokens'] ?? 65536,
             'temperature' => $options['temperature'] ?? 0.7,
-        ]);
+        ], timeout: PromptImages::timeout($options, 30, 'plain'));
 
         if (!$response['success']) {
-            throw new \Exception('Grok Error: ' . ($response['error'] ?? 'Unknown error'));
+            throw new ProviderError('Grok Error: ' . ($response['error'] ?? 'Unknown error'), $response['status'] ?? null);
         }
 
         $usage = $response['data']['usage'] ?? [];
@@ -100,6 +102,7 @@ class GrokProvider extends BaseProvider implements CallsTools
             'text' => $response['data']['choices'][0]['message']['content'] ?? '',
             'tokens_input' => (int) ($usage['prompt_tokens'] ?? 0),
             'tokens_output' => (int) ($usage['completion_tokens'] ?? 0),
+            'cut' => ($response['data']['choices'][0]['finish_reason'] ?? null) === 'length',
         ];
     }
 
@@ -138,14 +141,14 @@ class GrokProvider extends BaseProvider implements CallsTools
         $data = [
             'model' => $this->getModel($model),
             'messages' => [
-                ['role' => 'user', 'content' => $prompt],
+                ['role' => 'user', 'content' => PromptImages::chatContent($prompt, $options)],
             ],
             'max_tokens' => $options['max_tokens'] ?? 65536,
             'temperature' => $options['temperature'] ?? 0.7,
             'stream' => true,
         ];
 
-        foreach ($this->makeStreamingRequest($url, $data) as $line) {
+        foreach ($this->makeStreamingRequest($url, $data, timeout: PromptImages::timeout($options, 120, 'stream')) as $line) {
             if (!str_starts_with($line, 'data: ')) {
                 continue;
             }

@@ -117,7 +117,8 @@ segmentation: 🎯 Segmentation Agent
 ### 3.1 Frontend — Brain Chat UI (Vue/Inertia) ✅ COMPLETED
 
 - `Brain/Index.vue` — Main chat interface with conversation list, message bubbles, typing indicator, action plan preview, welcome screen with suggestions
-- `Brain/Settings.vue` — Work mode toggle (autonomous/semi-auto/manual), Telegram integration (connect/test/disconnect), Knowledge base CRUD
+- `Brain/Settings.vue` — Work mode toggle (autonomous/semi-auto/manual), Telegram integration (connect/test/disconnect)
+- `Brain/Knowledge.vue` — Knowledge base: the contents of every project, the entries of one project or the shared ones, semantic search settings
 - `BrainPageController.php` — Inertia page controller for `/brain` and `/brain/settings`
 - `Sidebar.vue` — "NetSendo Brain" group added after CRM with AI badge
 - Translations: `brain.*` keys (~65 per locale) added to all 4 locale files

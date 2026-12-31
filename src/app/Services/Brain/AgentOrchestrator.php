@@ -3,6 +3,7 @@
 namespace App\Services\Brain;
 
 use App\Models\AiActionPlan;
+use App\Models\AiActionPlanStep;
 use App\Models\AiBrainActivityLog;
 use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
@@ -11,6 +12,7 @@ use App\Models\AiExecutionLog;
 use App\Models\AiGoal;
 use App\Models\AiIntegration;
 use App\Models\BrainOperatorTask;
+use App\Models\BrainProject;
 use App\Models\User;
 use App\Services\AI\AiService;
 use App\Services\AI\ChatGptPlan\PlanException;
@@ -23,20 +25,36 @@ use App\Services\Brain\Agents\ListAgent;
 use App\Services\Brain\Agents\MessageAgent;
 use App\Services\Brain\Agents\ResearchAgent;
 use App\Services\Brain\Agents\SegmentationAgent;
+use App\Services\Brain\Attachments\AttachmentPayload;
+use App\Services\Brain\Attachments\AttachmentRejected;
+use App\Services\Brain\Attachments\AttachmentStore;
+use App\Services\Brain\Attachments\ConversationFiles;
+use App\Services\Brain\Attachments\FileDescriber;
+use App\Services\Brain\Attachments\PictureAnswer;
+use App\Services\Brain\Attachments\PictureRoute;
+use App\Services\Brain\Attachments\PictureWalk;
 use App\Services\Brain\Operator\CallPresenter;
 use App\Services\Brain\Operator\Enums\CallOutcome;
 use App\Services\Brain\Operator\Enums\TaskStatus;
 use App\Services\Brain\Operator\OperatorAvailability;
 use App\Services\Brain\Operator\OperatorRefused;
 use App\Services\Brain\Operator\OperatorRunner;
+use App\Services\Brain\Projects\CurrentProject;
+use App\Services\Brain\Projects\ProjectContext;
+use App\Services\Brain\Projects\ProjectDecision;
+use App\Services\Brain\Projects\ProjectDirectory;
+use App\Services\Brain\Projects\ProjectLists;
+use App\Services\Brain\Projects\ProjectRecognition;
 use App\Services\Brain\Skills\MarketingSalesSkill;
 use App\Services\Brain\Skills\ResearchSkill;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use App\Services\Brain\SituationAnalyzer;
+use InvalidArgumentException;
 
 class AgentOrchestrator
 {
@@ -59,6 +77,9 @@ class AgentOrchestrator
     /** The conversation the last streamConversation() call resolved or opened. */
     public ?int $streamConversationId = null;
 
+    /** Whether that call has applied the project of the request, so that nobody applies it again. */
+    public bool $streamProjectEntered = false;
+
     public function __construct(
         protected AiService $aiService,
         protected ConversationManager $conversationManager,
@@ -67,6 +88,10 @@ class AgentOrchestrator
         protected GoalPlanner $goalPlanner,
         protected SituationAnalyzer $situationAnalyzer,
         protected OperatorAvailability $operatorAvailability,
+        protected AttachmentStore $attachmentStore,
+        protected AttachmentPayload $attachmentPayload,
+        protected PictureRoute $pictureRoute,
+        protected FileDescriber $fileDescriber,
     ) {
         $this->registerAgents();
     }
@@ -101,6 +126,12 @@ class AgentOrchestrator
     /**
      * Process an incoming message from any channel.
      * This is the main entry point for the Brain.
+     *
+     * @param  array<int, int|string>  $attachmentIds  files of the user to send with the message
+     * @param  int|string|null  $project  the owner's choice for the conversation, as ProjectRecognition::choose()
+     *                                    takes it; null when nothing was chosen
+     *
+     * @throws AttachmentRejected when one of them cannot be sent; nothing is stored then
      */
     public function processMessage(
         string $message,
@@ -108,9 +139,15 @@ class AgentOrchestrator
         string $channel = 'web',
         ?int $conversationId = null,
         bool $forceNew = false,
+        array $attachmentIds = [],
+        int|string|null $project = null,
     ): array {
-        // One message is one task, with its own token limit (TaskTokenBudget)
-        return TaskTokenBudget::run($user, fn () => $this->runMessage($message, $user, $channel, $conversationId, $forceNew));
+        // One message is one task, with its own token limit (TaskTokenBudget). It learns its project
+        // from the conversation, never from what the process did before
+        return CurrentProject::run(null, fn () => TaskTokenBudget::run(
+            $user,
+            fn () => $this->runMessage($message, $user, $channel, $conversationId, $forceNew, $attachmentIds, $project),
+        ));
     }
 
     /**
@@ -122,8 +159,19 @@ class AgentOrchestrator
         string $channel,
         ?int $conversationId,
         bool $forceNew,
+        array $attachmentIds,
+        int|string|null $project,
     ): array {
         $startTime = microtime(true);
+        [$files, $resent] = $this->attachmentStore->forMessage($user, $message, $attachmentIds);
+
+        // Only the way back to the panel was lost
+        if ($resent && $answer = $this->storedAnswer($resent)) {
+            return $answer;
+        }
+
+        $filesOnly = $files->isNotEmpty() && trim($message) === '';
+        $fileLine = $this->attachmentPayload->listLine($files);
         $settings = AiBrainSettings::getForUser($user->id);
 
         // Log brain activity start event for the activity bar
@@ -138,8 +186,10 @@ class AgentOrchestrator
             return ['type' => 'error', 'message' => $this->noModelText($user)];
         }
 
-        // Resolve conversation: specific ID, force new, or auto-find
-        if ($conversationId) {
+        // Resolve conversation: the one of a message sent again, specific ID, force new, or auto-find
+        if ($resent) {
+            $conversation = $resent->conversation;
+        } elseif ($conversationId) {
             $conversation = $this->conversationManager->getConversationById($conversationId, $user->id);
             if (!$conversation) {
                 $conversation = $this->conversationManager->createNewConversation($user, $channel);
@@ -150,8 +200,12 @@ class AgentOrchestrator
             $conversation = $this->conversationManager->getConversation($user, $channel);
         }
 
+        $this->enterProject($conversation, $user, $project);
+
         // Save user message
-        $userMessage = $this->conversationManager->addUserMessage($conversation, $message);
+        $userMessage = $resent ?? $this->saveUserMessage($conversation, $message, $files);
+        // Every path settles the project once, before it reads knowledge or starts any work
+        $decision = null;
 
         try {
             // Step 0: Check if there's a pending agent awaiting user details
@@ -163,6 +217,7 @@ class AgentOrchestrator
                 : null;
 
             if ($stopped !== null) {
+                $decision = $this->settleProject($conversation, $user, $message);
                 $intent = ['intent' => 'operator_stop', 'agent' => self::OPERATOR];
                 $result = $stopped;
             } elseif (!$integration) {
@@ -170,23 +225,34 @@ class AgentOrchestrator
                 return ['type' => 'error', 'message' => $this->noModelText($user)];
             } elseif ($pendingAgent && isset($this->agents[$pendingAgent])) {
                 // User is replying to an info request — route directly to the agent
+                $decision = $this->settleProject($conversation, $user, $message);
                 $pendingIntent = $context['pending_intent'] ?? [];
+                // The files of an earlier message are described in the pending intent already
+                $bringsFiles = $userMessage->attachments()->exists();
                 $pendingIntent['parameters'] = array_merge(
                     $pendingIntent['parameters'] ?? [],
-                    ['user_details' => $message]
+                    ['user_details' => $bringsFiles ? $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user) : $message]
                 );
 
                 // Clear pending state
-                $conversation->update(['context' => array_diff_key($context, ['pending_agent' => '', 'pending_intent' => ''])]);
+                $conversation->update(['context' => array_diff_key($conversation->context ?? [], ['pending_agent' => '', 'pending_intent' => ''])]);
 
                 $knowledgeContext = $this->knowledgeBase->getContext($user, $pendingIntent['task_type'] ?? 'general', query: trim(($pendingIntent['intent'] ?? '') . "\n" . $message));
                 $intent = $pendingIntent;
                 $intent['requires_agent'] = true;
                 $intent['has_user_details'] = true;
                 $result = $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext);
-            } elseif ($repliesToOperator && $this->isBoundForOperator($message, $conversation, $user, $channel)) {
+                $result = $bringsFiles ? $this->withFileNotices($result, $userMessage) : $result;
+            } elseif ($repliesToOperator && $this->isBoundForOperator($message, $conversation, $user, $channel, $fileLine)) {
+                $decision = $this->settleProject($conversation, $user, $message, $this->classified($message, $conversation, $channel, $fileLine));
                 $intent = ['intent' => 'operator_reply', 'agent' => self::OPERATOR];
                 $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
+            } elseif ($filesOnly) {
+                // There are no words to classify
+                $decision = $this->settleProject($conversation, $user, $message);
+                $knowledgeContext = $this->knowledgeBase->getContext($user, 'general')
+                    . $this->goalPlanner->getActiveGoalsContext($user);
+                $result = $this->handleConversation($message, $user, $conversation, $knowledgeContext, $integration, $conversationModel);
             } else {
                 // Step 0.4: Deterministic follow-up detection
                 // Short messages that look like replies to bot questions/proposals
@@ -207,6 +273,7 @@ class AgentOrchestrator
                         $conversation->update(['context' => $ctx]);
                     }
 
+                    $decision = $this->settleProject($conversation, $user, $message);
                     $knowledgeContext = $this->knowledgeBase->getContext($user, 'general', query: $message);
                     $goalsContext = $this->goalPlanner->getActiveGoalsContext($user);
                     if ($goalsContext) {
@@ -221,12 +288,18 @@ class AgentOrchestrator
                     $isSituationAnalysis = $this->isSituationRequest(mb_strtolower($message));
 
                     if ($isSituationAnalysis) {
+                        // The stream, or a reply to the operator, may have classified it already
+                        $decision = $this->settleProject($conversation, $user, $message, $this->classified($message, $conversation, $channel, $fileLine));
                         $result = $this->handleSituationAnalysis($user, $conversation, $settings);
                     } else {
                         // A request for the connected tools is no goal: the agents that work on
                         // goals cannot use them. Without the operator nothing is classified here
-                        $forOperator = $this->operatorAvailability->available($user, $channel)
-                            && $this->isForOperator($this->classifyIntent($message, $conversation, $user, $channel));
+                        $forOperator = false;
+                        if ($this->operatorAvailability->available($user, $channel)) {
+                            $classified = $this->classifyIntent($message, $conversation, $user, $channel, $fileLine);
+                            $decision = $this->settleProject($conversation, $user, $message, $classified);
+                            $forOperator = $this->isForOperator($classified);
+                        }
 
                         // Step 1: Check if this is a high-level goal
                         // Wrapped in try-catch: ai_goals table may not exist if migration hasn't been run
@@ -237,16 +310,21 @@ class AgentOrchestrator
                             // advises, so no goal (with plans to approve) is opened either
                             $goalData = !$forOperator && $settings->autonomyLicensed()
                                 && $settings->effectiveMode() !== ModeController::MODE_MANUAL
-                                ? $this->goalPlanner->isGoalRequest($message, $user)
+                                ? $this->goalPlanner->isGoalRequest($message, $user, app(ProjectRecognition::class)->promptBlock($user, $conversation))
                                 : null;
                         } catch (\Exception $e) {
                             Log::debug('Goal detection skipped (table may not exist)', ['error' => $e->getMessage()]);
                         }
 
                         if ($goalData) {
+                            $decision ??= $this->settleProject($conversation, $user, $message, $goalData);
+
                             try {
                                 // Create persistent goal and decompose
-                                $result = $this->handleGoalRequest($goalData, $user, $conversation);
+                                $result = $this->withFileNotices(
+                                    $this->handleGoalRequest($goalData, $message, $userMessage, $user, $conversation),
+                                    $userMessage,
+                                );
                             } catch (\Exception $e) {
                                 Log::warning('Goal handling failed, falling back to intent classification', ['error' => $e->getMessage()]);
                                 $goalData = null; // Fall through to normal flow
@@ -255,7 +333,10 @@ class AgentOrchestrator
 
                         if (!$goalData) {
                             // Step 2: Classify intent
-                            $intent = $this->classifyIntent($message, $conversation, $user, $channel);
+                            $intent = $this->classifyIntent($message, $conversation, $user, $channel, $fileLine);
+                            $decision ??= $this->settleProject($conversation, $user, $message, $intent);
+                            // Used up: agents and the conversation keep the intent as it was without projects
+                            unset($intent['project_id']);
 
                             if ($this->isForOperator($intent)) {
                                 $result = $this->handleOperatorRequest($message, $userMessage, $user, $conversation);
@@ -274,7 +355,12 @@ class AgentOrchestrator
 
                                 // Step 4: Route to appropriate agent or handle as conversation
                                 if ($intent['requires_agent']) {
-                                    $result = $this->handleAgentRequest($this->withUserRequest($intent, $message), $user, $conversation, $channel, $knowledgeContext);
+                                    $request = $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user);
+                                    $intent['brief'] = $this->withUserRequest($intent, $message . "\n" . $this->fileDescriber->ownDescription())['intent'];
+                                    $result = $this->withFileNotices(
+                                        $this->handleAgentRequest($this->withUserRequest($intent, $request), $user, $conversation, $channel, $knowledgeContext),
+                                        $userMessage,
+                                    );
                                 } else {
                                     $result = $this->handleConversation($message, $user, $conversation, $knowledgeContext, $integration, $conversationModel);
                                 }
@@ -319,6 +405,7 @@ class AgentOrchestrator
                         'agent' => $intent['agent'] ?? null,
                         'work_mode' => $settings->work_mode,
                         'plan_id' => $result['plan_id'] ?? null,
+                        'file_notices' => ($result['notices'] ?? []) ?: null,
                     ], fn ($value) => $value !== null),
                     $result['tokens_input'] ?? 0,
                     $result['tokens_output'] ?? 0,
@@ -329,7 +416,8 @@ class AgentOrchestrator
             // Step 4.5: Auto-set continuation flag when bot proposes actions
             // This ensures follow-up replies route to handleConversation with full history
             // What follows an answer of the operator goes to the operator, so no flag is left for it
-            $this->maybeSetContinuationFlag($conversation, isset($result['operator_task']) ? '' : $result['message']);
+            // Files without a word are always answered with a question, and what is said next is a new request
+            $this->maybeSetContinuationFlag($conversation, $filesOnly || isset($result['operator_task']) ? '' : $result['message']);
 
             // Step 5: Track token usage
             $totalTokens = ($result['tokens_input'] ?? 0) + ($result['tokens_output'] ?? 0);
@@ -339,7 +427,7 @@ class AgentOrchestrator
 
             // Step 6: Auto-generate title for new conversations
             if ($integration && !$conversation->title && $conversation->message_count <= 3) {
-                $this->generateConversationTitle($conversation, $message, $result['message'], $integration);
+                $this->generateConversationTitle($conversation, $filesOnly ? $fileLine : $message, $result['message'], $integration);
             }
 
             // Step 7: Auto-enrich knowledge base (async-friendly, but done inline for now)
@@ -382,9 +470,10 @@ class AgentOrchestrator
             // Add conversation metadata to result
             $result['conversation_id'] = $conversation->id;
             $result['model'] = $modelUsed;
+            $result['notices'] ??= [];
             $result['title'] = $conversation->fresh()->title;
 
-            return $result;
+            return $this->withProject($result, $decision);
 
         } catch (\Exception $e) {
             Log::error('AgentOrchestrator error', [
@@ -410,31 +499,161 @@ class AgentOrchestrator
             };
             $this->conversationManager->addAssistantMessage($conversation, $errorMsg);
 
-            return [
+            return $this->withProject([
                 'type' => 'error',
                 'message' => $errorMsg,
                 'conversation_id' => $conversation->id,
-            ];
+            ], $decision);
         }
+    }
+
+    /** What the request chose comes first; then the task works in the project the conversation has. */
+    protected function enterProject(AiConversation $conversation, User $user, int|string|null $project): void
+    {
+        if ($project !== null) {
+            try {
+                app(ProjectRecognition::class)->choose($conversation, $user, $project);
+            } catch (InvalidArgumentException) {
+                // Archived or deleted since the request was checked: as if nothing was chosen,
+                // because the message still has to be answered
+            }
+        }
+
+        CurrentProject::swap(app(ProjectDirectory::class)->find($user->id, $conversation->brain_project_id));
+    }
+
+    /**
+     * Settle the project of the message and go on in it.
+     *
+     * @param  ?array  $answer  what classifyIntent() or isGoalRequest() returned; only an answer of a model has a project_id
+     */
+    protected function settleProject(AiConversation $conversation, User $user, string $message, ?array $answer = null): ?ProjectDecision
+    {
+        $recognition = app(ProjectRecognition::class);
+        $asked = $answer !== null && array_key_exists('project_id', $answer);
+
+        $decision = $recognition->settle(
+            $conversation,
+            $user,
+            $asked ? $recognition->fromAnswer($user, $answer['project_id']) : null,
+            $asked,
+            $message,
+        );
+        CurrentProject::swap($decision?->project);
+
+        return $decision;
+    }
+
+    protected function withProject(array $result, ?ProjectDecision $decision): array
+    {
+        return $decision === null ? $result : [...$result, 'project' => $decision->toArray()];
+    }
+
+    /**
+     * Saves the message together with its files, or neither.
+     *
+     * @param  Collection<int, \App\Models\BrainAttachment>  $files
+     *
+     * @throws AttachmentRejected when a file was sent or deleted in the meantime
+     */
+    protected function saveUserMessage(AiConversation $conversation, string $message, Collection $files): AiConversationMessage
+    {
+        if ($files->isEmpty()) {
+            return $this->conversationManager->addUserMessage($conversation, $message);
+        }
+
+        return DB::transaction(function () use ($conversation, $message, $files) {
+            $userMessage = $this->conversationManager->addUserMessage($conversation, $message);
+            $this->attachmentStore->attach($files, $userMessage);
+
+            return $userMessage;
+        });
+    }
+
+    /** The answer a message already got, in the shape processMessage() returns; null when it has none. */
+    protected function storedAnswer(AiConversationMessage $question): ?array
+    {
+        $conversation = $question->conversation;
+        $answer = $this->answerTo($question);
+
+        if (!$answer) {
+            return null;
+        }
+
+        $planId = $answer->metadata['plan_id'] ?? null;
+        $plan = $planId
+            ? AiActionPlan::forUser($conversation->user_id)->where('status', 'pending_approval')->whereHas('pendingApproval')->find($planId)
+            : null;
+        $taskId = $answer->metadata['operator_task_id'] ?? null;
+        $task = $taskId ? BrainOperatorTask::where('user_id', $conversation->user_id)->find($taskId) : null;
+
+        return [
+            'type' => $plan ? 'approval_request' : 'message',
+            'message' => $answer->content,
+            'model' => $answer->model_used,
+            'tokens_input' => $answer->tokens_input ?? 0,
+            'tokens_output' => $answer->tokens_output ?? 0,
+            'notices' => $answer->metadata['file_notices'] ?? [],
+            'conversation_id' => $conversation->id,
+            'title' => $conversation->title,
+            ...$planId ? ['plan_id' => $planId] : [],
+            ...$plan ? ['plan' => self::planCard($plan)] : [],
+            ...$task ? ['operator_task' => app(CallPresenter::class)->task($task)] : [],
+        ];
+    }
+
+    protected function answerTo(AiConversationMessage $question): ?AiConversationMessage
+    {
+        return $question->conversation->messages()->where('role', 'assistant')->where('id', '>', $question->id)->reorder('id')->first();
+    }
+
+    /**
+     * Adds what there is to say about the files read for an agent or the operator, also to an
+     * answer that is in the conversation already.
+     */
+    protected function withFileNotices(array $result, AiConversationMessage $userMessage): array
+    {
+        $notices = array_values(array_unique([...$this->fileDescriber->notices(), ...$result['notices'] ?? []]));
+
+        if ($notices === []) {
+            return $result;
+        }
+
+        if (!empty($result['answer_stored']) && $answer = $this->answerTo($userMessage)) {
+            $answer->update(['metadata' => [...$answer->metadata ?? [], 'file_notices' => $notices]]);
+        }
+
+        return ['notices' => $notices] + $result;
     }
 
     /**
      * Classify the user's intent using AI. The operator is offered only when it may work for this
      * user in this channel; without a channel it is not.
+     *
+     * @param  string  $fileLine  names the files of the message; only the model reads it, so that a
+     *                            file name is never taken for the user's words
+     * @return array the intent; with a key project_id, as the model gave it, only when a model has answered
      */
-    public function classifyIntent(string $message, AiConversation $conversation, User $user, string $channel = ''): array
+    public function classifyIntent(string $message, AiConversation $conversation, User $user, string $channel = '', string $fileLine = ''): array
     {
         // The web chat asks once while deciding whether to stream and again in processMessage();
         // the same message in the same conversation gets the same answer without a second AI call
-        $cacheKey = $conversation->id . ':' . $channel . ':' . sha1($message);
-        if (isset($this->intentCache[$cacheKey])) {
-            return $this->intentCache[$cacheKey];
-        }
-
-        return $this->intentCache[$cacheKey] = $this->classifyIntentWithAi($message, $conversation, $user, $this->operatorAvailability->available($user, $channel));
+        return $this->classified($message, $conversation, $channel, $fileLine)
+            ?? $this->intentCache[$this->intentKey($message, $conversation, $channel, $fileLine)] = $this->classifyIntentWithAi($message, $conversation, $user, $this->operatorAvailability->available($user, $channel), $fileLine);
     }
 
-    protected function classifyIntentWithAi(string $message, AiConversation $conversation, User $user, bool $withOperator): array
+    /** The intent of a message that was classified before in this request, or null. */
+    protected function classified(string $message, AiConversation $conversation, string $channel, string $fileLine): ?array
+    {
+        return $this->intentCache[$this->intentKey($message, $conversation, $channel, $fileLine)] ?? null;
+    }
+
+    protected function intentKey(string $message, AiConversation $conversation, string $channel, string $fileLine): string
+    {
+        return $conversation->id . ':' . $channel . ':' . sha1($message . "\n" . $fileLine);
+    }
+
+    protected function classifyIntentWithAi(string $message, AiConversation $conversation, User $user, bool $withOperator, string $fileLine = ''): array
     {
         $settings = AiBrainSettings::getForUser($user->id);
 
@@ -452,8 +671,10 @@ class AgentOrchestrator
 
         // Build intent classification prompt
         $recentContext = $conversation->getRecentMessages(10)
-            ->map(fn($m) => "{$m->role}: {$m->content}")
+            ->load('attachments')
+            ->map(fn($m) => "{$m->role}: {$m->textWithFiles()}")
             ->join("\n");
+        $newMessage = $fileLine === '' ? $message : ltrim("{$message}\n{$fileLine}");
 
         $availableAgents = collect($this->agents)->map(fn(BaseAgent $agent) => [
             'name' => $agent->getName(),
@@ -499,7 +720,7 @@ RECENT CONVERSATION CONTEXT:
 {$recentContext}
 
 NEW USER MESSAGE:
-{$message}
+{$newMessage}
 
 Respond in JSON:
 {
@@ -524,6 +745,11 @@ Examples of follow-up answers: "1 Biznesowy 2 B 3 poniedziałek", "business tone
 NEVER re-classify a follow-up answer as requiring an agent — the conversation handler will use the full history to generate a contextual response.
 PROMPT;
 
+        $projectBlock = app(ProjectRecognition::class)->promptBlock($user, $conversation);
+        if ($projectBlock !== '') {
+            $prompt .= "\n\n" . $projectBlock;
+        }
+
         try {
             $options = ['max_tokens' => 500, 'temperature' => 0.1];
             if ($model) {
@@ -542,6 +768,7 @@ PROMPT;
                     'task_type' => 'general',
                     'confidence' => 0.5,
                     'parameters' => [],
+                    'project_id' => null,
                 ], $parsed);
 
                 if ($withOperator && $intent['agent'] === self::OPERATOR) {
@@ -629,35 +856,37 @@ PROMPT;
             }
         }
 
+        // Only now: a task that is still open takes no new request
+        $instruction = $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user);
         $history = $conversation->getRecentMessages(10)
+            ->load('attachments')
             ->reject(fn (AiConversationMessage $said) => $said->is($userMessage))
-            ->map(fn (AiConversationMessage $said) => ['role' => $said->role, 'content' => $said->content])
+            ->map(fn (AiConversationMessage $said) => ['role' => $said->role, 'content' => $said->textWithFiles()])
             ->values()->all();
 
         $runner = app(OperatorRunner::class);
 
         try {
-            $task = $runner->start($user, $conversation, $message, $history);
+            $task = $runner->start($user, $conversation, $instruction, $history);
         } catch (OperatorRefused $e) {
             $plan = $e->getPrevious();
 
-            return [
+            return $this->withFileNotices([
                 'type' => 'message',
                 'message' => $plan instanceof PlanException
                     ? $plan->speakTo($user, $language)->getMessage()
                     : $this->operatorText("refused.{$e->reason}", 'refused.other', $language),
                 'model' => 'Brain',
-            ];
+            ], $userMessage);
         }
 
         $task = $runner->advance($task, (int) config('netsendo.brain_tools.operator.sync_seconds'));
-        $unfinished = $this->tellUnfinished($task, $conversation, $settings, $language);
 
-        if ($unfinished !== null) {
-            return $unfinished;
-        }
-
-        return $this->tellEnded($task->refresh(), $conversation, $language);
+        return $this->withFileNotices(
+            $this->tellUnfinished($task, $conversation, $settings, $language)
+                ?? $this->tellEnded($task->refresh(), $conversation, $language),
+            $userMessage,
+        );
     }
 
     /** What the runner has said in the conversation about a task that is over. */
@@ -732,7 +961,7 @@ PROMPT;
                 'agent' => self::OPERATOR,
                 'work_mode' => $settings->work_mode,
                 'operator_task_id' => $task->id,
-            ], model: $task->model);
+            ], model: $task->usageModel());
 
             return $this->operatorResult($task, $text);
         });
@@ -744,7 +973,7 @@ PROMPT;
         return [
             'type' => 'message',
             'message' => $text,
-            'model' => $task->model,
+            'model' => $task->usageModel(),
             'operator_task' => app(CallPresenter::class)->task($task),
             // The tokens of a task are charged while it works
             'tokens_charged' => true,
@@ -771,13 +1000,13 @@ PROMPT;
      * Whether a message after one of the operator belongs to it as well. A fixed reply is not
      * classified; what the plain chat would answer stays here, because that has no tools.
      */
-    protected function isBoundForOperator(string $message, AiConversation $conversation, User $user, string $channel): bool
+    protected function isBoundForOperator(string $message, AiConversation $conversation, User $user, string $channel, string $fileLine = ''): bool
     {
         if ($this->isFixedReply($message)) {
             return true;
         }
 
-        $intent = $this->classifyIntent($message, $conversation, $user, $channel);
+        $intent = $this->classifyIntent($message, $conversation, $user, $channel, $fileLine);
 
         return $this->isForOperator($intent)
             || (empty($intent['requires_agent']) && ($intent['task_type'] ?? '') !== 'situation_analysis');
@@ -912,7 +1141,8 @@ PROMPT;
             // Retry once with a simplified prompt approach
             Log::info('First plan attempt failed, retrying with simplified prompt', [
                 'agent' => $agentName,
-                'intent' => $intent['intent'] ?? 'unknown',
+                // Never what was read in files: that is personal data
+                'intent' => Str::limit(FileDescriber::withoutDescription($intent['intent'] ?? 'unknown'), 200),
             ]);
 
             // Add more context from the intent description
@@ -930,7 +1160,7 @@ PROMPT;
                 'type' => 'message',
                 'message' => __('brain.plan_failed_detail', [
                     'agent' => $agent->getLabel(),
-                    'intent' => mb_substr($intentDesc, 0, 100),
+                    'intent' => mb_substr(FileDescriber::withoutDescription($intentDesc), 0, 100),
                 ]),
                 'model' => $agent->takeUsage()['model'],
                 'failed' => true,
@@ -989,7 +1219,10 @@ PROMPT;
     public function executePlan(AiActionPlan $plan, User $user): array
     {
         // A plan run is one task with its own token limit (inside a chat message: part of it)
-        return TaskTokenBudget::run($user, fn () => $this->runPlan($plan, $user));
+        return CurrentProject::runId($plan->brain_project_id, fn () => TaskTokenBudget::run(
+            $user,
+            fn () => $this->runPlan($plan, $user),
+        ), $plan->madeInBackground() ?: null);
     }
 
     /**
@@ -1035,6 +1268,8 @@ PROMPT;
                 $plan->markCompleted($summary);
             }
 
+            $aboutProject = $this->reportAboutProject($plan, $user);
+
             // Log agent completion event
             AiBrainActivityLog::logEvent($user->id, 'agent_complete', $planFailed ? 'failed' : 'completed', $agentName, [
                 'plan_id' => $plan->id,
@@ -1061,7 +1296,7 @@ PROMPT;
 
                 return [
                     'type' => 'execution_result',
-                    'message' => ($result['message'] ?? __('brain.plan_execution_error', ['error' => ''])) . $failureMessage,
+                    'message' => ($result['message'] ?? __('brain.plan_execution_error', ['error' => ''])) . $aboutProject . $failureMessage,
                     'plan_id' => $plan->id,
                     'failed' => true,
                 ];
@@ -1087,7 +1322,7 @@ PROMPT;
 
             return [
                 'type' => 'execution_result',
-                'message' => ($result['message'] ?? __('brain.plan_executed')) . $continuationMessage,
+                'message' => ($result['message'] ?? __('brain.plan_executed')) . $aboutProject . $continuationMessage,
                 'plan_id' => $plan->id,
                 'tokens_input' => $result['tokens_input'] ?? 0,
                 'tokens_output' => $result['tokens_output'] ?? 0,
@@ -1182,19 +1417,126 @@ PROMPT;
     }
 
     /**
-     * The plan as the chat shows it with approve/reject buttons.
+     * The plan as the chat shows it with approve/reject buttons. Every answer that carries the card
+     * gets it here, so the public API of an account without projects never sees their fields.
      */
     public static function planCard(AiActionPlan $plan): array
     {
+        $steps = $plan->steps()->orderBy('step_order')->get();
+
         return [
             'id' => $plan->id,
             'title' => $plan->title,
-            'steps' => $plan->steps()->orderBy('step_order')->get()->map(fn ($step) => [
+            ...app(ProjectDirectory::class)->shownIn(request(), $plan->user_id) ? self::planProject($plan, $steps) : [],
+            'steps' => $steps->map(fn ($step) => [
                 'action' => $step->action_type,
                 'description' => $step->title,
                 'tier' => \App\Services\Brain\Tools\ToolRegistry::tierOf($step->action_type),
             ])->values()->all(),
         ];
+    }
+
+    /**
+     * What a plan shows about projects: its own, also an archived one, the mailbox its mail goes
+     * out from when Brain chose it, and the lists beyond the project.
+     *
+     * @param  iterable<AiActionPlanStep>  $steps  the plan's steps; a caller with many plans has them loaded
+     * @return array{project: ?string, sender: ?string, outside_project: list<string>}
+     */
+    public static function planProject(AiActionPlan $plan, iterable $steps): array
+    {
+        return [
+            'project' => $plan->project?->name,
+            // The plan's expectation counts only until a step could write the real one
+            'sender' => self::senderDecided($steps) ? self::writtenSender($steps) : $plan->plan_data['sender'] ?? null,
+            'outside_project' => array_map(fn (string $label) => ProjectLists::ownerLabel($label), self::outsideLabels($plan, $steps)),
+        ];
+    }
+
+    /**
+     * Whether a step that writes the mailbox has run to its end, also to a failure.
+     *
+     * @param  iterable<AiActionPlanStep>  $steps
+     */
+    private static function senderDecided(iterable $steps): bool
+    {
+        $steps = collect($steps);
+        $firstFailed = $steps->where('status', 'failed')->min('step_order');
+
+        return $steps->contains(fn ($step) => BaseAgent::writesMailbox($step->action_type, $step->config) && match ($step->status) {
+            'completed' => true,
+            // A send after a failed step is skipped (BaseAgent::executeStep) and stored as failed too
+            'failed' => $step->step_order === $firstFailed
+                || \App\Services\Brain\Tools\ToolRegistry::tierOf($step->action_type) !== \App\Services\Brain\Tools\ToolRegistry::TIER_SEND,
+            default => false,
+        });
+    }
+
+    /** @param  iterable<AiActionPlanStep>  $steps */
+    private static function writtenSender(iterable $steps): ?string
+    {
+        return collect($steps)->map(fn ($step) => $step->result['sender'] ?? null)->filter()->unique()->implode(', ') ?: null;
+    }
+
+    /**
+     * @param  iterable<AiActionPlanStep>  $steps
+     * @return list<string> as stored
+     */
+    private static function outsideLabels(AiActionPlan $plan, iterable $steps): array
+    {
+        return collect($plan->plan_data['outside_project'] ?? [])
+            ->concat(collect($steps)->flatMap(fn ($step) => $step->result['outside_project'] ?? []))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /** What the approval and the report say about it; empty when there is nothing to say. */
+    private static function projectLines(?string $sender, array $outside, ?string $locale = null): string
+    {
+        return implode("\n", array_filter([
+            $sender ? __('brain.projects.sender', ['address' => $sender], $locale) : null,
+            $outside ? __('brain.projects.outside', ['lists' => implode(', ', $outside)], $locale) : null,
+        ]));
+    }
+
+    /**
+     * The lines an approval outside the chat has about projects: the plan's own, its sender and the
+     * lists beyond it. Empty when there is nothing to say, and always for an account without projects.
+     */
+    public static function approvalLines(AiActionPlan $plan): string
+    {
+        if (!app(ProjectDirectory::class)->hasAny($plan->user_id)) {
+            return '';
+        }
+
+        $about = self::planProject($plan, $plan->steps()->get());
+
+        return implode("\n", array_filter([
+            $plan->project ? self::projectLine($plan->project) : null,
+            self::projectLines($about['sender'], $about['outside_project']),
+        ]));
+    }
+
+    public static function projectLine(BrainProject $project): string
+    {
+        return __('brain.projects.telegram.listed', ['name' => ProjectContext::printedName($project)]);
+    }
+
+    /** The end of the report of a plan that has run, in the owner's language also on the queue. */
+    private function reportAboutProject(AiActionPlan $plan, User $user): string
+    {
+        $steps = $plan->steps()->get();
+        $sender = self::writtenSender($steps);
+        $labels = self::outsideLabels($plan, $steps);
+
+        if (!$sender && !$labels) {
+            return '';
+        }
+
+        $language = AiBrainSettings::getForUser($user->id)->resolveLanguage($user);
+
+        return "\n\n" . self::projectLines($sender, array_map(fn (string $label) => ProjectLists::ownerLabel($label, $language), $labels), $language);
     }
 
     /**
@@ -1303,10 +1645,14 @@ PROMPT;
      */
     protected function handleGoalRequest(
         array $goalData,
+        string $message,
+        AiConversationMessage $userMessage,
         User $user,
         AiConversation $conversation,
     ): array {
         $settings = AiBrainSettings::getForUser($user->id);
+        // Before the goal is there, because the token limit can stop the read
+        $request = $this->fileDescriber->withFiles($message, $userMessage, $conversation, $user);
 
         // Create persistent goal
         $goal = $this->goalPlanner->createGoal(
@@ -1317,6 +1663,12 @@ PROMPT;
             $goalData['success_criteria'] ?? null,
             $conversation->id,
         );
+
+        // The title and the description say nothing of the files. The goal keeps what was read in
+        // them for its planning and for the agents of its steps, which may start days later
+        if ($request !== $message) {
+            $goal->addContext(AiGoal::REQUEST, $request);
+        }
 
         // Log goal creation
         AiBrainActivityLog::logEvent($user->id, 'goal_created', 'started', null, [
@@ -1337,9 +1689,10 @@ PROMPT;
                 'confidence' => 0.8,
                 'parameters' => ['goal_id' => $goal->id],
             ];
+            $intent['brief'] = $intent['intent'] . "\n" . $this->fileDescriber->ownDescription();
 
             $knowledgeContext = $this->knowledgeBase->getContext($user, $intent['task_type'], query: $intent['intent'] ?? null);
-            return $this->handleAgentRequest($intent, $user, $conversation, 'web', $knowledgeContext);
+            return $this->handleAgentRequest($this->withGoalRequest($intent, $goal), $user, $conversation, 'web', $knowledgeContext);
         }
 
         // Format the goal overview for the user
@@ -1394,6 +1747,16 @@ PROMPT;
         return $result;
     }
 
+    /** Gives the agent the request behind the goal when it came with files, which no step repeats. */
+    protected function withGoalRequest(array $intent, AiGoal $goal): array
+    {
+        if ($request = $goal->requestWithFiles()) {
+            $intent['intent'] .= "\nThis is part of a goal the user asked for with these words and files:\n" . $request;
+        }
+
+        return $intent;
+    }
+
     /**
      * Start one step of a goal's decomposition: the agent plans it, and the agent's mode decides
      * what happens next (advice, a plan waiting for approval, or an immediate run).
@@ -1404,6 +1767,23 @@ PROMPT;
         User $user,
         ?AiConversation $conversation = null,
         string $channel = 'web',
+    ): array {
+        // A goal step is one task with its own token limit
+        return CurrentProject::runId($goal->brain_project_id, fn () => TaskTokenBudget::run(
+            $user,
+            fn () => $this->runGoalStep($goal, $step, $user, $conversation, $channel),
+        ));
+    }
+
+    /**
+     * The work of startGoalStep(), run as one task.
+     */
+    protected function runGoalStep(
+        AiGoal $goal,
+        array $step,
+        User $user,
+        ?AiConversation $conversation,
+        string $channel,
     ): array {
         $agentName = $step['agent'] ?? 'campaign';
         $intentText = $step['intent'] ?? $step['title'] ?? $goal->title;
@@ -1426,15 +1806,13 @@ PROMPT;
             ],
         ];
 
+        $intent = $this->withGoalRequest($intent, $goal);
         $conversation ??= $goal->conversation ?? new AiConversation(['user_id' => $user->id]);
 
-        // A goal step is one task with its own token limit
-        return TaskTokenBudget::run($user, function () use ($intent, $user, $conversation, $channel, $agentName, $intentText) {
-            $knowledgeContext = $this->knowledgeBase->getContext($user, $agentName, query: $intentText);
-            return $this->withTaskLimitNotice(
-                $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext),
-            );
-        });
+        $knowledgeContext = $this->knowledgeBase->getContext($user, $agentName, query: $intentText);
+        return $this->withTaskLimitNotice(
+            $this->handleAgentRequest($intent, $user, $conversation, $channel, $knowledgeContext),
+        );
     }
 
     /**
@@ -1460,7 +1838,7 @@ PROMPT;
             ];
         }
 
-        $messages = $this->conversationManager->buildAiPayload(
+        [$messages, $files] = $this->conversationManager->buildAiPayloadWithFiles(
             $conversation,
             $user,
             $knowledgeContext,
@@ -1468,29 +1846,57 @@ PROMPT;
 
         TaskTokenBudget::ensureAvailable($user->id);
 
-        $ask = fn (AiIntegration $integration, ?string $model) => $this->aiService->getProvider($integration)
-            ->generateTextWithUsage(json_encode($messages), $model, ['max_tokens' => 8000, 'temperature' => 0.7, 'session' => "chat:{$conversation->id}"]);
-        $modelToUse = $preferredModel ?: null;
+        $settings = AiBrainSettings::getForUser($user->id);
+        $answer = PictureAnswer::start($this->pictureRoute, $integration, $preferredModel ?: null, $settings, $files);
+        $result = (new PictureWalk($this->aiService, $settings, $answer))->ask(
+            fn () => json_encode($this->messagesFor($answer, $messages)),
+            $this->chatOptions($conversation),
+        );
 
-        try {
-            $result = $ask($integration, $modelToUse);
-        } catch (PlanException $e) {
-            [$integration, $modelToUse] = $this->aiService->standIn($e, AiBrainSettings::getForUser($user->id)) ?? throw $e;
-            $result = $ask($integration, $modelToUse);
+        if ($result === null) {
+            return [
+                'type' => 'message',
+                'message' => __('brain.attachments.no_model_reads_pictures'),
+                'model' => 'Brain',
+                'notices' => $answer->notices(),
+            ];
         }
-
-        // A provider may have used another model, or name it differently in usage records
-        $actualModel = $result['model']
-            ?? $integration->usageModel($modelToUse ?: ($integration->default_model ?: null))
-            ?? 'unknown';
 
         return [
             'type' => 'message',
             'message' => $result['text'],
-            'model' => $actualModel,
-            'tokens_input' => $result['tokens_input'] ?? 0,
-            'tokens_output' => $result['tokens_output'] ?? 0,
+            'model' => $result['model'],
+            'tokens_input' => $result['tokens_input'],
+            'tokens_output' => $result['tokens_output'],
+            'notices' => $answer->notices(),
         ];
+    }
+
+    /** What the chat asks a model with, on both of its paths, next to the pictures. */
+    protected function chatOptions(AiConversation $conversation): array
+    {
+        return [
+            'max_tokens' => 8000,
+            'temperature' => 0.7,
+            'session' => "chat:{$conversation->id}",
+        ];
+    }
+
+    /**
+     * The messages as they go out: when the pictures stay behind, the model is told so, because the
+     * labels still name them.
+     */
+    protected function messagesFor(PictureAnswer $answer, array $messages): array
+    {
+        if ($answer->picturesDropped()) {
+            $last = array_key_last(array_filter($messages, fn (array $message) => $message['role'] === 'user'));
+
+            if ($last !== null) {
+                $messages[$last]['content'] .= "\n" . ConversationFiles::PICTURES_NOT_SENT;
+            }
+        }
+
+        return $messages;
     }
 
     /**
@@ -1500,7 +1906,11 @@ PROMPT;
      * Non-streamable requests (agent actions) return null — caller should fallback to processMessage().
      *
      * @param callable $onComplete Called with (fullText, metadata) when streaming finishes
+     * @param  array<int, int|string>  $attachmentIds  files of the user to send with the message
+     * @param  int|string|null  $project  as in processMessage()
      * @return \Generator<string>|null Yields text chunks, or null if not streamable
+     *
+     * @throws AttachmentRejected when one of them cannot be sent; no message is stored then
      */
     public function streamConversation(
         string $message,
@@ -1509,9 +1919,41 @@ PROMPT;
         ?int $conversationId = null,
         bool $forceNew = false,
         ?callable $onComplete = null,
+        array $attachmentIds = [],
+        int|string|null $project = null,
+    ): ?\Generator {
+        return CurrentProject::run(null, fn () => $this->openStream(
+            $message, $user, $channel, $conversationId, $forceNew, $onComplete, $attachmentIds, $project,
+        ));
+    }
+
+    /**
+     * The work of streamConversation(), run in the project of the conversation.
+     */
+    protected function openStream(
+        string $message,
+        User $user,
+        string $channel,
+        ?int $conversationId,
+        bool $forceNew,
+        ?callable $onComplete,
+        array $attachmentIds,
+        int|string|null $project,
     ): ?\Generator {
         $startTime = microtime(true);
         $this->streamConversationId = null;
+        $this->streamProjectEntered = false;
+        [$files, $resent] = $this->attachmentStore->forMessage($user, $message, $attachmentIds);
+
+        if ($resent) {
+            // Sent before: processMessage() finds its answer or makes it
+            $this->streamConversationId = $resent->ai_conversation_id;
+
+            return null;
+        }
+
+        $filesOnly = $files->isNotEmpty() && trim($message) === '';
+        $fileLine = $this->attachmentPayload->listLine($files);
         $settings = AiBrainSettings::getForUser($user->id);
         [$integration, $conversationModel] = $this->brainModel($settings, 'conversation');
 
@@ -1533,6 +1975,8 @@ PROMPT;
 
         // When this method returns null the caller continues in this same conversation
         $this->streamConversationId = $conversation->id;
+        $this->enterProject($conversation, $user, $project);
+        $this->streamProjectEntered = true;
 
         // DO NOT save user message here!
         // If this method returns null (non-streamable), the caller falls back to processMessage()
@@ -1553,9 +1997,12 @@ PROMPT;
 
         // Check for deterministic follow-up BEFORE calling AI classifier
         // (same logic as processMessage Step 0.4)
-        $isFollowUp = $this->isFollowUpMessage($message, $conversation);
+        $isFollowUp = !$filesOnly && $this->isFollowUpMessage($message, $conversation);
 
-        if ($isFollowUp) {
+        if ($filesOnly) {
+            // There are no words to classify
+            $intent = ['requires_agent' => false, 'intent' => 'conversation', 'task_type' => 'general'];
+        } elseif ($isFollowUp) {
             Log::debug('Stream: follow-up detected, streaming with full history', [
                 'message' => mb_substr($message, 0, 50),
             ]);
@@ -1577,7 +2024,7 @@ PROMPT;
             ];
         } else {
             // Classify intent using message text
-            $intent = $this->classifyIntent($message, $conversation, $user, $channel);
+            $intent = $this->classifyIntent($message, $conversation, $user, $channel, $fileLine);
 
             // Check for situation_analysis keywords (same pre-check as processMessage)
             if ($this->isSituationRequest(mb_strtolower($message))) {
@@ -1589,42 +2036,75 @@ PROMPT;
             }
         }
 
+        // Only now: processMessage() settles the project of every request handed over to it
+        $decision = $this->settleProject($conversation, $user, $message, $intent);
+
         // Conversation mode — stream it!
         // NOW save the user message (only for successful streaming path)
-        $this->conversationManager->addUserMessage($conversation, $message);
+        $this->saveUserMessage($conversation, $message, $files);
 
         $knowledgeContext = $this->knowledgeBase->getContext($user, $intent['task_type'] ?? 'general', query: $message);
-        $messages = $this->conversationManager->buildAiPayload($conversation, $user, $knowledgeContext);
-        $modelToUse = $conversationModel;
+        [$messages, $conversationFiles] = $this->conversationManager->buildAiPayloadWithFiles($conversation, $user, $knowledgeContext);
+        $answer = PictureAnswer::start($this->pictureRoute, $integration, $conversationModel, $settings, $conversationFiles);
+        $walk = new PictureWalk($this->aiService, $settings, $answer);
+        // For the title: files without a message are named instead
+        $said = $filesOnly ? $fileLine : $message;
 
-        // Return a generator that yields chunks and persists on completion
-        return (function () use (
-            $messages, $modelToUse,
-            $conversation, $user, $message, $settings, $integration,
-            $intent, $startTime, $onComplete
+        // A generator that yields chunks and persists on completion
+        $stream = function () use (
+            $messages, $answer, $walk, $said, $filesOnly,
+            $conversation, $user, $message, $settings,
+            $intent, $startTime, $onComplete, $decision
         ) {
             $fullText = '';
             $streamCompleted = false;
             // The answer is what the ChatGPT plan says about itself
             $planExplained = false;
+            // No model has said anything, so the text is only about the failure
+            $unanswered = false;
+            $notices = [];
+            $sent = $messages;
 
             try {
                 while (!$streamCompleted) {
+                    [$integration, $modelToUse] = [$answer->integration(), $answer->model()];
+                    $sent = $this->messagesFor($answer, $messages);
+                    // Before the text goes out, because the reader may leave at any chunk
+                    $notices = $answer->notices();
                     $actualModel = $integration->usageModel($modelToUse ?: ($integration->default_model ?: null)) ?? 'unknown';
 
                     try {
                         foreach ($this->aiService->getProvider($integration)->generateTextStream(
-                            json_encode($messages),
+                            json_encode($sent),
                             $modelToUse,
-                            ['max_tokens' => 8000, 'temperature' => 0.7, 'session' => "chat:{$conversation->id}"]
+                            [...$this->chatOptions($conversation), 'images' => $answer->images()],
                         ) as $chunk) {
                             $fullText .= $chunk;
                             yield $chunk;
                         }
+
+                        // A connection that times out ends the stream without an error
+                        if (trim($fullText) === '') {
+                            throw new \RuntimeException('The stream ended without any text');
+                        }
+
+                        $answer->answered();
                         $streamCompleted = true;
-                    } catch (PlanException $e) {
+                    } catch (\Exception $e) {
                         // Another provider can begin the answer, but not go on with one half said
-                        [$integration, $modelToUse] = ($fullText === '' ? $this->aiService->standIn($e, $settings) : null) ?? throw $e;
+                        if ($fullText === '' && $walk->asksAgain($e)) {
+                            continue;
+                        }
+
+                        if (!$answer->nothingReadsPictures()) {
+                            throw $answer->failure($e);
+                        }
+
+                        $fullText = __('brain.attachments.no_model_reads_pictures');
+                        $actualModel = 'Brain';
+                        $notices = $answer->notices();
+                        $streamCompleted = true;
+                        yield $fullText;
                     }
                 }
             } catch (\Exception $e) {
@@ -1632,7 +2112,9 @@ PROMPT;
                     'error' => $e->getMessage(),
                     'text_length' => strlen($fullText),
                 ]);
-                if (empty($fullText)) {
+                if (trim($fullText) === '') {
+                    $notices = [];
+                    $unanswered = true;
                     $planExplained = $e instanceof PlanException;
                     $fullText = $planExplained ? $e->speakTo($user)->getMessage() : __('brain.processing_error');
 
@@ -1643,11 +2125,16 @@ PROMPT;
                 }
             } finally {
                 // Estimate tokens for streaming (APIs don't return usage during stream)
-                $estimatedInputTokens = (int) (strlen(json_encode($messages)) / 4);
-                $estimatedOutputTokens = (int) (strlen($fullText) / 4);
+                // A picture is counted by itself, its base64 says nothing about its tokens, and only
+                // when somebody answered. A request every model turned down has used none
+                $refused = $answer->nothingReadsPictures();
+                $pictures = $unanswered || $fullText === '' ? 0 : count($answer->images());
+                $estimatedInputTokens = $refused ? 0 : (int) (strlen(json_encode($sent)) / 4)
+                    + $pictures * (int) config('netsendo.brain_attachments.tokens_per_image');
+                $estimatedOutputTokens = $refused ? 0 : (int) (strlen($fullText) / 4);
 
                 // Always persist — even on disconnect, save what we have
-                if (!empty($fullText)) {
+                if ($fullText !== '') {
                     $this->conversationManager->addAssistantMessage(
                         $conversation,
                         $fullText,
@@ -1657,6 +2144,7 @@ PROMPT;
                             'work_mode' => $settings->work_mode,
                             'streamed' => true,
                             'completed' => $streamCompleted,
+                            ...$notices ? ['file_notices' => $notices] : [],
                         ],
                         $estimatedInputTokens, $estimatedOutputTokens, $actualModel
                     );
@@ -1667,7 +2155,7 @@ PROMPT;
 
                     // Auto-generate title (only on full completion)
                     if ($streamCompleted && !$conversation->title && $conversation->message_count <= 3) {
-                        $this->generateConversationTitle($conversation, $message, $fullText, $integration);
+                        $this->generateConversationTitle($conversation, $said, $fullText, $integration);
                     }
 
                     // Auto-enrich knowledge
@@ -1678,7 +2166,7 @@ PROMPT;
 
                     // Set continuation flag for follow-up detection
                     if ($streamCompleted) {
-                        $this->maybeSetContinuationFlag($conversation, $fullText);
+                        $this->maybeSetContinuationFlag($conversation, $filesOnly ? '' : $fullText);
                     }
                 }
 
@@ -1693,15 +2181,33 @@ PROMPT;
                     $estimatedInputTokens, $estimatedOutputTokens, $actualModel, $durationMs
                 );
 
-                // Notify caller with metadata: after a whole answer, and after what the plan says about
-                // itself, so that the next message goes on in this conversation
-                if (($streamCompleted || $planExplained) && $onComplete) {
-                    $onComplete([
+                // Notify caller with metadata: after a whole answer, and when nobody answered, so that
+                // the next message goes on in this conversation. What the plan says about itself has
+                // gone out as text; the other sentence about a failure has not
+                if (($streamCompleted || $unanswered) && $onComplete) {
+                    $onComplete($this->withProject([
                         'conversation_id' => $conversation->id,
                         ...$streamCompleted ? ['model' => $actualModel] : [],
                         'title' => $conversation->fresh()->title,
-                    ]);
+                        'notices' => $notices,
+                        ...$unanswered && !$planExplained ? ['message' => $fullText] : [],
+                    ], $decision));
                 }
+            }
+        };
+
+        // It is read after this method has returned, when the project set above is gone again
+        $current = CurrentProject::get();
+
+        return (function () use ($stream, $current) {
+            $outer = CurrentProject::swap($current);
+
+            try {
+                // Not kept in a variable: when the reader leaves, the stream has to end, and write
+                // what was said, before the line below
+                yield from $stream();
+            } finally {
+                CurrentProject::swap($outer);
             }
         })();
     }
@@ -1774,6 +2280,11 @@ PROMPT;
             if ($step->description) {
                 $text .= "     ↳ {$step->description}\n";
             }
+        }
+
+        $about = self::planProject($plan, $steps);
+        if ($lines = self::projectLines($about['sender'], $about['outside_project'])) {
+            $text .= "\n{$lines}\n";
         }
 
         $text .= "\n" . __('brain.mode_label', ['mode' => __($this->modeController->getModeLabel($plan->work_mode))]);
@@ -2059,7 +2570,7 @@ PROMPT;
             if (!empty($autoContext['lists'])) {
                 $autoContextStr .= "Available lists:\n";
                 foreach ($autoContext['lists'] as $list) {
-                    $autoContextStr .= "  - {$list['name']} (ID: {$list['id']}, {$list['subscribers_count']} subscribers)\n";
+                    $autoContextStr .= "  - {$list['name']} (ID: {$list['id']}, {$list['subscribers_count']} subscribers)" . ($list['suffix'] ?? '') . "\n";
                 }
             }
             if (!empty($autoContext['recent_topics'])) {
@@ -2155,13 +2666,19 @@ PROMPT;
                 ->orderByDesc('subscribers_count')
                 ->get();
 
+            // Every list is read here, so none of a project's is ever left out
+            $projectLists = app(ProjectLists::class);
+            $lists = $projectLists->arrange($lists, $user);
+
             $context['lists'] = $lists->map(fn($l) => [
                 'id' => $l->id,
                 'name' => $l->name,
                 'subscribers_count' => $l->subscribers_count,
+                // No key at all without projects: agents print these arrays into prompts as JSON
+                ...array_filter(['suffix' => $projectLists->suffix($l)]),
             ])->toArray();
 
-            $context['total_subscribers'] = $lists->sum('subscribers_count');
+            $context['total_subscribers'] = $projectLists->peopleTotal($user, $lists);
         } catch (\Exception $e) {
             $context['lists'] = [];
             $context['total_subscribers'] = 0;
@@ -2170,6 +2687,7 @@ PROMPT;
         // Recent campaign topics to avoid repetition
         try {
             $recentPlans = AiActionPlan::forUser($user->id)
+                ->ofCurrentProject()
                 ->where('agent_type', 'campaign')
                 ->where('created_at', '>=', now()->subDays(14))
                 ->pluck('title')
@@ -2191,6 +2709,11 @@ PROMPT;
                     ->count();
                 $context['total_contacts'] = \App\Models\CrmContact::where('user_id', $user->id)
                     ->count();
+
+                // The CRM belongs to no project. A key of its own, so the names of the counts stay
+                if ($ofCrm = ProjectContext::wholeAccount($user)) {
+                    $context['crm_note'] = "hot_leads, open_deals and total_contacts are CRM numbers{$ofCrm}";
+                }
             } catch (\Exception $e) {
                 // CRM tables may not exist
             }
@@ -2230,6 +2753,10 @@ PROMPT;
                     'trigger' => $r->trigger_event,
                     'active' => $r->is_active,
                 ])->toArray();
+
+                if ($ofAccount = ProjectContext::wholeAccount($user)) {
+                    $context['automations_note'] = "automations are not divided by project{$ofAccount}";
+                }
             } catch (\Exception $e) {
                 // AutomationRule table may not exist
             }
@@ -2238,8 +2765,8 @@ PROMPT;
         // A/B test context
         if (in_array($agentName, ['campaign', 'message', 'analytics'])) {
             try {
-                $runningTests = \App\Models\AbTest::forUser($user->id)->running()->count();
-                $completedTests = \App\Models\AbTest::forUser($user->id)->completed()->count();
+                $runningTests = app(ProjectLists::class)->abTests($user)->running()->count();
+                $completedTests = app(ProjectLists::class)->abTests($user)->completed()->count();
                 $context['ab_tests'] = [
                     'running' => $runningTests,
                     'completed' => $completedTests,

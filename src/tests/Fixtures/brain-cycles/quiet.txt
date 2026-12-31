@@ -1,0 +1,46 @@
+##### MODEL CALLS
+
+
+##### TELEGRAM
+🧠 *Brain CRON Report*
+
+✅ Cycle complete — no high-priority tasks.
+⏰ Next run: ~11:00
+
+=====
+📆 *Brain Weekly Digest*
+
+📧 *Campaigns*: 0 sent | OR: 0% | CTR: 0%
+➡️ 0% vs prev period
+
+👥 *Subscribers*: 0 (+0, -0)
+➡️ Growth: 0%
+
+📊 **Performance Digest**
+
+**Campaigns**: 0 sent | OR: 0% | CTR: 0%
+➡️ Campaigns 0% vs previous period
+➡️ Open rate 0pp change
+
+**Subscribers**: 0 total | +0 new | -0 unsubs
+Net growth: 0
+
+
+##### ACTIVITY
+{"agent_name":null,"brain_project_id":null,"event_type":"cron_run","metadata":{"analysis_summary":null,"eligible_count":0,"goals_created":0,"message":"No eligible tasks found.","suggested_tasks_count":0},"status":"success"}
+{"agent_name":null,"brain_project_id":null,"event_type":"weekly_digest","metadata":{"ai_report":"📊 **Performance Digest**\n\n**Campaigns**: 0 sent | OR: 0% | CTR: 0%\n➡️ Campaigns 0% vs previous period\n➡️ Open rate 0pp change\n\n**Subscribers**: 0 total | +0 new | -0 unsubs\nNet growth: 0","metrics":{"ai_usage":{"errors":0,"executions":0,"plans_completed":0,"plans_created":0,"success":0,"tokens":0},"campaigns":{"click_rate":0,"clicks":0,"open_rate":0,"opens":0,"sent":0},"crm":{"new_contacts":0,"new_deals":0,"open_pipeline_value":0,"total_contacts":0,"won_deals":0,"won_value":0},"subscribers":{"active":0,"bounced":0,"net_growth":0,"new":0,"total":0,"unsubscribed":0}},"period":"week","trends":{"ai_executions":0,"campaigns_sent":0,"click_rate":0,"crm_deals_won":0,"crm_new_contacts":0,"open_rate":0,"subscriber_growth":0,"unsubscribes":0}},"status":"completed"}
+
+##### PLANS
+
+
+##### APPROVALS
+
+
+##### GOALS
+
+
+##### CALENDAR
+
+
+##### SETTINGS
+{"brain_project_id":null,"last_activity_at":null,"last_cron_run_at":"2026-12-28T10:00:00.000000Z"}

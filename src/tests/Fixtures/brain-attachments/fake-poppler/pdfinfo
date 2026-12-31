@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stands in for poppler's pdfinfo: the file name decides what happens
+[ "$1" = "-v" ] && exit 0
+
+for file in "$@"; do :; done
+
+case "${file##*/}" in
+    *password*) echo 'Command Line Error: Incorrect password' >&2; exit 1 ;;
+    *broken*) echo 'Syntax Error: not a PDF file' >&2; exit 1 ;;
+esac
+
+echo 'Pages:           3'
