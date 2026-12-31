@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Security
+
+- **One locked PHP package updated to a release without a published advisory.** The *Dependency Audit* reported a low-severity advisory for `nette/utils` 4.1.6; the lock file now holds 4.1.7. Only `composer.lock` changed; `composer.json` is as it was.
+
 ## [2.18.0] – Sales on the dashboard and integrations with one button - 2026-12-30
 
 **Release date:** 2026-12-30
