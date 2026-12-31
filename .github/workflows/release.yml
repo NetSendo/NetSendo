@@ -40,7 +40,14 @@ jobs:
       # 1) Read version from VERSION file
       - name: Read version
         id: ver
-        run: echo "version=$(cat VERSION | tr -d ' \n\r')" >> $GITHUB_OUTPUT
+        run: |
+          VERSION="$(tr -d ' \n\r' < VERSION)"
+          # An empty or malformed file would tag and publish a release called "v".
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::The VERSION file must hold one version number such as 2.19.0; it holds '$VERSION'."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       # 2) Check if tag already exists (idempotency - skip if already released)
       - name: Check tag exists
