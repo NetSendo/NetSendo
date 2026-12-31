@@ -9,17 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
-### Added
+## [2.19.0] – Stripe in full and phone numbers by country - 2026-12-31
 
-- **The panel shows the "First Thousand" programme while it is open.** An installation without GOLD now sees on the *Licence* page that GOLD costs 0 USD in the programme: it switches on at once for 30 days, and an opinion shared after 3 days keeps it on the installation with no end date. The note also says that the programme comes without priority support, names the regular price and links to the programme rules in the language of the panel. The same note replaces the price in the upgrade box of Campaign Architect and is shown in the dialog that opens on a GOLD feature. The button opens the same order as before.
-  - The panel asks netsendo.com whether the programme takes new installations and keeps the answer for three hours, so after the programme closes a panel shows the offer at most that long. The request carries the NetSendo version and nothing about the installation or its account.
-  - When the programme is closed or not announced, or the website does not answer within three seconds, the panel shows the regular price as before. A failed request is repeated after 15 minutes.
-  - An installation with active GOLD sees no offer and does not ask the website.
-  - Nothing changes in how licences are checked or activated.
-
-### Security
-
-- **One locked PHP package updated to a release without a published advisory.** The *Dependency Audit* reported a low-severity advisory for `nette/utils` 4.1.6; the lock file now holds 4.1.7. Only `composer.lock` changed; `composer.json` is as it was.
+**Release date:** 2026-12-31
 
 ### Added
 
@@ -37,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Default country for phone numbers** (every licence plan). *Profile → Profile Information* has a new field for the account owner: the country of phone numbers that are saved without a country code. Team members use the owner's country and do not see the field. With *Automatic* chosen the country of the owner's time zone is used; when the time zone names no country (UTC, for example), the profile says that texts to numbers without a country code will not be sent until a country is chosen. Translations: en, pl, de, es.
   - An account created on the sign-up page takes the country of the browser's time zone. The account's time zone itself is not changed by this.
   - **For hosted installations:** `php artisan netsendo:bootstrap` takes `--phone-country=PL` (two letters). Without it `--locale=pl` means Poland; every other language leaves the country to the administrator's time zone and profile.
+- **The panel shows the "First Thousand" programme while it is open.** An installation without GOLD now sees on the *Licence* page that GOLD costs 0 USD in the programme: it switches on at once for 30 days, and an opinion shared after 3 days keeps it on the installation with no end date. The note also says that the programme comes without priority support, names the regular price and links to the programme rules in the language of the panel. The same note replaces the price in the upgrade box of Campaign Architect and is shown in the dialog that opens on a GOLD feature. The button opens the same order as before.
+  - The panel asks netsendo.com whether the programme takes new installations and keeps the answer for three hours, so after the programme closes a panel shows the offer at most that long. The request carries the NetSendo version and nothing about the installation or its account.
+  - When the programme is closed or not announced, or the website does not answer within three seconds, the panel shows the regular price as before. A failed request is repeated after 15 minutes.
+  - An installation with active GOLD sees no offer and does not ask the website.
+  - Nothing changes in how licences are checked or activated.
 
 ### Changed
 
@@ -77,6 +74,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - **Not covered:** a queue worker that is killed between the provider's answer and the end of the job (a server restart in that very second) still has its job run again by the queue.
   - **Not tried yet:** nothing was sent through a real Vonage, MessageBird or Plivo account. The answers in the tests have the shape the providers' public documentation gives.
   - Covered by `tests/Feature/SmsSentOnceTest.php`, on a real database queue. Two tests of `tests/Feature/SmsWebhookEventsTest.php` and one of `tests/Feature/ErasureOutsideDatabaseTest.php` that described the old retry now fail before the provider is asked. [`docs/N8N_SMS_IMPLEMENTATION.md`](docs/N8N_SMS_IMPLEMENTATION.md) describes `UNCONFIRMED`.
+
+### Security
+
+- **One locked PHP package updated to a release without a published advisory.** The *Dependency Audit* reported a low-severity advisory for `nette/utils` 4.1.6; the lock file now holds 4.1.7. Only `composer.lock` changed; `composer.json` is as it was.
 
 ## [2.18.0] – Sales on the dashboard and integrations with one button - 2026-12-30
 
