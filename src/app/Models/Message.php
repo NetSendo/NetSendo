@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -230,7 +231,10 @@ class Message extends Model
     }
 
     /**
-     * Emails to drop from the audience.
+     * The list audience of this message: the shared definition (active
+     * memberships, globally active subscribers, the include-side conditions
+     * and the segment), minus the exclusions, limited to the contacts this
+     * channel can address — an e-mail needs an address.
      *
      * Excluded lists alone drop everybody on them. Combined with exclude-side
      * field filters they drop only the people on those lists who also match the
@@ -238,17 +242,25 @@ class Message extends Model
      * with no excluded list at all are applied to the audience itself, so they
      * still never reach beyond this message's own lists.
      *
-     * Returns an empty array when nothing is excluded — callers must not treat
-     * that as "exclude everyone".
+     * A person is excluded by e-mail address; a contact without one (SMS
+     * lists) is excluded as that contact.
      */
-    protected function resolveExcludedEmails(array $includedListIds, array $excludedListIds): array
+    protected function listAudienceQuery(array $includedListIds, array $excludedListIds): Builder
     {
-        return app(SubscriberFieldFilterService::class)->excludedEmails(
-            $includedListIds,
-            $excludedListIds,
-            $this->getExcludeFieldFilters(),
-            $this->exclude_field_filter_match ?? MessageFieldFilter::MATCH_ALL
-        );
+        $filters = app(SubscriberFieldFilterService::class);
+        $excludeFilters = $this->getExcludeFieldFilters();
+        $excludeMatch = $this->exclude_field_filter_match ?? MessageFieldFilter::MATCH_ALL;
+
+        return $filters
+            ->audienceQuery(
+                $includedListIds,
+                $filters->excludedEmails($includedListIds, $excludedListIds, $excludeFilters, $excludeMatch),
+                $this->getIncludeFieldFilters(),
+                $this->include_field_filter_match ?? MessageFieldFilter::MATCH_ALL,
+                $this->segment,
+                $filters->excludedContactIds($includedListIds, $excludedListIds, $excludeFilters, $excludeMatch)
+            )
+            ->addressableBy($this->channel);
     }
 
     /**
@@ -518,30 +530,24 @@ class Message extends Model
 
         // Same audience as getUniqueRecipients() — one query builds both — so
         // the schedule never promises sends the queue will not make.
-        $excludedEmails = $this->resolveExcludedEmails($includedListIds, $excludedListIds);
-
         // Get subscribers with their subscribed_at from pivot
-        $subscribers = app(SubscriberFieldFilterService::class)
-            ->audienceQuery(
-                $includedListIds,
-                $excludedEmails,
-                $this->getIncludeFieldFilters(),
-                $this->include_field_filter_match ?? MessageFieldFilter::MATCH_ALL,
-                $this->segment
-            )
+        $subscribers = $this->listAudienceQuery($includedListIds, $excludedListIds)
             ->with(['contactLists' => function ($query) use ($includedListIds) {
                 $query->whereIn('contact_lists.id', $includedListIds)
                     ->where('contact_list_subscriber.status', 'active');
             }])
             ->get()
-            ->unique('email'); // Deduplicate by email before counting
+            // One person once: by e-mail, or the contact itself when it has none
+            ->unique(fn (Subscriber $subscriber) => $subscriber->audienceKey());
 
-        // Get emails that have already been sent (using email for deduplication)
+        // People who have already been sent the message, by the same key
         $sentEmails = $this->queueEntries()
             ->join('subscribers', 'message_queue_entries.subscriber_id', '=', 'subscribers.id')
             ->where('message_queue_entries.status', MessageQueueEntry::STATUS_SENT)
-            ->pluck('subscribers.email')
+            ->get(['subscribers.id', 'subscribers.email'])
+            ->map(fn ($row) => Subscriber::audienceKeyOf($row->email, $row->id))
             ->unique()
+            ->values()
             ->toArray();
 
         // Emails that have queue entries waiting to be processed (PLANNED or QUEUED)
@@ -556,7 +562,8 @@ class Message extends Model
                 MessageQueueEntry::STATUS_PLANNED,
                 MessageQueueEntry::STATUS_QUEUED
             ])
-            ->pluck('message_queue_entries.scheduled_for', 'subscribers.email')
+            ->get(['subscribers.id', 'subscribers.email', 'message_queue_entries.scheduled_for'])
+            ->mapWithKeys(fn ($row) => [Subscriber::audienceKeyOf($row->email, $row->id) => $row->scheduled_for])
             ->toArray();
 
         $stats = [
@@ -573,11 +580,12 @@ class Message extends Model
 
         foreach ($subscribers as $subscriber) {
             // Skip if already sent (check by email for deduplication)
-            if (in_array($subscriber->email, $sentEmails)) {
+            $person = $subscriber->audienceKey();
+            if (in_array($person, $sentEmails, true)) {
                 continue;
             }
 
-            $isPending = array_key_exists($subscriber->email, $pendingByEmail);
+            $isPending = array_key_exists($person, $pendingByEmail);
 
             // Anchor date = latest active signup among this message's lists.
             // Must match the anchor used when scheduling entries (see
@@ -593,8 +601,8 @@ class Message extends Model
             // Expected send datetime: for pending entries prefer the schedule
             // stored on the queue entry; otherwise derive from subscribed_at
             $expectedSendDateTime = null;
-            if ($isPending && $pendingByEmail[$subscriber->email]) {
-                $expectedSendDateTime = \Carbon\Carbon::parse($pendingByEmail[$subscriber->email]);
+            if ($isPending && $pendingByEmail[$person]) {
+                $expectedSendDateTime = \Carbon\Carbon::parse($pendingByEmail[$person]);
             } elseif ($subscribedAt) {
                 $expectedSendDateTime = $this->calculateExpectedSendAt($subscribedAt, $subscriber);
             }
@@ -861,9 +869,20 @@ class Message extends Model
             return 0;
         }
 
-        return $this->queueEntries()
+        $pending = fn () => $this->queueEntries()
             ->whereIn('subscriber_id', $subscriberIds)
-            ->whereIn('status', [MessageQueueEntry::STATUS_PLANNED, MessageQueueEntry::STATUS_QUEUED])
+            ->whereIn('status', [MessageQueueEntry::STATUS_PLANNED, MessageQueueEntry::STATUS_QUEUED]);
+
+        // An e-mail planned for a contact that has no address (any more): they
+        // did not unsubscribe, and the reason says so
+        $withoutAddress = $this->channel === 'sms' ? 0 : $pending()
+            ->whereIn('subscriber_id', DB::table('subscribers')->select('id')->whereNull('email'))
+            ->update([
+                'status' => MessageQueueEntry::STATUS_SKIPPED,
+                'error_message' => Subscriber::NO_EMAIL_REASON,
+            ]);
+
+        return $withoutAddress + $pending()
             ->whereNotIn('subscriber_id', DB::table('subscribers')
                 ->select('id')
                 ->where('is_active_global', false)
@@ -903,28 +922,15 @@ class Message extends Model
             return collect();
         }
 
-        // Emails dropped by excluded lists and/or exclude-side field filters.
-        // Only list-based recipients can be dropped this way, so a CRM-only
-        // message never pays for the lookup.
-        $excludedEmails = !empty($includedListIds)
-            ? $this->resolveExcludedEmails($includedListIds, $excludedListIds)
-            : [];
-
         // Base query for list-based subscribers: the shared audience definition
         // (active memberships, globally active subscribers, exclusions and the
-        // custom-field conditions). Field conditions apply to the list-based
-        // recipients only — CRM contacts are picked one by one, so an explicit
-        // pick stays a pick.
+        // custom-field conditions). Exclusions and field conditions apply to
+        // the list-based recipients only — CRM contacts are picked one by one,
+        // so an explicit pick stays a pick, and a CRM-only message never pays
+        // for the exclusion lookup.
         $listSubscribers = collect();
         if (!empty($includedListIds)) {
-            $listSubscribers = app(SubscriberFieldFilterService::class)
-                ->audienceQuery(
-                    $includedListIds,
-                    $excludedEmails,
-                    $this->getIncludeFieldFilters(),
-                    $this->include_field_filter_match ?? MessageFieldFilter::MATCH_ALL,
-                    $this->segment
-                )
+            $listSubscribers = $this->listAudienceQuery($includedListIds, $excludedListIds)
                 ->when(!empty($excludedCrmSubscriberIds), function ($query) use ($excludedCrmSubscriberIds) {
                     // Exclude CRM contacts from list recipients
                     $query->whereNotIn('id', $excludedCrmSubscriberIds);
@@ -964,12 +970,17 @@ class Message extends Model
         if (!empty($crmContactSubscriberIds)) {
             $includableCrmIds = array_diff($crmContactSubscriberIds, $excludedCrmSubscriberIds);
             if (!empty($includableCrmIds)) {
-                $crmSubscribers = Subscriber::active()->whereIn('id', $includableCrmIds)->get();
+                $crmSubscribers = Subscriber::active()
+                    ->addressableBy($this->channel)
+                    ->whereIn('id', $includableCrmIds)
+                    ->get();
             }
         }
 
-        // Merge both collections and deduplicate by email
-        return $listSubscribers->merge($crmSubscribers)->unique('email');
+        // Merge both collections and keep each person once: by e-mail, or the
+        // contact itself when it has none (contacts of an SMS list)
+        return $listSubscribers->merge($crmSubscribers)
+            ->unique(fn (Subscriber $subscriber) => $subscriber->audienceKey());
     }
 
     // TODO: Implement tracking models when stats feature is ready

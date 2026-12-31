@@ -97,10 +97,49 @@ class SubscriberFieldFilterService
         $excludeFilters,
         string $match = MessageFieldFilter::MATCH_ALL
     ): array {
+        // A contact without an e-mail is dropped by id (excludedContactIds()).
+        // A NULL in this list would empty the whole audience: SQL finds no
+        // address "NOT IN (NULL, …)".
+        return $this->excludedQuery($includedListIds, $excludedListIds, $excludeFilters, $match)
+            ?->whereNotNull('subscribers.email')
+            ->pluck('email')
+            ->all() ?? [];
+    }
+
+    /**
+     * The contacts without an e-mail that excludedEmails() cannot name: the
+     * same exclusion, for people who are known by their phone number only.
+     *
+     * @param  Collection<int, MessageFieldFilter>|iterable  $excludeFilters
+     * @return array<int, int>
+     */
+    public function excludedContactIds(
+        array $includedListIds,
+        array $excludedListIds,
+        $excludeFilters,
+        string $match = MessageFieldFilter::MATCH_ALL
+    ): array {
+        return $this->excludedQuery($includedListIds, $excludedListIds, $excludeFilters, $match)
+            ?->whereNull('subscribers.email')
+            ->pluck('id')
+            ->all() ?? [];
+    }
+
+    /**
+     * Everybody an exclusion drops, or null when nothing is excluded.
+     *
+     * @param  Collection<int, MessageFieldFilter>|iterable  $excludeFilters
+     */
+    private function excludedQuery(
+        array $includedListIds,
+        array $excludedListIds,
+        $excludeFilters,
+        string $match
+    ): ?Builder {
         $usable = $this->usableFilters($excludeFilters);
 
         if (empty($excludedListIds) && $usable->isEmpty()) {
-            return [];
+            return null;
         }
 
         $scopeListIds = !empty($excludedListIds) ? $excludedListIds : $includedListIds;
@@ -120,7 +159,7 @@ class SubscriberFieldFilterService
             $this->applyFilters($query, $usable, $match);
         }
 
-        return $query->pluck('email')->all();
+        return $query;
     }
 
     /**
@@ -133,14 +172,19 @@ class SubscriberFieldFilterService
      * "Inactive" status of the admin interface, of imports and of the API) is
      * no audience, whatever their memberships still say.
      *
+     * Exclusions come in two parts: addresses (excludedEmails()) and, for the
+     * contacts that have none, the contacts themselves (excludedContactIds()).
+     *
      * @param  Collection<int, MessageFieldFilter>|iterable  $includeFilters
+     * @param  array<int, int>  $excludedContactIds
      */
     public function audienceQuery(
         array $includedListIds,
         array $excludedEmails,
         $includeFilters,
         string $match = MessageFieldFilter::MATCH_ALL,
-        ?\App\Models\Segment $segment = null
+        ?\App\Models\Segment $segment = null,
+        array $excludedContactIds = []
     ): Builder {
         $query = Subscriber::active()->whereHas('contactLists', function ($q) use ($includedListIds) {
             $q->whereIn('contact_lists.id', $includedListIds)
@@ -148,7 +192,16 @@ class SubscriberFieldFilterService
         });
 
         if (!empty($excludedEmails)) {
-            $query->whereNotIn('email', $excludedEmails);
+            // A contact without an e-mail is on nobody's address list. "NOT IN"
+            // alone would drop it all the same: SQL never finds NULL "not in"
+            // a list.
+            $query->where(function ($q) use ($excludedEmails) {
+                $q->whereNull('subscribers.email')->orWhereNotIn('subscribers.email', $excludedEmails);
+            });
+        }
+
+        if (!empty($excludedContactIds)) {
+            $query->whereNotIn('subscribers.id', $excludedContactIds);
         }
 
         $query = $this->applyFilters($query, $includeFilters, $match);
@@ -165,7 +218,10 @@ class SubscriberFieldFilterService
      * How many people a list selection reaches, before and after the filters,
      * so the operator sees what each condition costs them.
      *
-     * Counts distinct emails, matching the deduplication the send path applies.
+     * Counts people the way the send path does for the channel: only contacts
+     * the message can be addressed to (an e-mail needs an address), made
+     * unique like the recipients are (Subscriber::audienceKey()) — distinct
+     * e-mails, plus every contact that has no e-mail.
      *
      * @return array{base: int, total: int, excluded: int}
      */
@@ -176,27 +232,44 @@ class SubscriberFieldFilterService
         string $includeMatch,
         $excludeFilters,
         string $excludeMatch,
-        ?\App\Models\Segment $segment = null
+        ?\App\Models\Segment $segment = null,
+        string $channel = 'email'
     ): array {
         if (empty($includedListIds)) {
             return ['base' => 0, 'total' => 0, 'excluded' => 0];
         }
 
-        $base = $this->audienceQuery($includedListIds, [], [], $includeMatch)
-            ->distinct()
-            ->count('subscribers.email');
+        $base = $this->countPeople(
+            $this->audienceQuery($includedListIds, [], [], $includeMatch)->addressableBy($channel)
+        );
 
         $excludedEmails = $this->excludedEmails($includedListIds, $excludedListIds, $excludeFilters, $excludeMatch);
+        $excludedContactIds = $this->excludedContactIds($includedListIds, $excludedListIds, $excludeFilters, $excludeMatch);
 
-        $total = $this->audienceQuery($includedListIds, $excludedEmails, $includeFilters, $includeMatch, $segment)
-            ->distinct()
-            ->count('subscribers.email');
+        $total = $this->countPeople($this->audienceQuery(
+            $includedListIds,
+            $excludedEmails,
+            $includeFilters,
+            $includeMatch,
+            $segment,
+            $excludedContactIds
+        )->addressableBy($channel));
 
         return [
             'base' => $base,
             'total' => $total,
             'excluded' => max(0, $base - $total),
         ];
+    }
+
+    /**
+     * COUNT(DISTINCT email) leaves out the rows whose e-mail is NULL, so they
+     * are counted one by one.
+     */
+    private function countPeople(Builder $audience): int
+    {
+        return (clone $audience)->distinct()->count('subscribers.email')
+            + (clone $audience)->whereNull('subscribers.email')->count();
     }
 
     /**

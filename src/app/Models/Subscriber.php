@@ -71,6 +71,14 @@ class Subscriber extends Model
      * and an inactive subscriber is left out of every list and CRM audience
      * (SubscriberFieldFilterService::audienceQuery).
      */
+    /**
+     * Why an e-mail is not sent to a contact that has no address. Written to
+     * skipped queue entries and to automation and funnel history. It must not
+     * contain "unsubscri": Brain's PerformanceTracker counts such skips as
+     * unsubscribes.
+     */
+    public const NO_EMAIL_REASON = 'Subscriber has no e-mail address';
+
     public const STATUS_ACTIVE = 'active';
     public const STATUS_INACTIVE = 'inactive';
     public const STATUS_UNSUBSCRIBED = 'unsubscribed';
@@ -130,6 +138,31 @@ class Subscriber extends Model
     }
 
     /**
+     * Contacts a message of the given channel can be addressed to. An e-mail
+     * needs an address; a contact of an SMS list may have none. (An SMS to a
+     * contact without a phone number is refused when it is sent, as before.)
+     */
+    public function scopeAddressableBy($query, ?string $channel)
+    {
+        return $channel === 'sms' ? $query : $query->whereNotNull('subscribers.email');
+    }
+
+    /**
+     * What an audience counts as one person: the e-mail address, or, for a
+     * contact without one, the contact itself. Recipients are made unique by
+     * this key, so contacts without an e-mail never merge into one recipient.
+     */
+    public static function audienceKeyOf(?string $email, int|string $id): string
+    {
+        return $email !== null && $email !== '' ? $email : 'contact:' . $id;
+    }
+
+    public function audienceKey(): string
+    {
+        return static::audienceKeyOf($this->email, $this->id);
+    }
+
+    /**
      * The one status to show for this subscriber.
      *
      * A bounced or unsubscribed `status` wins over the boolean flag: that
@@ -163,6 +196,20 @@ class Subscriber extends Model
     public function isDeliverable(): bool
     {
         return $this->display_status === self::STATUS_ACTIVE;
+    }
+
+    /**
+     * Why an e-mail cannot be sent to this subscriber, or null when it can.
+     * Besides the statuses of isDeliverable(): a contact of an SMS list may
+     * have no e-mail address at all.
+     */
+    public function emailRefusal(): ?string
+    {
+        return match (true) {
+            !$this->isDeliverable() => "Subscriber is {$this->display_status}",
+            blank($this->email) => self::NO_EMAIL_REASON,
+            default => null,
+        };
     }
 
     /**
