@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Security
+
+- **One locked PHP package updated to a release without a published advisory.** The *Dependency Audit* reported a low-severity advisory for `nette/utils` 4.1.6; the lock file now holds 4.1.7. Only `composer.lock` changed; `composer.json` is as it was.
+
 ### Added
 
 - **Default country for phone numbers** (every licence plan). *Profile → Profile Information* has a new field for the account owner: the country of phone numbers that are saved without a country code. Team members use the owner's country and do not see the field. With *Automatic* chosen the country of the owner's time zone is used; when the time zone names no country (UTC, for example), the profile says that texts to numbers without a country code will not be sent until a country is chosen. Translations: en, pl, de, es.
