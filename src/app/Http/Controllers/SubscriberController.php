@@ -226,7 +226,7 @@ class SubscriberController extends Controller
             'status' => 'required|in:active,inactive',
         ]);
 
-        DB::transaction(function () use ($validated, $request, $lists) {
+        $subscriber = DB::transaction(function () use ($validated, $request, $lists) {
             // Check if email was previously suppressed (GDPR forgotten)
             // If so, allow re-subscription and log the consent renewal
             if (!empty($validated['email'])) {
@@ -348,34 +348,27 @@ class SubscriberController extends Controller
                     );
                 }
             }
+
+            return $subscriber;
         });
 
-        // Always dispatch SubscriberSignedUp event for automations
-        $subscriber = Subscriber::where('user_id', auth()->id())
-            ->where('email', $validated['email'] ?? null)
-            ->when(empty($validated['email']), function($q) use ($validated) {
-                // For SMS-only lists, find by phone
-                if (!empty($validated['phone'])) {
-                    return $q->orWhere('phone', $validated['phone']);
-                }
-            })
-            ->first();
+        // Always dispatch SubscriberSignedUp for automations, for the contact
+        // saved above. Looking it up again by e-mail or phone picks the wrong
+        // row once a contact may have no e-mail: every phone-only contact of
+        // the account matches "e-mail is empty", and a bare phone match is not
+        // limited to this account.
+        foreach ($lists as $list) {
+            // Debug: log before dispatching event
+            Log::info('SubscriberController: About to dispatch SubscriberSignedUp', [
+                'subscriber_id' => $subscriber->id,
+                'list_id' => $list->id,
+                'source' => 'manual',
+            ]);
 
-        if ($subscriber) {
-            $lists = ContactList::whereIn('id', $validated['contact_list_ids'])->get();
-            foreach ($lists as $list) {
-                // Debug: log before dispatching event
-                Log::info('SubscriberController: About to dispatch SubscriberSignedUp', [
-                    'subscriber_id' => $subscriber->id,
-                    'list_id' => $list->id,
-                    'source' => 'manual',
-                ]);
+            // Dispatch event for automations
+            event(new SubscriberSignedUp($subscriber, $list, null, 'manual'));
 
-                // Dispatch event for automations
-                event(new SubscriberSignedUp($subscriber, $list, null, 'manual'));
-
-                Log::info('SubscriberController: Event dispatched');
-            }
+            Log::info('SubscriberController: Event dispatched');
         }
 
         return redirect()->route('subscribers.index')
@@ -663,6 +656,8 @@ class SubscriberController extends Controller
                 'language' => $subscriber->language,
                 'timezone' => $subscriber->timezone,
                 'status' => $subscriber->display_status,
+                // The form lists active memberships only; update() counts them all
+                'email_required' => $this->remembersAnEmailList($subscriber),
                 'contact_list_ids' => $subscriber->contactLists->pluck('id'),
                 'custom_fields' => $subscriber->fieldValues->mapWithKeys(fn($val) => [$val->custom_field_id => $val->value]),
             ],
@@ -671,6 +666,16 @@ class SubscriberController extends Controller
             'availableLanguages' => config('netsendo.languages'),
             'timezones' => \DateTimeZone::listIdentifiers(),
         ]);
+    }
+
+    /**
+     * Whether the contact is, or ever was, on a list that is not an SMS list.
+     * An unsubscribed or bounced membership counts: its history is kept under
+     * the address, so the address has to stay.
+     */
+    private function remembersAnEmailList(Subscriber $subscriber): bool
+    {
+        return $subscriber->contactLists()->where('contact_lists.type', '!=', 'sms')->exists();
     }
 
     /**
@@ -711,16 +716,26 @@ class SubscriberController extends Controller
             abort(403);
         }
 
+        // A contact of SMS lists only is reached by phone and may have no
+        // e-mail. Every membership counts, not just the ticked lists: the form
+        // shows active ones only, and an unsubscribed or bounced membership of
+        // an e-mail list keeps its history under the address.
+        $needsEmail = ContactList::whereIn('id', array_filter((array) $request->input('contact_list_ids'), 'is_numeric'))
+                ->where('type', '!=', 'sms')
+                ->exists()
+            || $this->remembersAnEmailList($subscriber);
+
         $validated = $request->validate([
             'email' => [
-                'required', 'email', 'max:255',
+                $needsEmail ? 'required' : 'nullable', 'email', 'max:255',
                 Rule::unique('subscribers')->where(function ($query) {
                     return $query->where('user_id', auth()->id());
                 })->ignore($subscriber->id),
             ],
             'first_name' => 'nullable|string|max:255',
             'last_name' => 'nullable|string|max:255',
-            'phone' => 'nullable|string|max:50',
+            // Without an e-mail the phone number is all that identifies the contact
+            'phone' => 'required_without:email|nullable|string|max:50',
             'gender' => 'nullable|in:male,female,other',
             'language' => 'nullable|string|max:5',
             'timezone' => 'nullable|string|max:64',
@@ -754,7 +769,7 @@ class SubscriberController extends Controller
                 && $subscriber->status !== Subscriber::STATUS_ACTIVE;
 
             $subscriber->update([
-                'email' => $validated['email'],
+                'email' => $validated['email'] ?? null,
                 'first_name' => $validated['first_name'],
                 'last_name' => $validated['last_name'],
                 'phone' => $validated['phone'],
@@ -931,6 +946,14 @@ class SubscriberController extends Controller
      */
     private function performGdprDeletion(Subscriber $subscriber)
     {
+        // The erasure goes by e-mail address throughout: the register of
+        // requests, the blocklist and the cleanup outside the database. A
+        // contact known by phone number only cannot be erased that way yet, so
+        // it is refused whole instead of being erased in part.
+        if (blank($subscriber->email)) {
+            return back()->with('error', 'Ten kontakt nie ma adresu e-mail. Trwałe usunięcie zgodne z RODO działa na razie tylko dla kontaktów z adresem e-mail.');
+        }
+
         // Read now: the erasure deletes the subscriber
         $email = $subscriber->email;
 

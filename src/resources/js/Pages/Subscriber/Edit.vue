@@ -35,8 +35,11 @@ const selectedListTypes = computed(() => {
     return types;
 });
 
-// Dynamic required fields based on selected lists
+// Dynamic required fields based on selected lists. The server also counts
+// the lists this form does not show (an unsubscribed membership of an e-mail
+// list keeps its history under the address): subscriber.email_required.
 const isEmailRequired = computed(() => {
+    if (props.subscriber.email_required) return true;
     if (form.contact_list_ids.length === 0) return false;
     return selectedListTypes.value.has("email");
 });
@@ -50,7 +53,9 @@ const heldStatus = computed(() =>
         : null,
 );
 
+// Without an e-mail the phone number is all that identifies the contact
 const isPhoneRequired = computed(() => {
+    if (!isEmailRequired.value && !form.email) return true;
     if (form.contact_list_ids.length === 0) return false;
     return selectedListTypes.value.has("sms");
 });
