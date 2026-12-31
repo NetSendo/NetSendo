@@ -429,7 +429,7 @@ export async function executeSmsOperations(
 
 ### sms.sent
 
-Wysyłany, gdy dostawca przyjął SMS — z kampanii, autorespondera, API (`SendSmsJob`) i z kroku SMS lejka (`SendFunnelSmsJob`). SMS z kampanii lub API ma `message_id`, SMS z lejka `funnel_step_id`; drugie pole jest `null`. `credits` i `parts` są `null`, jeśli dostawca ich nie podaje.
+Wysyłany, gdy dostawca przyjął SMS — z kampanii, autorespondera, API (`SendSmsJob`) i z kroku SMS lejka (`SendFunnelSmsJob`). SMS z kampanii lub API ma `message_id`, SMS z lejka `funnel_step_id`; drugie pole jest `null`. `credits` i `parts` są `null`, jeśli dostawca ich nie podaje; `provider_message_id` jest `null`, gdy dostawca przyjął SMS, ale nie podał jego identyfikatora.
 
 ```json
 {
@@ -451,7 +451,9 @@ Wysyłany, gdy dostawca przyjął SMS — z kampanii, autorespondera, API (`Send
 
 ### sms.failed
 
-Wysyłany raz, gdy SMS na pewno nie wyjdzie: dostawca go odrzucił albo nie ma numeru, dostawcy lub dziennego limitu — od razu; wyjątek (np. timeout bramki) jest ponawiany i `sms.failed` przychodzi dopiero po ostatniej, trzeciej próbie. `error_code`: kod dostawcy albo `NO_PHONE`, `NO_PROVIDER`, `DAILY_LIMIT`, `EXCEPTION`. `provider` jest `null`, gdy żadnego nie znaleziono.
+Wysyłany raz, gdy SMS nie wyjdzie: dostawca go odrzucił albo nie ma numeru, dostawcy lub dziennego limitu — od razu. Ponawiany jest tylko błąd, który wystąpił, zanim NetSendo zapytało dostawcę (np. chwilowy błąd bazy): wtedy `sms.failed` przychodzi dopiero po ostatniej, trzeciej próbie, z kodem `EXCEPTION`. Od chwili zapytania dostawcy SMS nie jest wysyłany ponownie. `error_code`: kod dostawcy albo `NO_PHONE`, `NO_PROVIDER`, `DAILY_LIMIT`, `EXCEPTION`, `UNCONFIRMED`. `provider` jest `null`, gdy żadnego nie znaleziono.
+
+Kod `UNCONFIRMED` oznacza, że wysyłka przerwała się, zanim NetSendo odczytało odpowiedź dostawcy: nie wiadomo, czy dostawca przyjął SMS, więc **taki SMS mógł dotrzeć do odbiorcy**. NetSendo nie wysyła go drugi raz; czy wyszedł, pokaże panel dostawcy.
 
 ```json
 {

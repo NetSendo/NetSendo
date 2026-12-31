@@ -21,6 +21,10 @@ defineProps({
         type: Object,
         default: () => ({}),
     },
+    phoneCountrySetting: {
+        type: Object,
+        default: () => ({ editable: false, chosen: null, fromTimezone: null, options: [] }),
+    },
 });
 </script>
 
@@ -46,6 +50,7 @@ defineProps({
                         :status="status"
                         :timezones="timezones"
                         :currencies="currencies"
+                        :phone-country-setting="phoneCountrySetting"
                         class="max-w-xl"
                     />
                 </div>

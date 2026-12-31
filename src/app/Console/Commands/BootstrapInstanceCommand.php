@@ -6,6 +6,7 @@ use App\Http\Middleware\DormantMode;
 use App\Models\User;
 use App\Services\LicenseVerificationService;
 use App\Services\PasswordRelayService;
+use App\Services\Phone\PhoneCountry;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -22,6 +23,7 @@ class BootstrapInstanceCommand extends Command
         {--admin-email= : Email of the administrator account (required)}
         {--admin-name= : Name shown in the panel (default: the part of the email before @)}
         {--locale= : Panel language of the administrator: en, pl, de or es}
+        {--phone-country= : Country of phone numbers written without a country code, e.g. PL, DE, BR (default: PL with --locale=pl, otherwise not set)}
         {--license= : Licence key to activate}
         {--domain= : Domain the licence is bound to (default: the host of APP_URL)}
         {--no-password-mail : Do not email the administrator a password}';
@@ -44,6 +46,17 @@ class BootstrapInstanceCommand extends Command
             return self::INVALID;
         }
 
+        $phoneCountry = $this->option('phone-country');
+        if ($phoneCountry !== null && PhoneCountry::normalize($phoneCountry) === null) {
+            $this->error('--phone-country must be a two-letter country code such as PL, DE or BR.');
+
+            return self::INVALID;
+        }
+
+        // A number without a country code is read as a number of this country. Polish is
+        // the language of one country; the other panel languages do not settle it.
+        $phoneCountry = PhoneCountry::normalize($phoneCountry) ?? PhoneCountry::fromLocale($locale);
+
         $admin = User::where('email', $email)->first();
         $created = false;
 
@@ -60,6 +73,7 @@ class BootstrapInstanceCommand extends Command
                 'email' => $email,
                 'password' => Hash::make(Str::password(40)),
                 'locale' => $locale ?? 'en',
+                'settings' => $phoneCountry ? [PhoneCountry::SETTING => $phoneCountry] : null,
             ]);
             $admin->forceFill(['email_verified_at' => now()])->save();
 

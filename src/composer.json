@@ -12,6 +12,7 @@
         "php": "^8.4",
         "bacon/bacon-qr-code": "^3.0",
         "dedoc/scramble": "^0.13.8",
+        "giggsey/libphonenumber-for-php-lite": "^9.0",
         "inertiajs/inertia-laravel": "^3.0",
         "laravel/framework": "^13.40",
         "laravel/mcp": "^1.2",

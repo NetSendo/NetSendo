@@ -4,6 +4,7 @@ namespace App\Services\Sms\Providers;
 
 use App\Services\Erasure\PhoneMatcher;
 use App\Services\Sms\SmsProviderInterface;
+use App\Services\Sms\SmsRecipient;
 use App\Services\Sms\SmsResult;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -16,18 +17,24 @@ class VonageProvider implements SmsProviderInterface
     public function __construct(
         private string $apiKey,
         private string $apiSecret,
-        private ?string $defaultFrom = null
+        private ?string $defaultFrom = null,
+        private ?string $defaultCountry = null
     ) {}
 
     public function send(string $to, string $content, ?string $from = null): SmsResult
     {
         $sender = $from ?? $this->defaultFrom ?? 'NetSendo';
+        $recipient = SmsRecipient::digits($to, $this->defaultCountry);
+
+        if ($recipient === null) {
+            return SmsRecipient::refusal($to, $this->defaultCountry);
+        }
 
         try {
             $response = Http::asForm()->post(self::API_URL, [
                 'api_key' => $this->apiKey,
                 'api_secret' => $this->apiSecret,
-                'to' => $this->normalizePhone($to),
+                'to' => $recipient,
                 'from' => $sender,
                 'text' => $content,
             ]);
@@ -37,8 +44,8 @@ class VonageProvider implements SmsProviderInterface
 
             if (($message['status'] ?? '1') === '0') {
                 return SmsResult::success(
-                    $message['message-id'] ?? null,
-                    [
+                    messageId: $message['message-id'] ?? null,
+                    metadata: [
                         'remaining_balance' => $message['remaining-balance'] ?? null,
                         'message_price' => $message['message-price'] ?? null,
                         'network' => $message['network'] ?? null,
@@ -116,10 +123,5 @@ class VonageProvider implements SmsProviderInterface
     public function getProviderName(): string
     {
         return 'vonage';
-    }
-
-    private function normalizePhone(string $phone): string
-    {
-        return preg_replace('/[^0-9]/', '', $phone);
     }
 }

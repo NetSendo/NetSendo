@@ -217,6 +217,7 @@
     },
     "common": {
         "continue": "Weiter",
+        "phone_no_country_code": "Ohne Ländervorwahl",
         "save": "Speichern",
         "days_unit": "Tage",
         "cancel": "Abbrechen",
@@ -3646,7 +3647,12 @@
             "default_currency": "Standardwährung",
             "default_currency_description": "Währung für die Anzeige von Summen und Berichten im CRM",
             "time_format": "Zeitformat",
-            "time_format_description": "Wählen Sie Ihr bevorzugtes Zeitanzeigeformat"
+            "time_format_description": "Wählen Sie Ihr bevorzugtes Zeitanzeigeformat",
+            "phone_country": "Standardland für Telefonnummern",
+            "phone_country_description": "Eine Telefonnummer ohne Ländervorwahl wird als Nummer aus diesem Land behandelt. Nummern, die mit + oder 00 beginnen, gehen in das Land, das sie selbst angeben.",
+            "phone_country_auto": "Automatisch: nach der Zeitzone ({country})",
+            "phone_country_auto_unknown": "Automatisch: nach der Zeitzone (sie nennt kein Land)",
+            "phone_country_missing": "Es ist kein Land festgelegt. SMS an Nummern ohne Ländervorwahl werden erst gesendet, wenn Sie eines auswählen."
         },
         "password": {
             "title": "Passwort aktualisieren",

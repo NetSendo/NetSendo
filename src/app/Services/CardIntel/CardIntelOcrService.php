@@ -6,6 +6,8 @@ use App\Models\CardIntelScan;
 use App\Models\CardIntelExtraction;
 use App\Services\AI\AiService;
 use App\Models\AiIntegration;
+use App\Services\Phone\PhoneCountry;
+use App\Services\Phone\PhoneNumberNormalizer;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -33,16 +35,17 @@ class CardIntelOcrService
             throw new \Exception("Image file not found: {$scan->file_path}");
         }
 
-        return $this->extractFromImage($imagePath);
+        return $this->extractFromImage($imagePath, PhoneCountry::forUserId($scan->user_id));
     }
 
     /**
      * Extract text and structured fields from an image file.
      *
      * @param string $imagePath Absolute path to the image file
+     * @param string|null $country Country (ISO 3166-1 alpha-2) a phone number without a country code is read with
      * @return array{raw_text: string, fields: array, confidence: array}
      */
-    public function extractFromImage(string $imagePath): array
+    public function extractFromImage(string $imagePath, ?string $country = null): array
     {
         // Get AI integration with vision capability
         $integration = $this->getVisionIntegration();
@@ -64,7 +67,7 @@ class CardIntelOcrService
             $response = $this->callVisionApi($integration, $base64Image, $mimeType, $prompt);
 
             // Parse the response
-            return $this->parseOcrResponse($response);
+            return $this->parseOcrResponse($response, $country);
 
         } catch (\Exception $e) {
             Log::error('CardIntel OCR failed', [
@@ -124,7 +127,7 @@ WAŻNE INSTRUKCJE:
 1. Wydobądź TYLKO informacje widoczne na wizytówce
 2. Dla każdego pola oceń pewność ekstrakcji (0.0-1.0)
 3. Jeśli pole nie jest widoczne lub nieczytelne, ustaw wartość null i confidence 0
-4. Normalizuj numery telefonów (usuń spacje, zostaw +48)
+4. Numer telefonu przepisz tak, jak jest na wizytówce: z prefiksem kraju tylko wtedy, gdy jest wydrukowany, i nie dopisuj własnego
 5. Normalizuj email (małe litery)
 6. Dla NIP/REGON usuń spacje i myślniki
 
@@ -137,7 +140,7 @@ Odpowiedz WYŁĄCZNIE w formacie JSON (bez markdown, bez komentarzy):
     "last_name": "nazwisko lub null",
     "company": "nazwa firmy lub null",
     "email": "email@example.com lub null",
-    "phone": "+48123456789 lub null",
+    "phone": "numer telefonu jak na wizytówce lub null",
     "website": "www.example.com lub null",
     "nip": "1234567890 lub null",
     "regon": "123456789 lub null",
@@ -161,7 +164,7 @@ PROMPT;
     /**
      * Parse the OCR response from AI.
      */
-    protected function parseOcrResponse(string $response): array
+    protected function parseOcrResponse(string $response, ?string $country = null): array
     {
         // Try to extract JSON from the response
         $response = trim($response);
@@ -191,7 +194,7 @@ PROMPT;
         // Validate and normalize the response
         return [
             'raw_text' => $data['raw_text'] ?? '',
-            'fields' => $this->normalizeFields($data['fields'] ?? []),
+            'fields' => $this->normalizeFields($data['fields'] ?? [], $country),
             'confidence' => $this->normalizeConfidence($data['confidence'] ?? []),
         ];
     }
@@ -199,7 +202,7 @@ PROMPT;
     /**
      * Normalize extracted fields.
      */
-    protected function normalizeFields(array $fields): array
+    protected function normalizeFields(array $fields, ?string $country = null): array
     {
         $normalized = CardIntelExtraction::DEFAULT_FIELDS;
 
@@ -213,7 +216,7 @@ PROMPT;
 
             $normalized[$key] = match($key) {
                 'email' => strtolower(trim($value)),
-                'phone' => $this->normalizePhone($value),
+                'phone' => $this->normalizePhone($value, $country),
                 'nip', 'regon' => preg_replace('/\D/', '', $value),
                 'website' => $this->normalizeWebsite($value),
                 default => trim($value),
@@ -224,19 +227,13 @@ PROMPT;
     }
 
     /**
-     * Normalize phone number.
+     * Normalize phone number: E.164 when the number says its country or is a number of
+     * the account's country, otherwise the digits as printed. No country code is made up.
      */
-    protected function normalizePhone(string $phone): string
+    protected function normalizePhone(string $phone, ?string $country = null): string
     {
-        // Remove all non-digit characters except +
-        $phone = preg_replace('/[^\d+]/', '', $phone);
-
-        // Add Polish prefix if not present
-        if (!str_starts_with($phone, '+') && strlen($phone) === 9) {
-            $phone = '+48' . $phone;
-        }
-
-        return $phone;
+        return PhoneNumberNormalizer::toE164($phone, $country)
+            ?? preg_replace('/[^\d+]/', '', $phone);
     }
 
     /**

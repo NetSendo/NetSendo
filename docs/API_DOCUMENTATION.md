@@ -1122,6 +1122,8 @@ POST /api/v1/sms/send
 | `subscriber_id` | integer  | ❌       | Powiąż z subskrybentem       |
 | `schedule_at`   | datetime | ❌       | Zaplanuj wysyłkę             |
 
+> **Numer bez prefiksu kraju** (np. `600100200`) jest wysyłany jako numer z domyślnego kraju konta: *Profil → Domyślny kraj numerów telefonów*, a gdy nic tam nie wybrano, z kraju strefy czasowej właściciela konta. Numer zaczynający się od `+` albo `00` trafia do kraju, który sam podaje. Gdy numer nie ma prefiksu, a kraju konta nie da się ustalić albo numer nie jest poprawnym numerem tego kraju, SMS nie jest wysyłany do operatora: wiadomość kończy się błędem `INVALID_NUMBER` (webhook `sms.failed`). Najpewniej jest zawsze podawać numer z prefiksem kraju.
+
 **Odpowiedź (202):**
 
 ```json

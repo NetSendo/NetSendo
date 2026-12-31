@@ -4,6 +4,7 @@ namespace App\Services\Sms\Providers;
 
 use App\Services\Erasure\PhoneMatcher;
 use App\Services\Sms\SmsProviderInterface;
+use App\Services\Sms\SmsRecipient;
 use App\Services\Sms\SmsResult;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -25,7 +26,8 @@ class SmsApiProvider implements SmsProviderInterface
         private string $apiToken,
         private ?string $fromName = null,
         private bool $usePolishEndpoint = true,
-        private bool $testMode = false
+        private bool $testMode = false,
+        private ?string $defaultCountry = null
     ) {}
 
     private function getBaseUrl(): string
@@ -35,9 +37,15 @@ class SmsApiProvider implements SmsProviderInterface
 
     public function send(string $to, string $content, ?string $from = null): SmsResult
     {
+        $recipient = SmsRecipient::digits($to, $this->defaultCountry);
+
+        if ($recipient === null) {
+            return SmsRecipient::refusal($to, $this->defaultCountry);
+        }
+
         try {
             $params = [
-                'to' => $this->normalizePhoneNumber($to),
+                'to' => $recipient,
                 'message' => $content,
                 'format' => 'json',
                 'encoding' => 'utf-8',
@@ -101,15 +109,16 @@ class SmsApiProvider implements SmsProviderInterface
 
     public function sendBatch(array $recipients, string $content, ?string $from = null): array
     {
+        [$readable, $refused] = SmsRecipient::sort($recipients, $this->defaultCountry);
+
+        if ($readable === []) {
+            return $refused;
+        }
+
         // SMS API supports batch sending with comma-separated numbers
         try {
-            $normalizedRecipients = array_map(
-                fn($phone) => $this->normalizePhoneNumber($phone),
-                $recipients
-            );
-
             $params = [
-                'to' => implode(',', $normalizedRecipients),
+                'to' => implode(',', array_map(fn (string $e164) => substr($e164, 1), $readable)),
                 'message' => $content,
                 'format' => 'json',
                 'encoding' => 'utf-8',
@@ -136,11 +145,11 @@ class SmsApiProvider implements SmsProviderInterface
                     errorMessage: $data['message'] ?? 'SMS API error',
                     errorCode: (string) ($data['error'] ?? 'UNKNOWN')
                 );
-                return array_fill_keys($recipients, $failure);
+                return $refused + array_fill_keys(array_keys($readable), $failure);
             }
 
             // Map results back to recipients
-            $results = [];
+            $results = $refused;
             if (isset($data['list']) && is_array($data['list'])) {
                 foreach ($data['list'] as $messageInfo) {
                     $number = $messageInfo['number'] ?? null;
@@ -159,7 +168,7 @@ class SmsApiProvider implements SmsProviderInterface
         } catch (Exception $e) {
             Log::error('SmsApiProvider sendBatch failed', ['error' => $e->getMessage()]);
             $failure = SmsResult::failure($e->getMessage(), 'EXCEPTION');
-            return array_fill_keys($recipients, $failure);
+            return $refused + array_fill_keys(array_keys($readable), $failure);
         }
     }
 
@@ -219,22 +228,5 @@ class SmsApiProvider implements SmsProviderInterface
     public function getProviderName(): string
     {
         return $this->usePolishEndpoint ? 'SMS API (PL)' : 'SMS API (COM)';
-    }
-
-    /**
-     * Normalize phone number for SMS API.
-     * SMS API accepts numbers with or without country code.
-     */
-    private function normalizePhoneNumber(string $phone): string
-    {
-        // Remove all non-digit characters
-        $phone = preg_replace('/[^\d]/', '', $phone);
-
-        // For Polish numbers, SMS API prefers 48XXXXXXXXX format
-        if (strlen($phone) === 9 && $this->usePolishEndpoint) {
-            $phone = '48' . $phone;
-        }
-
-        return $phone;
     }
 }

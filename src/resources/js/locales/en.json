@@ -162,6 +162,7 @@
     },
     "common": {
         "continue": "Continue",
+        "phone_no_country_code": "No country code",
         "save": "Save",
         "cancel": "Cancel",
         "delete": "Delete",
@@ -4724,7 +4725,12 @@
             "default_currency": "Default Currency",
             "default_currency_description": "Currency used for displaying totals and reports in CRM",
             "time_format": "Time Format",
-            "time_format_description": "Choose your preferred time display format"
+            "time_format_description": "Choose your preferred time display format",
+            "phone_country": "Default country for phone numbers",
+            "phone_country_description": "A phone number saved without a country code is treated as a number from this country. Numbers that start with + or 00 go to the country they name.",
+            "phone_country_auto": "Automatic: from the time zone ({country})",
+            "phone_country_auto_unknown": "Automatic: from the time zone (it names no country)",
+            "phone_country_missing": "No country is set. SMS to numbers without a country code will not be sent until you choose one."
         },
         "password": {
             "title": "Update Password",

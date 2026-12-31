@@ -4,6 +4,7 @@ namespace App\Services\Sms\Providers;
 
 use App\Services\Erasure\PhoneMatcher;
 use App\Services\Sms\SmsProviderInterface;
+use App\Services\Sms\SmsRecipient;
 use App\Services\Sms\SmsResult;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -15,7 +16,8 @@ class PlivoProvider implements SmsProviderInterface
     public function __construct(
         private string $authId,
         private string $authToken,
-        private ?string $defaultFrom = null
+        private ?string $defaultFrom = null,
+        private ?string $defaultCountry = null
     ) {}
 
     public function send(string $to, string $content, ?string $from = null): SmsResult
@@ -26,19 +28,25 @@ class PlivoProvider implements SmsProviderInterface
             return SmsResult::failure('Numer nadawcy jest wymagany dla Plivo', 'NO_SENDER');
         }
 
+        $recipient = SmsRecipient::digits($to, $this->defaultCountry);
+
+        if ($recipient === null) {
+            return SmsRecipient::refusal($to, $this->defaultCountry);
+        }
+
         try {
             $response = Http::withBasicAuth($this->authId, $this->authToken)
                 ->post($this->getApiUrl('/Message/'), [
                     'src' => $sender,
-                    'dst' => $this->normalizePhone($to),
+                    'dst' => $recipient,
                     'text' => $content,
                 ]);
 
             if ($response->successful()) {
                 $data = $response->json();
                 return SmsResult::success(
-                    $data['message_uuid'][0] ?? null,
-                    [
+                    messageId: $data['message_uuid'][0] ?? null,
+                    metadata: [
                         'api_id' => $data['api_id'] ?? null,
                         'message' => $data['message'] ?? null,
                     ]
@@ -71,9 +79,18 @@ class PlivoProvider implements SmsProviderInterface
             return $results;
         }
 
+        [$readable, $refused] = SmsRecipient::sort($recipients, $this->defaultCountry);
+
+        if ($readable === []) {
+            return $refused;
+        }
+
+        // The answer lists one id for each number asked for, in the same order.
+        $asked = array_keys($readable);
+
         try {
             // Plivo supports multiple recipients separated by <
-            $dst = implode('<', array_map([$this, 'normalizePhone'], $recipients));
+            $dst = implode('<', array_map(fn (string $e164) => substr($e164, 1), $readable));
 
             $response = Http::withBasicAuth($this->authId, $this->authToken)
                 ->post($this->getApiUrl('/Message/'), [
@@ -82,26 +99,26 @@ class PlivoProvider implements SmsProviderInterface
                     'text' => $content,
                 ]);
 
-            $results = [];
+            $results = $refused;
             if ($response->successful()) {
                 $data = $response->json();
                 $uuids = $data['message_uuid'] ?? [];
 
-                foreach ($recipients as $index => $recipient) {
+                foreach ($asked as $index => $recipient) {
                     $results[$recipient] = SmsResult::success($uuids[$index] ?? null);
                 }
             } else {
                 $error = $response->json();
                 $errorMsg = $error['error'] ?? 'Plivo batch error';
-                foreach ($recipients as $recipient) {
+                foreach ($asked as $recipient) {
                     $results[$recipient] = SmsResult::failure($errorMsg, 'BATCH_ERROR');
                 }
             }
 
             return $results;
         } catch (\Exception $e) {
-            $results = [];
-            foreach ($recipients as $recipient) {
+            $results = $refused;
+            foreach ($asked as $recipient) {
                 $results[$recipient] = SmsResult::failure($e->getMessage(), 'EXCEPTION');
             }
             return $results;
@@ -163,10 +180,5 @@ class PlivoProvider implements SmsProviderInterface
     private function getApiUrl(string $path): string
     {
         return self::API_BASE . '/' . $this->authId . $path;
-    }
-
-    private function normalizePhone(string $phone): string
-    {
-        return preg_replace('/[^0-9]/', '', $phone);
     }
 }

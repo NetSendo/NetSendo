@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Services\Erasure\PhoneMatcher;
 use App\Jobs\Concerns\DispatchesSmsWebhooks;
+use App\Jobs\Concerns\SendsSmsOnce;
 use App\Models\Message;
 use App\Models\Subscriber;
 use App\Models\SmsProvider;
@@ -21,6 +22,7 @@ class SendSmsJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
     use DispatchesSmsWebhooks;
+    use SendsSmsOnce;
 
     public $tries = 3;
     public $backoff = [60, 300, 900]; // 1min, 5min, 15min
@@ -56,6 +58,7 @@ class SendSmsJob implements ShouldQueue
             return;
         }
 
+        // Nothing has been asked of the provider yet, so an exception here may be retried.
         try {
             // Process message content with placeholders
             $content = $placeholderService->replacePlaceholders(
@@ -65,31 +68,6 @@ class SendSmsJob implements ShouldQueue
 
             // Get the actual provider instance
             $smsDriver = $smsProviderService->getProvider($provider);
-
-            // Send SMS
-            $result = $smsDriver->send($phone, $content);
-
-            if ($result->success) {
-                // Update provider sent count
-                $provider->incrementSentCount();
-
-                // Update queue entry if exists
-                $this->updateQueueEntry('sent', [
-                    'message_id' => $result->messageId,
-                    'credits' => $result->credits,
-                    'parts' => $result->parts,
-                ]);
-
-                Log::info('SMS sent successfully', [
-                    'message_id' => $this->message->id,
-                    'subscriber_id' => $this->subscriber->id,
-                    'sms_message_id' => $result->messageId,
-                ]);
-
-                $this->dispatchSmsSent($provider, $content, $result);
-            } else {
-                $this->failWithReason($result->errorMessage ?? 'Unknown error', $result->errorCode, $provider);
-            }
         } catch (\Exception $e) {
             Log::error('SendSmsJob failed', [
                 'message_id' => $this->message->id,
@@ -102,6 +80,29 @@ class SendSmsJob implements ShouldQueue
             // Re-throw to trigger retry; failed() reports sms.failed after the last attempt
             throw $e;
         }
+
+        $result = $this->askProviderOnce($smsDriver, $phone, $content);
+
+        // The provider has been asked. From here on nothing may fail the job: the queue
+        // would run it again and the SMS would go out a second time (see SendsSmsOnce).
+        if (!$result->success) {
+            $this->withoutRetry('record the failed SMS', fn () => $this->failWithReason(
+                $result->errorMessage ?? 'Unknown error',
+                $result->errorCode,
+                $provider
+            ));
+
+            return;
+        }
+
+        $this->withoutRetry('count the SMS for the provider', fn () => $provider->incrementSentCount());
+        $this->withoutRetry('mark the queue entry as sent', fn () => $this->updateQueueEntry('sent'));
+        $this->withoutRetry('report sms.sent', fn () => $this->dispatchSmsSent($provider, $content, $result));
+        $this->withoutRetry('log the sent SMS', fn () => Log::info('SMS sent successfully', [
+            'message_id' => $this->message->id,
+            'subscriber_id' => $this->subscriber->id,
+            'sms_message_id' => $result->messageId,
+        ]));
     }
 
     /**
@@ -147,16 +148,14 @@ class SendSmsJob implements ShouldQueue
             'code' => $code,
         ]);
 
-        $this->updateQueueEntry('failed', [
-            'error' => $reason,
-            'error_code' => $code,
-        ]);
+        $this->updateQueueEntry('failed', $reason);
     }
 
     /**
-     * Update queue entry status.
+     * Update the queue entry: its status and, for a failure, the reason the panel shows
+     * with the recipient. A sent entry loses the reason of an earlier failure.
      */
-    private function updateQueueEntry(string $status, array $metadata = []): void
+    private function updateQueueEntry(string $status, ?string $error = null): void
     {
         if (!$this->queueEntryId) {
             return;
@@ -168,7 +167,7 @@ class SendSmsJob implements ShouldQueue
                 $entry->update([
                     'status' => $status,
                     'sent_at' => $status === 'sent' ? now() : null,
-                    'metadata' => array_merge($entry->metadata ?? [], $metadata),
+                    'error_message' => $error,
                 ]);
 
                 // On successful send, check if all entries are processed for broadcast
@@ -225,10 +224,7 @@ class SendSmsJob implements ShouldQueue
             'error' => PhoneMatcher::hide($exception, (string) $this->subscriber->phone),
         ]);
 
-        $this->updateQueueEntry('failed', [
-            'error' => $exception->getMessage(),
-            'failed_at' => now()->toISOString(),
-        ]);
+        $this->updateQueueEntry('failed', $exception->getMessage());
 
         try {
             $provider = $this->resolveProvider(app(SmsProviderService::class));
