@@ -1,6 +1,7 @@
 <script setup>
 import { Head, Link, router } from "@inertiajs/vue3";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
+import GoldOfferNote from "@/Components/License/GoldOfferNote.vue";
 import { ref, computed } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -343,11 +344,14 @@ const goToMessages = () => {
                                 👑
                                 {{ $t("campaign_architect.upgrade_to_gold") }}
                             </Link>
-                            <p
-                                class="mt-2 text-center text-xs text-gray-500 dark:text-gray-400"
-                            >
-                                {{ $t("campaign_architect.upgrade_price") }}
-                            </p>
+                            <!-- 0 USD while the "First Thousand" programme is open, else the price -->
+                            <GoldOfferNote headline class="mt-3 lg:max-w-xs">
+                                <p
+                                    class="mt-2 text-center text-xs text-gray-500 dark:text-gray-400"
+                                >
+                                    {{ $t("campaign_architect.upgrade_price") }}
+                                </p>
+                            </GoldOfferNote>
                         </div>
                     </div>
                 </div>

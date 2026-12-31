@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Added
+
+- **The panel shows the "First Thousand" programme while it is open.** An installation without GOLD now sees on the *Licence* page that GOLD costs 0 USD in the programme: it switches on at once for 30 days, and an opinion shared after 3 days keeps it on the installation with no end date. The note also says that the programme comes without priority support, names the regular price and links to the programme rules in the language of the panel. The same note replaces the price in the upgrade box of Campaign Architect and is shown in the dialog that opens on a GOLD feature. The button opens the same order as before.
+  - The panel asks netsendo.com whether the programme takes new installations and keeps the answer for three hours, so after the programme closes a panel shows the offer at most that long. The request carries the NetSendo version and nothing about the installation or its account.
+  - When the programme is closed or not announced, or the website does not answer within three seconds, the panel shows the regular price as before. A failed request is repeated after 15 minutes.
+  - An installation with active GOLD sees no offer and does not ask the website.
+  - Nothing changes in how licences are checked or activated.
+
 ## [2.18.0] – Sales on the dashboard and integrations with one button - 2026-12-30
 
 **Release date:** 2026-12-30

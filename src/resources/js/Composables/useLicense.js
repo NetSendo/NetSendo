@@ -32,5 +32,10 @@ export function useLicense() {
 
     const can = (feature) => license.value.features?.[feature] === true;
 
-    return { license, plan, isGold, can, requireGold };
+    // GOLD for 0 USD while the store's "First Thousand" programme is open and this
+    // installation has no GOLD: { price, regular_price, trial_days, review_days, closes_on,
+    // rules_url }; null otherwise, and the regular price shows (Components/License/GoldOfferNote)
+    const offer = computed(() => license.value.offer || null);
+
+    return { license, plan, isGold, can, offer, requireGold };
 }

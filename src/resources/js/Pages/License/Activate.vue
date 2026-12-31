@@ -5,6 +5,8 @@ import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useI18n } from "vue-i18n";
 import axios from "axios";
 import { useDateTime } from "@/Composables/useDateTime";
+import { useLicense } from "@/Composables/useLicense";
+import GoldOfferNote from "@/Components/License/GoldOfferNote.vue";
 
 const { t } = useI18n();
 const { locale, formatDate: formatDateBase } = useDateTime();
@@ -24,6 +26,10 @@ const props = defineProps({
 });
 
 const page = usePage();
+
+// GOLD for 0 USD while the store's "First Thousand" programme is open (shared
+// `license.offer`); null otherwise, and everything below shows the regular price
+const { offer: goldOffer } = useLicense();
 
 // State
 const isLoading = ref(false);
@@ -159,8 +165,12 @@ const planCards = computed(() => [
     {
         key: "GOLD",
         name: t("license.plans.gold.name"),
-        price: t("license.plans.gold.price"),
-        priceSuffix: t("license.plans.gold.suffix"),
+        price: goldOffer.value
+            ? t("license.first_thousand.price", { price: goldOffer.value.price })
+            : t("license.plans.gold.price"),
+        priceSuffix: goldOffer.value
+            ? t("license.first_thousand.programme")
+            : t("license.plans.gold.suffix"),
         description: t("license.plans.gold.description"),
         color: "from-yellow-400 to-amber-600",
         badgeColor: "bg-gradient-to-r from-yellow-400 to-amber-500",
@@ -168,9 +178,11 @@ const planCards = computed(() => [
         coming_soon: !props.goldPurchaseAvailable,
         sections: planSections("GOLD"),
         summary: [t("license.plans.gold.summary")],
-        buttonText: props.goldPurchaseAvailable
-            ? t("license.plans.gold.select")
-            : t("license.coming_soon"),
+        buttonText: !props.goldPurchaseAvailable
+            ? t("license.coming_soon")
+            : goldOffer.value
+              ? t("license.first_thousand.cta", { price: goldOffer.value.price })
+              : t("license.plans.gold.select"),
         buttonAction: "stripe",
     },
 ]);
@@ -233,6 +245,10 @@ const handlePlanAction = (plan) => {
 // wait can be cancelled.
 const goldWaiting = ref(false);
 const goldStarting = ref(false);
+
+// An order in the programme has no payment to wait for: the status texts say "order" then
+const purchaseText = (name) =>
+    t(goldOffer.value ? `license.first_thousand.${name}` : `license.gold_purchase_${name}`);
 let goldTimer = null;
 let goldDeadline = 0;
 
@@ -271,15 +287,15 @@ const pollGoldPurchase = async () => {
         goldTimer = setTimeout(pollGoldPurchase, 5000);
     } else {
         stopGoldPolling();
-        successMessage.value = t("license.gold_purchase_later");
+        successMessage.value = purchaseText("later");
     }
 };
 
-const startGoldPolling = (message = "license.gold_purchase_waiting") => {
+const startGoldPolling = (message = "waiting") => {
     stopGoldPolling();
     goldWaiting.value = true;
     errorMessage.value = "";
-    successMessage.value = t(message);
+    successMessage.value = purchaseText(message);
     goldDeadline = Date.now() + 15 * 60 * 1000;
     goldTimer = setTimeout(pollGoldPurchase, 3000);
 };
@@ -312,7 +328,7 @@ const cancelGold = async () => {
     errorMessage.value = "";
     try {
         await axios.post(route("license.cancel-gold"));
-        successMessage.value = t("license.gold_purchase_cancelled");
+        successMessage.value = purchaseText("cancelled");
     } catch (error) {
         successMessage.value = "";
     }
@@ -322,7 +338,7 @@ onMounted(() => {
     const returned = new URLSearchParams(window.location.search).get("purchase") === "return";
     if (returned) startGoldPolling();
     // A purchase started earlier (maybe in a tab that is closed now)
-    else if (props.goldPurchasePending) startGoldPolling("license.gold_purchase_pending");
+    else if (props.goldPurchasePending) startGoldPolling("pending");
 });
 onBeforeUnmount(stopGoldPolling);
 
@@ -910,7 +926,27 @@ const checkLicenseStatus = async () => {
                                 <div
                                     class="mt-8 flex flex-col items-center justify-between gap-4 rounded-xl border border-amber-100 bg-white p-6 shadow-sm dark:border-amber-900/20 dark:bg-gray-800/50 md:flex-row"
                                 >
-                                    <div>
+                                    <!-- While the "First Thousand" programme is open: 0 USD and its terms -->
+                                    <div v-if="goldOffer" class="md:max-w-md">
+                                        <div class="flex flex-wrap items-baseline gap-x-2">
+                                            <span
+                                                class="text-3xl font-bold text-gray-900 dark:text-white"
+                                                >{{
+                                                    $t("license.first_thousand.price", {
+                                                        price: goldOffer.price,
+                                                    })
+                                                }}</span
+                                            >
+                                            <span
+                                                class="text-gray-500 dark:text-gray-400"
+                                                >{{
+                                                    $t("license.first_thousand.programme")
+                                                }}</span
+                                            >
+                                        </div>
+                                        <GoldOfferNote plain class="mt-2" />
+                                    </div>
+                                    <div v-else>
                                         <div class="flex items-baseline gap-1">
                                             <span
                                                 class="text-3xl font-bold text-gray-900 dark:text-white"
@@ -943,6 +979,7 @@ const checkLicenseStatus = async () => {
                                         "
                                         :disabled="goldStarting"
                                         class="group relative flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-yellow-400 to-amber-500 px-8 py-4 text-lg font-bold text-white shadow-lg transition-all hover:scale-105 hover:shadow-xl md:w-auto"
+                                        :class="{ 'shrink-0': goldOffer }"
                                     >
                                         {{ $t("license.upgrade_to_gold") }}
                                         <svg
@@ -1009,7 +1046,11 @@ const checkLicenseStatus = async () => {
                         :disabled="goldStarting"
                         class="mt-4 rounded-lg bg-gradient-to-r from-yellow-400 to-amber-500 px-6 py-3 font-semibold text-white shadow-lg transition-all hover:shadow-xl"
                     >
-                        {{ $t("license.renew_gold") }}
+                        {{
+                            goldOffer
+                                ? $t("license.first_thousand.renew")
+                                : $t("license.renew_gold")
+                        }}
                     </button>
                 </div>
 
@@ -1179,7 +1220,7 @@ const checkLicenseStatus = async () => {
                                 >
                                     {{ plan.name }}
                                 </div>
-                                <div class="mt-4 flex items-baseline gap-1">
+                                <div class="mt-4 flex flex-wrap items-baseline gap-1">
                                     <span class="text-4xl font-bold">{{
                                         plan.price
                                     }}</span>
@@ -1268,6 +1309,11 @@ const checkLicenseStatus = async () => {
                                         {{ line }}
                                     </p>
                                 </div>
+
+                                <GoldOfferNote
+                                    v-if="plan.key === 'GOLD'"
+                                    class="mb-6"
+                                />
 
                                 <button
                                     @click="handlePlanAction(plan)"

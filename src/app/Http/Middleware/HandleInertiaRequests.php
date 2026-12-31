@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\Setting;
+use App\Services\FirstThousandProgramme;
 use App\Services\LicenseService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
@@ -72,6 +73,13 @@ class HandleInertiaRequests extends Middleware
                 'active' => $licenseActive,
                 'plan' => $licensePlan,
                 'features' => $licenseFeatures,
+                // GOLD for 0 USD while the store's "First Thousand" programme takes new
+                // installations (useLicense().offer); null otherwise, and the regular price shows
+                'offer' => fn () => $request->user() ? rescue(
+                    fn () => app(FirstThousandProgramme::class)->offer(App::getLocale()),
+                    null,
+                    report: false
+                ) : null,
             ],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
