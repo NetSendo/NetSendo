@@ -65,6 +65,15 @@ class SmsWebhookEventsTest extends TestCase
      */
     private function fakeSmsProvider(SmsResult|\Throwable ...$answers): void
     {
+        $this->fakeSmsProviderNotReadyFor(0, ...$answers);
+    }
+
+    /**
+     * The same provider, whose driver cannot be built the first $times. That breaks
+     * before anything is asked of the provider, the only place a job is retried from.
+     */
+    private function fakeSmsProviderNotReadyFor(int $times, SmsResult|\Throwable ...$answers): void
+    {
         $provider = Mockery::mock(SmsProvider::class)->makePartial();
         $provider->name = 'SMSAPI';
         $provider->shouldReceive('hasReachedDailyLimit')->andReturn(false);
@@ -77,9 +86,11 @@ class SmsWebhookEventsTest extends TestCase
             return $answer instanceof \Throwable ? throw $answer : $answer;
         });
 
-        $this->mock(SmsProviderService::class, function ($service) use ($provider, $driver) {
+        $this->mock(SmsProviderService::class, function ($service) use ($provider, $driver, &$times) {
             $service->shouldReceive('getBestProvider')->andReturn($provider);
-            $service->shouldReceive('getProvider')->andReturn($driver);
+            $service->shouldReceive('getProvider')->andReturnUsing(function () use ($driver, &$times) {
+                return $times-- > 0 ? throw new \RuntimeException('Database connection lost') : $driver;
+            });
         });
     }
 
@@ -266,7 +277,8 @@ class SmsWebhookEventsTest extends TestCase
         $this->assertSame([null, null, null, null], array_map(fn (array $webhook) => $webhook['data']['provider'], $this->webhooks));
     }
 
-    // ===== Exceptions are retried =====
+    // ===== An exception before the provider is asked is retried =====
+    // What breaks once the provider has been asked is never retried: SmsSentOnceTest.
 
     /**
      * Push the job onto the database queue and run a worker until the queue is
@@ -300,19 +312,15 @@ class SmsWebhookEventsTest extends TestCase
     }
 
     #[DataProvider('jobKinds')]
-    public function test_an_exception_dispatches_sms_failed_once_only_after_the_last_attempt(string $kind): void
+    public function test_an_exception_before_the_provider_is_asked_dispatches_sms_failed_once_only_after_the_last_attempt(string $kind): void
     {
         $this->recordWebhooks();
-        $this->fakeSmsProvider(
-            new \RuntimeException('Gateway timeout'),
-            new \RuntimeException('Gateway timeout'),
-            new \RuntimeException('Gateway timeout'),
-        );
+        $this->fakeSmsProviderNotReadyFor(3);
 
         $this->assertSame(3, $this->workThroughRetries($this->jobOfKind($kind)));
 
         $this->assertSame(['sms.failed'], $this->events());
-        $this->assertSame('Gateway timeout', $this->webhooks[0]['data']['error']);
+        $this->assertSame('Database connection lost', $this->webhooks[0]['data']['error']);
         $this->assertSame('EXCEPTION', $this->webhooks[0]['data']['error_code']);
         $this->assertSame('SMSAPI', $this->webhooks[0]['data']['provider']);
         $this->assertDatabaseCount('failed_jobs', 1);
@@ -322,7 +330,7 @@ class SmsWebhookEventsTest extends TestCase
     public function test_a_retry_that_goes_through_dispatches_only_sms_sent(string $kind): void
     {
         $this->recordWebhooks();
-        $this->fakeSmsProvider(new \RuntimeException('Gateway timeout'), SmsResult::success('sms-5'));
+        $this->fakeSmsProviderNotReadyFor(1, SmsResult::success('sms-5'));
 
         $this->assertSame(2, $this->workThroughRetries($this->jobOfKind($kind)));
 

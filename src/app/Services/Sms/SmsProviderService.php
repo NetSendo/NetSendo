@@ -3,6 +3,7 @@
 namespace App\Services\Sms;
 
 use App\Models\SmsProvider;
+use App\Services\Phone\PhoneCountry;
 use App\Services\Sms\Providers\TwilioProvider;
 use App\Services\Sms\Providers\SmsApiProvider;
 use App\Services\Sms\Providers\VonageProvider;
@@ -24,42 +25,51 @@ class SmsProviderService
     {
         $credentials = $smsProvider->getDecryptedCredentials();
 
+        // A number without a country code is read as a number of the account's country.
+        $country = PhoneCountry::forUserId($smsProvider->user_id);
+
         return match ($smsProvider->provider) {
             SmsProvider::PROVIDER_TWILIO => new TwilioProvider(
                 accountSid: $credentials['account_sid'] ?? '',
                 authToken: $credentials['auth_token'] ?? '',
-                fromNumber: $smsProvider->from_number ?? $credentials['from_number'] ?? ''
+                fromNumber: $smsProvider->from_number ?? $credentials['from_number'] ?? '',
+                defaultCountry: $country
             ),
 
             SmsProvider::PROVIDER_SMSAPI => new SmsApiProvider(
                 apiToken: $credentials['api_token'] ?? '',
                 fromName: $smsProvider->from_name ?? $credentials['from_name'] ?? null,
                 usePolishEndpoint: ($credentials['endpoint'] ?? 'pl') === 'pl',
-                testMode: (bool) ($credentials['test_mode'] ?? false)
+                testMode: (bool) ($credentials['test_mode'] ?? false),
+                defaultCountry: $country
             ),
 
             SmsProvider::PROVIDER_SMSAPI_COM => new SmsApiProvider(
                 apiToken: $credentials['api_token'] ?? '',
                 fromName: $smsProvider->from_name ?? $credentials['from_name'] ?? null,
                 usePolishEndpoint: false,
-                testMode: (bool) ($credentials['test_mode'] ?? false)
+                testMode: (bool) ($credentials['test_mode'] ?? false),
+                defaultCountry: $country
             ),
 
             SmsProvider::PROVIDER_VONAGE => new VonageProvider(
                 apiKey: $credentials['api_key'] ?? '',
                 apiSecret: $credentials['api_secret'] ?? '',
-                defaultFrom: $smsProvider->from_name ?? $credentials['from_name'] ?? null
+                defaultFrom: $smsProvider->from_name ?? $credentials['from_name'] ?? null,
+                defaultCountry: $country
             ),
 
             SmsProvider::PROVIDER_MESSAGEBIRD => new MessageBirdProvider(
                 accessKey: $credentials['access_key'] ?? '',
-                defaultFrom: $smsProvider->from_name ?? $credentials['from_name'] ?? null
+                defaultFrom: $smsProvider->from_name ?? $credentials['from_name'] ?? null,
+                defaultCountry: $country
             ),
 
             SmsProvider::PROVIDER_PLIVO => new PlivoProvider(
                 authId: $credentials['auth_id'] ?? '',
                 authToken: $credentials['auth_token'] ?? '',
-                defaultFrom: $smsProvider->from_number ?? $credentials['from_number'] ?? null
+                defaultFrom: $smsProvider->from_number ?? $credentials['from_number'] ?? null,
+                defaultCountry: $country
             ),
 
             default => throw new InvalidArgumentException("Unknown SMS provider: {$smsProvider->provider}"),

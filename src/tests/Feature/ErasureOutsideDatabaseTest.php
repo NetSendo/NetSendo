@@ -416,8 +416,11 @@ class ErasureOutsideDatabaseTest extends TestCase
         );
     }
 
-    /** Sends one campaign SMS to the number as stored; the provider answers as given. */
-    private function sendSms(string $stored, SmsResult|\Throwable $answer): MessageQueueEntry
+    /**
+     * Sends one campaign SMS to the number as stored; the provider answers as given.
+     * With $beforeAsking the driver cannot be built, so the provider is never asked.
+     */
+    private function sendSms(string $stored, SmsResult|\Throwable $answer, ?\Throwable $beforeAsking = null): MessageQueueEntry
     {
         $subscriber = Subscriber::create([
             'user_id' => $this->owner->id,
@@ -439,16 +442,17 @@ class ErasureOutsideDatabaseTest extends TestCase
         $provider->shouldReceive('hasReachedDailyLimit')->andReturn(false);
         $driver = Mockery::mock(SmsProviderInterface::class);
         $driver->shouldReceive('send')->andReturnUsing(fn () => $answer instanceof \Throwable ? throw $answer : $answer);
-        $this->mock(SmsProviderService::class, function ($service) use ($provider, $driver) {
+        $this->mock(SmsProviderService::class, function ($service) use ($provider, $driver, $beforeAsking) {
             $service->shouldReceive('getBestProvider')->andReturn($provider);
-            $service->shouldReceive('getProvider')->andReturn($driver);
+            $service->shouldReceive('getProvider')->andReturnUsing(fn () => $beforeAsking ? throw $beforeAsking : $driver);
         });
 
+        // Only what breaks before the provider is asked leaves the job, to be retried
         try {
             (new SendSmsJob($message, $subscriber, null, $entry->id))
                 ->handle(app(SmsProviderService::class), app(PlaceholderService::class));
         } catch (\Throwable $e) {
-            $this->assertSame($answer, $e);
+            $this->assertSame($beforeAsking, $e);
         }
 
         return $entry->fresh();
@@ -463,17 +467,29 @@ class ErasureOutsideDatabaseTest extends TestCase
 
         $rejected = $this->sendSms('+48 600 700 800', SmsResult::failure('Invalid number +48600700800', '13'));
         $broken = $this->sendSms('+48600700801', new \RuntimeException('Cannot reach 48600700801'));
+        $notAsked = $this->sendSms(
+            '+48600700802',
+            SmsResult::success('sms-1'),
+            beforeAsking: new \RuntimeException('No driver for 48600700802'),
+        );
 
         foreach ($lines as $line) {
             $this->assertStringNotContainsString('60070080', $line->message.json_encode($line->context));
         }
         $this->assertLogged($lines, 'SMS sending failed', ['reason' => 'Invalid number [phone]']);
-        $this->assertLogged($lines, 'SMS sending failed', ['reason' => 'Cannot reach [phone]']);
-        $this->assertLogged($lines, 'SendSmsJob failed', ['error' => 'Cannot reach [phone]']);
+        // A driver that breaks while sending: the SMS fails once and is not asked for again
+        $this->assertLogged($lines, 'SMS driver broke while sending', ['error' => 'Cannot reach [phone]']);
+        // A failure before the provider is asked, which the queue retries
+        $this->assertLogged($lines, 'SMS sending failed', ['reason' => 'No driver for [phone]']);
+        $this->assertLogged($lines, 'SendSmsJob failed', ['error' => 'No driver for [phone]']);
         // What the account is told about the send stays whole
-        $this->assertSame(['Invalid number +48600700800'], array_column($webhooks->getArrayCopy(), 'error'));
+        $errors = array_column($webhooks->getArrayCopy(), 'error');
+        $this->assertCount(2, $errors);
+        $this->assertSame('Invalid number +48600700800', $errors[0]);
+        $this->assertStringContainsString('Cannot reach 48600700801', $errors[1]);
         $this->assertSame('failed', $rejected->status);
         $this->assertSame('failed', $broken->status);
+        $this->assertSame('failed', $notAsked->status);
     }
 
     public function test_pixel_events_are_logged_without_what_they_carry(): void

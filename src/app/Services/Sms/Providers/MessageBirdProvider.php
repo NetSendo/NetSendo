@@ -4,6 +4,7 @@ namespace App\Services\Sms\Providers;
 
 use App\Services\Erasure\PhoneMatcher;
 use App\Services\Sms\SmsProviderInterface;
+use App\Services\Sms\SmsRecipient;
 use App\Services\Sms\SmsResult;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -15,12 +16,18 @@ class MessageBirdProvider implements SmsProviderInterface
 
     public function __construct(
         private string $accessKey,
-        private ?string $defaultFrom = null
+        private ?string $defaultFrom = null,
+        private ?string $defaultCountry = null
     ) {}
 
     public function send(string $to, string $content, ?string $from = null): SmsResult
     {
         $sender = $from ?? $this->defaultFrom ?? 'NetSendo';
+        $recipient = SmsRecipient::e164($to, $this->defaultCountry);
+
+        if ($recipient === null) {
+            return SmsRecipient::refusal($to, $this->defaultCountry);
+        }
 
         try {
             $response = Http::withHeaders([
@@ -28,7 +35,7 @@ class MessageBirdProvider implements SmsProviderInterface
                 'Content-Type' => 'application/json',
             ])->post(self::API_URL, [
                 'originator' => $sender,
-                'recipients' => [$this->normalizePhone($to)],
+                'recipients' => [$recipient],
                 'body' => $content,
             ]);
 
@@ -37,8 +44,8 @@ class MessageBirdProvider implements SmsProviderInterface
                 $recipient = $data['recipients']['items'][0] ?? [];
 
                 return SmsResult::success(
-                    $data['id'] ?? null,
-                    [
+                    messageId: $data['id'] ?? null,
+                    metadata: [
                         'recipient_status' => $recipient['status'] ?? null,
                         'message_parts' => $recipient['messagePartCount'] ?? 1,
                     ]
@@ -62,6 +69,11 @@ class MessageBirdProvider implements SmsProviderInterface
     public function sendBatch(array $recipients, string $content, ?string $from = null): array
     {
         $sender = $from ?? $this->defaultFrom ?? 'NetSendo';
+        [$readable, $refused] = SmsRecipient::sort($recipients, $this->defaultCountry);
+
+        if ($readable === []) {
+            return $refused;
+        }
 
         try {
             // MessageBird supports batch sending natively
@@ -70,11 +82,11 @@ class MessageBirdProvider implements SmsProviderInterface
                 'Content-Type' => 'application/json',
             ])->post(self::API_URL, [
                 'originator' => $sender,
-                'recipients' => array_map([$this, 'normalizePhone'], $recipients),
+                'recipients' => array_values($readable),
                 'body' => $content,
             ]);
 
-            $results = [];
+            $results = $refused;
             if ($response->successful()) {
                 $data = $response->json();
                 foreach ($data['recipients']['items'] ?? [] as $item) {
@@ -84,15 +96,15 @@ class MessageBirdProvider implements SmsProviderInterface
             } else {
                 $error = $response->json();
                 $errorMsg = $error['errors'][0]['description'] ?? 'MessageBird batch error';
-                foreach ($recipients as $recipient) {
+                foreach (array_keys($readable) as $recipient) {
                     $results[$recipient] = SmsResult::failure($errorMsg, 'BATCH_ERROR');
                 }
             }
 
             return $results;
         } catch (\Exception $e) {
-            $results = [];
-            foreach ($recipients as $recipient) {
+            $results = $refused;
+            foreach (array_keys($readable) as $recipient) {
                 $results[$recipient] = SmsResult::failure($e->getMessage(), 'EXCEPTION');
             }
             return $results;
@@ -150,10 +162,5 @@ class MessageBirdProvider implements SmsProviderInterface
     public function getProviderName(): string
     {
         return 'messagebird';
-    }
-
-    private function normalizePhone(string $phone): string
-    {
-        return preg_replace('/[^0-9+]/', '', $phone);
     }
 }

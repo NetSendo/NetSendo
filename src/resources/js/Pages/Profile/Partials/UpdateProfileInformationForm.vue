@@ -4,8 +4,12 @@ import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { Link, useForm, usePage } from '@inertiajs/vue3';
+import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 
-defineProps({
+const { t, locale } = useI18n();
+
+const props = defineProps({
     mustVerifyEmail: {
         type: Boolean,
     },
@@ -19,7 +23,12 @@ defineProps({
     currencies: {
         type: Object,
         default: () => ({}),
-    }
+    },
+    // The country of phone numbers without a country code; only the account owner chooses it
+    phoneCountrySetting: {
+        type: Object,
+        default: () => ({ editable: false, chosen: null, fromTimezone: null, options: [] }),
+    },
 });
 
 const user = usePage().props.auth.user;
@@ -30,7 +39,31 @@ const form = useForm({
     timezone: user.timezone || 'UTC',
     default_currency: user.settings?.default_currency || 'EUR',
     time_format: user.settings?.time_format || '24',
+    // An empty choice means "from the time zone". Team members do not send the field.
+    ...(props.phoneCountrySetting.editable
+        ? { default_phone_country: props.phoneCountrySetting.chosen || '' }
+        : {}),
 });
+
+const countryName = (code) => {
+    try {
+        return new Intl.DisplayNames([locale.value], { type: 'region' }).of(code) || code;
+    } catch {
+        return code;
+    }
+};
+
+const phoneCountries = computed(() =>
+    props.phoneCountrySetting.options
+        .map((country) => ({ ...country, name: countryName(country.code) }))
+        .sort((a, b) => a.name.localeCompare(b.name, locale.value)),
+);
+
+const automaticPhoneCountry = computed(() =>
+    props.phoneCountrySetting.fromTimezone
+        ? t('profile.information.phone_country_auto', { country: countryName(props.phoneCountrySetting.fromTimezone) })
+        : t('profile.information.phone_country_auto_unknown'),
+);
 
 const timeFormats = [
     { value: '24', label: '24h (14:30)' },
@@ -144,6 +177,28 @@ const detectTimezone = () => {
                     </option>
                 </select>
                 <InputError class="mt-2" :message="form.errors.time_format" />
+            </div>
+
+            <div v-if="phoneCountrySetting.editable">
+                <InputLabel for="default_phone_country" :value="$t('profile.information.phone_country')" />
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ $t('profile.information.phone_country_description') }}</p>
+                <select
+                    id="default_phone_country"
+                    v-model="form.default_phone_country"
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:focus:border-indigo-600 dark:focus:ring-indigo-600"
+                >
+                    <option value="">{{ automaticPhoneCountry }}</option>
+                    <option v-for="country in phoneCountries" :key="country.code" :value="country.code">
+                        {{ country.name }} ({{ country.dial }})
+                    </option>
+                </select>
+                <p
+                    v-if="!form.default_phone_country && !phoneCountrySetting.fromTimezone"
+                    class="mt-2 text-sm text-amber-700 dark:text-amber-400"
+                >
+                    {{ $t('profile.information.phone_country_missing') }}
+                </p>
+                <InputError class="mt-2" :message="form.errors.default_phone_country" />
             </div>
 
             <div v-if="mustVerifyEmail && user.email_verified_at === null">
