@@ -1071,6 +1071,59 @@
             "button": "Create",
             "email": "New e-mail message",
             "sms": "New SMS message"
+        },
+        "sales": {
+            "title": "Sales",
+            "see_all": "All sales",
+            "marketing": "Marketing",
+            "tiles": {
+                "label": "Sales figures",
+                "revenue": "Revenue",
+                "count": "Sales",
+                "average": "Average sale",
+                "refunds": "Refunds",
+                "previously": "previously {value}",
+                "refunds_count": "Refunds booked: {count}",
+                "no_refunds": "No refunds",
+                "average_hint": "The sum of sales divided by their number",
+                "open": "Show the entries behind this figure",
+                "other": "revenue {revenue} · sales: {count} · refunds: {refunds}"
+            },
+            "sources": {
+                "title": "Where sales came from",
+                "attributed": "Campaigns and funnels",
+                "attributed_hint": "The buyer clicked a link in your e-mail before buying, or bought in a funnel.",
+                "unattributed": "Not attributed",
+                "unattributed_hint": "No click in an e-mail from NetSendo before the purchase.",
+                "share": "{percent} of revenue",
+                "declared": "Declared, outside revenue",
+                "deals": "Won deals in the CRM: {amount}",
+                "goals": "Purchase goals of funnels: {amount}"
+            },
+            "recent": {
+                "title": "Latest payments",
+                "empty": "No payments in this period.",
+                "columns": {
+                    "buyer": "Buyer",
+                    "product": "Product",
+                    "thanks_to": "Thanks to",
+                    "amount": "Amount",
+                    "when": "When"
+                },
+                "refund": "Refund",
+                "unknown_buyer": "Buyer unknown",
+                "campaign": "Campaign",
+                "funnel": "Funnel"
+            },
+            "invite": {
+                "title": "See what your list earns",
+                "description": "Connect payments and this page starts with money: revenue, the number of sales, refunds and the campaign that brought each sale. Payments for products sold through NetSendo and orders from a connected shop are counted.",
+                "connect_stripe": "Connect Stripe",
+                "other": "Other sources:",
+                "connected_title": "Payments are connected",
+                "connected_description": "The first payment will show up here right after it is paid.",
+                "hide": "Hide"
+            }
         }
     },
     "mailing_lists": {
@@ -3961,31 +4014,30 @@
             "setup_title": "How to connect",
             "steps": {
                 "account": {
-                    "title": "Have a {name} account"
+                    "title": "Have an account with {name}"
                 },
-                "add": {
-                    "title": "Add a connection",
-                    "description": "Open NetSendo Brain → Tools, choose “Add connection” and enter the tool server address given below."
+                "connect": {
+                    "title": "Press “Connect {name}”",
+                    "description": "The button is on this page. NetSendo knows the address of the {name} tool server, so there is nothing to copy or paste."
                 },
                 "sign_in": {
                     "title": "Sign in to {name}",
-                    "description": "NetSendo opens the {name} sign-in page. Confirm the access there, in the same browser."
+                    "description": "NetSendo opens the {name} sign-in page in the same browser. Confirm there the access and what it covers."
                 },
                 "levels": {
                     "title": "Choose the tools",
-                    "description": "Every new tool is off. Give a level to the ones you want to use: reads, changes, sends or irreversible."
+                    "description": "You come back to NetSendo Brain → Tools with the list of tools open. Every new tool is off. Give a level to the ones you want to use: reads, changes, sends or irreversible."
                 }
             },
-            "server_url_label": "{name} tool server address",
             "today_title": "What works in this version",
             "today_text": "You connect the account and give levels to the tools. Brain then uses the ones that are switched on when you ask for something in the panel chat. By default it asks for your approval before it changes, sends or deletes anything. Tools that call or send text messages are not checked against “do not write” marks yet.",
             "connect_button": "Connect {name}",
-            "connect_hint": "Opens NetSendo Brain → Tools with the server address filled in.",
+            "connect_hint": "Opens the {name} sign-in page, where you confirm the access and what it covers.",
             "off_title": "Tool connections are switched off",
             "off_text": "The server administrator switches them on with BRAIN_TOOLS_ENABLED=true (see the guide on Brain tool connections). Only the account owner sees NetSendo Brain → Tools.",
             "requirements_title": "Requirements",
             "requirements": {
-                "account": "A {name} account",
+                "account": "An account with {name}",
                 "gold": "The GOLD plan in NetSendo",
                 "enabled": "Brain tool connections switched on"
             },
@@ -4054,6 +4106,84 @@
         "voxiora": {
             "hero_subtitle": "An AI receptionist for business phones that NetSendo Brain can get tools for.",
             "hero_description": "Voxiora answers your business phone, books appointments in your calendar, confirms them by SMS and hands the call over to you live. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your account, from reading calls to ordering an outbound call, and you decide what each of them may do. You sign in on the Voxiora page, with no keys to paste."
+        },
+        "gapli": {
+            "hero_subtitle": "Dropshipping on marketplaces and in your own store that NetSendo Brain can get tools for.",
+            "hero_description": "GAPLI is a dropshipping platform for online sellers: you pick products from partner wholesalers, sell them on marketplaces or in your own store, and the wholesaler ships each order straight to the customer. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your seller account, from searching the catalogue to reading orders, and you decide what each of them may do. You sign in on the GAPLI page, with no keys to paste.",
+            "features": {
+                "catalog": {
+                    "title": "Products and wholesalers",
+                    "description": "Search the catalogue, look products up by EAN or SKU and check whether a product can be sold."
+                },
+                "offers": {
+                    "title": "Marketplace offers",
+                    "description": "Check an offer before it is listed, list offers on the marketplaces of your account, end and resume them."
+                },
+                "orders": {
+                    "title": "Orders and settlements",
+                    "description": "List orders and read their details, the sales summary, the wallet and invoices."
+                },
+                "store": {
+                    "title": "Your online store",
+                    "description": "List the store's products, add products to it and read its statistics."
+                }
+            },
+            "features_note": "Which tools you see depends on the permissions, stores and marketplaces you approve when connecting.",
+            "account_step": "A seller account, with the store or the marketplace accounts you want to give access to.",
+            "channels_link": "Sales channels in GAPLI",
+            "api_link": "GAPLI public API"
+        },
+        "social_hub": {
+            "hero_subtitle": "Social media posts and replies that NetSendo Brain can get tools for.",
+            "hero_description": "AI Agent HUB Social Media is the social media part of the AI Agent HUB platform: a calendar of posts written by AI and publishing on Facebook, Instagram, LinkedIn, X, YouTube, TikTok, Pinterest and Google Business Profile. It has its own tool server for AI agents: once connected, NetSendo sees the tools of your account, from planning a post to answering a comment, and you decide what each of them may do. You sign in on the AI Agent HUB page, with no keys to paste.",
+            "features": {
+                "publishing": {
+                    "title": "Posts, Reels and Stories",
+                    "description": "Publish ready posts, Stories and videos, at once or at a set time, on the accounts connected in the HUB."
+                },
+                "calendar": {
+                    "title": "Publication calendar",
+                    "description": "Order a post for a chosen time: the HUB writes the text and prepares the image itself."
+                },
+                "comments": {
+                    "title": "Comments",
+                    "description": "Read the comments under your posts and answer them."
+                },
+                "stats": {
+                    "title": "Statistics",
+                    "description": "Results of posts, figures of the accounts and the best times to publish."
+                }
+            },
+            "features_note": "Which tools you see depends on the permissions you approve when connecting. Publishing and generating use the credits of your AI Agent HUB account.",
+            "account_step": "With the social media accounts you want to publish on connected in it.",
+            "tools_link": "Tools of AI Agent HUB Social Media",
+            "platform_link": "The AI Agent HUB platform"
+        },
+        "higgsfield": {
+            "hero_subtitle": "AI images, animations and videos that NetSendo Brain can get tools for.",
+            "hero_description": "Higgsfield is an AI platform for creating images, videos and sound. It has its own tool server for AI agents: once connected, Brain can create professional graphics, animations and videos, material for your e-mails, campaigns, posts and reels. You decide what each tool may do. You sign in on the Higgsfield page, with no keys to paste.",
+            "features": {
+                "images": {
+                    "title": "Graphics and images",
+                    "description": "Create images from a description or from your own material, for an e-mail, a campaign or a post."
+                },
+                "video": {
+                    "title": "Videos and animations",
+                    "description": "Create short videos and animate images, for reels and adverts."
+                },
+                "editing": {
+                    "title": "Editing",
+                    "description": "Raise the resolution, change the format of the frame and remove the background."
+                },
+                "audio": {
+                    "title": "Voice and sound",
+                    "description": "Generate a voice-over and sound effects."
+                }
+            },
+            "features_note": "Creating uses the credits of your Higgsfield account, so give the tools that create a level at which Brain asks you first. Higgsfield is a separate service with its own terms and prices.",
+            "account_step": "With credits for what Brain is to create.",
+            "video_link": "AI video in Higgsfield",
+            "image_link": "AI images in Higgsfield"
         }
     },
     "mcp": {
@@ -9747,6 +9877,35 @@
                 "reindex_queued": "Re-indexing started in the background",
                 "active": "Active",
                 "content_limit": "Max. {limit} characters"
+            },
+            "nav": "Knowledge base",
+            "subtitle": "What Brain knows about each of your projects.",
+            "open": "Open the knowledge base",
+            "moved": "The knowledge base now has its own entry in the Brain menu. You add knowledge there, in the project it is about.",
+            "of_project": "Knowledge of {name}",
+            "to_project": "Go to the project {name}",
+            "contents": {
+                "title": "Contents",
+                "text": "Knowledge belongs to a project. Choose a project to see its entries and add new ones, or find an entry by its words.",
+                "entries": "Entries: {count}",
+                "more": "and {count} more",
+                "empty": "This project has no knowledge yet. Open it and add the first entry.",
+                "archived": "Archived project. Its entries can be read and moved to another project."
+            },
+            "shared": {
+                "title": "Shared knowledge",
+                "text": "Entries without a project. Brain uses them in every project.",
+                "hint": "Brain uses shared knowledge in every project. Move entries that are about one business to its project: tick them and choose \"Move to project\"."
+            },
+            "search": {
+                "placeholder": "Search all entries",
+                "found": "Entries found: {count}",
+                "first": "The first {shown} of {count} entries found. Add a word to narrow it down."
+            },
+            "no_projects": {
+                "title": "Split your knowledge into projects",
+                "text": "If you run several businesses or brands, create a project for each. Every project then has its own knowledge, and Brain does not mix them.",
+                "open": "Open projects"
             }
         },
         "monitor_label": "Monitor",
@@ -10218,6 +10377,25 @@
                 "tool_error": "The tool answered with an error.",
                 "empty": "The server answered, but sent no content.",
                 "truncated": "The answer was too long and has been shortened."
+            },
+            "services": {
+                "title": "Ready integrations",
+                "text": "Services that NetSendo connects with one button. You sign in on the service's own page; there is no address to paste.",
+                "about": "About this integration",
+                "open_tools": "Open the tools of {name}",
+                "connected_hint": "{name} is connected. Choose which of its tools Brain may use.",
+                "error_hint": "The connection to {name} is not working. Refresh it in the connection list under NetSendo Brain → Tools.",
+                "pending_hint": "Signing in to {name} was not finished.",
+                "needs_reauth_hint": "{name} no longer accepts the stored sign-in.",
+                "texts": {
+                    "aderlo-cloud": "Hosting, mail and domains: mailboxes, DNS records, files and backups.",
+                    "telofia": "AI phone assistant: calls, outbound calling, contacts and the assistant's settings.",
+                    "voxiora": "AI receptionist for business phones: calls, outbound calling, contacts and the assistant's settings.",
+                    "gapli": "Dropshipping: products from wholesalers, marketplace offers, orders and your online store.",
+                    "aiagenthub-social": "Social media: posts, Reels and Stories on a calendar, comments and statistics.",
+                    "higgsfield": "Images, animations and videos for e-mails, campaigns, posts and reels.",
+                    "stripe": "Payments: customers, payments, invoices and subscriptions. On Stripe's page you choose the accounts and the permissions."
+                }
             }
         },
         "operator": {
@@ -10413,7 +10591,10 @@
                     "completed": "Done",
                     "failed": "Failed",
                     "cancelled": "Cancelled"
-                }
+                },
+                "goal_added": "Goal added to the project.",
+                "new_goal": "New goal of {name}",
+                "goal_note": "Brain works on the goal with this project's lists and knowledge."
             },
             "autonomous": {
                 "title": "Background work",
@@ -11049,6 +11230,80 @@
             "label": "Segment",
             "none": "No segment — everyone on the selected lists",
             "help": "The message goes only to people on the selected lists who are in the segment. The segment is counted at the moment of sending."
+        }
+    },
+    "sales": {
+        "title": "Sales",
+        "subtitle": "The entries behind the figures of the dashboard.",
+        "export": "Export CSV",
+        "search": "Buyer, e-mail or product",
+        "filters": {
+            "label": "Filters of the sales list",
+            "period": "Period",
+            "kind": "Kind",
+            "source": "Source",
+            "attribution": "Attribution",
+            "currency": "Currency",
+            "all_sources": "All sources",
+            "any_attribution": "Any attribution",
+            "all_currencies": "All currencies"
+        },
+        "periods": {
+            "d7": "Last 7 days",
+            "d30": "Last 30 days",
+            "d90": "Last 90 days",
+            "d365": "Last 365 days",
+            "all": "All time"
+        },
+        "kinds": {
+            "money": "Sales and refunds",
+            "sale": "Sales",
+            "refund": "Refunds",
+            "declared": "Declared values"
+        },
+        "kind": {
+            "sale": "Sale",
+            "refund": "Refund",
+            "declared": "Declared"
+        },
+        "attribution": {
+            "attributed": "Campaigns and funnels",
+            "none": "Not attributed"
+        },
+        "sources": {
+            "stripe": "Stripe",
+            "polar": "Polar",
+            "tpay": "Tpay",
+            "woocommerce": "WooCommerce",
+            "shopify": "Shopify",
+            "purchase_webhook": "Purchase webhook",
+            "funnel_goal": "Funnel goal"
+        },
+        "payment": {
+            "one_time": "One-time payment",
+            "subscription_first": "Subscription, first payment",
+            "subscription_renewal": "Subscription renewal"
+        },
+        "columns": {
+            "date": "Date",
+            "buyer": "Buyer",
+            "product": "Product",
+            "source": "Source",
+            "thanks_to": "Attributed to",
+            "amount": "Amount"
+        },
+        "sum": "Sum of the list",
+        "sum_line": "{amount} · entries: {count}",
+        "unknown_buyer": "Buyer unknown",
+        "campaign": "Campaign",
+        "funnel": "Funnel",
+        "provider": "Open at the payment provider",
+        "empty": {
+            "title": "No entry matches",
+            "description": "Change the period or the filters.",
+            "clear": "Clear the filters",
+            "none_title": "No sales yet",
+            "none_description": "Payments for products sold through NetSendo and orders from a connected shop appear here right after they are paid."
         }
     }
 }

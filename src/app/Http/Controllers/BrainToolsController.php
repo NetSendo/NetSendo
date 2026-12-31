@@ -17,6 +17,7 @@ use App\Services\Brain\Tools\Exceptions\LoginRequired;
 use App\Services\Brain\Tools\Exceptions\ServerRefused;
 use App\Services\Brain\Tools\Exceptions\ServerUnreachable;
 use App\Services\Brain\Tools\Exceptions\ToolNotPermitted;
+use App\Services\Brain\Tools\KnownServices;
 use App\Services\Brain\Tools\ServerProbe;
 use App\Services\Brain\Tools\ToolCatalogue;
 use App\Services\LicenseService;
@@ -42,6 +43,7 @@ class BrainToolsController extends Controller
         private readonly ConnectionClient $client,
         private readonly ToolCatalogue $catalogue,
         private readonly ConnectionPresenter $presenter,
+        private readonly KnownServices $services,
     ) {}
 
     /** GET /brain/tools */
@@ -51,6 +53,7 @@ class BrainToolsController extends Controller
 
         return Inertia::render('Brain/Tools/Index', [
             'connections' => $this->presenter->connections($userId),
+            'services' => $this->services->states($userId),
             'limits' => [
                 'max_enabled_tools' => (int) config('netsendo.brain_tools.max_enabled_tools'),
                 'enabled_now' => $this->catalogue->enabledCount($userId),
@@ -87,30 +90,39 @@ class BrainToolsController extends Controller
             ...$this->loginRules(),
         ]);
 
-        return $this->answering(function () use ($request, $probe, $input): JsonResponse {
-            $found = $probe->probe($input['url']);
-            $scopes = $this->announced($input['scopes'] ?? [], $found);
+        return $this->answering(
+            fn (): JsonResponse => $this->add($request, $probe->probe($input['url']), $input),
+            loginRequired: 'errors.token_rejected',
+        );
+    }
 
-            $connection = new BrainConnection([
-                'user_id' => $request->user()->id,
-                'url' => $input['url'],
-                'scopes' => $scopes,
-            ]);
-            $connection->fill($this->signInData($found, $input));
-            $name = $input['name'] ?? (trim((string) $found->serverName) ?: $connection->host());
-            $connection->fill(['name' => mb_substr($name, 0, 120)])->save();
+    /**
+     * POST /brain/tools/services/{service}/connect: one button for a service the panel knows.
+     * Nothing of the request is read but the key: the address and the name are ours.
+     */
+    public function connectService(Request $request, ServerProbe $probe, string $service): JsonResponse
+    {
+        $known = $this->services->find($service) ?? abort(404);
+        $connection = $this->services->connectionOf($request->user()->id, $service);
 
-            try {
-                $loginAddress = $this->signIn($connection, $input['token'] ?? null);
-            } catch (Throwable $e) {
-                // Only a login that has started, or one that worked, leaves a row behind.
-                $connection->delete();
+        if ($connection !== null && ! $this->awaitsLogin($connection)) {
+            return response()->json(['connection' => $this->presenter->connection($connection)]);
+        }
 
-                throw $e;
+        if ($connection !== null) {
+            return $this->signInAgain($request, $probe, $connection, [], $known);
+        }
+
+        return $this->answering(service: $known, action: function () use ($request, $probe, $known): JsonResponse {
+            $found = $probe->probe($known['url']);
+
+            // The services sign in on their own page; one that hides it now is not asked for a token.
+            if ($found->auth === ConnectionAuth::Token->value) {
+                return $this->refusal(__('brain.tools.errors.service_sign_in', ['name' => $known['name']]));
             }
 
-            return $this->signedIn($connection, $loginAddress);
-        }, loginRequired: 'errors.token_rejected');
+            return $this->add($request, $found, ['name' => $known['name']]);
+        });
     }
 
     /** GET /brain/tools/oauth/callback: the return from the server's login page */
@@ -127,9 +139,13 @@ class BrainToolsController extends Controller
 
         $warning = $this->readTools($connection);
 
-        return $warning === null
-            ? $back->with('success', __('brain.tools.messages.connected'))
-            : $back->with('error', $warning);
+        if ($warning !== null) {
+            return $back->with('error', $warning);
+        }
+
+        // Straight to the tools of the new connection: giving them levels is what comes next.
+        return redirect()->route('brain.tools.index', ['review' => $connection->id])
+            ->with('success', __('brain.tools.messages.connected'));
     }
 
     /** POST /brain/tools/connections/{connection}/reconnect */
@@ -137,13 +153,21 @@ class BrainToolsController extends Controller
     {
         $connection = $this->connection($request, $connection);
 
-        if (! in_array($connection->status, [ConnectionStatus::Pending, ConnectionStatus::NeedsReauth], true)) {
+        if (! $this->awaitsLogin($connection)) {
             return $this->refusal(__('brain.tools.errors.not_reconnectable'));
         }
 
-        $input = $request->validate($this->loginRules());
+        return $this->signInAgain($request, $probe, $connection, $request->validate($this->loginRules()));
+    }
 
-        return $this->answering(function () use ($request, $probe, $connection, $input): JsonResponse {
+    /**
+     * A new sign-in for a connection that waits for one; its name, tools and levels stay.
+     *
+     * @param  array{key: string, name: string, url: string}|null  $service  when its one button asked
+     */
+    private function signInAgain(Request $request, ServerProbe $probe, BrainConnection $connection, array $input, ?array $service = null): JsonResponse
+    {
+        return $this->answering(service: $service, action: function () use ($probe, $connection, $input): JsonResponse {
             $found = $probe->probe($connection->url);
 
             // A server that now wants a token is the exception: the page asks the owner for it.
@@ -152,7 +176,7 @@ class BrainToolsController extends Controller
             }
 
             // Nothing is saved here: the authorizer stores it only when the sign-in gets somewhere.
-            if ($request->has('scopes') || $found->auth !== ConnectionAuth::OAuth->value) {
+            if (array_key_exists('scopes', $input) || $found->auth !== ConnectionAuth::OAuth->value) {
                 $connection->scopes = $scopes = $this->announced($input['scopes'] ?? [], $found);
             } else {
                 // Asked for is what the server still announces; what the owner ticked stays stored.
@@ -167,7 +191,10 @@ class BrainToolsController extends Controller
 
             $connection->fill($this->signInData($found, $input));
 
-            return $this->signedIn($connection, $this->signIn($connection, $input['token'] ?? null, $scopes));
+            return $this->signedIn(
+                $connection,
+                $this->signIn($connection, $input['token'] ?? null, $this->asking($connection, $found, $scopes)),
+            );
         }, loginRequired: 'errors.token_rejected');
     }
 
@@ -273,6 +300,54 @@ class BrainToolsController extends Controller
             ->findOrFail($id);
     }
 
+    private function awaitsLogin(BrainConnection $connection): bool
+    {
+        return in_array($connection->status, [ConnectionStatus::Pending, ConnectionStatus::NeedsReauth], true);
+    }
+
+    /**
+     * Stores a new connection and signs in to it; a sign-in that cannot start leaves no row.
+     *
+     * @param  array<string, mixed>  $input  what the owner gave: name, scopes, token, client data
+     */
+    private function add(Request $request, ProbeResult $found, array $input): JsonResponse
+    {
+        $scopes = $this->announced($input['scopes'] ?? [], $found);
+
+        $connection = new BrainConnection([
+            'user_id' => $request->user()->id,
+            'url' => $found->url,
+            'scopes' => $scopes,
+        ]);
+        $connection->fill($this->signInData($found, $input));
+        $name = $input['name'] ?? (trim((string) $found->serverName) ?: $connection->host());
+        $connection->fill(['name' => mb_substr($name, 0, 120)])->save();
+
+        try {
+            $loginAddress = $this->signIn($connection, $input['token'] ?? null, $this->asking($connection, $found, $scopes));
+        } catch (Throwable $e) {
+            // Only a login that has started, or one that worked, leaves a row behind.
+            $connection->delete();
+
+            throw $e;
+        }
+
+        return $this->signedIn($connection, $loginAddress);
+    }
+
+    /**
+     * What a sign-in asks the server for. With nothing ticked that is left to the server, but a
+     * service the panel knows is asked for all it announces: its own page is where the owner
+     * chooses, and it can only offer there what it was asked for.
+     *
+     * @param  list<string>  $ticked
+     * @return list<string>
+     */
+    private function asking(BrainConnection $connection, ProbeResult $found, array $ticked): array
+    {
+        return $ticked === [] && $this->services->keyOf($connection) !== null ? $found->scopes : $ticked;
+    }
+
     private function loginRules(): array
     {
         return [
@@ -374,8 +449,9 @@ class BrainToolsController extends Controller
     /**
      * @param  Closure(): JsonResponse  $action
      * @param  string  $loginRequired  the text for a server that wants a (new) login
+     * @param  array{key: string, name: string, url: string}|null  $service  the service whose one button asked
      */
-    private function answering(Closure $action, string $loginRequired = 'errors.login_required'): JsonResponse
+    private function answering(Closure $action, string $loginRequired = 'errors.login_required', ?array $service = null): JsonResponse
     {
         try {
             return $action();
@@ -383,15 +459,30 @@ class BrainToolsController extends Controller
             return $this->refusal(__("brain.tools.{$loginRequired}"));
         } catch (LoginFailed $e) {
             // The page asks for what is missing: client data of one's own, or a token.
-            return $this->refusal($this->explain($e), ['reason' => $e->reason]);
+            return $this->refusal($this->explain($e, $service), ['reason' => $e->reason]);
         } catch (ConnectionUnavailable|ServerRefused|ServerUnreachable|ToolNotPermitted $e) {
-            return $this->refusal($this->explain($e));
+            return $this->refusal($this->explain($e, $service));
         }
     }
 
-    /** Our own text for a failure: the exception's may repeat what a server answered. */
-    private function explain(ConnectionUnavailable|LoginFailed|ServerRefused|ServerUnreachable|ToolNotPermitted $e): string
+    /**
+     * Our own text for a failure: the exception's may repeat what a server answered. The owner
+     * of a service with one button typed no address and has no form for client data, so what
+     * the other texts tell to check or fill in is said for the service instead.
+     */
+    private function explain(ConnectionUnavailable|LoginFailed|ServerRefused|ServerUnreachable|ToolNotPermitted $e, ?array $service = null): string
     {
+        $ofService = $service === null ? null : match (true) {
+            // ServerRefused is always about the address, which is ours here
+            $e instanceof ServerUnreachable, $e instanceof ServerRefused => 'service_unavailable',
+            $e instanceof LoginFailed && $e->reason === 'manual_registration_required' => 'service_registration',
+            default => null,
+        };
+
+        if ($ofService !== null) {
+            return __("brain.tools.errors.{$ofService}", ['name' => $service['name']]);
+        }
+
         return __('brain.tools.'.match (true) {
             $e instanceof LoginFailed => "login_failed.{$e->reason}",
             $e instanceof ServerRefused => "errors.{$e->reason}",

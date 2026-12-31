@@ -191,6 +191,7 @@ const archive = async (archived) => {
                 :goals="goals"
                 :plans="plans"
                 @changed="sync"
+                @goals-changed="reloadProps('goals')"
                 @notify="showToast"
             />
         </div>

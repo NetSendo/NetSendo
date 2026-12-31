@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\AiBrainSettings;
 use App\Models\AiConversation;
 use App\Models\AiIntegration;
+use App\Models\BrainProject;
 use App\Models\KnowledgeEntry;
 use App\Services\Brain\Attachments\AttachmentStore;
+use App\Services\Brain\Knowledge\KnowledgeContents;
 use App\Services\Brain\ModeController;
 use App\Services\Brain\Projects\ProjectDirectory;
 use App\Services\Brain\Projects\ProjectLabels;
@@ -65,11 +67,6 @@ class BrainPageController extends Controller
         $user = $request->user();
         $settings = AiBrainSettings::getForUser($user->id);
 
-        $knowledgeEntries = KnowledgeEntry::where('user_id', $user->id)
-            ->orderByDesc('created_at')
-            ->get();
-        app(ProjectLabels::class)->add($user->id, $knowledgeEntries);
-
         // Get available AI integrations with their models. availableModels()
         // merges the current default catalog with any models fetched from the
         // provider API, so newly released models show up in the dropdown.
@@ -77,7 +74,7 @@ class BrainPageController extends Controller
             ->active()
             ->configured()
             // A plan that waits for its limit or a sign-in stays in the list, a switched-off one does not
-            ->when(!AiIntegration::chatGptPlanEnabled(), fn ($query) => $query->where('provider', '!=', AiIntegration::CHATGPT_PLAN))
+            ->when(! AiIntegration::chatGptPlanEnabled(), fn ($query) => $query->where('provider', '!=', AiIntegration::CHATGPT_PLAN))
             ->get()
             ->map(function ($integration) {
                 return [
@@ -116,14 +113,10 @@ class BrainPageController extends Controller
                 ],
             ],
             'telegramConnected' => $settings->isTelegramConnected(),
-            'knowledgeEntries' => $knowledgeEntries,
-            'knowledgeCategories' => KnowledgeEntry::CATEGORIES,
-            // Where an entry can go; none means the knowledge base shows nothing about projects
-            'projects' => app(ProjectDirectory::class)->active($user->id)->map->only(['id', 'name'])->values(),
             'aiIntegrations' => $integrations,
             'modelRoutingTasks' => collect(AiBrainSettings::MODEL_ROUTING_TASKS)
                 ->when(! config('netsendo.brain_tools.enabled'), fn ($tasks) => $tasks->except('tools'))
-                ->map(fn($v, $k) => 'brain.task.' . $k),
+                ->map(fn ($v, $k) => 'brain.task.'.$k),
             'agents' => $agents,
             'agent_modes' => $agentModes,
             'strategy_settings' => $settings->strategy_settings ?? AiBrainSettings::DEFAULT_STRATEGY,
@@ -131,6 +124,52 @@ class BrainPageController extends Controller
             'taskTokenLimit' => $settings->taskTokenLimit(),
             'tokensUsedToday' => $settings->tokensUsedToday(),
         ]);
+    }
+
+    /**
+     * Brain → Knowledge base: the contents of every project, or the entries of the chosen place.
+     * GET /brain/knowledge
+     */
+    public function knowledge(Request $request, KnowledgeContents $contents): Response
+    {
+        $user = $request->user();
+
+        $entries = KnowledgeEntry::where('user_id', $user->id)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+        app(ProjectLabels::class)->add($user->id, $entries);
+
+        $entry = $request->query('entry');
+
+        return Inertia::render('Brain/Knowledge', [
+            'entries' => $entries,
+            'categories' => KnowledgeEntry::CATEGORIES,
+            // Where an entry can go; none means the page shows nothing about projects
+            'projects' => app(ProjectDirectory::class)->active($user->id)->map->only(['id', 'name'])->values(),
+            'contents' => $contents->of($user->id),
+            // { id, name, archived } of a project, 'shared' for what belongs to none, null for the contents
+            'chosen' => $this->chosenKnowledge($user->id, $request->query('project')),
+            // The entry to open at once, as a search result links to it
+            'entry' => is_string($entry) && preg_match('/^\d+$/D', $entry) ? (int) $entry : null,
+        ]);
+    }
+
+    /** @return array{id: int, name: string, archived: bool}|string|null */
+    private function chosenKnowledge(int $userId, mixed $place): array|string|null
+    {
+        if ($place === 'shared') {
+            return 'shared';
+        }
+
+        if (! is_string($place) || ! preg_match('/^\d+$/D', $place)) {
+            return null;
+        }
+
+        // An archived project keeps its entries, and they can still be read and moved
+        $project = BrainProject::forUser($userId)->find((int) $place);
+
+        return $project ? ['id' => $project->id, 'name' => $project->name, 'archived' => $project->archived_at !== null] : null;
     }
 
     /**

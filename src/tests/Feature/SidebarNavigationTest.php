@@ -20,7 +20,7 @@ class SidebarNavigationTest extends TestCase
         'groups.index', 'tags.index', 'segments.index', 'forms.index', 'settings.fields.index', 'segmentation.index',
         'crm.dashboard', 'crm.contacts.index', 'crm.companies.index', 'crm.deals.index', 'crm.tasks.index',
         'crm.sequences.index', 'crm.scoring.index', 'crm.cardintel.index', 'crm.import.index', 'crm.guide',
-        'brain.index', 'brain.monitor', 'brain.settings', 'brain.guide',
+        'brain.index', 'brain.knowledge', 'brain.monitor', 'brain.settings', 'brain.guide',
         'templates.index', 'inserts.index', 'external-pages.index', 'funnels.index', 'automations.index',
         'campaign-architect.index', 'campaign-auditor.index', 'campaign-stats.index',
         'media.index', 'brands.index',

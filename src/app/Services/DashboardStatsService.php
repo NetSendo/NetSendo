@@ -11,7 +11,8 @@ use App\Models\Message;
 use App\Models\MessageQueueEntry;
 use App\Models\Subscriber;
 use App\Models\User;
-use Carbon\Carbon;
+use App\Services\Sales\SalesResults;
+use App\Support\UserPeriod;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -29,21 +30,18 @@ class DashboardStatsService
 
     public const DEFAULT_PERIOD = 30;
 
+    public function __construct(private readonly SalesResults $sales) {}
+
     public function forUser(?User $user, int $days = self::DEFAULT_PERIOD): array
     {
         $days = in_array($days, self::PERIODS, true) ? $days : self::DEFAULT_PERIOD;
-        $timezone = $this->userTimezone($user);
-
-        // Period boundaries are midnights in the user's timezone, compared in the stored one
-        $today = CarbonImmutable::now($timezone)->startOfDay();
-        $from = $today->subDays($days - 1);
-        $previousFrom = $from->subDays($days);
-        $until = $today->addDay();
-
-        $stored = fn (CarbonImmutable $moment) => $moment->setTimezone(config('app.timezone'))->toDateTimeString();
-        $current = [$stored($from), $stored($until)];
-        $previous = [$stored($previousFrom), $stored($from)];
-        $offset = $this->offsetMinutes($timezone);
+        $period = UserPeriod::endingToday($user, $days);
+        $timezone = $period->timezone;
+        $today = $period->today;
+        $from = $period->from;
+        $current = $period->current();
+        $previous = $period->previous();
+        $offset = $period->offsetMinutes();
 
         $subscribersTotal = Subscriber::whereHas('contactLists', function ($q) {
             $q->where('contact_list_subscriber.status', 'active');
@@ -100,28 +98,14 @@ class DashboardStatsService
             'activity_chart' => $this->dailySeries($from, $days, $current, $offset),
             'recent_campaigns' => $this->recentCampaigns($user),
             'scheduled' => $this->scheduled($user),
+            // Money first on the dashboard; nobody signed in has no account to count
+            'sales' => $user ? $this->sales->forUser($user, $period) : null,
         ];
     }
 
-    private function userTimezone(?User $user): string
-    {
-        $timezone = $user?->timezone ?: config('app.timezone');
-
-        return in_array($timezone, timezone_identifiers_list(), true) ? $timezone : config('app.timezone');
-    }
-
-    /** Minutes to add to a stored timestamp to get the user's wall clock (current offset). */
-    private function offsetMinutes(string $timezone): int
-    {
-        return Carbon::now($timezone)->utcOffset() - Carbon::now(config('app.timezone'))->utcOffset();
-    }
-
-    /** SQL for "the user's calendar day of this stored timestamp". The offset is an integer we computed. */
     private function dayExpression(string $column, int $offsetMinutes): string
     {
-        return DB::getDriverName() === 'sqlite'
-            ? "date({$column}, '{$offsetMinutes} minutes')"
-            : "DATE(DATE_ADD({$column}, INTERVAL {$offsetMinutes} MINUTE))";
+        return UserPeriod::dayExpression($column, $offsetMinutes);
     }
 
     private function countBetween($query, string $column, array $range): int

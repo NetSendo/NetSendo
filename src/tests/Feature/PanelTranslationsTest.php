@@ -49,6 +49,7 @@ class PanelTranslationsTest extends TestCase
         'js/Components/Crm/SendEmailModal.vue',
         'js/Pages/Brain/Tools/Index.vue',
         'js/Components/Brain/Tools/AddConnectionDialog.vue',
+        'js/Components/Brain/Tools/ServiceConnect.vue',
         'js/Components/Brain/Tools/ToolReview.vue',
         'js/Components/Brain/Tools/TryToolDialog.vue',
         'js/Components/Brain/Tools/requests.js',
@@ -94,6 +95,14 @@ class PanelTranslationsTest extends TestCase
         'js/Components/Brain/Knowledge/ViewEntryModal.vue',
         'js/Components/Brain/Knowledge/requests.js',
         'js/Components/Brain/Knowledge/useKnowledge.js',
+        // Sales on the dashboard and the page of the ledger
+        'js/Pages/Dashboard.vue',
+        'js/Pages/Sales/Index.vue',
+        'js/Components/Dashboard/DeclaredValues.vue',
+        'js/Components/Dashboard/RecentSalesPanel.vue',
+        'js/Components/Dashboard/SalesInvite.vue',
+        'js/Components/Dashboard/SalesSourcesPanel.vue',
+        'js/Components/Dashboard/SalesStrip.vue',
     ];
 
     public function test_the_listed_php_files_have_no_polish_texts_in_string_literals(): void

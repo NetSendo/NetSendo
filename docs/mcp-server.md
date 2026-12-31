@@ -1,6 +1,6 @@
 # NetSendo MCP Server
 
-NetSendo, the self-hosted AI sales bots for email and SMS, includes a Model Context Protocol (MCP) server that lets your own AI agents and assistants work with your NetSendo instance.
+NetSendo, the autonomous sales system for email and SMS, includes a Model Context Protocol (MCP) server that lets your own AI agents and assistants work with your NetSendo instance.
 
 ## What is MCP?
 
