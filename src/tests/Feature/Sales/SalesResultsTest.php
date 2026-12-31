@@ -8,6 +8,7 @@ use App\Models\CrmStage;
 use App\Models\Message;
 use App\Models\RevenueEvent;
 use App\Models\Subscriber;
+use App\Models\StripeConnection;
 use App\Models\User;
 use App\Models\WooCommerceSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -235,6 +236,19 @@ class SalesResultsTest extends TestCase
             'user_id' => $this->owner->id, 'name' => 'Shop', 'store_url' => 'https://shop.example.com',
             'consumer_key' => 'ck_test', 'consumer_secret' => 'cs_test', 'is_active' => true, 'is_default' => true,
         ]);
+
+        $this->assertTrue($this->sales()['connected']);
+    }
+
+    public function test_a_connected_stripe_account_counts_as_connected_payments(): void
+    {
+        $other = User::factory()->create();
+        StripeConnection::create(['user_id' => $other->id, 'name' => 'Somebody else']);
+        StripeConnection::create(['user_id' => $this->owner->id, 'name' => 'Old', 'disconnected_at' => now()]);
+
+        $this->assertFalse($this->sales()['connected']);
+
+        StripeConnection::create(['user_id' => $this->owner->id, 'name' => 'Shop']);
 
         $this->assertTrue($this->sales()['connected']);
     }

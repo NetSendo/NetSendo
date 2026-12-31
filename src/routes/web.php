@@ -717,19 +717,28 @@ Route::middleware(['auth', '2fa'])->group(function () {
     // Stripe Settings
     Route::prefix('settings/stripe')->name('settings.stripe.')->group(function () {
         Route::get('/', [\App\Http\Controllers\StripeSettingsController::class, 'index'])->name('index');
-        Route::post('/', [\App\Http\Controllers\StripeSettingsController::class, 'update'])->name('update');
-        Route::post('/test-connection', [\App\Http\Controllers\StripeSettingsController::class, 'testConnection'])->name('test-connection');
+        Route::post('/platform', [\App\Http\Controllers\StripeSettingsController::class, 'updatePlatform'])->name('platform.update');
 
-        // OAuth routes
+        Route::post('/connections', [\App\Http\Controllers\StripeConnectionController::class, 'store'])->name('connections.store');
+        Route::put('/connections/{connection}', [\App\Http\Controllers\StripeConnectionController::class, 'update'])->name('connections.update');
+        Route::post('/connections/{connection}/owner', [\App\Http\Controllers\StripeConnectionController::class, 'owner'])->name('connections.owner');
+        Route::post('/connections/{connection}/test', [\App\Http\Controllers\StripeConnectionController::class, 'test'])->name('connections.test');
+        Route::post('/connections/{connection}/events-setup', [\App\Http\Controllers\StripeConnectionController::class, 'eventsSetup'])->name('connections.events-setup');
+        Route::post('/connections/{connection}/history', [\App\Http\Controllers\StripeConnectionController::class, 'history'])->name('connections.history');
+        Route::get('/connections/{connection}/events', [\App\Http\Controllers\StripeConnectionController::class, 'events'])->name('connections.events');
+        Route::post('/connections/{connection}/reconcile', [\App\Http\Controllers\StripeConnectionController::class, 'reconcile'])->name('connections.reconcile');
+        Route::delete('/connections/{connection}', [\App\Http\Controllers\StripeConnectionController::class, 'destroy'])->name('connections.destroy');
+
+        // Sign in with Stripe
         Route::get('/oauth/authorize', [\App\Http\Controllers\StripeOAuthController::class, 'redirectToStripe'])->name('oauth.authorize');
         Route::get('/oauth/callback', [\App\Http\Controllers\StripeOAuthController::class, 'callback'])->name('oauth.callback');
-        Route::post('/oauth/disconnect', [\App\Http\Controllers\StripeOAuthController::class, 'disconnect'])->name('oauth.disconnect');
     });
 
     // Stripe Products (Settings)
     Route::prefix('settings/stripe-products')->name('settings.stripe-products.')->group(function () {
         Route::get('/', [\App\Http\Controllers\StripeProductController::class, 'index'])->name('index');
         Route::post('/', [\App\Http\Controllers\StripeProductController::class, 'store'])->name('store');
+        Route::get('/catalogue', [\App\Http\Controllers\StripeProductController::class, 'catalogue'])->name('catalogue');
         Route::post('/sync', [\App\Http\Controllers\StripeProductController::class, 'sync'])->name('sync');
         Route::put('/{product}', [\App\Http\Controllers\StripeProductController::class, 'update'])->name('update');
         Route::delete('/{product}', [\App\Http\Controllers\StripeProductController::class, 'destroy'])->name('destroy');
@@ -1197,6 +1206,9 @@ Route::prefix('webhooks/bounce')->name('webhooks.bounce.')->group(function () {
 
 // Stripe Webhook (public, Stripe-signature authenticated)
 Route::post('/webhooks/stripe', [\App\Http\Controllers\Webhooks\StripeController::class, 'handle'])->name('webhooks.stripe');
+// The address of one Stripe connection
+Route::post('/webhooks/stripe/{webhookKey}', [\App\Http\Controllers\Webhooks\StripeController::class, 'handleConnection'])
+    ->where('webhookKey', '[A-Za-z0-9]+')->name('webhooks.stripe.connection');
 
 // Polar Webhook (public, Polar-signature authenticated)
 Route::post('/webhooks/polar', [\App\Http\Controllers\Webhooks\PolarController::class, 'handle'])->name('webhooks.polar');

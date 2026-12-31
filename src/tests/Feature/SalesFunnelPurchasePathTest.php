@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\ContactList;
 use App\Models\PolarProduct;
 use App\Models\SalesFunnel;
-use App\Models\Setting;
 use App\Models\StripeProduct;
 use App\Models\StripeTransaction;
 use App\Models\Subscriber;
@@ -13,11 +12,12 @@ use App\Models\TpayProduct;
 use App\Models\TpayTransaction;
 use App\Models\User;
 use App\Services\PolarService;
+use App\Services\Stripe\StripeServices;
 use App\Services\StripeService;
 use App\Services\TpayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Crypt;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Stripe\Concerns\TalksToStripe;
 use Tests\TestCase;
 
 /**
@@ -31,6 +31,7 @@ use Tests\TestCase;
 class SalesFunnelPurchasePathTest extends TestCase
 {
     use RefreshDatabase;
+    use TalksToStripe;
 
     private User $owner;
 
@@ -78,8 +79,8 @@ class SalesFunnelPurchasePathTest extends TestCase
 
     public function test_a_stripe_purchase_adds_the_buyer_to_the_funnel_list(): void
     {
-        $product = $this->product(StripeProduct::class);
-        Setting::create(['key' => 'stripe_webhook_secret', 'value' => Crypt::encryptString('whsec_test')]);
+        $connection = $this->stripeConnection(['user_id' => $this->owner->id, 'answers_legacy_url' => true]);
+        $product = $this->product(StripeProduct::class, ['stripe_connection_id' => $connection->id]);
 
         $payload = json_encode([
             'id' => 'evt_1',
@@ -159,12 +160,19 @@ class SalesFunnelPurchasePathTest extends TestCase
     #[DataProvider('providers')]
     public function test_the_buy_link_sends_the_buyer_back_to_the_funnel_after_payment(string $type, string $model, string $service): void
     {
-        $product = $this->product($model);
+        $product = $this->product($model, $type === 'stripe'
+            ? ['stripe_connection_id' => $this->stripeConnection(['user_id' => $this->owner->id])->id]
+            : []);
         $success = route('sales-funnel.success', ['funnel' => $this->funnel->id]);
 
-        $this->mock($service, fn ($mock) => $mock->shouldReceive('getCheckoutUrl')->once()
+        $checkout = $this->mock($service, fn ($mock) => $mock->shouldReceive('getCheckoutUrl')->once()
             ->withArgs(fn ($sold, $options) => $sold->is($product) && str_starts_with($options['success_url'] ?? '', $success . '?'))
             ->andReturn('https://pay.test/checkout'));
+
+        // The Stripe service is built for the connection of the product
+        if ($type === 'stripe') {
+            $this->mock(StripeServices::class)->shouldReceive('for')->andReturn($checkout);
+        }
 
         $this->get(route('sales-funnel.checkout', ['type' => $type, 'product' => $product->id]))
             ->assertRedirect('https://pay.test/checkout');

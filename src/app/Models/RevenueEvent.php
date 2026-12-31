@@ -29,6 +29,9 @@ class RevenueEvent extends Model
     public const SOURCE_FUNNEL_GOAL = 'funnel_goal';
     public const SOURCE_SHOPIFY = 'shopify';
 
+    /** Shops and systems that report an order, whoever took the money for it. */
+    public const ORDER_SOURCES = [self::SOURCE_WOOCOMMERCE, self::SOURCE_SHOPIFY, self::SOURCE_PURCHASE_WEBHOOK];
+
     public const KIND_SALE = 'sale';
     public const KIND_REFUND = 'refund';   // negative amount
     public const KIND_DECLARED = 'declared'; // a stated value, no payment behind it
@@ -44,6 +47,7 @@ class RevenueEvent extends Model
     // The column default is only applied by the database; a new model needs it too
     protected $attributes = [
         'kind' => self::KIND_SALE,
+        'from_history' => false,
     ];
 
     protected $fillable = [
@@ -67,6 +71,7 @@ class RevenueEvent extends Model
         'payment_kind',
         'provider_url',
         'buyer_checked_at',
+        'from_history',
         'brain_project_id',
     ];
 
@@ -76,6 +81,7 @@ class RevenueEvent extends Model
         'attributed_at' => 'datetime',
         'buyer_checked_at' => 'datetime',
         'metadata' => 'array',
+        'from_history' => 'boolean',
         'brain_project_id' => 'integer',
     ];
 

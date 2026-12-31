@@ -7,7 +7,7 @@ use App\Models\RevenueEvent;
 use App\Models\User;
 use App\Models\WooCommerceSettings;
 use App\Services\PolarService;
-use App\Services\StripeService;
+use App\Services\Stripe\StripeConnections;
 use App\Services\TpayService;
 use App\Support\UserPeriod;
 use Illuminate\Support\Collection;
@@ -180,7 +180,7 @@ class SalesResults
     /** Whether a payment could reach the ledger at all: a gateway or a shop is set up. */
     private function paymentsConnected(User $user): bool
     {
-        return app(StripeService::class)->isConfigured()
+        return app(StripeConnections::class)->forAccount($user)->isNotEmpty()
             || app(PolarService::class)->isConfigured()
             || app(TpayService::class)->isConfigured()
             || WooCommerceSettings::query()

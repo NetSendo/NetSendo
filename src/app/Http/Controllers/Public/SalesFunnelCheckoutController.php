@@ -9,7 +9,8 @@ use App\Models\StripeProduct;
 use App\Models\TpayProduct;
 use App\Models\Subscriber;
 use App\Services\PolarService;
-use App\Services\StripeService;
+use App\Services\Stripe\StripeConnectionUnusable;
+use App\Services\Stripe\StripeServices;
 use App\Services\TpayService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,7 +20,6 @@ use Illuminate\View\View;
 class SalesFunnelCheckoutController extends Controller
 {
     public function __construct(
-        private StripeService $stripeService,
         private PolarService $polarService,
         private TpayService $tpayService
     ) {}
@@ -47,7 +47,7 @@ class SalesFunnelCheckoutController extends Controller
     {
         $product = StripeProduct::with('salesFunnel')->findOrFail($productId);
 
-        if (!$product->is_active) {
+        if (!$product->is_active || !$product->stripeConnection) {
             abort(404, 'Product is not available');
         }
 
@@ -66,8 +66,15 @@ class SalesFunnelCheckoutController extends Controller
         }
 
         try {
-            $checkoutUrl = $this->stripeService->getCheckoutUrl($product, $options);
+            $checkoutUrl = app(StripeServices::class)->for($product->stripeConnection)
+                ->getCheckoutUrl($product, $options);
             return redirect()->away($checkoutUrl);
+        } catch (StripeConnectionUnusable $e) {
+            Log::warning('Stripe checkout not possible', [
+                'product_id' => $productId,
+                'error' => $e->getMessage(),
+            ]);
+            abort(404, 'Product is not available');
         } catch (\Exception $e) {
             Log::error('Stripe checkout failed', [
                 'product_id' => $productId,

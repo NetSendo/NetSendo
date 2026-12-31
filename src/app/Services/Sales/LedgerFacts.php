@@ -27,6 +27,11 @@ final readonly class LedgerFacts
         public ?string $providerUrl,
         public CarbonInterface $paidAt,
         public ?CarbonInterface $refundedAt,
+        public bool $fromHistory = false, // read from the past of an account, not reported as it happened
+        public ?string $attributionFromSourceId = null, // the sale, of the same source, whose credit this one takes over
+        public bool $countedElsewhere = false, // another entry stands for this money
+        public bool $mayTwinWithOrder = false, // a shop may have reported the same money as an order
+        public bool $refundFromHistory = false, // the last refund was read from the past, not reported as it happened
     ) {
     }
 

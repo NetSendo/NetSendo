@@ -17,8 +17,8 @@ const features = [
         icon: "🛒",
     },
     {
-        title: "OAuth Connect",
-        description: "Quick one-click connection with your Stripe account via OAuth.",
+        title: "Several Stripe Accounts",
+        description: "Connect a separate Stripe account for each of your businesses, with a key or by signing in with Stripe.",
         icon: "⚡",
     },
     {
@@ -31,19 +31,19 @@ const features = [
 const setupSteps = [
     {
         title: "Navigate to Settings",
-        description: "Go to Settings → Stripe Integration in your NetSendo dashboard.",
+        description: "Go to Settings → Stripe Integration in your NetSendo dashboard and add a Stripe account.",
     },
     {
         title: "Choose Connection Method",
-        description: "Select OAuth (recommended) for quick setup or API Keys for manual configuration.",
+        description: "Paste a restricted key (recommended) or sign in with Stripe.",
     },
     {
-        title: "Connect Your Account",
-        description: "Follow the on-screen instructions to authorize Stripe access.",
+        title: "Receive Payment Events",
+        description: "Add the webhook address of the connected account in Stripe and enter its signing secret.",
     },
     {
         title: "Create Products",
-        description: "Start creating products and generating checkout links.",
+        description: "Choose the Stripe account to sell on, create products and generate checkout links.",
     },
 ];
 </script>

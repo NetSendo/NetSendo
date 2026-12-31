@@ -42,7 +42,7 @@ class BackendTranslationKeysTest extends TestCase
         $this->assertSame('Tpay settings saved.', trans('tpay.settings_saved', [], 'en'));
         $this->assertSame('Deleted 3 old logs', trans('cron.logs_cleared', ['count' => 3], 'en'));
         $this->assertSame(
-            'Zsynchronizowano 5 produktów (2 nowych, 3 zaktualizowanych).',
+            'Pobrano ze Stripe produktów: 5 (nowych: 2, zaktualizowanych: 3).',
             trans('stripe.sync_success', ['synced' => 5, 'created' => 2, 'updated' => 3], 'pl')
         );
         $this->assertSame('Überfällige Aufgabe: Call back', trans('crm.notifications.task_overdue.subject', ['title' => 'Call back'], 'de'));

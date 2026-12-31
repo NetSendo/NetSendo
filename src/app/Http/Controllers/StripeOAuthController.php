@@ -2,205 +2,131 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Setting;
+use App\Jobs\ImportStripeHistory;
+use App\Models\StripeConnection;
+use App\Services\Stripe\StripeConnections;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Stripe\Exception\ApiErrorException;
 
+/**
+ * "Sign in with Stripe": connects an account through the platform's OAuth
+ * application instead of a key typed in.
+ */
 class StripeOAuthController extends Controller
 {
-    /**
-     * Redirect user to Stripe for OAuth authorization.
-     */
-    public function redirectToStripe()
-    {
-        $clientId = $this->getClientId();
+    private const SESSION_KEY = 'stripe_sign_in';
 
-        if (!$clientId) {
-            return back()->with('error', __('stripe.oauth_client_id_missing'));
+    public function redirectToStripe(Request $request, StripeConnections $connections): RedirectResponse
+    {
+        $this->authorize('create', StripeConnection::class);
+
+        $name = $request->validate(['name' => ['required', 'string', 'max:80']])['name'];
+
+        if ($missing = $this->missing($connections)) {
+            return $this->back('error', $missing);
         }
 
-        $redirectUri = route('settings.stripe.oauth.callback');
+        $state = Str::random(40);
+        $request->session()->put(self::SESSION_KEY, ['state' => $state, 'name' => $name]);
 
-        $params = http_build_query([
+        return redirect()->away('https://connect.stripe.com/oauth/authorize?' . http_build_query([
             'response_type' => 'code',
-            'client_id' => $clientId,
+            'client_id' => $connections->platformClientId(),
             'scope' => 'read_write',
-            'redirect_uri' => $redirectUri,
+            'redirect_uri' => route('settings.stripe.oauth.callback'),
+            'state' => $state,
+        ]));
+    }
+
+    public function callback(Request $request, StripeConnections $connections): RedirectResponse
+    {
+        $this->authorize('create', StripeConnection::class);
+
+        $signIn = $request->session()->pull(self::SESSION_KEY);
+
+        if (!$signIn || !hash_equals($signIn['state'], $request->string('state')->toString())) {
+            return $this->back('error', 'stripe.oauth_state_invalid');
+        }
+
+        $code = $request->string('code')->toString();
+
+        // Refused at Stripe
+        if ($code === '') {
+            return $this->back('error', 'stripe.oauth_error');
+        }
+
+        if ($missing = $this->missing($connections)) {
+            return $this->back('error', $missing);
+        }
+
+        try {
+            $access = $connections->clientWithKey($connections->platformSecret())->oauth->token([
+                'grant_type' => 'authorization_code',
+                'code' => $code,
+            ]);
+        } catch (ApiErrorException $e) {
+            Log::warning('Stripe did not exchange the sign-in code', [
+                'exception' => $e::class,
+                'status' => $e->getHttpStatus(),
+            ]);
+
+            return $this->back('error', 'stripe.oauth_error');
+        }
+
+        $owner = $request->user();
+        $connections->learnAccounts($access->livemode);
+        $known = $connections->ofStripeAccount($owner, $access->stripe_user_id, $access->livemode);
+
+        // Signing in again renews a connection made by signing in; one with a key keeps it
+        if ($known?->isActive() && $known->mode === StripeConnection::MODE_API_KEY) {
+            return $this->back('error', 'stripe.connection_duplicate_named', ['name' => $known->name]);
+        }
+
+        $connection = $known ?? new StripeConnection(['user_id' => $owner->id]);
+        if (!$connection->isActive()) {
+            // Nobody reported what was paid and refunded while it was disconnected
+            $connection->forgetHistory();
+        }
+        $connection->fill([
+            'name' => $signIn['name'],
+            'mode' => StripeConnection::MODE_OAUTH,
+            'stripe_account_id' => $access->stripe_user_id,
+            'livemode' => $access->livemode,
+            'publishable_key' => $access->stripe_publishable_key ?? null,
+            'secret_key' => $access->access_token,
+            'refresh_token' => $access->refresh_token ?? null,
+            'disconnected_at' => null,
         ]);
 
-        return redirect("https://connect.stripe.com/oauth/authorize?{$params}");
-    }
-
-    /**
-     * Handle OAuth callback from Stripe.
-     */
-    public function callback(Request $request)
-    {
-        if ($request->has('error')) {
-            Log::error('Stripe OAuth error', [
-                'error' => $request->input('error'),
-                'description' => $request->input('error_description'),
-            ]);
-
-            return redirect()->route('settings.stripe.index')
-                ->with('error', $request->input('error_description', __('stripe.oauth_error')));
-        }
-
-        $code = $request->input('code');
-
-        if (!$code) {
-            return redirect()->route('settings.stripe.index')
-                ->with('error', __('stripe.oauth_code_missing'));
-        }
-
         try {
-            // Get secret key for token exchange
-            $secretKey = $this->getSecretKeyForTokenExchange();
-
-            if (!$secretKey) {
-                throw new \Exception(__('stripe.api_key_missing'));
-            }
-
-            $response = Http::asForm()->post('https://connect.stripe.com/oauth/token', [
-                'client_secret' => $secretKey,
-                'code' => $code,
-                'grant_type' => 'authorization_code',
-            ]);
-
-            if (!$response->successful()) {
-                $error = $response->json('error_description') ?: $response->json('error') ?: 'Unknown error';
-                throw new \Exception($error);
-            }
-
-            $data = $response->json();
-
-            // Store OAuth tokens and connected account info
-            $this->saveSetting('stripe_oauth_access_token', Crypt::encryptString($data['access_token']));
-
-            if (!empty($data['refresh_token'])) {
-                $this->saveSetting('stripe_oauth_refresh_token', Crypt::encryptString($data['refresh_token']));
-            }
-
-            $this->saveSetting('stripe_oauth_stripe_user_id', $data['stripe_user_id']);
-            $this->saveSetting('stripe_oauth_publishable_key', $data['stripe_publishable_key']);
-            $this->saveSetting('stripe_connection_mode', 'oauth');
-
-            // Also update main keys for backwards compatibility
-            $this->saveSetting('stripe_publishable_key', $data['stripe_publishable_key']);
-            $this->saveSetting('stripe_secret_key', Crypt::encryptString($data['access_token']));
-
-            Log::info('Stripe OAuth connected successfully', [
-                'stripe_user_id' => $data['stripe_user_id'],
-            ]);
-
-            return redirect()->route('settings.stripe.index')
-                ->with('success', __('stripe.oauth_connected'));
-
-        } catch (\Exception $e) {
-            Log::error('Stripe OAuth token exchange failed', [
-                'error' => $e->getMessage(),
-            ]);
-
-            return redirect()->route('settings.stripe.index')
-                ->with('error', __('stripe.oauth_error') . ': ' . $e->getMessage());
+            $connection->save();
+        } catch (UniqueConstraintViolationException) {
+            // Connected by another NetSendo account of this installation
+            return $this->back('error', 'stripe.connection_duplicate');
         }
+
+        ImportStripeHistory::dispatch($connection->id);
+
+        return $this->back('success', 'stripe.oauth_connected');
     }
 
-    /**
-     * Disconnect OAuth and clear stored tokens.
-     */
-    public function disconnect()
+    /** What signing in lacks, as a message key. */
+    private function missing(StripeConnections $connections): ?string
     {
-        // Try to deauthorize with Stripe (optional, best effort)
-        try {
-            $clientId = $this->getClientId();
-            $stripeUserId = Setting::where('key', 'stripe_oauth_stripe_user_id')->first()?->value;
-            $secretKey = $this->getSecretKeyForTokenExchange();
-
-            if ($clientId && $stripeUserId && $secretKey) {
-                Http::asForm()->post('https://connect.stripe.com/oauth/deauthorize', [
-                    'client_id' => $clientId,
-                    'stripe_user_id' => $stripeUserId,
-                ]);
-            }
-        } catch (\Exception $e) {
-            Log::warning('Stripe OAuth deauthorization failed', [
-                'error' => $e->getMessage(),
-            ]);
-        }
-
-        // Delete OAuth-related settings
-        Setting::whereIn('key', [
-            'stripe_oauth_access_token',
-            'stripe_oauth_refresh_token',
-            'stripe_oauth_stripe_user_id',
-            'stripe_oauth_publishable_key',
-            'stripe_connection_mode',
-        ])->delete();
-
-        Log::info('Stripe OAuth disconnected');
-
-        return back()->with('success', __('stripe.oauth_disconnected'));
+        return match (true) {
+            !$connections->platformClientId() => 'stripe.oauth_client_id_missing',
+            !$connections->platformSecret() => 'stripe.oauth_platform_key_missing',
+            default => null,
+        };
     }
 
-    /**
-     * Get Stripe Client ID from config or database.
-     */
-    private function getClientId(): ?string
+    /** @param array<string, string> $values for the placeholders of the message */
+    private function back(string $outcome, string $message, array $values = []): RedirectResponse
     {
-        // First check env/config
-        $clientId = config('services.stripe.client_id');
-
-        if (!empty($clientId)) {
-            return $clientId;
-        }
-
-        // Then check database settings
-        return Setting::where('key', 'stripe_client_id')->first()?->value;
-    }
-
-    /**
-     * Get secret key for OAuth token exchange.
-     * This needs to be the platform's secret key, not the connected account's.
-     */
-    private function getSecretKeyForTokenExchange(): ?string
-    {
-        // First try config
-        $secretKey = config('services.stripe.secret');
-
-        if (!empty($secretKey)) {
-            return $secretKey;
-        }
-
-        // Then try database (encrypted)
-        $encrypted = Setting::where('key', 'stripe_secret_key')->first()?->value;
-
-        if ($encrypted) {
-            try {
-                return Crypt::decryptString($encrypted);
-            } catch (\Exception $e) {
-                Log::warning('Failed to decrypt stored Stripe secret key');
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Save a setting to database.
-     */
-    private function saveSetting(string $key, ?string $value): void
-    {
-        if (empty($value)) {
-            Setting::where('key', $key)->delete();
-            return;
-        }
-
-        Setting::updateOrCreate(
-            ['key' => $key],
-            ['value' => $value]
-        );
+        return redirect()->route('settings.stripe.index')->with($outcome, __($message, $values));
     }
 }

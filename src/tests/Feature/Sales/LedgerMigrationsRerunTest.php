@@ -68,6 +68,8 @@ class LedgerMigrationsRerunTest extends TestCase
         $owner = User::factory()->create();
         $refunded = $this->transaction($owner, 'refunded');
         $completed = $this->transaction($owner, 'completed');
+        // The later migration first, as a rollback does: its index is on a column of this one
+        (require database_path('migrations/2026_12_31_100020_add_payment_facts_to_stripe_transactions_table.php'))->down();
 
         $this->assertCanBeRepeated(
             require database_path('migrations/2026_12_28_100100_add_refund_tracking_to_stripe_transactions_table.php'),

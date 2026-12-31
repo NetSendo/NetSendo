@@ -9,23 +9,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+## [2.19.0] – Stripe in full and phone numbers by country - 2026-12-31
+
+**Release date:** 2026-12-31
+
 ### Added
 
+- **Several Stripe accounts per NetSendo account** (every licence plan). *Settings → Stripe* lists them, each with its own name, its own key or *Sign in with Stripe*, test or live mode and its own webhook address. A product is created under one of them and sold through it. The owner of the account can disconnect a connection or hand it over to another main account of the installation.
+- **Every payment of a connected Stripe account is a sale in the sales ledger**, also one made outside NetSendo products: renewals of subscriptions, held payments once captured, payment methods that pay days later, refunds and lost disputes, which reduce revenue. Recording a payment creates no contact; purchases of NetSendo products run their purchase actions as before.
+- **A shop order and its Stripe payment count as one sale** when buyer e-mail address, amount and currency match within 15 minutes.
+- **Event delivery set up by NetSendo.** With a key that may write *Webhook Endpoints*, NetSendo adds the delivery at Stripe and there is no signing secret to paste. It needs a public `https://` address; adding the delivery by hand stays possible, and is how it works with *Sign in with Stripe*.
+- **Journal of Stripe events** on the settings page: each event is handled once and shown as accepted, skipped with the reason, or failed. Entries are kept for 90 days and hold neither the content of the event nor e-mail addresses.
+- **Payments of the last 12 months** are imported when an account is connected. They are marked as history and run no purchase actions, outgoing webhooks or commissions. An import that stops can be continued.
+- **Comparison with Stripe**: every night for the last 3 days, weekly for the last 35 days, every hour for connections whose event delivery NetSendo did not set up, and with *Compare with Stripe now*. It adds payments and refunds that no event brought and shows the differences per currency. Disputes are not part of the comparison.
+- **State of each connection** on the settings page: event delivery, history import and the last comparison.
+- **Products that already exist in Stripe are brought into NetSendo** (every licence plan). *Sales → Stripe products → Bring in from Stripe* lists the active products of the chosen Stripe account with their price, and you choose all of them or only some. NetSendo changes nothing in Stripe: the product, its prices and the way people pay on your own site stay as they are.
+- **A payment for a product you brought in is its sale in NetSendo,** also when nobody paid through a NetSendo link: a Stripe Checkout your own site starts, a Payment Link, a pricing table, a buy button or a subscription. The sale carries the name of the product. A purchase made in a Stripe Checkout also runs the product's sales funnel, the outgoing webhook and the partner commission; a subscription started without Stripe Checkout gets the name only. A single payment taken without Stripe Checkout and without an invoice names no product at Stripe, so it stays a payment without a product.
+- **Earlier payments get their product too:** those of the last 3 days right after the products come in, those of the last 35 days with the weekly comparison. Older ones stay without a product.
+- **Default country for phone numbers** (every licence plan). *Profile → Profile Information* has a new field for the account owner: the country of phone numbers that are saved without a country code. Team members use the owner's country and do not see the field. With *Automatic* chosen the country of the owner's time zone is used; when the time zone names no country (UTC, for example), the profile says that texts to numbers without a country code will not be sent until a country is chosen. Translations: en, pl, de, es.
+  - An account created on the sign-up page takes the country of the browser's time zone. The account's time zone itself is not changed by this.
+  - **For hosted installations:** `php artisan netsendo:bootstrap` takes `--phone-country=PL` (two letters). Without it `--locale=pl` means Poland; every other language leaves the country to the administrator's time zone and profile.
 - **The panel shows the "First Thousand" programme while it is open.** An installation without GOLD now sees on the *Licence* page that GOLD costs 0 USD in the programme: it switches on at once for 30 days, and an opinion shared after 3 days keeps it on the installation with no end date. The note also says that the programme comes without priority support, names the regular price and links to the programme rules in the language of the panel. The same note replaces the price in the upgrade box of Campaign Architect and is shown in the dialog that opens on a GOLD feature. The button opens the same order as before.
   - The panel asks netsendo.com whether the programme takes new installations and keeps the answer for three hours, so after the programme closes a panel shows the offer at most that long. The request carries the NetSendo version and nothing about the installation or its account.
   - When the programme is closed or not announced, or the website does not answer within three seconds, the panel shows the regular price as before. A failed request is repeated after 15 minutes.
   - An installation with active GOLD sees no offer and does not ask the website.
   - Nothing changes in how licences are checked or activated.
 
-### Security
+### Changed
 
-- **One locked PHP package updated to a release without a published advisory.** The *Dependency Audit* reported a low-severity advisory for `nette/utils` 4.1.6; the lock file now holds 4.1.7. Only `composer.lock` changed; `composer.json` is as it was.
-
-### Added
-
-- **Default country for phone numbers** (every licence plan). *Profile → Profile Information* has a new field for the account owner: the country of phone numbers that are saved without a country code. Team members use the owner's country and do not see the field. With *Automatic* chosen the country of the owner's time zone is used; when the time zone names no country (UTC, for example), the profile says that texts to numbers without a country code will not be sent until a country is chosen. Translations: en, pl, de, es.
-  - An account created on the sign-up page takes the country of the browser's time zone. The account's time zone itself is not changed by this.
-  - **For hosted installations:** `php artisan netsendo:bootstrap` takes `--phone-country=PL` (two letters). Without it `--locale=pl` means Poland; every other language leaves the country to the administrator's time zone and profile.
+- **Stripe connections belong to a NetSendo account and are managed by its owner;** the team sees them.
+- **Existing Stripe settings become the first connection during the update,** with its products and payments, and `/webhooks/stripe` keeps working with the signing secret it had. On an installation with several main accounts the connection belongs to the first main account, which can pass it to another one with *Hand over to another account* on the connection's card; payments recorded so far stay with the account they were recorded for, and new payments without a product go to the new owner.
+- **After the update,** for the connection made from the existing settings:
+  1. A restricted key needs more permissions; widen it at Stripe. Read: *Charges and Refunds, Invoices, Subscriptions, Customers, Disputes, Checkout Sessions, PaymentIntents, Balance*. Write: *Checkout Sessions, Products, Prices*, and *Webhook Endpoints* if NetSendo is to set up the event delivery.
+  2. Press *Set up event delivery* on the connection's card, or add the event types listed on the card to your own delivery at Stripe. Disputes, failed payments and subscription changes arrive only as events; payments and renewals are also picked up by the comparison with Stripe.
+  3. Press *Import the history* to bring in the payments of the last 12 months.
+  4. A Stripe account is connected once. To use another key for it, choose *Change → Replace the key* on its card.
+- **NetSendo now also stores the state of Stripe subscriptions and cases to follow up:** failed payments, abandoned checkouts, disputes and subscriptions that are ending. No screen shows them yet. The cases are kept for 12 months, and those of a person are deleted on an erasure request; the subscription state is kept for the accounts and possible claims.
+- **NetSendo no longer changes or archives a product that was made in Stripe.** Its name, description and price are read from Stripe (bring it in again to refresh them); in NetSendo you switch it on and off, and deleting it removes it from NetSendo only. Until now deleting such a product archived it in Stripe, and changing its price in NetSendo switched its old price off there, which stops links that use it. A product NetSendo made itself is handled as before.
+- **Products synced by an earlier version are protected only after you bring them in again:** NetSendo did not keep where a product was made, and learns it from Stripe then. Until that, do not delete them or change their price in NetSendo if a page sells them.
+- ***Sync from Stripe* is now *Bring in from Stripe*.** Every product of the account is read, not only the first 100. A product with several prices takes its default price, a product you switched off in NetSendo stays off, and one you deleted in NetSendo comes back when you choose it. Products without an active price of a fixed amount are left out and counted in the message.
+- **The update adds database tables and columns** through the usual migrations. The history import and the comparison need the queue worker and the scheduler.
 
 ### Fixed
 
@@ -51,6 +74,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - **Not covered:** a queue worker that is killed between the provider's answer and the end of the job (a server restart in that very second) still has its job run again by the queue.
   - **Not tried yet:** nothing was sent through a real Vonage, MessageBird or Plivo account. The answers in the tests have the shape the providers' public documentation gives.
   - Covered by `tests/Feature/SmsSentOnceTest.php`, on a real database queue. Two tests of `tests/Feature/SmsWebhookEventsTest.php` and one of `tests/Feature/ErasureOutsideDatabaseTest.php` that described the old retry now fail before the provider is asked. [`docs/N8N_SMS_IMPLEMENTATION.md`](docs/N8N_SMS_IMPLEMENTATION.md) describes `UNCONFIRMED`.
+
+### Security
+
+- **One locked PHP package updated to a release without a published advisory.** The *Dependency Audit* reported a low-severity advisory for `nette/utils` 4.1.6; the lock file now holds 4.1.7. Only `composer.lock` changed; `composer.json` is as it was.
 
 ## [2.18.0] – Sales on the dashboard and integrations with one button - 2026-12-30
 

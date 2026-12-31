@@ -2,36 +2,41 @@
 
 namespace App\Services;
 
-use App\Http\Controllers\StripeSettingsController;
+use App\Models\StripeConnection;
 use App\Models\StripeProduct;
-use App\Models\StripeTransaction;
-use App\Services\Sales\BuyerMatcher;
-use App\Services\Sales\SalesLedger;
-use Illuminate\Support\Facades\DB;
+use App\Services\Stripe\StripeConnections;
+use App\Services\Stripe\StripeConnectionUnusable;
 use Illuminate\Support\Facades\Log;
 use Stripe\Checkout\Session;
-use Stripe\Exception\ApiConnectionException;
 use Stripe\Exception\ApiErrorException;
-use Stripe\Exception\RateLimitException;
-use Stripe\InvoicePayment;
-use Stripe\Price;
-use Stripe\Product;
-use Stripe\Stripe;
-use Stripe\StripeObject;
+use Stripe\Exception\SignatureVerificationException;
+use Stripe\StripeClient;
 use Stripe\Webhook;
-use Stripe\WebhookSignature;
 
+/**
+ * What NetSendo does in one Stripe account. Built by StripeServices for a connection.
+ */
 class StripeService
 {
-    private array $settings;
+    private const PAGE_SIZE = 100;
 
-    public function __construct()
+    /** What NetSendo writes on a product it makes in Stripe. */
+    private const MADE_BY_NETSENDO = 'netsendo_user_id';
+
+    public function __construct(
+        private StripeConnection $connection,
+        private ?StripeClient $client = null
+    ) {}
+
+    /**
+     * Built when Stripe is first asked: events of a connection without a usable
+     * key are still received.
+     *
+     * @throws StripeConnectionUnusable
+     */
+    private function client(): StripeClient
     {
-        $this->settings = StripeSettingsController::getStripeSettings();
-
-        if (!empty($this->settings['secret_key'])) {
-            Stripe::setApiKey($this->settings['secret_key']);
-        }
+        return $this->client ??= app(StripeConnections::class)->client($this->connection);
     }
 
     /**
@@ -41,7 +46,7 @@ class StripeService
     {
         try {
             // Create product in Stripe
-            $stripeProduct = Product::create([
+            $stripeProduct = $this->client()->products->create([
                 'name' => $data['name'],
                 'description' => $data['description'] ?? null,
                 'metadata' => [
@@ -62,11 +67,12 @@ class StripeService
                 ];
             }
 
-            $stripePrice = Price::create($priceData);
+            $stripePrice = $this->client()->prices->create($priceData);
 
             // Create local product
             return StripeProduct::create([
                 'user_id' => $userId,
+                'stripe_connection_id' => $this->connection->id,
                 'stripe_product_id' => $stripeProduct->id,
                 'stripe_price_id' => $stripePrice->id,
                 'name' => $data['name'],
@@ -95,7 +101,7 @@ class StripeService
         try {
             // Update product in Stripe
             if ($product->stripe_product_id) {
-                Product::update($product->stripe_product_id, [
+                $this->client()->products->update($product->stripe_product_id, [
                     'name' => $data['name'] ?? $product->name,
                     'description' => $data['description'] ?? $product->description,
                 ]);
@@ -103,7 +109,7 @@ class StripeService
 
             // If price changed, create a new price (Stripe prices are immutable)
             if (isset($data['price']) && $data['price'] !== $product->price) {
-                $newPrice = Price::create([
+                $newPrice = $this->client()->prices->create([
                     'product' => $product->stripe_product_id,
                     'unit_amount' => $data['price'],
                     'currency' => strtolower($data['currency'] ?? $product->currency),
@@ -111,7 +117,7 @@ class StripeService
 
                 // Deactivate old price
                 if ($product->stripe_price_id) {
-                    Price::update($product->stripe_price_id, ['active' => false]);
+                    $this->client()->prices->update($product->stripe_price_id, ['active' => false]);
                 }
 
                 $data['stripe_price_id'] = $newPrice->id;
@@ -147,7 +153,7 @@ class StripeService
         try {
             // Archive in Stripe
             if ($product->stripe_product_id) {
-                Product::update($product->stripe_product_id, ['active' => false]);
+                $this->client()->products->update($product->stripe_product_id, ['active' => false]);
             }
 
             // Soft delete locally
@@ -170,6 +176,13 @@ class StripeService
      */
     public function createCheckoutSession(StripeProduct $product, array $options = []): Session
     {
+        $metadata = [
+            'netsendo_product_id' => $product->id,
+            'netsendo_user_id' => $product->user_id,
+            'netsendo_connection_id' => $this->connection->id,
+        ];
+        $mode = $product->type === 'subscription' ? 'subscription' : 'payment';
+
         try {
             $sessionData = [
                 'payment_method_types' => ['card'],
@@ -177,20 +190,19 @@ class StripeService
                     'price' => $product->stripe_price_id,
                     'quantity' => 1,
                 ]],
-                'mode' => $product->type === 'subscription' ? 'subscription' : 'payment',
+                'mode' => $mode,
                 'success_url' => $options['success_url'] ?? config('app.url') . '/checkout/success?session_id={CHECKOUT_SESSION_ID}',
                 'cancel_url' => $options['cancel_url'] ?? config('app.url') . '/checkout/cancel',
-                'metadata' => [
-                    'netsendo_product_id' => $product->id,
-                    'netsendo_user_id' => $product->user_id,
-                ],
+                'metadata' => $metadata,
+                // The charge or the invoices carry it too, so each names its product itself
+                $mode === 'subscription' ? 'subscription_data' : 'payment_intent_data' => ['metadata' => $metadata],
             ];
 
             if (isset($options['customer_email'])) {
                 $sessionData['customer_email'] = $options['customer_email'];
             }
 
-            return Session::create($sessionData);
+            return $this->client()->checkout->sessions->create($sessionData);
 
         } catch (ApiErrorException $e) {
             Log::error('Stripe checkout session creation failed', [
@@ -202,213 +214,20 @@ class StripeService
     }
 
     /**
-     * Verify webhook signature.
-     */
-    public function verifyWebhookSignature(string $payload, string $signature): \Stripe\Event
-    {
-        return Webhook::constructEvent(
-            $payload,
-            $signature,
-            $this->settings['webhook_secret'] ?? ''
-        );
-    }
-
-    /**
-     * Handle checkout.session.completed event.
+     * Verify webhook signature, by default with the secret of the connection.
      *
-     * Stripe may deliver one event several times, also at once: a session is
-     * stored once, together with its sales ledger entry. An exception leaves
-     * neither, so the event can be taken again.
-     *
-     * @return StripeTransaction|null wasRecentlyCreated is true on the first delivery only;
-     *                                null when the session is not a paid order of a known product
+     * @throws SignatureVerificationException
      */
-    public function handleCheckoutCompleted(\Stripe\Event $event): ?StripeTransaction
+    public function verifyWebhookSignature(string $payload, string $signature, ?string $secret = null): \Stripe\Event
     {
-        $session = $event->data->object;
+        $secret ??= $this->connection->webhook_secret;
 
-        $productId = $session->metadata['netsendo_product_id'] ?? null;
-        if (!$productId) {
-            Log::warning('Stripe webhook missing metadata', [
-                'session_id' => $session->id,
-            ]);
-            return null;
+        // A signature made with an empty secret proves nothing
+        if (!$secret) {
+            throw SignatureVerificationException::factory('No webhook secret is saved.', $payload, $signature);
         }
 
-        // The buyer paid for an archived product too
-        $product = StripeProduct::withTrashed()->find($productId);
-        if (!$product) {
-            Log::warning('Stripe webhook product not found', [
-                'session_id' => $session->id,
-                'product_id' => $productId,
-            ]);
-            return null;
-        }
-
-        if (($session->payment_status ?? null) === 'unpaid') {
-            Log::info('Stripe checkout session not paid', [
-                'session_id' => $session->id,
-            ]);
-            return null;
-        }
-
-        $customerEmail = $session->customer_details->email ?? $session->customer_email ?? null;
-        $values = [
-            'user_id' => $product->user_id,
-            'stripe_product_id' => $product->id,
-            'subscriber_id' => app(BuyerMatcher::class)->match($product->user_id, $customerEmail),
-            'stripe_payment_intent_id' => $this->stripeId($session->payment_intent ?? null),
-            'stripe_invoice_id' => $this->stripeId($session->invoice ?? null),
-            'stripe_subscription_id' => $this->stripeId($session->subscription ?? null),
-            'stripe_customer_id' => $this->stripeId($session->customer ?? null),
-            'customer_email' => $customerEmail,
-            // Cut to the column: MySQL would refuse a longer one with every delivery
-            'customer_name' => mb_substr($session->customer_details->name ?? '', 0, 255) ?: null,
-            'amount' => $session->amount_total ?? 0,
-            'currency' => strtoupper($session->currency ?? 'PLN'),
-            'status' => 'completed',
-            'metadata' => [
-                'payment_status' => $session->payment_status ?? null,
-                'mode' => $session->mode ?? null,
-                'livemode' => $session->livemode ?? null,
-            ],
-        ];
-
-        $transaction = DB::transaction(function () use ($session, $values) {
-            // Nothing may be read before the insert: on MySQL the transaction would then
-            // not see a row that another delivery stores in the meantime
-            $transaction = StripeTransaction::createOrFirst(['stripe_session_id' => $session->id], $values);
-            app(SalesLedger::class)->syncTransaction($transaction);
-
-            return $transaction;
-        }, 3);
-
-        if ($transaction->wasRecentlyCreated) {
-            Log::info('Stripe transaction created', [
-                'transaction_id' => $transaction->id,
-                'product_id' => $product->id,
-                'amount' => $transaction->amount,
-            ]);
-        }
-
-        return $transaction;
-    }
-
-    /**
-     * Handle charge.refunded event.
-     *
-     * Stripe gives the sum of all refunds of the charge so far.
-     *
-     * @return StripeTransaction|null null when the payment is not ours or the refunded sum did not grow
-     */
-    public function handleChargeRefunded(\Stripe\Event $event): ?StripeTransaction
-    {
-        $charge = $event->data->object;
-
-        $found = $this->findTransactionOfCharge($charge);
-        if (!$found) {
-            Log::warning('Stripe refund: transaction not found', [
-                'charge_id' => $charge->id,
-                'payment_intent' => $this->stripeId($charge->payment_intent ?? null),
-            ]);
-            return null;
-        }
-
-        $transaction = DB::transaction(function () use ($found, $charge) {
-            // Read again under lock: of two deliveries at once only one may see the sum grow
-            $transaction = StripeTransaction::whereKey($found->id)->lockForUpdate()->firstOrFail();
-
-            $refunded = min((int) ($charge->amount_refunded ?? 0), $transaction->amount);
-            if ($refunded <= $transaction->amount_refunded) {
-                return null;
-            }
-
-            $isFull = ($charge->refunded ?? null) === true || $refunded === $transaction->amount;
-
-            $transaction->update([
-                'status' => $isFull ? 'refunded' : $transaction->status,
-                'amount_refunded' => $refunded,
-                'stripe_charge_id' => $this->stripeId($charge),
-                'stripe_payment_intent_id' => $transaction->stripe_payment_intent_id
-                    ?? $this->stripeId($charge->payment_intent ?? null),
-                'metadata' => array_merge($transaction->metadata ?? [], [
-                    'refund_id' => $charge->refunds->data[0]->id ?? null,
-                    'refunded_at' => now()->toISOString(),
-                ]),
-            ]);
-            app(SalesLedger::class)->syncTransaction($transaction);
-
-            return $transaction;
-        }, 3);
-
-        if ($transaction) {
-            Log::info('Stripe transaction refunded', [
-                'transaction_id' => $transaction->id,
-                'amount_refunded' => $transaction->amount_refunded,
-            ]);
-        }
-
-        return $transaction;
-    }
-
-    private function findTransactionOfCharge(StripeObject $charge): ?StripeTransaction
-    {
-        $paymentIntentId = $this->stripeId($charge->payment_intent ?? null);
-
-        // The checkout session of a subscription names its invoice, not the payment
-        return $this->findTransaction('stripe_payment_intent_id', $paymentIntentId)
-            ?? $this->findTransaction('stripe_charge_id', $this->stripeId($charge))
-            ?? $this->findTransaction('stripe_invoice_id', $this->stripeId($charge->invoice ?? null))
-            ?? $this->findTransaction('stripe_invoice_id', $paymentIntentId ? $this->lookUpInvoiceId($paymentIntentId) : null);
-    }
-
-    /**
-     * A missing ID finds nothing. As a condition it would find any payment without one.
-     */
-    private function findTransaction(string $column, ?string $stripeId): ?StripeTransaction
-    {
-        return $stripeId ? StripeTransaction::where($column, $stripeId)->orderBy('id')->first() : null;
-    }
-
-    /**
-     * Ask Stripe for the invoice of a payment. An error that may pass is thrown, so that the
-     * event is delivered again. The others would come back with every delivery, also for
-     * payments made outside NetSendo, so they count as "no invoice".
-     */
-    private function lookUpInvoiceId(string $paymentIntentId): ?string
-    {
-        try {
-            return $this->invoiceIdOfPaymentIntent($paymentIntentId);
-        } catch (ApiErrorException $e) {
-            if ($e instanceof ApiConnectionException || $e instanceof RateLimitException || $e->getHttpStatus() >= 500) {
-                throw $e;
-            }
-
-            Log::warning('Stripe refund: invoice lookup refused', [
-                'payment_intent' => $paymentIntentId,
-                'exception' => $e::class,
-                'http_status' => $e->getHttpStatus(),
-            ]);
-            return null;
-        }
-    }
-
-    protected function invoiceIdOfPaymentIntent(string $paymentIntentId): ?string
-    {
-        $payments = InvoicePayment::all([
-            'payment' => ['type' => 'payment_intent', 'payment_intent' => $paymentIntentId],
-            'limit' => 1,
-        ]);
-
-        return $this->stripeId($payments->data[0]->invoice ?? null);
-    }
-
-    /**
-     * The ID of a Stripe object given as text or, when expanded, as the object itself.
-     */
-    private function stripeId(mixed $reference): ?string
-    {
-        return is_string($reference) ? $reference : ($reference->id ?? null);
+        return Webhook::constructEvent($payload, $signature, $secret);
     }
 
     /**
@@ -421,88 +240,77 @@ class StripeService
     }
 
     /**
-     * Check if Stripe is configured.
+     * The active products of the Stripe account, in Stripe's order, each with the price
+     * it is sold at: its default price, or else its newest active one. A product
+     * without an active price of a fixed amount is only counted.
+     *
+     * @return array{
+     *     products: list<array{stripe_product_id: string, stripe_price_id: string, name: string, description: ?string,
+     *         price: int, currency: string, type: string, prices_count: int, made_by_netsendo: bool}>,
+     *     without_price: int
+     * }
+     *
+     * @throws ApiErrorException when Stripe cannot be asked
+     * @throws StripeConnectionUnusable when there is no key to ask with
      */
-    public function isConfigured(): bool
+    public function catalogue(): array
     {
-        return !empty($this->settings['publishable_key']) && !empty($this->settings['secret_key']);
-    }
+        $prices = [];
+        $listed = $this->client()->prices->all(['active' => true, 'limit' => self::PAGE_SIZE]);
+        foreach ($listed->autoPagingIterator() as $price) {
+            if (is_string($price->product ?? null) && ($price->unit_amount ?? null) !== null) {
+                $prices[$price->product][] = $price;
+            }
+        }
 
-    /**
-     * Get the publishable key for frontend use.
-     */
-    public function getPublishableKey(): ?string
-    {
-        return $this->settings['publishable_key'] ?? null;
-    }
+        $products = [];
+        $withoutPrice = 0;
+        $listed = $this->client()->products->all(['active' => true, 'limit' => self::PAGE_SIZE]);
+        foreach ($listed->autoPagingIterator() as $product) {
+            $ofProduct = $prices[$product->id] ?? [];
+            $default = $product->default_price ?? null;
+            $price = collect($ofProduct)->firstWhere('id', is_string($default) ? $default : ($default->id ?? null))
+                ?? ($ofProduct[0] ?? null);
+            if (!$price) {
+                $withoutPrice++;
 
-    /**
-     * Sync products from Stripe to local database.
-     */
-    public function syncProducts(int $userId): array
-    {
-        $synced = 0;
-        $created = 0;
-        $updated = 0;
-
-        try {
-            // Fetch all active products from Stripe
-            $products = Product::all(['active' => true, 'limit' => 100]);
-
-            foreach ($products->data as $stripeProduct) {
-                // Get the default/active price for this product
-                $prices = Price::all([
-                    'product' => $stripeProduct->id,
-                    'active' => true,
-                    'limit' => 1,
-                ]);
-
-                $stripePrice = $prices->data[0] ?? null;
-
-                if (!$stripePrice) {
-                    continue; // Skip products without active prices
-                }
-
-                // Determine type
-                $type = $stripePrice->recurring ? 'subscription' : 'one_time';
-
-                // Check if product already exists locally
-                $existingProduct = StripeProduct::where('stripe_product_id', $stripeProduct->id)
-                    ->where('user_id', $userId)
-                    ->withTrashed()
-                    ->first();
-
-                $productData = [
-                    'user_id' => $userId,
-                    'stripe_product_id' => $stripeProduct->id,
-                    'stripe_price_id' => $stripePrice->id,
-                    'name' => $stripeProduct->name,
-                    'description' => $stripeProduct->description,
-                    'price' => $stripePrice->unit_amount,
-                    'currency' => strtoupper($stripePrice->currency),
-                    'type' => $type,
-                    'is_active' => true,
-                ];
-
-                if ($existingProduct) {
-                    $existingProduct->restore();
-                    $existingProduct->update($productData);
-                    $updated++;
-                } else {
-                    StripeProduct::create($productData);
-                    $created++;
-                }
-
-                $synced++;
+                continue;
             }
 
-            Log::info('Stripe products synced', [
-                'user_id' => $userId,
-                'synced' => $synced,
-                'created' => $created,
-                'updated' => $updated,
-            ]);
+            $products[] = [
+                'stripe_product_id' => $product->id,
+                'stripe_price_id' => $price->id,
+                'name' => $product->name,
+                'description' => $product->description ?? null,
+                'price' => (int) $price->unit_amount,
+                'currency' => strtoupper($price->currency),
+                'type' => ($price->recurring ?? null) ? 'subscription' : 'one_time',
+                'prices_count' => count($ofProduct),
+                'made_by_netsendo' => isset($product->metadata[self::MADE_BY_NETSENDO]),
+            ];
+        }
 
+        return ['products' => $products, 'without_price' => $withoutPrice];
+    }
+
+    /**
+     * Bring products of the Stripe account into NetSendo: all of them, or the chosen ones.
+     * Nothing is changed in Stripe.
+     *
+     * A product NetSendo did not make there is marked as Stripe's own. One that is in
+     * NetSendo already is brought up to date and keeps its owner and whether it is switched
+     * on; one that was deleted in NetSendo comes back.
+     *
+     * @param list<string>|null $only the IDs of the chosen products at Stripe, null for all
+     * @return array{synced: int, created: int, updated: int, without_price: int}
+     *
+     * @throws ApiErrorException when Stripe cannot be asked
+     * @throws StripeConnectionUnusable when there is no key to ask with
+     */
+    public function syncProducts(int $userId, ?array $only = null): array
+    {
+        try {
+            $catalogue = $this->catalogue();
         } catch (ApiErrorException $e) {
             Log::error('Stripe products sync failed', [
                 'error' => $e->getMessage(),
@@ -511,10 +319,64 @@ class StripeService
             throw $e;
         }
 
-        return [
-            'synced' => $synced,
+        $created = 0;
+        $updated = 0;
+
+        foreach ($catalogue['products'] as $item) {
+            if ($only !== null && !in_array($item['stripe_product_id'], $only, true)) {
+                continue;
+            }
+
+            $existing = StripeProduct::withTrashed()
+                ->where('stripe_product_id', $item['stripe_product_id'])
+                ->where(fn ($query) => $query
+                    ->where('stripe_connection_id', $this->connection->id)
+                    ->orWhere('user_id', $userId))
+                ->orderByRaw('CASE WHEN stripe_connection_id = ? THEN 0 ELSE 1 END', [$this->connection->id])
+                ->orderByRaw('deleted_at IS NOT NULL')
+                ->orderBy('id')
+                ->first();
+
+            $values = [
+                'stripe_connection_id' => $this->connection->id,
+                'stripe_product_id' => $item['stripe_product_id'],
+                'stripe_price_id' => $item['stripe_price_id'],
+                'name' => $item['name'],
+                'description' => $item['description'],
+                'price' => $item['price'],
+                'currency' => $item['currency'],
+                'type' => $item['type'],
+                'managed_in_stripe' => !$existing || $existing->managed_in_stripe || !$item['made_by_netsendo'],
+            ];
+
+            if (!$existing) {
+                StripeProduct::create($values + ['user_id' => $userId, 'is_active' => true]);
+                $created++;
+
+                continue;
+            }
+
+            if ($existing->trashed()) {
+                $existing->restore();
+                $values['is_active'] = true;
+            }
+            $existing->update($values);
+            $updated++;
+        }
+
+        Log::info('Stripe products synced', [
+            'user_id' => $userId,
+            'connection_id' => $this->connection->id,
             'created' => $created,
             'updated' => $updated,
+            'without_price' => $catalogue['without_price'],
+        ]);
+
+        return [
+            'synced' => $created + $updated,
+            'created' => $created,
+            'updated' => $updated,
+            'without_price' => $catalogue['without_price'],
         ];
     }
 }

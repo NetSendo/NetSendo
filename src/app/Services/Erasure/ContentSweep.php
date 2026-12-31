@@ -56,6 +56,7 @@ class ContentSweep
         'ai_brain_activity_logs', 'form_submissions', 'form_integrations', 'automation_rule_logs', 'crm_tasks',
         'campaign_audits', 'campaign_audit_issues', 'brain_connections',
         'brain_operator_tasks', 'brain_tool_calls',
+        'sales_reaction_items',
         'page_visits', 'pixel_events', 'affiliate_clicks', 'exports', 'brain', 'failed_jobs',
     ];
 
@@ -407,6 +408,7 @@ class ContentSweep
             'pixel_events' => $this->trackedRows($table, $ofUsers, ['custom_data']),
             'affiliate_clicks' => $this->clickRows(),
             'failed_jobs' => $this->failedJobRows(),
+            'sales_reaction_items' => $this->reactionRows(),
         };
     }
 
@@ -486,6 +488,27 @@ class ContentSweep
                 || in_array($row->user_id, $this->userIds)
                     && $this->writtenBefore($row->created_at) && $this->mentions($row, $columns),
             fn (Collection $matched) => ['logs' => $this->delete('activity_logs', $matched)],
+        ];
+    }
+
+    /**
+     * The items that were linked to the person, whose link the database has cleared by now,
+     * and those of the account that hold the address.
+     */
+    private function reactionRows(): array
+    {
+        $columns = ['customer_email', 'customer_name', 'product_name'];
+        $linked = $this->state['reaction_item_ids'] ?? [];
+
+        return [
+            [...$columns, 'created_at'],
+            fn (Builder $rows) => $rows->whereIn('user_id', $this->userIds)->where(function (Builder $any) use ($columns, $linked) {
+                $any->whereIn('id', $linked);
+                self::whereLike($any, $columns, $this->address->likePatterns());
+            }),
+            fn (object $row) => in_array((int) $row->id, $linked, true)
+                || $this->writtenBefore($row->created_at) && $this->mentions($row, $columns),
+            fn (Collection $matched) => ['logs' => $this->delete('sales_reaction_items', $matched)],
         ];
     }
 

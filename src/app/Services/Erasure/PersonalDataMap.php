@@ -101,6 +101,7 @@ final class PersonalDataMap
         'brain_tool_calls' => 'logs',
         'affiliate_clicks' => 'logs',
         'failed_jobs' => 'logs',
+        'sales_reaction_items' => 'logs',
     ];
 
     public const KEPT = [
@@ -113,6 +114,7 @@ final class PersonalDataMap
         'crm_companies' => 'It describes a company, not the person who worked with it.',
         'suppression_list' => 'The address stays blocked, so that an import cannot bring the person back.',
         'erasure_requests' => 'The register shows that the request was carried out, and for whom.',
+        'stripe_subscriptions' => 'Subscriptions are kept for the accounts and possible claims.',
     ];
 
     public const NOT_SEARCHED = [
@@ -154,6 +156,7 @@ final class PersonalDataMap
         'ab_test_variants' => 'The sender name and address of a variant are those of the account.',
         'names' => 'This is a dictionary of first names used for greetings.',
         'media' => 'These are the files the account uploaded to use in its content.',
+        'stripe_connections' => 'These are the Stripe accounts and keys the account takes payments with.',
     ];
 
     public const NO_PERSONAL_DATA = [
@@ -174,5 +177,6 @@ final class PersonalDataMap
         'segments', 'settings', 'stripe_products', 'subscription_forms', 'system_emails', 'system_pages',
         'taggables', 'tags', 'template_blocks', 'template_categories', 'templates', 'tpay_products', 'webhooks',
         'webinar_ctas', 'webinar_products', 'webinar_sessions', 'webinars', 'woocommerce_settings',
+        'stripe_events',
     ];
 }
