@@ -18,10 +18,15 @@ class SmsResult
     ) {}
 
     /**
-     * Create a successful result.
+     * Create a successful result: the provider accepted the SMS. An accepted answer
+     * that carries no id is still a success; calling it a failure would get the SMS
+     * sent a second time by whoever sends "the failed ones" again.
+     *
+     * Pass the details of the answer as `metadata:` by name. The second parameter is
+     * the price.
      */
     public static function success(
-        string $messageId,
+        ?string $messageId,
         ?float $credits = null,
         ?int $parts = null,
         array $metadata = []
