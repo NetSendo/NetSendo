@@ -44,8 +44,8 @@ class MessageBirdProvider implements SmsProviderInterface
                 $recipient = $data['recipients']['items'][0] ?? [];
 
                 return SmsResult::success(
-                    $data['id'] ?? null,
-                    [
+                    messageId: $data['id'] ?? null,
+                    metadata: [
                         'recipient_status' => $recipient['status'] ?? null,
                         'message_parts' => $recipient['messagePartCount'] ?? 1,
                     ]

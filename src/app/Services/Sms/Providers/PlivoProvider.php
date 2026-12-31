@@ -45,8 +45,8 @@ class PlivoProvider implements SmsProviderInterface
             if ($response->successful()) {
                 $data = $response->json();
                 return SmsResult::success(
-                    $data['message_uuid'][0] ?? null,
-                    [
+                    messageId: $data['message_uuid'][0] ?? null,
+                    metadata: [
                         'api_id' => $data['api_id'] ?? null,
                         'message' => $data['message'] ?? null,
                     ]

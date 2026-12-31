@@ -44,8 +44,8 @@ class VonageProvider implements SmsProviderInterface
 
             if (($message['status'] ?? '1') === '0') {
                 return SmsResult::success(
-                    $message['message-id'] ?? null,
-                    [
+                    messageId: $message['message-id'] ?? null,
+                    metadata: [
                         'remaining_balance' => $message['remaining-balance'] ?? null,
                         'message_price' => $message['message-price'] ?? null,
                         'network' => $message['network'] ?? null,

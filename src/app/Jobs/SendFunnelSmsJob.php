@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Services\Erasure\PhoneMatcher;
 use App\Jobs\Concerns\DispatchesSmsWebhooks;
+use App\Jobs\Concerns\SendsSmsOnce;
 use App\Models\Subscriber;
 use App\Services\PlaceholderService;
 use App\Services\Sms\SmsProviderService;
@@ -23,6 +24,7 @@ class SendFunnelSmsJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
     use DispatchesSmsWebhooks;
+    use SendsSmsOnce;
 
     public $tries = 3;
     public $backoff = [60, 300, 900];
@@ -61,27 +63,36 @@ class SendFunnelSmsJob implements ShouldQueue
             return;
         }
 
+        // Nothing has been asked of the provider yet, so an exception here may be retried.
         $content = $placeholderService->replacePlaceholders($this->content, $this->subscriber);
-        $result = $smsProviderService->getProvider($provider)->send($this->subscriber->phone, $content);
+        $driver = $smsProviderService->getProvider($provider);
 
+        $result = $this->askProviderOnce($driver, (string) $this->subscriber->phone, $content);
+
+        // The provider has been asked. From here on nothing may fail the job: the queue
+        // would run it again and the SMS would go out a second time (see SendsSmsOnce).
         if (!$result->success) {
-            Log::warning('Funnel SMS sending failed', $context + [
-                'reason' => PhoneMatcher::hide($result->errorMessage ?? 'Unknown error', (string) $this->subscriber->phone),
-                'code' => $result->errorCode,
-            ]);
-            $this->dispatchSmsFailed($provider, $result->errorMessage ?? 'Unknown error', $result->errorCode);
+            $this->withoutRetry('report the failed funnel SMS', function () use ($context, $provider, $result) {
+                Log::warning('Funnel SMS sending failed', $context + [
+                    'reason' => PhoneMatcher::hide($result->errorMessage ?? 'Unknown error', (string) $this->subscriber->phone),
+                    'code' => $result->errorCode,
+                ]);
+                $this->dispatchSmsFailed($provider, $result->errorMessage ?? 'Unknown error', $result->errorCode);
+            });
+
             return;
         }
 
-        $provider->incrementSentCount();
-
-        Log::info('Funnel SMS sent', $context + ['sms_message_id' => $result->messageId]);
-
-        $this->dispatchSmsSent($provider, $content, $result);
+        $this->withoutRetry('count the SMS for the provider', fn () => $provider->incrementSentCount());
+        $this->withoutRetry('report sms.sent', fn () => $this->dispatchSmsSent($provider, $content, $result));
+        $this->withoutRetry('log the sent funnel SMS', fn () => Log::info('Funnel SMS sent', $context + [
+            'sms_message_id' => $result->messageId,
+        ]));
     }
 
     /**
-     * An exception is retried; after the last attempt the SMS is not sent.
+     * An exception before the provider is asked is retried; after the last attempt
+     * the SMS is not sent.
      */
     public function failed(\Throwable $exception): void
     {
