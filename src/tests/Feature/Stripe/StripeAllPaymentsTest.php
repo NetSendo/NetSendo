@@ -500,6 +500,91 @@ class StripeAllPaymentsTest extends TestCase
         $this->assertSame('1 × Membership', $this->stored('ch_2')->description);
     }
 
+    // --- A product made in Stripe, sold through Stripe's own link ---
+
+    public function test_sale_through_a_stripe_link_is_a_sale_of_the_product_it_names(): void
+    {
+        $this->product->update(['stripe_product_id' => 'prod_1']);
+        $this->lineItemsName('prod_1');
+
+        $this->send('checkout.session.completed', $this->checkout(['metadata' => []]))->assertOk();
+        $this->send('charge.succeeded', $this->charge())->assertOk();
+
+        $this->assertOnePaymentForTheProduct();
+        $this->assertSame(['/v1/checkout/sessions/cs_1/line_items'], $this->pathsAsked());
+    }
+
+    public function test_charge_that_came_first_gets_the_product_with_its_session(): void
+    {
+        $this->product->update(['stripe_product_id' => 'prod_1']);
+        $this->lineItemsName('prod_1');
+
+        $this->send('charge.succeeded', $this->charge())->assertOk();
+        $this->assertNull(StripeTransaction::sole()->stripe_product_id);
+        $this->assertNoActions();
+
+        $this->send('checkout.session.completed', $this->checkout(['metadata' => []]))->assertOk();
+
+        $this->assertOnePaymentForTheProduct();
+    }
+
+    public function test_session_of_a_product_netsendo_does_not_have_is_no_sale_of_a_product(): void
+    {
+        $this->product->update(['stripe_product_id' => 'prod_1']);
+        $this->lineItemsName('prod_unknown');
+
+        $this->send('checkout.session.completed', $this->checkout(['metadata' => []]))->assertOk();
+        $this->assertSame(0, StripeTransaction::count());
+        $this->send('charge.succeeded', $this->charge())->assertOk();
+
+        $this->assertNull(StripeTransaction::sole()->stripe_product_id);
+        $this->assertSame(1, RevenueEvent::count());
+        $this->assertNoActions();
+    }
+
+    public function test_product_of_another_connection_is_not_taken_for_a_stripe_link(): void
+    {
+        $this->product($this->stripeConnection(), $this->seller, ['stripe_product_id' => 'prod_1']);
+        $this->lineItemsName('prod_1');
+
+        $this->send('checkout.session.completed', $this->checkout(['metadata' => []]))->assertOk();
+
+        $this->assertSame(0, StripeTransaction::count());
+        $this->assertNoActions();
+    }
+
+    public function test_line_items_that_came_with_the_session_are_not_asked_for_again(): void
+    {
+        $this->product->update(['stripe_product_id' => 'prod_1']);
+        $session = Session::constructFrom($this->checkout(['metadata' => [], 'line_items' => $this->lineItems('prod_1')]));
+
+        $transaction = app(StripePayments::class)->recordCheckoutSession($this->connection, $session, fromList: true);
+
+        $this->assertSame($this->product->id, $transaction->stripe_product_id);
+        $this->assertSame([], $this->stripeRequests);
+    }
+
+    public function test_connection_without_products_does_not_ask_about_line_items(): void
+    {
+        $this->product->forceDelete();
+
+        $this->send('checkout.session.completed', $this->checkout(['metadata' => []]))->assertOk();
+
+        $this->assertSame(0, StripeTransaction::count());
+        $this->assertSame([], $this->stripeRequests);
+    }
+
+    public function test_line_items_stripe_does_not_have_leave_the_session_without_product(): void
+    {
+        $this->product->update(['stripe_product_id' => 'prod_1']);
+        $this->stripeAnswers(fn () => $this->stripeError(404));
+
+        $this->send('checkout.session.completed', $this->checkout(['metadata' => []]))->assertOk();
+
+        $this->assertSame(0, StripeTransaction::count());
+        $this->assertNoActions();
+    }
+
     // --- Subscriptions ---
 
     #[DataProvider('bothOrders')]
@@ -969,6 +1054,30 @@ class StripeAllPaymentsTest extends TestCase
         $this->assertSame('Course', $sale->product_name);
         $this->assertSame(5000, $sale->amount);
         $this->assertPurchaseActionsRanOnce();
+    }
+
+    /** Stripe answers the question about the lines of a session: one line, of this product. */
+    private function lineItemsName(string $stripeProductId): void
+    {
+        $this->stripeAnswers(fn (string $method, string $url) => str_ends_with(parse_url($url, PHP_URL_PATH), '/line_items')
+            ? [json_encode($this->lineItems($stripeProductId)), 200, []]
+            : $this->stripeList([]));
+    }
+
+    private function lineItems(string $stripeProductId): array
+    {
+        return ['object' => 'list', 'has_more' => false, 'data' => [[
+            'id' => 'li_1',
+            'object' => 'item',
+            'quantity' => 1,
+            'price' => ['id' => 'price_1', 'object' => 'price', 'product' => $stripeProductId],
+        ]]];
+    }
+
+    /** @return list<string> the paths Stripe was asked for, in order */
+    private function pathsAsked(): array
+    {
+        return array_map(fn (array $request) => parse_url($request['url'], PHP_URL_PATH), $this->stripeRequests);
     }
 
     private function assertPurchaseActionsRanOnce(): void

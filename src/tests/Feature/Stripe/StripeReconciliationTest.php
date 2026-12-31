@@ -146,6 +146,8 @@ class StripeReconciliationTest extends TestCase
         }
         foreach ($this->asked('/v1/checkout/sessions') as $asked) {
             $this->assertSame([$window, 'complete', 100], [$asked['created'], $asked['status'], $asked['limit']]);
+            // The lines name the product of a sale made through Stripe's own link
+            $this->assertSame(['data.line_items'], $asked['expand']);
         }
         $this->assertCount(3, $this->asked('/v1/checkout/sessions'));
     }
@@ -1069,6 +1071,37 @@ class StripeReconciliationTest extends TestCase
         $this->assertStringNotContainsString('Refused', $exception);
     }
 
+    public function test_sale_through_a_stripe_link_no_event_brought_is_a_sale_of_its_product(): void
+    {
+        $product = $this->product();
+        $this->charges = [$this->charge('ch_1', 1)];
+        $this->sessions = [$this->checkout('cs_1', 'ch_1', 1, ['metadata' => [], 'line_items' => $this->linesOf('prod_1')])];
+
+        $this->reconcile();
+
+        $this->assertSame($product->id, $this->stored('ch_1')->stripe_product_id);
+        $this->assertSame('Membership', RevenueEvent::sole()->product_name);
+        $this->sideEffects->shouldHaveReceived('afterPurchase')->once();
+        $this->assertSame([], $this->asked('/v1/checkout/sessions/cs_1/line_items'));
+    }
+
+    public function test_payment_stored_without_a_product_is_named_once_its_product_is_known(): void
+    {
+        $this->charges = [$this->charge('ch_1', 1)];
+        $this->sessions = [$this->checkout('cs_1', 'ch_1', 1, ['metadata' => [], 'line_items' => $this->linesOf('prod_1')])];
+        // The helper made the product; NetSendo does not have it yet
+        StripeProduct::query()->forceDelete();
+        $this->reconcile();
+        $this->assertNull($this->stored('ch_1')->stripe_product_id);
+
+        // The owner brings the product in from Stripe, and the next run reads the same days
+        $product = $this->product();
+        $this->reconcile();
+
+        $this->assertSame($product->id, $this->stored('ch_1')->stripe_product_id);
+        $this->assertSame('Membership', RevenueEvent::sole()->product_name);
+    }
+
     public function test_listed_checkout_of_something_else_is_no_warning(): void
     {
         $this->sessions = [$this->checkout('cs_1', null, 1, ['metadata' => []])];
@@ -1291,7 +1324,20 @@ class StripeReconciliationTest extends TestCase
             'payment_status' => 'paid',
             'status' => 'complete',
             'subscription' => null,
+            // A listed session comes with its lines
+            'line_items' => ['object' => 'list', 'data' => [], 'has_more' => false],
         ], $values);
+    }
+
+    /** The lines of a session made through Stripe's own link: one, of this product at Stripe. */
+    private function linesOf(string $stripeProductId): array
+    {
+        return ['object' => 'list', 'has_more' => false, 'data' => [[
+            'id' => 'li_1',
+            'object' => 'item',
+            'quantity' => 1,
+            'price' => ['id' => 'price_1', 'object' => 'price', 'product' => $stripeProductId],
+        ]]];
     }
 
     private function invoice(string $id): array

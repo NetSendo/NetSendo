@@ -176,7 +176,8 @@ class StripeReconciliation
     {
         $added = 0;
         $sessions = $this->connections->client($connection)->checkout->sessions
-            ->all($period + ['status' => 'complete', 'limit' => self::PAGE_SIZE])
+            // With its lines: they name the product of a sale made through Stripe's own link
+            ->all($period + ['status' => 'complete', 'limit' => self::PAGE_SIZE, 'expand' => ['data.line_items']])
             ->autoPagingIterator();
 
         foreach ($sessions as $session) {

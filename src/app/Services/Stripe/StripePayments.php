@@ -49,6 +49,9 @@ class StripePayments
     /** Set in the metadata of a payment whose checkout session names none of them. */
     private const SESSION_CHECKED = 'session_checked';
 
+    /** The most lines Stripe gives of a session in one answer; the product is looked for among them. */
+    private const LINES_ASKED = 100;
+
     private const NAME_LENGTH = 255;
 
     private const EMAIL_LENGTH = 255;
@@ -209,6 +212,9 @@ class StripePayments
      *                       here is dated at the checkout, and may be one from history
      * @return StripeTransaction|null firstSeenSession is true on the first delivery only; null when
      *                                the session is not a paid order of a product of this connection
+     *
+     * @throws ApiErrorException when the lines of the session have to be asked for and Stripe cannot be asked now
+     * @throws StripeConnectionUnusable when they have to be asked for and there is no key
      */
     public function recordCheckoutSession(
         StripeConnection $connection,
@@ -223,9 +229,10 @@ class StripePayments
             return $this->skip(StripeEvent::REASON_NOT_PAID);
         }
 
-        // A connection sells only its own products
+        // A connection sells only its own products: the one NetSendo's own checkout names,
+        // or the one a sale through Stripe's own link is of
         $productId = $session->metadata['netsendo_product_id'] ?? null;
-        $product = $this->ownProduct($connection, $productId);
+        $product = $this->ownProduct($connection, $productId) ?? $this->productOfLines($connection, $session);
         if (!$product) {
             // Reported once by its event, but read from a list again and again
             Log::log($fromList ? 'debug' : 'warning', 'Stripe checkout session names no product of the connection', [
@@ -767,6 +774,37 @@ class StripePayments
         return ctype_digit((string) $id)
             ? StripeProduct::withTrashed()->where('stripe_connection_id', $connection->id)->find($id)
             : null;
+    }
+
+    /**
+     * The product of a sale made through Stripe's own link (a Payment Link, a pricing table,
+     * a buy button): the first line of the session that names a product the connection has.
+     * Such a session carries nothing of NetSendo, and its lines come only when asked for.
+     */
+    private function productOfLines(StripeConnection $connection, StripeObject $session): ?StripeProduct
+    {
+        $hasProducts = StripeProduct::withTrashed()
+            ->where('stripe_connection_id', $connection->id)
+            ->whereNotNull('stripe_product_id')
+            ->exists();
+        if (!$hasProducts) {
+            return null;
+        }
+
+        $lines = $session->line_items ?? $this->ask(
+            $connection,
+            'lines of a session',
+            $session->id,
+            fn (StripeClient $stripe) => $stripe->checkout->sessions->allLineItems($session->id, ['limit' => self::LINES_ASKED])
+        );
+
+        foreach ($lines->data ?? [] as $line) {
+            if ($product = $this->productNamedByStripe($connection, $this->id($line->price->product ?? null))) {
+                return $product;
+            }
+        }
+
+        return null;
     }
 
     public function productNamedByStripe(StripeConnection $connection, ?string $stripeProductId): ?StripeProduct
