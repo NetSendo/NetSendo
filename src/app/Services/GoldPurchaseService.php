@@ -37,6 +37,14 @@ class GoldPurchaseService
         return (bool) config('netsendo.store_url');
     }
 
+    /** The store's language for a panel locale ("de_DE" → "de"); English when the store lacks it. */
+    public static function storeLanguage(string $locale): string
+    {
+        $language = strtolower(substr($locale, 0, 2));
+
+        return in_array($language, self::STORE_LOCALES, true) ? $language : 'en';
+    }
+
     public function checkoutUrl(string $email, string $domain, string $locale, string $returnUrl): string
     {
         $secret = Str::random(64);
@@ -44,8 +52,7 @@ class GoldPurchaseService
         Setting::updateOrCreate(['key' => self::SECRET_KEY], ['value' => Crypt::encryptString($secret)]);
         Setting::updateOrCreate(['key' => self::STARTED_KEY], ['value' => now()->toIso8601String()]);
 
-        $language = strtolower(substr($locale, 0, 2));
-        $language = in_array($language, self::STORE_LOCALES, true) ? $language : 'en';
+        $language = self::storeLanguage($locale);
 
         $query = http_build_query([
             'plan' => 'gold',

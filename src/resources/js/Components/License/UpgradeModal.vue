@@ -10,10 +10,13 @@ import { Link, usePage } from '@inertiajs/vue3';
 import { useI18n } from 'vue-i18n';
 import Modal from '@/Components/Modal.vue';
 import GoldBadge from '@/Components/License/GoldBadge.vue';
-import { GOLD_REQUIRED_EVENT } from '@/Composables/useLicense';
+import GoldOfferNote from '@/Components/License/GoldOfferNote.vue';
+import { GOLD_REQUIRED_EVENT, useLicense } from '@/Composables/useLicense';
 
 const page = usePage();
 const { t, te } = useI18n();
+// GOLD for 0 USD while the store's "First Thousand" programme is open; null otherwise
+const { offer } = useLicense();
 
 const show = ref(false);
 const feature = ref(null);
@@ -66,8 +69,9 @@ onUnmounted(() => window.removeEventListener(GOLD_REQUIRED_EVENT, onEvent));
             </div>
 
             <p class="mt-4 text-sm text-gray-600 dark:text-gray-300">
-                {{ $t('license.gating.dialog_desc') }}
+                {{ offer ? $t('license.first_thousand.dialog_desc') : $t('license.gating.dialog_desc') }}
             </p>
+            <GoldOfferNote headline class="mt-4" />
 
             <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <button
