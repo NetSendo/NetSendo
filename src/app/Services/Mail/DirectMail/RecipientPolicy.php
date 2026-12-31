@@ -9,7 +9,8 @@ use App\Models\SuppressionList;
 /**
  * Whether a person may be written to one-to-one.
  *
- * A deleted person and a bounced or suppressed address are blocked for everyone. Past that, a human
+ * A deleted person, a person without an e-mail address and a bounced or suppressed address are
+ * blocked for everyone. Past that, a human
  * writing from the CRM card (manual) decides for themselves and only gets
  * warnings, while an automated sender (agent) is blocked.
  */
@@ -28,6 +29,12 @@ class RecipientPolicy
 
         if ($recipient->status === Subscriber::STATUS_BOUNCED) {
             return RecipientCheck::blockedBy(RecipientCheck::BOUNCED);
+        }
+
+        // A contact of an SMS list may have no e-mail address: nothing to
+        // write to, and nothing the blocklist could know
+        if (blank($recipient->email)) {
+            return RecipientCheck::blockedBy(RecipientCheck::NO_ADDRESS);
         }
 
         if (SuppressionList::isSuppressed($recipient->user_id, $recipient->email)) {

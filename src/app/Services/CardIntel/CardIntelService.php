@@ -178,20 +178,25 @@ class CardIntelService
 
         try {
             return DB::transaction(function () use ($scan, $fields) {
-                // Create or find subscriber first
-                $subscriber = Subscriber::firstOrCreate(
-                    [
-                        'user_id' => $scan->user_id,
-                        'email' => $fields['email'],
-                    ],
-                    [
-                        'first_name' => $fields['first_name'],
-                        'last_name' => $fields['last_name'],
-                        'phone' => $fields['phone'],
-                        'status' => 'subscribed',
-                        'source' => 'cardintel',
-                    ]
-                );
+                // Create or find subscriber first. A card may carry a phone
+                // number and no e-mail (hasMinimumFields()). Such a person is
+                // looked up by the number: "e-mail is empty" would match the
+                // account's first contact without an address, whoever it is.
+                $details = [
+                    'first_name' => $fields['first_name'],
+                    'last_name' => $fields['last_name'],
+                    'phone' => $fields['phone'],
+                    'status' => 'subscribed',
+                    'source' => 'cardintel',
+                ];
+
+                $subscriber = filled($fields['email'] ?? null)
+                    ? Subscriber::firstOrCreate(
+                        ['user_id' => $scan->user_id, 'email' => $fields['email']],
+                        $details
+                    )
+                    : (Subscriber::where('user_id', $scan->user_id)->where('phone', $fields['phone'])->first()
+                        ?? Subscriber::create(['user_id' => $scan->user_id, 'email' => null] + $details));
 
                 // Create CRM contact
                 $contact = CrmContact::create([

@@ -100,8 +100,8 @@ class SmsController extends Controller
         }
 
         if (!$subscriber) {
-            // A contact with this number. A new contact cannot be created here: contacts need
-            // an email address (subscribers.email is NOT NULL), so creating one failed with 500.
+            // A contact with this number. This endpoint does not create contacts: the caller
+            // adds one first (POST /api/v1/subscribers; an SMS list takes a phone number alone).
             $subscriber = Subscriber::where('user_id', $user->id)->where('phone', $validated['phone'])->first();
 
             if (!$subscriber) {

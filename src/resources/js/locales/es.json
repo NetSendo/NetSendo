@@ -8743,12 +8743,14 @@
             "blocked": {
                 "bounced": "Esta dirección rebota el correo. El envío está bloqueado.",
                 "suppressed": "Esta dirección está en la lista de exclusión. El envío está bloqueado.",
+                "no_address": "Esta persona no tiene dirección de correo electrónico. No se le puede escribir.",
                 "deleted": "Esta persona ha sido eliminada. El envío está bloqueado.",
                 "generic": "El envío a esta persona está bloqueado."
             },
             "reason": {
                 "bounced": "la dirección rebota el correo",
                 "suppressed": "la dirección está en la lista de exclusión",
+                "no_address": "persona sin dirección de correo electrónico",
                 "deleted": "persona eliminada",
                 "not_active": "persona no activa",
                 "do_not_contact": "marca «no escribir»",

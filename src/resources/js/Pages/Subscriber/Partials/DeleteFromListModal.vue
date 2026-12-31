@@ -105,7 +105,7 @@ const toggleList = (listId) => {
                         {{ t('subscribers.delete_modal.title') }}
                     </h3>
                     <p class="text-sm text-slate-500 dark:text-slate-400">
-                        {{ t('subscribers.delete_modal.description', { email: subscriber?.email }) }}
+                        {{ t('subscribers.delete_modal.description', { email: subscriber?.email || subscriber?.phone }) }}
                     </p>
                 </div>
             </div>

@@ -260,7 +260,8 @@ class SubscriberController extends Controller
         // Create subscriber
         $subscriber = Subscriber::create([
             'user_id' => $user->id,
-            'email' => $validated['email'],
+            // An SMS list needs a phone number only; the key is absent then
+            'email' => $validated['email'] ?? null,
             'first_name' => $validated['first_name'] ?? null,
             'last_name' => $validated['last_name'] ?? null,
             'phone' => $validated['phone'] ?? null,
@@ -354,11 +355,15 @@ class SubscriberController extends Controller
             ], 404);
         }
 
+        // Without an e-mail the phone number is all that identifies the
+        // contact (SMS lists): it can be changed here, not removed
+        $phoneMustStay = blank($subscriber->email) && blank($request->input('email'));
+
         $validated = $request->validate([
             'email' => 'sometimes|email',
             'first_name' => 'nullable|string|max:255',
             'last_name' => 'nullable|string|max:255',
-            'phone' => 'nullable|string|max:50',
+            'phone' => $phoneMustStay ? 'sometimes|required|string|max:50' : 'nullable|string|max:50',
             'status' => 'nullable|in:active,inactive,unsubscribed,bounced',
             'source' => 'nullable|string|max:255',
             'custom_fields' => 'nullable|array',

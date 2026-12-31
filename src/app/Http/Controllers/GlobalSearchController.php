@@ -228,6 +228,7 @@ class GlobalSearchController extends Controller
         return Subscriber::where('user_id', $userId)
             ->where(function ($q) use ($query) {
                 $q->where('email', 'like', "%{$query}%")
+                    ->orWhere('phone', 'like', "%{$query}%")
                     ->orWhere('first_name', 'like', "%{$query}%")
                     ->orWhere('last_name', 'like', "%{$query}%");
             })
@@ -235,11 +236,13 @@ class GlobalSearchController extends Controller
             ->get()
             ->map(function ($subscriber) {
                 $fullName = trim(($subscriber->first_name ?? '') . ' ' . ($subscriber->last_name ?? ''));
+                // A contact of an SMS list may have a phone number and no e-mail
+                $address = $subscriber->email ?: $subscriber->phone;
                 return [
                     'id' => $subscriber->id,
                     'type' => 'subscriber',
-                    'title' => $fullName ?: $subscriber->email,
-                    'subtitle' => $fullName ? $subscriber->email : null,
+                    'title' => $fullName ?: $address,
+                    'subtitle' => $fullName ? $address : null,
                     'url' => route('subscribers.show', $subscriber->id),
                     'icon' => 'users',
                     'status' => $subscriber->status,
