@@ -93,6 +93,15 @@ return [
     // automatically (App\Services\GoldPurchaseService). Empty value hides the purchase.
     'store_url' => env('NETSENDO_STORE_URL', 'https://netsendo.com'),
 
+    // The "First Thousand" programme of the store: while the store says it is open, the panel
+    // offers GOLD at this price instead of the regular one (App\Services\FirstThousandProgramme).
+    // The day counts are used only when the store does not send its own.
+    'first_thousand' => [
+        'price' => 0,
+        'trial_days' => 30,
+        'review_days' => 3,
+    ],
+
     // Sleeping NetSendo Cloud instance (its subscription has ended, the data is kept): only
     // unsubscribe links work, nothing is sent and every other page shows "instance asleep".
     // Set by the hosting provider; see App\Http\Middleware\DormantMode.
