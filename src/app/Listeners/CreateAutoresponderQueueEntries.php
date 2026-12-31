@@ -82,6 +82,17 @@ class CreateAutoresponderQueueEntries implements ShouldQueue
         $filterService = app(SubscriberFieldFilterService::class);
 
         foreach ($autoresponders as $message) {
+            // An e-mail needs an address. A contact of an SMS list may have
+            // none and still be put on an e-mail list (bulk actions, the API
+            // and automations attach by id): no e-mail is planned for it.
+            if ($message->channel !== 'sms' && blank($subscriber->email)) {
+                Log::info('CreateAutoresponderQueueEntries: Subscriber has no e-mail address', [
+                    'subscriber_id' => $subscriber->id,
+                    'message_id' => $message->id,
+                ]);
+                continue;
+            }
+
             // Include-side custom-field conditions: the message only goes to
             // subscribers whose fields match (e.g. city = Oświęcim).
             $includeFilters = $message->getIncludeFieldFilters();

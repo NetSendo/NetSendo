@@ -73,6 +73,20 @@ class NonDeliverableSubscriberSendTest extends TestCase
         ]);
     }
 
+    /**
+     * A contact of an SMS list: active, reachable by phone, no e-mail address.
+     */
+    private function subscriberWithoutAddress(): Subscriber
+    {
+        return Subscriber::create([
+            'user_id' => $this->user->id,
+            'email' => null,
+            'phone' => '+48600100200',
+            'status' => 'active',
+            'is_active_global' => true,
+        ]);
+    }
+
     private function sendEmailRule(array $extraActions = []): AutomationRule
     {
         return AutomationRule::create([
@@ -230,6 +244,69 @@ class NonDeliverableSubscriberSendTest extends TestCase
         Queue::assertNotPushed(SendEmailJob::class);
         // Counted, so the retry interval and the exhausted action still apply
         // instead of retrying on every run
+        $this->assertSame(1, FunnelStepRetry::getAttemptCount($enrollment->id, $step->id));
+        $this->assertSame(['retry_skipped'], $this->historyActions($enrollment));
+    }
+
+    // ---- A contact without an e-mail address -------------------------------
+
+    public function test_automation_send_email_skips_a_subscriber_without_an_address_but_runs_other_actions(): void
+    {
+        $subscriber = $this->subscriberWithoutAddress();
+        $tag = Tag::create(['user_id' => $this->user->id, 'name' => 'Onboarded']);
+        $rule = $this->sendEmailRule([['type' => 'add_tag', 'config' => ['tag_id' => $tag->id]]]);
+
+        app(AutomationService::class)->executeRule($rule, $subscriber, ['subscriber_id' => $subscriber->id], 'tag_removed');
+
+        Queue::assertNotPushed(SendEmailJob::class);
+        $this->assertTrue($subscriber->tags()->whereKey($tag->id)->exists(), 'Only the send is skipped');
+
+        $log = AutomationRuleLog::where('automation_rule_id', $rule->id)->sole();
+        $this->assertSame(AutomationRuleLog::STATUS_SUCCESS, $log->status, 'A skipped send is not a failed rule');
+        $this->assertFalse($log->actions_executed[0]['result']['queued']);
+        $this->assertSame('Subscriber has no e-mail address', $log->actions_executed[0]['result']['skipped']);
+    }
+
+    public function test_funnel_email_steps_skip_a_subscriber_without_an_address_and_the_funnel_moves_on(): void
+    {
+        $subscriber = $this->subscriberWithoutAddress();
+
+        $enrollment = app(FunnelExecutionService::class)->enrollSubscriber($this->funnel(), $subscriber);
+
+        Queue::assertNotPushed(SendEmailJob::class);
+        $this->assertSame(FunnelSubscriber::STATUS_COMPLETED, $enrollment->fresh()->status);
+        $this->assertSame(['started', 'email_skipped', 'email_skipped', 'completed'], $this->historyActions($enrollment));
+        $this->assertSame('Subscriber has no e-mail address', $enrollment->fresh()->getHistory()[1]['details']['reason']);
+    }
+
+    public function test_funnel_retry_reminder_skips_a_subscriber_without_an_address_but_counts_the_attempt(): void
+    {
+        $subscriber = $this->subscriberWithoutAddress();
+        $funnel = $this->funnel();
+        $step = FunnelStep::create([
+            'funnel_id' => $funnel->id,
+            'type' => FunnelStep::TYPE_CONDITION,
+            'condition_type' => FunnelStep::CONDITION_EMAIL_OPENED,
+            'condition_config' => ['message_id' => $this->message->id],
+            'retry_enabled' => true,
+            'retry_max_attempts' => 2,
+            'retry_interval_value' => 1,
+            'retry_interval_unit' => FunnelStep::RETRY_UNIT_DAYS,
+            'retry_message_id' => $this->message->id,
+        ]);
+        $enrollment = FunnelSubscriber::create([
+            'funnel_id' => $funnel->id,
+            'subscriber_id' => $subscriber->id,
+            'current_step_id' => $step->id,
+            'status' => FunnelSubscriber::STATUS_ACTIVE,
+            'entered_at' => now(),
+            'data' => [],
+        ]);
+
+        $sent = app(FunnelRetryService::class)->sendRetry($enrollment, $step);
+
+        $this->assertFalse($sent);
+        Queue::assertNotPushed(SendEmailJob::class);
         $this->assertSame(1, FunnelStepRetry::getAttemptCount($enrollment->id, $step->id));
         $this->assertSame(['retry_skipped'], $this->historyActions($enrollment));
     }

@@ -12,6 +12,7 @@ use App\Models\CronJobLog;
 use App\Models\CronSetting;
 use App\Models\Message;
 use App\Models\MessageQueueEntry;
+use App\Models\Subscriber;
 use App\Jobs\SendEmailJob;
 use App\Jobs\SendSmsJob;
 use App\Services\Mail\DirectMail\DirectMailService;
@@ -290,6 +291,14 @@ class CronScheduleService
                     // Sprawdź czy subskrybent jest nadal aktywny
                     if (!$subscriber || $subscriber->status !== 'active') {
                         $entry->markAsSkipped('Subscriber is no longer active');
+                        $stats['skipped']++;
+                        continue;
+                    }
+
+                    // A contact of an SMS list may have no e-mail address (the
+                    // SMS gate below checks the phone number the same way)
+                    if (blank($subscriber->email)) {
+                        $entry->markAsSkipped(Subscriber::NO_EMAIL_REASON);
                         $stats['skipped']++;
                         continue;
                     }
