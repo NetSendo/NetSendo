@@ -66,6 +66,12 @@ class Webhook extends Model
         // Stripe events
         'stripe.purchase_completed',
         'stripe.payment_refunded',
+        // Polar events
+        'polar.order_paid',
+        'polar.order_refunded',
+        // Tpay events
+        'tpay.purchase_completed',
+        'tpay.payment_chargeback',
     ];
 
     /**
