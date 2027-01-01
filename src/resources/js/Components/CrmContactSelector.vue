@@ -234,7 +234,8 @@ const handleOutsideClick = () => {
                                 {{
                                     (
                                         contact.first_name?.[0] ||
-                                        contact.email[0]
+                                        contact.email?.[0] ||
+                                        "#"
                                     ).toUpperCase()
                                 }}
                             </div>

@@ -1021,7 +1021,7 @@ const resetFilters = () => {
                                 <td class="w-10 py-3 pl-5 pr-2">
                                     <input
                                         type="checkbox"
-                                        :aria-label="subscriber.email"
+                                        :aria-label="subscriber.email || subscriber.phone"
                                         :checked="selectedIds.includes(subscriber.id)"
                                         class="h-4 w-4 accent-indigo-600"
                                         @change="toggleSelect(subscriber.id)"
@@ -1043,7 +1043,7 @@ const resetFilters = () => {
                                         <Link
                                             v-if="column.type === 'email'"
                                             :href="route('subscribers.show', subscriber.id)"
-                                            :title="subscriber.email"
+                                            :title="subscriber.email || subscriber.phone"
                                             class="block truncate font-medium text-slate-900 hover:text-indigo-600 dark:text-white dark:hover:text-indigo-300"
                                         >
                                             {{ subscriber.email || subscriber.phone || "—" }}

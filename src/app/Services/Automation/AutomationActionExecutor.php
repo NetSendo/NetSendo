@@ -82,9 +82,7 @@ class AutomationActionExecutor
 
         // Dispatched outside the CRON queue gate, so the same rule is applied
         // here. Not an error: the rule's other actions still run.
-        if (!$subscriber->isDeliverable()) {
-            $reason = "Subscriber is {$subscriber->display_status}";
-
+        if (($reason = $subscriber->emailRefusal()) !== null) {
             Log::info('Automation email skipped', [
                 'message_id' => $messageId,
                 'subscriber_id' => $subscriber->id,

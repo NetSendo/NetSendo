@@ -9164,12 +9164,14 @@
             "blocked": {
                 "bounced": "Ten adres odbija pocztę. Wysyłka jest zablokowana.",
                 "suppressed": "Ten adres jest na liście wykluczeń. Wysyłka jest zablokowana.",
+                "no_address": "Ta osoba nie ma adresu e-mail. Nie można do niej napisać.",
                 "deleted": "Ta osoba została usunięta. Wysyłka jest zablokowana.",
                 "generic": "Wysyłka do tej osoby jest zablokowana."
             },
             "reason": {
                 "bounced": "adres odbija pocztę",
                 "suppressed": "adres na liście wykluczeń",
+                "no_address": "brak adresu e-mail",
                 "deleted": "osoba usunięta",
                 "not_active": "osoba nieaktywna",
                 "do_not_contact": "znacznik „nie pisać”",

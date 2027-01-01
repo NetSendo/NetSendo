@@ -8392,12 +8392,14 @@
             "blocked": {
                 "bounced": "Diese Adresse weist E-Mails zurück. Der Versand ist gesperrt.",
                 "suppressed": "Diese Adresse steht auf der Sperrliste. Der Versand ist gesperrt.",
+                "no_address": "Diese Person hat keine E-Mail-Adresse. Ein Versand ist nicht möglich.",
                 "deleted": "Diese Person wurde gelöscht. Der Versand ist gesperrt.",
                 "generic": "Der Versand an diese Person ist gesperrt."
             },
             "reason": {
                 "bounced": "Adresse weist E-Mails zurück",
                 "suppressed": "Adresse auf der Sperrliste",
+                "no_address": "Person ohne E-Mail-Adresse",
                 "deleted": "Person gelöscht",
                 "not_active": "Person nicht aktiv",
                 "do_not_contact": "Kennzeichen „nicht anschreiben“",

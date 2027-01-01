@@ -11,6 +11,7 @@ final readonly class RecipientCheck
     public const DELETED = 'deleted';
     public const BOUNCED = 'bounced';
     public const SUPPRESSED = 'suppressed';
+    public const NO_ADDRESS = 'no_address';
     public const NOT_ACTIVE = 'not_active';
     public const DO_NOT_CONTACT = 'do_not_contact';
     public const CRM_CONTACT_DELETED = 'crm_contact_deleted';

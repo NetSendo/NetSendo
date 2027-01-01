@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!-- [AI_unreleased_notes] -->
 
+### Fixed
+
+- **A contact with only a phone number can be added to an SMS list.** Saving one in *Contacts → Add subscriber* ended in a server error on every installation: the form asks for a phone number alone when only SMS lists are ticked, but the contacts table required an e-mail address. A migration makes the address optional. An e-mail list still requires it.
+  - The same now works through the API (`POST /api/v1/subscribers`, also when the request has no `email` at all, and `/subscribers/batch`), the list-key endpoint (`POST /api/v1/lists/{list}/subscribe`) and both imports, which accepted rows without an e-mail for an SMS list and then failed on each of them. `PUT /api/v1/subscribers/{id}` changes such a contact and does not take its phone number away.
+  - Such a contact can be edited and deleted. The e-mail may be left empty only while the contact has no membership of an e-mail list, including lists it unsubscribed from or bounced on, and a contact without an e-mail must keep a phone number. The edit form marks the fields accordingly.
+  - The sign-up event of a contact saved in the panel is sent for that contact. It used to be looked up again by e-mail or phone, and the phone part was not limited to the account.
+- **An audience counts a contact without an e-mail as one person.** Recipients were made unique by e-mail address and exclusions were lists of addresses, so every contact without an address would have been one recipient, and a single such contact on an excluded list would have emptied the audience, of an e-mail campaign too. Contacts without an e-mail are now told apart, and excluded, as the contacts they are. The same applies to the schedule of a queue message and to the recipients list in message statistics.
+  - An e-mail campaign has no recipient without an address, and the reach estimate of the e-mail editor counts accordingly.
+- **Nothing tries to e-mail a contact that has no address.** Automations (`send_email`), funnel e-mail steps and funnel reminders skip it with the reason "Subscriber has no e-mail address" and go on; no e-mail of an autoresponder sequence is planned for it; the cron and the send job skip a queue entry that names it. The skip is not counted as an unsubscribe.
+- **CRM:** the contact card opens for a contact without an e-mail, and one-to-one mail is blocked for it with its own reason, for people and for the Brain. Such a contact can be chosen in *New CRM contact*. A scanned business card with a phone number and no e-mail becomes its own contact, looked up by the number.
+- The global search finds a contact by phone number, and names a contact without an e-mail by it, as do the recipients list of message statistics and the delete window.
+
+**Not covered yet for a contact without an e-mail:**
+
+- **Erasure (GDPR).** The register of erasure requests, the blocklist and the cleanup outside the database all go by e-mail address. *Delete → erase* refuses such a contact with a message that says so, and erases nothing in part.
+- **Public subscription forms** identify a person by e-mail; a form needs its e-mail field.
+- **The MCP client** (`create_subscriber`) still requires an e-mail address.
+
 ## [2.19.0] – Stripe in full and phone numbers by country - 2026-12-31
 
 **Release date:** 2026-12-31

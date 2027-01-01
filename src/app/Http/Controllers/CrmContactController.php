@@ -193,7 +193,8 @@ class CrmContactController extends Controller
 
         $validated = $request->validate([
             'subscriber_id' => ['nullable', \Illuminate\Validation\Rule::exists('subscribers', 'id')->where('user_id', $userId)],
-            'email' => 'required_without:subscriber_id|email',
+            // Empty when an existing contact is chosen that has no e-mail (SMS lists)
+            'email' => 'nullable|required_without:subscriber_id|email',
             'first_name' => 'nullable|string|max:255',
             'last_name' => 'nullable|string|max:255',
             'phone' => 'nullable|string|max:50',

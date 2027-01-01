@@ -93,8 +93,7 @@ class FunnelRetryService
 
         // Not sent, but counted: otherwise the reminder would be retried on
         // every run, and the step's exhausted action would never apply
-        if (!$subscriber->isDeliverable()) {
-            $reason = "Subscriber is {$subscriber->display_status}";
+        if (($reason = $subscriber->emailRefusal()) !== null) {
             $retry = FunnelStepRetry::createAttempt($enrollment->id, $step->id);
 
             $enrollment->addToHistory('retry_skipped', [

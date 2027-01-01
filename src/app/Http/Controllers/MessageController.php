@@ -1400,17 +1400,19 @@ class MessageController extends Controller
             'queue_stats' => $queueStats,
             // Show the best queue entry per subscriber email (prioritizing successful statuses)
             // Uses ROW_NUMBER to pick: sent > failed > queued > planned > skipped
+            // A contact without an e-mail (SMS lists) is a person of its own: the second
+            // partition key is its id, and empty for everybody who has an address
             // Excludes entries where subscriber was removed from list (they are not real recipients)
             'recipients' => $message->queueEntries()
                 ->select('message_queue_entries.*')
                 ->join('subscribers', 'message_queue_entries.subscriber_id', '=', 'subscribers.id')
-                ->with('subscriber:id,email,first_name,last_name,status')
+                ->with('subscriber:id,email,phone,first_name,last_name,status')
                 ->whereIn('message_queue_entries.id', function ($query) use ($message) {
                     $query->select('id')
                         ->fromRaw("(
                             SELECT mq.id, s.email,
                                    ROW_NUMBER() OVER (
-                                       PARTITION BY s.email
+                                       PARTITION BY s.email, CASE WHEN s.email IS NULL THEN s.id END
                                        ORDER BY
                                            CASE mq.status
                                                WHEN 'sent' THEN 1
@@ -1457,7 +1459,7 @@ class MessageController extends Controller
                 ->withQueryString()
                 ->through(fn($entry) => [
                     'id' => $entry->id,
-                    'email' => $entry->subscriber?->email ?? 'Nieznany',
+                    'email' => ($entry->subscriber?->email ?: $entry->subscriber?->phone) ?: 'Nieznany',
                     'name' => trim(($entry->subscriber?->first_name ?? '') . ' ' . ($entry->subscriber?->last_name ?? '')),
                     'subscriber_status' => $entry->subscriber?->status ?? 'unknown',
                     'queue_status' => $entry->status,

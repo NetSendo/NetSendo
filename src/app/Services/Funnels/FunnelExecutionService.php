@@ -105,9 +105,7 @@ class FunnelExecutionService
         // Skipped once due and the funnel moves on, as the CRON queue does for
         // autoresponders: a subscriber reactivated before a later email step
         // still gets that one
-        if (!$subscriber->isDeliverable()) {
-            $reason = "Subscriber is {$subscriber->display_status}";
-
+        if (($reason = $subscriber->emailRefusal()) !== null) {
             $enrollment->addToHistory('email_skipped', [
                 'message_id' => $message->id,
                 'reason' => $reason,

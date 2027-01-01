@@ -51,6 +51,14 @@ class SendEmailJob implements ShouldQueue
             return;
         }
 
+        // Nothing to send to: a contact of an SMS list may have no e-mail
+        // address. Not an error to retry, and not a bounce.
+        if (blank($this->subscriber->email)) {
+            MessageQueueEntry::find($this->queueEntryId)?->markAsSkipped(Subscriber::NO_EMAIL_REASON);
+
+            return;
+        }
+
         try {
             // A one-to-one thread mail: its recipient may have been blocked since it was queued
             if ($this->message->is_individual

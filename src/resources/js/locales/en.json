@@ -9169,12 +9169,14 @@
             "blocked": {
                 "bounced": "This address bounces mail. Sending is blocked.",
                 "suppressed": "This address is on the suppression list. Sending is blocked.",
+                "no_address": "This person has no e-mail address. No e-mail can be sent.",
                 "deleted": "This person has been deleted. Sending is blocked.",
                 "generic": "Sending to this person is blocked."
             },
             "reason": {
                 "bounced": "the address bounces mail",
                 "suppressed": "the address is on the suppression list",
+                "no_address": "the person has no e-mail address",
                 "deleted": "the person was deleted",
                 "not_active": "the person is not active",
                 "do_not_contact": "“do not write” flag",
