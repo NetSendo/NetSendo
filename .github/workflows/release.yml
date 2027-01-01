@@ -113,7 +113,7 @@ jobs:
       # 5) Create GitHub Release
       - name: Create GitHub Release
         if: steps.tagcheck.outputs.exists != 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: ${{ steps.notes.outputs.release_name }}
